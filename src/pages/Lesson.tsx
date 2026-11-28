@@ -23,9 +23,11 @@ import {
   Tag,
   Sparkles,
   MessageCircle,
+  Printer,
 } from 'lucide-react';
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import type { LessonStatus } from '@/engine/progress';
+import { track } from '@/engine/analytics';
 import type { Diagram } from '@/engine/generatorSchema';
 import { FloatingAITutor } from '@/components/core/FloatingAITutor';
 import { MarkdownRenderer } from '@/components/core/MarkdownRenderer';
@@ -304,24 +306,41 @@ export function Lesson() {
             </div>
           ) : (
             <>
-              <Button
-                onClick={() =>
-                  isCompleted
-                    ? markIncomplete(lesson!.id)
-                    : markComplete(lesson!.id)
-                }
-                variant={isCompleted ? 'outline' : 'default'}
-                size="lg"
-                className="w-full"
-              >
-                {isCompleted ? (
-                  <>
-                    <CheckCircle2 className="size-4 mr-1" /> Mark Incomplete
-                  </>
-                ) : (
-                  'Mark Complete'
-                )}
-              </Button>
+              <div className="flex gap-2 w-full">
+                <Button
+                  onClick={() => {
+                    if (isCompleted) {
+                      markIncomplete(lesson!.id);
+                    } else {
+                      markComplete(lesson!.id);
+                      track('lesson_completed', { lessonId: lesson!.id });
+                    }
+                  }}
+                  variant={isCompleted ? 'outline' : 'default'}
+                  size="lg"
+                  className="flex-1"
+                >
+                  {isCompleted ? (
+                    <>
+                      <CheckCircle2 className="size-4 mr-1" /> Mark Incomplete
+                    </>
+                  ) : (
+                    'Mark Complete'
+                  )}
+                </Button>
+                {/* P6: uses the browser print pipeline, so the PDF is real text. */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  onClick={() => window.print()}
+                  className="shrink-0"
+                  title="Print or save this lesson as PDF"
+                >
+                  <Printer className="size-4" />
+                  <span className="ml-1.5 hidden sm:inline">PDF</span>
+                </Button>
+              </div>
 
               {/* Prev / Next navigation */}
               <div className="flex gap-2 w-full">

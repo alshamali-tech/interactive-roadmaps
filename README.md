@@ -51,7 +51,16 @@ Turn any article, documentation page, or roadmap into a personalized interactive
 
 ### 🏭 MCP-Powered Content Engine (For Maintainers)
 - **Cyborg Workflow** — We use the **Model Context Protocol (MCP)** to connect local AI agents (like Qwen/Claude Desktop) directly to the filesystem.
-- **Automated Drafting** — The AI reads `docs/MCP_INSTRUCTIONS.md`, drafts lessons, validates them against the Zod schemas through the terminal, and appends them to module bundles. No custom CLI scripts to maintain.
+- **MCP server** — `mcp-server/server.mjs` is a dependency-free stdio server exposing nine authoring tools (draft a lesson, validate against the real Zod schemas, promote with automatic rollback). Setup for Claude Desktop and Qwen: [docs/MCP_SERVER_SETUP.md](docs/MCP_SERVER_SETUP.md). Self-check: `node mcp-server/server.mjs --smoke`.
+- **Live bridge** — `mcp-server/bridge.mjs` serves drafts read-only on `127.0.0.1` so a running dev site can preview agent-authored content before it is promoted.
+- **Automated Drafting** — The AI reads `docs/MCP_INSTRUCTIONS.md`, drafts lessons, validates them against the Zod schemas through the terminal, and appends them to module bundles. No custom CLI scripts to maintain — validation runs through the existing Vitest runner (`src/engine/contentValidation.test.ts`).
+
+### 🛡️ Production Hardening
+- **Crash isolation** — A shared `ErrorBoundary` wraps every route (keyed by pathname) in addition to the per-widget boundaries, so a broken widget cannot blank a lesson.
+- **Print / Save as PDF** — Each lesson has a PDF button using the browser's own print pipeline (`src/print.css`): real selectable text, no PDF dependency, app chrome and controls removed.
+- **Offline support** — A service worker (`public/sw.js`) caches the app shell and hashed assets so a reload works without a network; AI calls are never cached. An offline banner explains what still works.
+- **Local-first analytics** — `src/engine/analytics.ts` journals learning events in `localStorage` only. Nothing is sent anywhere unless you configure an endpoint, and no prompt or typed content is ever collected.
+- **Accessibility** — Skip link, labelled icon buttons, `aria-live` generation status, modal escape/focus handling, and a mobile drawer that is `inert` (not just off-screen) when closed.
 
 ---
 
@@ -177,9 +186,14 @@ $env:OLLAMA_ORIGINS="*"; ollama serve
 OLLAMA_ORIGINS="*" ollama serve
 ```
 Then in the app, go to **Settings → Local Ollama** and use Base URL: `http://localhost:11434/v1`.
+Full walkthrough, including which `OLLAMA_ORIGINS` value matches which dev port and how to
+make the change permanent on Windows: [docs/OLLAMA_SETUP.md](docs/OLLAMA_SETUP.md).
 
 #### Option 2: Cloud API
-Get an API key from OpenAI, Groq, or Anthropic, and enter it in **Settings → Cloud Providers**.
+Get an API key from **OpenAI** or **Groq** and enter it in **Settings → Cloud Providers**.
+These are the only two cloud providers built in (`AIProvider` in `src/engine/settings.ts` is
+`none | openai | groq | ollama`) — Anthropic and other OpenAI-compatible services are reachable
+today by pointing the Ollama base URL at their `/v1` endpoint with a key.
 
 ---
 
@@ -192,8 +206,13 @@ If you see "Cannot connect to AI" or CORS errors:
 3. Verify the model name matches exactly (e.g., `llama3` not `llama-3`).
 
 ### Course Generation Fails
-- **Weak model producing invalid JSON?** The Staged Pipeline automatically adapts. If it still struggles, switch to a slightly larger model (e.g., 13B+).
-- **Repetitive content?** The Context Manager tracks concepts. If it repeats, it means the concept extraction missed a keyword. You can manually edit the generated lesson.
+- **Weak model producing invalid JSON?** The Staged Pipeline adapts per stage — it validates,
+  retries once with the exact errors, then degrades (skips unusable widgets, keeps the best
+  prose) and finally falls back to the single-pass generator for that lesson. Enable it under
+  **Settings → Lesson Generation Pipeline**. If it still struggles, use a larger model.
+- **Repetitive content?** Concept tracking, word budgets and anti-repetition bans apply inside
+  the staged pipeline. With the flag off, coherence is prompt-level guidance only, so
+  repetition is expected from weaker models — enable staged mode or edit the lesson.
 
 ---
 

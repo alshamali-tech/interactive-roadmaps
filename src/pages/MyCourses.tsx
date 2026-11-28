@@ -18,26 +18,27 @@ export function MyCourses() {
       'Courses you generated from your own notes, docs and articles — stored locally in this browser, ready offline.',
   });
 
-  const loadCourses = async () => {
-    try {
-      const allCourses = await getAllCustomCourses();
-      if (aliveRef.current) setCourses(allCourses);
-    } catch (err) {
-      console.error('Failed to load courses:', err);
-    } finally {
-      if (aliveRef.current) setLoading(false);
-    }
-  };
-
   useEffect(() => {
     aliveRef.current = true;
-    loadCourses();
+
+    const run = async () => {
+      try {
+        const allCourses = await getAllCustomCourses();
+        if (aliveRef.current) setCourses(allCourses);
+      } catch (err) {
+        console.error('Failed to load courses:', err);
+      } finally {
+        if (aliveRef.current) setLoading(false);
+      }
+    };
+
+    void run();
     // Age out abandoned stage journals (S8) — nothing else calls this.
     void pruneHistory();
+
     return () => {
       aliveRef.current = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only
   }, []);
 
   const handleDelete = async (id: string, title: string) => {

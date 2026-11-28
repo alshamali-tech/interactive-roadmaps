@@ -1,0 +1,87 @@
+/**
+ * P6 — print / "Save as PDF" stylesheet.
+ *
+ * Exporting to PDF uses the browser's own print pipeline (no html2pdf, no canvas
+ * rasterization, no dependency, and vector text instead of an image). This file only
+ * reshapes what the browser prints: app chrome disappears, the article takes the page,
+ * and interactive widgets collapse to something legible on paper.
+ */
+
+@media print {
+  /* The app shell is not part of a lesson document. */
+  header,
+  aside,
+  nav,
+  [data-print-hidden] {
+    display: none !important;
+  }
+
+  /* Layout is a flex column with its own scroll container; flatten it for paged media. */
+  html,
+  body,
+  #root,
+  #root > div,
+  #root main {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    display: block !important;
+    background: #fff !important;
+    color: #111 !important;
+    padding: 0 !important;
+    min-height: 0 !important;
+  }
+
+  #main-content {
+    padding: 0 !important;
+  }
+
+  a[href]::after {
+    content: '';
+  }
+
+  .prose,
+  article,
+  [data-print-area] {
+    max-width: none !important;
+    width: auto !important;
+  }
+
+  /* Widgets are interactive; print their intent, not their controls. */
+  [data-print-collapse] {
+    box-shadow: none !important;
+  }
+
+  [data-print-collapse] button,
+  [data-print-collapse] textarea,
+  [data-print-collapse] input,
+  [data-print-collapse] select {
+    display: none !important;
+  }
+
+  /* Never split a heading from the content that follows it. */
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid-page;
+    page-break-after: avoid;
+  }
+
+  pre,
+  table,
+  figure {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* The dark theme prints black-on-black without this. */
+  * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  @page {
+    margin: 18mm 16mm;
+  }
+}

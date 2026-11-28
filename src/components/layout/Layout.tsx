@@ -2,6 +2,7 @@
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { ErrorBoundary } from '@/components/core/ErrorBoundary';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 /**
  * App shell: sidebar, header, and the main content region.
@@ -15,6 +16,7 @@ import { ErrorBoundary } from '@/components/core/ErrorBoundary';
  */
 export function Layout() {
   const location = useLocation();
+  const online = useOnlineStatus();
 
   return (
     <div className="min-h-screen flex bg-background text-foreground">
@@ -28,6 +30,15 @@ export function Layout() {
       <div className="flex-1 flex flex-col min-w-0">
         <Header />
         <main id="main-content" tabIndex={-1} className="flex-1 p-6 overflow-y-auto focus:outline-none">
+          {!online && (
+            <p
+              role="status"
+              className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
+            >
+              You are offline. Lessons, progress and saved courses still work; AI responses and
+              URL fetching need a connection.
+            </p>
+          )}
           <ErrorBoundary resetKey={location.pathname} subject="this page">
             <Outlet />
           </ErrorBoundary>

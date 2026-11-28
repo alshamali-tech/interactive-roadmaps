@@ -4,6 +4,7 @@ import { usePageMeta } from '@/hooks/usePageMeta';
 import { extractContentFromUrl, extractContentFromText } from '@/engine/extractor';
 import { saveGeneratedCourse } from '@/engine/localCourses';
 import { useSettingsStore } from '@/engine/settings';
+import { track } from '@/engine/analytics';
 import { Button } from '@/components/ui/button';
 import {
   generateCoursePlan,
@@ -185,6 +186,7 @@ export function CourseGenerator() {
       setPlan(newPlan);
       setState('review-plan');
       endAbortable();
+      track('course_plan_generated', { lessons: newPlan.lessons.length, model: aiSettings.model });
     } catch (err: unknown) {
       if (isAbort(err)) {
         // A cancel is a normal outcome, not an error — return to a usable state.
@@ -244,6 +246,10 @@ export function CourseGenerator() {
       setGeneratedLessons(course.lessons);
       setState('review-lessons');
       endAbortable();
+      track('course_generation_completed', {
+        lessons: course.lessons.length,
+        staged: aiSettings.useStagedGeneration ?? false,
+      });
     } catch (err: unknown) {
       if (isAbort(err)) {
         // Generated lessons up to the cancelled one are kept, not discarded.
@@ -308,6 +314,7 @@ export function CourseGenerator() {
 
       const courseId = await saveGeneratedCourse(course);
       setState('success');
+      track('course_saved', { lessons: course.lessons.length });
       // Cleared on unmount so a cancel cannot navigate a dead component.
       redirectRef.current = window.setTimeout(() => navigate(`/course/${courseId}`), 1500);
     } catch (err: unknown) {

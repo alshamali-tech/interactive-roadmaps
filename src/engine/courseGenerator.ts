@@ -33,6 +33,7 @@ import {
   type GeneratedCourse,
 } from './generatorSchema';
 import { parseFocusedLesson } from './lessonParser';
+import { track } from './analytics';
 import { generateLessonStaged, type StagePipelineProgress } from './stagePipeline';
 
 // ───────────────────────────────────────────────────────────────
@@ -164,6 +165,9 @@ async function generateStagedOrFallback(args: {
     return result.lesson;
   } catch (error) {
     if ((error as { name?: string })?.name === 'AbortError') throw error;
+    // P8: staging falling back is the signal that prompts/tiers need tuning, so it is
+    // counted locally rather than only logged.
+    track('staged_fallback', { lessonId: args.lessonPlan.id });
     console.warn(
       `[courseGenerator] staged pipeline failed for "${args.lessonPlan.id}" (${
         error instanceof Error ? error.message : error

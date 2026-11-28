@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getCustomCourseById } from '@/engine/localCourses';
 import { useProgressStore } from '@/engine/progress';
+import { track } from '@/engine/analytics';
 import type { CustomCourse } from '@/engine/localCourses';
 import { MarkdownRenderer } from '@/components/core/MarkdownRenderer';
 import type { WidgetConfig } from '@/curriculum/schema';
@@ -18,33 +19,35 @@ export function CustomCourse() {
   const aliveRef = useRef(true);
   const { completedLessons, markComplete, markIncomplete } = useProgressStore();
 
-  const loadCourse = async (id: string) => {
-    try {
-      const foundCourse = await getCustomCourseById(id);
-      if (!aliveRef.current) return;
-      if (foundCourse) {
-        setCourse(foundCourse);
-      } else {
-        navigate('/my-courses');
-      }
-    } catch (err) {
-      console.error('Failed to load course:', err);
-      if (aliveRef.current) navigate('/my-courses');
-    } finally {
-      if (aliveRef.current) setLoading(false);
-    }
-  };
-
+  // Loading is inlined in the effect rather than a hoisted helper: the state writes
+  // then clearly happen after an await, and there is no use-before-declaration.
   useEffect(() => {
     aliveRef.current = true;
-    if (courseId) {
-      loadCourse(courseId);
-    }
+
+    const run = async () => {
+      if (!courseId) return;
+      try {
+        const foundCourse = await getCustomCourseById(courseId);
+        if (!aliveRef.current) return;
+        if (foundCourse) {
+          setCourse(foundCourse);
+        } else {
+          navigate('/my-courses');
+        }
+      } catch (err) {
+        console.error('Failed to load course:', err);
+        if (aliveRef.current) navigate('/my-courses');
+      } finally {
+        if (aliveRef.current) setLoading(false);
+      }
+    };
+
+    void run();
+
     return () => {
       aliveRef.current = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount + course change
-  }, [courseId]);
+  }, [courseId, navigate]);
 
   // Course titles come from IndexedDB, so the head can only be set once loaded —
   // this is why Layout does not own document titles.
@@ -171,7 +174,10 @@ export function CustomCourse() {
             size="sm"
             variant={isCompleted ? 'outline' : 'default'}
             onClick={() =>
-              isCompleted ? markIncomplete(lessonKey(currentLessonIndex)) : markComplete(lessonKey(currentLessonIndex))
+              isCompleted
+                ? markIncomplete(lessonKey(currentLessonIndex))
+                : (markComplete(lessonKey(currentLessonIndex)),
+                  track('lesson_completed', { lessonId: currentLesson.id, generated: true }))
             }
           >
             {isCompleted ? 'Mark incomplete' : 'Mark complete'}
