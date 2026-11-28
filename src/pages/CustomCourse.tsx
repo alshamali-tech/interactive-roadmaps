@@ -92,7 +92,7 @@ export function CustomCourse() {
   const isCompleted = completedLessons.includes(lessonKey(currentLessonIndex));
 
   return (
-    <div className="max-w-4xl mx-auto p-8">
+    <div className="max-w-4xl mx-auto p-4 sm:p-8">
       {/* Course Header */}
       <div className="mb-8">
         <button
@@ -108,7 +108,7 @@ export function CustomCourse() {
           <span>Custom Course</span>
         </div>
 
-        <h1 className="text-4xl font-bold mb-2">{course.title}</h1>
+        <h1 className="text-2xl sm:text-4xl font-bold mb-2">{course.title}</h1>
         {course.description && (
           <p className="text-muted-foreground">{course.description}</p>
         )}
@@ -187,7 +187,7 @@ export function CustomCourse() {
 
       {/* Lesson Content */}
       <div className="mb-8">
-        <h2 className="text-3xl font-bold mb-6">{currentLesson.title}</h2>
+        <h2 className="text-xl sm:text-3xl font-bold mb-6">{currentLesson.title}</h2>
         <MarkdownRenderer
           markdown={currentLesson.content.markdown}
           widgets={currentLesson.content.widgets as WidgetConfig[]}

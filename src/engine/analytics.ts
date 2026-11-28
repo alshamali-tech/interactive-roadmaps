@@ -29,6 +29,7 @@ export type AnalyticsEventName =
   | 'interview_finished'
   | 'course_saved'
   | 'course_deleted'
+  | 'mcp_draft_previewed'
   | 'offline_session';
 
 export interface AnalyticsEvent {

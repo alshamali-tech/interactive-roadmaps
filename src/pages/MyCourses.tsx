@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getAllCustomCourses, deleteCustomCourse } from '@/engine/localCourses';
 import { clearLessonHistory, pruneHistory } from '@/engine/generationHistory';
+import { isDraftPreview } from '@/engine/mcpBridge';
+import { McpDraftsPanel } from '@/components/core/McpDraftsPanel';
 import type { CustomCourse } from '@/engine/localCourses';
 import { BookOpen, Clock, Trash2, Plus } from 'lucide-react';
 import { usePageMeta } from '@/hooks/usePageMeta';
@@ -71,10 +73,10 @@ export function MyCourses() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto p-8">
-      <div className="flex items-center justify-between mb-8">
+    <div className="max-w-6xl mx-auto p-4 sm:p-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
         <div>
-          <h1 className="text-4xl font-bold mb-2">My Custom Courses</h1>
+          <h1 className="text-2xl sm:text-4xl font-bold mb-2">My Custom Courses</h1>
           <p className="text-muted-foreground">
             Courses you've generated from articles, documentation, and notes
           </p>
@@ -86,6 +88,11 @@ export function MyCourses() {
           <Plus size={18} />
           Generate New Course
         </button>
+      </div>
+
+      {/* MCP drafts the agent has not promoted yet; hidden when the bridge is off */}
+      <div className="mb-8">
+        <McpDraftsPanel />
       </div>
 
       {courses.length === 0 ? (
@@ -111,7 +118,14 @@ export function MyCourses() {
               className="bg-card border border-border rounded-lg overflow-hidden hover:shadow-lg transition-shadow"
             >
               <div className="p-6">
-                <h3 className="text-xl font-semibold mb-2 line-clamp-2">{course.title}</h3>
+                <h3 className="text-xl font-semibold mb-2 line-clamp-2">
+                  {course.title}
+                  {isDraftPreview(course.id) && (
+                    <span className="ml-2 align-middle rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                      draft preview
+                    </span>
+                  )}
+                </h3>
                 {course.description && (
                   <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
                     {course.description}

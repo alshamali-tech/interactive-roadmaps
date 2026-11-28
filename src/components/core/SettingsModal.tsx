@@ -10,6 +10,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import {
   useSettingsStore,
   type AIProvider,
@@ -54,6 +55,10 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [testError, setTestError] = useState('');
 
   const firstInputRef = useRef<HTMLInputElement>(null);
+  // Focus stays inside the dialog while it is open; `aria-modal` alone does not
+  // stop Tab from walking the page behind the overlay.
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(panelRef, open);
 
   // S6: live capability preview, recomputed from the draft so the user sees the
   // consequence of a model name before saving.
@@ -189,6 +194,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
         onClick={onClose}
       >
         <div
+          ref={panelRef}
           className="w-full max-w-lg rounded-xl border border-border bg-card shadow-2xl max-h-[90vh] flex flex-col overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >

@@ -233,26 +233,37 @@ export function Lesson() {
                   const prereqLesson = tracks
                     .flatMap((t) => t.modules.flatMap((m) => m.lessons))
                     .find((l) => l.id === prereqId);
+                  const chipClass =
+                    'inline-flex items-center gap-1.5 text-xs bg-muted rounded-full px-3 py-1 transition-colors';
+
+                  // A locked prerequisite is not navigable, so it must not be an
+                  // <a href="#">: that stays focusable, adds a history entry on
+                  // activation and is announced as a link that goes nowhere.
+                  if (prereqStatus === 'locked') {
+                    return (
+                      <span
+                        key={prereqId}
+                        className={`${chipClass} opacity-60 cursor-not-allowed`}
+                        aria-disabled="true"
+                        title={`Complete "${prereqLesson?.title ?? prereqId}" first to unlock this lesson`}
+                      >
+                        <Lock className="size-3 text-muted-foreground" />
+                        {prereqLesson?.title ?? prereqId}
+                      </span>
+                    );
+                  }
+
                   return (
                     <Link
                       key={prereqId}
-                      to={
-                        prereqStatus === 'locked' ? '#' : `/lesson/${prereqId}`
-                      }
-                      className="inline-flex items-center gap-1.5 text-xs bg-muted
-                                 hover:bg-muted/80 rounded-full px-3 py-1 transition-colors"
-                      onClick={(e) => {
-                        if (prereqStatus === 'locked') e.preventDefault();
-                      }}
+                      to={`/lesson/${prereqId}`}
+                      className={`${chipClass} hover:bg-muted/80`}
                     >
                       {prereqStatus === 'completed' && (
                         <CheckCircle2 className="size-3 text-green-500" />
                       )}
                       {prereqStatus === 'available' && (
                         <CirclePlay className="size-3 text-primary" />
-                      )}
-                      {prereqStatus === 'locked' && (
-                        <Lock className="size-3 text-muted-foreground" />
                       )}
                       {prereqLesson?.title ?? prereqId}
                     </Link>

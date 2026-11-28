@@ -19,7 +19,7 @@ export function Layout() {
   const online = useOnlineStatus();
 
   return (
-    <div className="min-h-screen flex bg-background text-foreground">
+    <div className="min-h-dvh flex bg-background text-foreground">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-primary-foreground"

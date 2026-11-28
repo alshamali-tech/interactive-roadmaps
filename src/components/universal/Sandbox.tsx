@@ -535,8 +535,9 @@ export function Sandbox({
               </div>
             </div>
           ) : compareOutput !== null ? (
-            /* Compare view: side by side */
-            <div className="grid grid-cols-2 divide-x divide-border flex-1 min-h-[220px]">
+            /* Compare view: side by side, stacked when a phone would give each
+               pane ~180px of width. divide-y vs divide-x follows the axis. */
+            <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-border flex-1 min-h-[220px]">
               <div className="flex flex-col">
                 <div className="px-2 py-1 text-[0.6rem] font-medium text-muted-foreground bg-amber-50/50 dark:bg-amber-950/10 border-b border-border">
                   Previous Output

@@ -31,16 +31,26 @@ class LocalCoursesDB extends Dexie {
 
 export const db = new LocalCoursesDB();
 
-export async function saveGeneratedCourse(course: GeneratedCourse): Promise<string> {
-  const id = `custom-${Date.now()}`;
+/**
+ * @param id optional stable id. `put` makes this an upsert, so callers that need
+ * "one record per thing" (e.g. re-previewing the same MCP draft) can pass a derived id
+ * instead of accumulating timestamp-keyed duplicates.
+ */
+export async function saveGeneratedCourse(
+  course: GeneratedCourse,
+  id?: string
+): Promise<string> {
+  const courseId = id ?? `custom-${Date.now()}`;
+  const existing = id ? await db.courses.get(id) : undefined;
   const courseToSave: CustomCourse = {
     ...course,
-    id,
-    createdAt: new Date(),
+    id: courseId,
+    // Keep the original date on update so a re-preview does not jump to the top of the list.
+    createdAt: existing?.createdAt ?? new Date(),
   };
-  
+
   await db.courses.put(courseToSave);
-  return id;
+  return courseId;
 }
 
 export async function getAllCustomCourses(): Promise<CustomCourse[]> {

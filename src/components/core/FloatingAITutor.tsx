@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { MessageCircle, X, Minimize2, Maximize2, Sparkles } from 'lucide-react';
 import { useSettingsStore } from '@/engine/settings';
 import { SocraticChat } from '@/components/universal/SocraticChat';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 
 export interface FloatingAITutorProps {
   /** Controlled open state (owned by parent Lesson page) */
@@ -79,6 +80,10 @@ export function FloatingAITutor({
   }, [open, closing, onOpenChange]);
 
   // ── Focus management ────────────────────────────────────────────────────
+  // The trap keeps Tab inside the panel; the effect below still chooses the
+  // initial target (the composer) and restores focus to the FAB on close.
+  useFocusTrap(panelRef, open && !closing);
+
   useEffect(() => {
     if (open && !closing) {
       // Focus the textarea after the slide-in animation starts

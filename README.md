@@ -197,6 +197,107 @@ today by pointing the Ollama base URL at their `/v1` endpoint with a key.
 
 ---
 
+## 🤖 Using the MCP Tool (authoring with a local AI agent)
+
+The repo ships a **dependency-free MCP server** so an agent in Qwen Desktop or Claude
+Desktop can write lessons and courses straight into `src/content/`, validate them with the
+project's real Zod schemas, and only then promote them. Nothing to install — it speaks JSON-RPC
+over stdio using Node alone.
+
+### Step 1 — Check the server runs
+
+From the repository root:
+
+```bash
+node mcp-server/server.mjs --smoke
+```
+
+Six `PASS` lines and exit code `0` mean the tool surface works. If this fails, the problem is
+Node or the repo path, not your AI client.
+
+### Step 2 — Register it with your client
+
+**Claude Desktop** — Settings → Developer → Edit Config, then merge into
+`%APPDATA%\Claude\claude_desktop_config.json` (macOS:
+`~/Library/Application Support/Claude/claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "interactive-roadmaps": {
+      "command": "node",
+      "args": ["C:\\absolute\\path\\to\\interactive-roadmaps\\mcp-server\\server.mjs"]
+    }
+  }
+}
+```
+
+**Qwen Desktop / Qwen Code** — same block in `.qwen/settings.json` (project) or
+`~/.qwen/settings.json` (global).
+
+Use an **absolute path with escaped backslashes** on Windows; a relative path is the single
+most common reason the server appears registered but no tools load. Then **fully quit and
+relaunch** the client — the config is read at process start, not on window focus.
+
+### Step 3 — Confirm the tools loaded
+
+Ask the agent: *"List the tools you have from interactive-roadmaps."* You should see nine:
+
+`project_info` · `list_content` · `read_file` · `validate_content` · `create_lesson_draft` ·
+`list_drafts` · `delete_draft` · `create_content_module` · `promote_draft`
+
+If the client shows the server but zero tools, talk to it directly to prove the server is fine
+and the client config is not:
+
+```bash
+echo {"jsonrpc":"2.0","id":1,"method":"initialize","params":{}} | node mcp-server/server.mjs
+```
+
+A `protocolVersion` / `serverInfo` reply = server healthy, so fix the config path/command.
+
+### Step 4 — Author something
+
+The workflow is deliberately draft-first, so nothing can reach the app unreviewed:
+
+> "Read project_info and docs/MCP_INSTRUCTIONS.md, then draft one lesson about database
+> indexing for the ai-engineer track. Include a context-diagram widget and validate it."
+
+The agent will `create_lesson_draft` → `validate_content` → iterate until green. Review the
+diff, then say *"promote it into src/content/ai-engineer/module-01-foundations.ts"*.
+
+`promote_draft` writes a `.bak` copy, appends, re-runs validation, and **restores the backup
+automatically if validation fails** — a failed promotion leaves the repo untouched.
+
+### What it will refuse, and why
+
+| Guard | Reason |
+|---|---|
+| Rewrites `context_diagram` / `trade_off` / `node_graph` → `context-diagram` / `trade-off` / `socratic-chat` | Underscore keys match no schema literal or registry entry, so the widget silently never renders |
+| Rejects `{{widget:id}}` markers with no matching widget (and vice versa) | A dangling marker prints as dead text to the learner |
+| Reads limited to `docs/`, `src/content/`, `src/curriculum/`, the schema, the parser | The agent cannot browse or rewrite application code through this door |
+| Writes limited to `src/content/_drafts/` and new module files; `promote_draft` only appends to a lesson array | Existing logic can't be clobbered |
+| Validation runs Vitest rather than a custom script | `npm run validate:lesson` cannot work: plain Node can't resolve this project's extensionless TS imports or the `@` alias |
+
+### Step 5 — Preview a draft in the running app (optional)
+
+Drafts are files, so a browser can't see them. Start the loopback bridge alongside `npm run dev`:
+
+```bash
+node mcp-server/bridge.mjs --port 8787
+```
+
+Then open **My Courses → MCP drafts**. It lists each draft with its lesson count and a
+**Preview** action, which saves the draft as a temporary local course so you can read it with
+real widgets, the tutor and progress tracking before promoting anything. Promotion itself stays
+a deliberate step in the agent chat.
+
+The bridge is read-only, binds `127.0.0.1` only, allows `GET`/`OPTIONS`, restricts CORS to the
+localhost dev origins, and rejects a non-loopback `Host` header. It never writes to disk.
+
+Full reference: [docs/MCP_SERVER_SETUP.md](docs/MCP_SERVER_SETUP.md).
+
+---
+
 ## 🛠️ Troubleshooting
 
 ### Ollama Connection Fails

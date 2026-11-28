@@ -216,35 +216,59 @@ export function Sidebar() {
                       <div className="ml-4 mt-1 space-y-0.5 border-l border-border pl-2 py-1">
                         {mod.lessons.map((lesson) => {
                           const status = getLessonStatus(lesson.id);
-                          return (
-                            <NavLink
+                          const rowClass = ({ isActive }: { isActive: boolean }) =>
+                            cn(
+                              'flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm transition-all',
+                              isActive
+                                ? 'bg-primary/10 text-primary font-medium border-l-2 border-primary -ml-[11px] pl-[7px]'
+                                : 'text-foreground/80 hover:bg-muted hover:text-foreground',
+                              status === 'locked' &&
+                                'opacity-40 cursor-not-allowed hover:bg-transparent hover:text-foreground/80'
+                            );
+                          const lockedPrereqs = lesson.prerequisites.length;
+
+                          return status === 'locked' ? (
+                            // Not a link: a real <a href="#"> that preventDefaults
+                            // stays in the tab order, adds a history entry and is
+                            // announced as a link for something that cannot be opened.
+                            <div
                               key={lesson.id}
-                              to={
-                                status === 'locked'
-                                  ? '#'
-                                  : `/lesson/${lesson.id}`
-                              }
-                              onClick={(e) => {
-                                if (status === 'locked') e.preventDefault();
-                              }}
-                              className={({ isActive }) =>
-                                cn(
-                                  'flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm transition-all',
-                                  isActive
-                                    ? 'bg-primary/10 text-primary font-medium border-l-2 border-primary -ml-[11px] pl-[7px]'
-                                    : 'text-foreground/80 hover:bg-muted hover:text-foreground',
-                                  status === 'locked' &&
-                                    'opacity-40 cursor-not-allowed hover:bg-transparent hover:text-foreground/80'
-                                )
+                              className={rowClass({ isActive: false })}
+                              aria-disabled="true"
+                              title={
+                                lockedPrereqs > 0
+                                  ? `Locked — complete ${lockedPrereqs} prerequisite${
+                                      lockedPrereqs > 1 ? 's' : ''
+                                    } first`
+                                  : 'Locked'
                               }
                             >
                               <StatusIcon status={status} />
                               <span className="truncate text-[0.8rem]">
                                 {lesson.title}
                               </span>
-                              {status !== 'locked' && (
-                                <ChevronRight className="size-3 text-muted-foreground/50 ml-auto" />
-                              )}
+                              <span className="sr-only">
+                                {lockedPrereqs > 0
+                                  ? `Locked — ${lockedPrereqs} prerequisite${
+                                      lockedPrereqs > 1 ? 's' : ''
+                                    } required before this lesson opens`
+                                  : 'Locked'}
+                              </span>
+                            </div>
+                          ) : (
+                            <NavLink
+                              key={lesson.id}
+                              to={`/lesson/${lesson.id}`}
+                              className={rowClass}
+                            >
+                              <StatusIcon status={status} />
+                              <span className="truncate text-[0.8rem]">
+                                {lesson.title}
+                              </span>
+                              {/* Always shown: locked lessons render in their own
+                                  branch above, so this branch is only reached when
+                                  the lesson is openable. */}
+                              <ChevronRight className="size-3 text-muted-foreground/50 ml-auto" />
                             </NavLink>
                           );
                         })}
