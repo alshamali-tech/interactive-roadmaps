@@ -13,6 +13,13 @@ vi.mock('@/engine/registry', () => ({
           return <div data-testid="mock-sandbox">Mock Sandbox Widget</div>;
         };
       }
+      if (widget.type === 'mutator') {
+        // Stands in for a widget that throws during render, to prove the
+        // boundary isolates it instead of blanking the lesson.
+        return function MockCrashingWidget() {
+          throw new Error('widget exploded during render');
+        };
+      }
       return null;
     }),
   },
@@ -26,6 +33,24 @@ describe('MarkdownRenderer', () => {
 
     expect(screen.getByText('Hello World')).toBeInTheDocument();
     expect(screen.getByText('This is a paragraph.')).toBeInTheDocument();
+  });
+
+  it('contains a crashing widget to its own fallback and keeps the lesson readable', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    render(
+      <MarkdownRenderer
+        markdown={'Prose before the widget.\n\n<widget id="boom"></widget>\n\nProse after the widget.'}
+        widgets={[{ id: 'boom', type: 'mutator', props: {} } as unknown as WidgetConfig]}
+      />
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent('This interactive widget crashed');
+    expect(screen.getByText(/Prose before the widget/)).toBeInTheDocument();
+    expect(screen.getByText(/Prose after the widget/)).toBeInTheDocument();
+    expect(spy).toHaveBeenCalled();
+
+    spy.mockRestore();
   });
 
   it('renders headings with data-section-title attributes', () => {

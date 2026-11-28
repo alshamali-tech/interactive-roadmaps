@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useRef } from 'react';
+import type { HTMLAttributes } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
@@ -7,6 +8,7 @@ import type { Components } from 'react-markdown';
 import { Copy, Check, Sparkles } from 'lucide-react';
 import type { WidgetConfig } from '@/curriculum/schema';
 import { widgetRegistry } from '@/engine/registry';
+import { ErrorBoundary } from '@/components/core/ErrorBoundary';
 import type { Diagram } from '@/engine/generatorSchema';
 
 interface MarkdownRendererProps {
@@ -22,6 +24,12 @@ interface MarkdownRendererProps {
 interface CodeBlockProps extends React.HTMLAttributes<HTMLPreElement> {
   handleCopyCode: (code: string) => Promise<void>;
   node?: unknown; // react-markdown passes this Hast node - we filter it out
+}
+
+/** Props react-markdown hands the custom <widget> element. */
+interface WidgetElementProps extends HTMLAttributes<HTMLElement> {
+  node?: unknown;
+  id?: string;
 }
 
 function CodeBlock({ children, handleCopyCode, className, node: _node, ...props }: CodeBlockProps) {
@@ -134,8 +142,8 @@ export function MarkdownRenderer({
         </code>
       );
     },
-    widget: ({ node, ...props }: any) => {
-      const widgetId = props.id as string | undefined;
+    widget: ({ node: _node, ...props }: WidgetElementProps) => {
+      const widgetId = props.id;
 
       if (!widgetId) {
         return (
@@ -170,9 +178,17 @@ export function MarkdownRenderer({
         ? { onExplainThisDiagram }
         : {};
 
+      // A single broken widget must not take the lesson (and therefore the
+      // learner's whole page) down with it.
       return (
-        <div className="not-prose my-6 p-4 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-sm">
-          <WidgetComponent {...widgetConfig.props} {...extraProps} />
+        <div className="not-prose my-6 p-4 bg-muted/40 border border-border rounded-xl shadow-sm">
+          <ErrorBoundary
+            resetKey={widgetConfig.id}
+            subject={`the ${widgetConfig.type} widget`}
+            title="This interactive widget crashed"
+          >
+            <WidgetComponent {...widgetConfig.props} {...extraProps} />
+          </ErrorBoundary>
         </div>
       );
     },

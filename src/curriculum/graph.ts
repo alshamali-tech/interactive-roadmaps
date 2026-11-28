@@ -264,18 +264,22 @@ But the logic is backwards — can you debug it?
 
 {{widget:mutator-even}}
 
-## Visual Pipelines: Drag-and-Drop Flow
+## Reading a Data Flow Diagram
 
 Control flow isn't just for code — it's the foundation of **data pipelines** too.
 
-In the interactive canvas below, you can:
-- **Drag nodes** to rearrange the layout
-- **Connect nodes** by dragging from a colored dot (right side) to another node's dot (left side)
-- **Delete connections** by clicking an edge to select it, then pressing Delete or Backspace
-- Click **Run Pipeline** to validate the graph and watch data flow through it
+The diagram below is a read-only view of a pipeline. Positions are computed
+automatically from the connections, so you can focus on the flow itself:
 
-A valid pipeline must have exactly one Input node, exactly one Output node, no cycles,
-and all nodes reachable from the Input. Try breaking the connections and rebuilding them!
+- **Pan and zoom** the canvas to inspect a crowded graph
+- **Click a node** to read what that step actually does
+- On a narrow screen the same content becomes a **vertical card list**, with each step's
+  details and its outgoing connections shown inline
+- Use **Explain This Diagram** to ask the AI tutor to walk through the flow with you
+
+A well-formed pipeline has one entry point, one exit, no cycles, and every step reachable
+from the entry. Notice how the diagram encodes that: look for any node that nothing points
+to, and any edge that would loop back.
 
 {{widget:pipeline-demo}}
 
