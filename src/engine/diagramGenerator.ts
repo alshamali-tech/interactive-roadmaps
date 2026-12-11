@@ -747,7 +747,9 @@ export async function generateContextDiagram(
         );
       } catch (error) {
         if (isAbortError(error)) throw error;
-        throw new Error(`Stage 1 (text generation) failed: ${errorMessage(error)}`);
+        throw new Error(`Stage 1 (text generation) failed: ${errorMessage(error)}`, {
+          cause: error,
+        });
       }
     }
 

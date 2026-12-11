@@ -11,7 +11,8 @@
  */
 
 import type { WidgetProps } from '@/engine/registry';
-import type { WidgetConfigInput } from '@/engine/generatorSchema';
+import { GeneratedLessonSchema, type WidgetConfigInput } from '@/engine/generatorSchema';
+import type { z } from 'zod';
 
 // ─── Widget System ──────────────────────────────────────────────────────────
 
@@ -209,35 +210,26 @@ export type Difficulty = 'beginner' | 'intermediate' | 'advanced';
 
 /**
  * A Lesson is a single node in the curriculum DAG.
+ *
+ * Derived from `GeneratedLessonSchema` rather than declared again here: the
+ * authored curriculum and generated lessons are the same shape, and as two
+ * hand-written definitions they had already drifted (authored lessons carried an
+ * optional `description` that the generated schema lacked, which is why
+ * CustomCourse needed a cast to hand a generated lesson to the lesson reader).
+ *
+ * `z.input` is the *authored* view — schema defaults such as `metadata.version`
+ * and `content.widgets` stay optional, so existing content modules keep compiling.
  */
-export interface Lesson {
-  /** Unique identifier (serves as DAG node key) */
-  id: string;
-  /** Display title of the lesson */
-  title: string;
-  /** Optional short description */
-  description?: string;
-  /** Array of lesson IDs that must be completed before this lesson */
+export type Lesson = Omit<z.input<typeof GeneratedLessonSchema>, 'prerequisites' | 'content'> & {
+  /**
+   * Required here even though the schema supplies a default: authored content
+   * must state its position in the DAG explicitly, and making this optional turns
+   * every consumer (progress, sidebar, prerequisite chips) into a null check.
+   */
   prerequisites: string[];
-  /** Rich metadata for display and filtering */
-  metadata: {
-    /** Difficulty level */
-    difficulty: Difficulty;
-    /** Estimated time to complete in minutes */
-    estimatedMinutes: number;
-    /** Tags for search and categorization */
-    tags: string[];
-    /** Semantic version of the lesson content */
-    version: string;
-  };
-  /** The actual lesson content — markdown with embedded widgets */
-  content: {
-    /** Markdown source text */
-    markdown: string;
-    /** Interactive widget configurations referenced in the markdown */
-    widgets: WidgetConfig[];
-  };
-}
+  /** Same reasoning for widgets, kept as this module's alias so one name is used. */
+  content: { markdown: string; widgets: WidgetConfig[] };
+};
 
 // ─── Module ─────────────────────────────────────────────────────────────────
 

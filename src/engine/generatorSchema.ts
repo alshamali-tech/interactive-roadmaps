@@ -650,6 +650,12 @@ export type LessonPlan = z.infer<typeof LessonPlanSchema>;
 export const GeneratedLessonSchema = z.object({
   id: z.string(),
   title: z.string(),
+  /**
+   * Short learner-facing summary. Optional because generated lessons may not
+   * produce one, but it is part of the same lesson shape the authored curriculum
+   * uses — see `Lesson` in src/curriculum/schema.ts, which derives from this.
+   */
+  description: z.string().optional(),
   metadata: z.object({
     difficulty: z.enum(['beginner', 'intermediate', 'advanced']),
     estimatedMinutes: z.number().min(1).max(60),
@@ -758,7 +764,8 @@ export function extractJson(text: string): unknown {
   } catch (error) {
     console.error('JSON parse failed. Cleaned text:', cleaned.slice(0, 500));
     throw new Error(
-      `Failed to parse JSON: ${error instanceof Error ? error.message : 'unknown error'}`
+      `Failed to parse JSON: ${error instanceof Error ? error.message : 'unknown error'}`,
+      { cause: error }
     );
   }
 }
