@@ -401,7 +401,7 @@ export async function regenerateLesson(
   lessonIndex: number,
   existingLessons: GeneratedLesson[],
   settings: AISettings,
-  options: { onProgress?: ProgressCallback; signal?: AbortSignal; maxRetries?: number } = {}
+  options: LessonGenerationOptions = {}
 ): Promise<GeneratedLesson[]> {
   const { onProgress, signal, maxRetries = 2 } = options;
 
@@ -425,20 +425,36 @@ export async function regenerateLesson(
     message: `Regenerating lesson ${lessonIndex + 1}: ${lessonPlan.title}`,
   });
 
-  const newLesson = await withRetry(
-    () =>
-      generateSingleLesson(
-        sourceContent,
-        plan,
+  // Same flag + fallback contract as batch generation, so "regenerate" under staged
+  // mode actually regenerates through the staged pipeline instead of silently
+  // dropping back to the single-call path the user had turned off.
+  const newLesson = shouldUseStaged(options, settings)
+    ? await generateStagedOrFallback({
+        lessonIndex,
         lessonPlan,
-        lessonsBefore,
+        plan,
+        sourceContent,
+        previousLessons: lessonsBefore,
         settings,
+        signal,
+        onProgress,
+        maxRetries,
+        resume: false,
+      })
+    : await withRetry(
+        () =>
+          generateSingleLesson(
+            sourceContent,
+            plan,
+            lessonPlan,
+            lessonsBefore,
+            settings,
+            signal
+          ),
+        maxRetries,
+        `lesson-${lessonPlan.id}-regen`,
         signal
-      ),
-    maxRetries,
-    `lesson-${lessonPlan.id}-regen`,
-    signal
-  );
+      );
 
   // Return a new array with the regenerated lesson in place
   return existingLessons.map((l, i) => (i === lessonIndex ? newLesson : l));

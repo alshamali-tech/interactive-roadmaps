@@ -12,6 +12,10 @@ dist
 dist-ssr
 *.local
 
+# Output of the live A/B harness (docs/EVALUATION.md). Contains generated lessons for a
+# human to read; regenerated on demand, so it is never worth committing.
+ab-results/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

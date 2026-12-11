@@ -19,6 +19,12 @@ export interface PageMeta {
   image?: string;
   /** 'website' for index pages, 'article' for lessons. */
   type?: 'website' | 'article';
+  /**
+   * Structured data, serialised into <script type="application/ld+json">. The one
+   * part of SEO that works without a build step: crawlers read JSON-LD from the live
+   * DOM, so a lesson can qualify for Course rich results despite client rendering.
+   */
+  jsonLd?: Record<string, unknown>;
 }
 
 const SITE_NAME = 'Interactive Roadmaps';
@@ -39,7 +45,13 @@ function canonicalFromPath(): string {
   return `${origin}${pathname.replace(/\/$/, '')}` || origin;
 }
 
-export function usePageMeta({ title, description, image, type = 'website' }: PageMeta): void {
+export function usePageMeta({
+  title,
+  description,
+  image,
+  type = 'website',
+  jsonLd,
+}: PageMeta): void {
   useEffect(() => {
     document.title = title;
 
@@ -67,5 +79,21 @@ export function usePageMeta({ title, description, image, type = 'website' }: Pag
       upsertMeta('meta[property="og:image"]', { property: 'og:image', content: image });
       upsertMeta('meta[name="twitter:image"]', { name: 'twitter:image', content: image });
     }
-  }, [title, description, image, type]);
+
+    // Exactly one managed JSON-LD node: leaving stale schemas on the page is worse
+    // than none, because a crawler can act on the wrong course.
+    const scriptId = 'page-json-ld';
+    let script = document.getElementById(scriptId) as HTMLScriptElement | null;
+    if (jsonLd) {
+      if (!script) {
+        script = document.createElement('script');
+        script.id = scriptId;
+        script.type = 'application/ld+json';
+        document.head.appendChild(script);
+      }
+      script.textContent = JSON.stringify(jsonLd);
+    } else if (script) {
+      script.remove();
+    }
+  }, [title, description, image, type, jsonLd]);
 }

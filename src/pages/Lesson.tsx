@@ -61,13 +61,27 @@ export function Lesson() {
     if (lesson) break;
   }
 
-  // P3: pages own their document head; Layout deliberately does not set titles.
+  // P3: pages own their document head. Structured data is included because it is the
+  // one SEO measure that works on a client-rendered site without a build step.
   usePageMeta({
     title: lesson ? `${lesson.title} · Interactive Roadmaps` : 'Lesson · Interactive Roadmaps',
     description:
       lesson?.description ??
       `Practice ${moduleName || 'engineering'} with an AI tutor, live sandboxes and instant feedback.`,
     type: 'article',
+    jsonLd: lesson
+      ? {
+          '@context': 'https://schema.org',
+          '@type': 'Course',
+          name: lesson.title,
+          description: lesson.description ?? '',
+          provider: { '@type': 'Organization', name: 'Interactive Roadmaps' },
+          educationalLevel: lesson.metadata.difficulty,
+          timeRequired: `PT${lesson.metadata.estimatedMinutes}M`,
+          isPartOf: { '@type': 'CourseList', name: moduleName },
+          url: `${window.location.origin}/lesson/${lesson.id}`,
+        }
+      : undefined,
   });
 
   // ── Derive section titles from the lesson markdown (for roadmap prompt) ─

@@ -4,6 +4,7 @@ import { getAllCustomCourses, deleteCustomCourse } from '@/engine/localCourses';
 import { clearLessonHistory, pruneHistory } from '@/engine/generationHistory';
 import { isDraftPreview } from '@/engine/mcpBridge';
 import { McpDraftsPanel } from '@/components/core/McpDraftsPanel';
+import { LearningStatsPanel } from '@/components/core/LearningStatsPanel';
 import type { CustomCourse } from '@/engine/localCourses';
 import { BookOpen, Clock, Trash2, Plus } from 'lucide-react';
 import { usePageMeta } from '@/hooks/usePageMeta';
@@ -88,6 +89,11 @@ export function MyCourses() {
           <Plus size={18} />
           Generate New Course
         </button>
+      </div>
+
+      {/* What this browser recorded about your learning */}
+      <div className="mb-8">
+        <LearningStatsPanel />
       </div>
 
       {/* MCP drafts the agent has not promoted yet; hidden when the bridge is off */}

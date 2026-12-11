@@ -71,10 +71,11 @@ Turn any article, documentation page, or roadmap into a personalized interactive
 - **Crash isolation** — A shared `ErrorBoundary` wraps every route (keyed by pathname) in addition to the per-widget boundaries, so a broken widget cannot blank a lesson.
 - **Print / Save as PDF** — Each lesson has a PDF button using the browser's own print pipeline (`src/print.css`): real selectable text, no PDF dependency, app chrome and controls removed.
 - **Offline support** — A service worker (`public/sw.js`) caches the app shell and hashed assets so a reload works without a network; AI calls are never cached. An offline banner explains what still works.
-- **Local-first analytics** — `src/engine/analytics.ts` journals learning events in `localStorage` only. Nothing is sent anywhere unless you configure an endpoint, and no prompt or typed content is ever collected.
+- **Local-first analytics, with a reader** — `src/engine/analytics.ts` journals learning events in `localStorage` only, and `LearningStatsPanel` (on the My Courses page) renders them: lessons done vs authored, study chunks, and per-event counts as CSS bars. Nothing is sent anywhere unless you configure an endpoint, and no prompt or typed content is ever collected. Clearing the journal is one button.
 - **Resume interrupted generation** — `src/engine/generationSession.ts` persists the plan, source text and finished lessons as you go, so reloading mid-run no longer discards everything. The generator offers "Resume — N of M lessons done", regenerates only the unfinished slice, and clears the session on save or discard.
-- **In-browser model (experimental)** — an optional WebGPU provider that loads WebLLM from a pinned CDN URL only when selected, so the dependency stays out of the bundle and out of everyone else's experience.
-- **Accessibility** — Skip link, labelled icon buttons, `aria-live` generation status, focus traps in both dialogs, and a mobile drawer that is `inert` (not just off-screen) when closed.
+- **In-browser model (experimental)** — an optional WebGPU provider that loads WebLLM from a pinned CDN URL only when selected, so the dependency stays out of the bundle. It is hard-capped at the weak tier, so heavy widgets (diagrams, code drills) are never requested from it.
+- **Accessibility** — Skip link, labelled icon buttons, `aria-live` generation status, focus traps in both dialogs, and a mobile drawer that is `inert` (not just off-screen) when closed. A full WCAG 2.1 AA audit has **not** been done.
+- **Metadata and structured data, not search presence** — every route sets title/description/OpenGraph, and lesson pages emit schema.org `Course` JSON-LD (the one measure that works on a client-rendered site without a build step). Be aware of the limits: `index.html` still ships `noindex, nofollow` with a matching `robots.txt`, and there is no prerendering, so this improves link previews and rich-result eligibility rather than making lessons findable. See [docs/EVALUATION.md](docs/EVALUATION.md) for what is measured versus asserted.
 
 ---
 
@@ -196,7 +197,6 @@ graph TD
 - (Optional) Ollama for local AI
 
 ### Installation
-
 ```bash
 # Clone the repository
 git clone https://github.com/alshamali-tech/interactive-roadmaps.git
@@ -210,6 +210,20 @@ npm run dev
 ```
 
 Open [http://localhost:5173](http://localhost:5173) in your browser.
+
+### Running the checks
+
+```bash
+npx tsc -b                 # types (the test runner strips types without checking them)
+npx vitest run             # ~865 tests; every AI call is mocked, so no network and no cost
+npm run build              # production bundle
+node mcp-server/server.mjs --smoke
+```
+
+**What a green suite does not prove:** nothing here calls a real model, so generation *quality* is
+not covered. To measure staged versus single-call output yourself, see
+[docs/EVALUATION.md](docs/EVALUATION.md) — it drives `src/engine/liveAbCheck.test.ts`, which is
+skipped unless you set `LIVE_AB=1` precisely so the default suite stays offline.
 
 ### Connecting Your AI
 

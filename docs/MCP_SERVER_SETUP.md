@@ -1,4 +1,4 @@
-# MCP Server — connecting Qwen Desktop / Claude Desktop to this repo
+# MCP Server — connecting Qwen Code / Claude Desktop to this repo
 
 The server in `mcp-server/` lets a local AI agent author **courses and lessons** for
 Interactive Roadmaps directly: it reads the repo's authoring contract, writes drafts,
@@ -52,36 +52,94 @@ Expected: six `PASS` lines and exit code 0.
 4. The hammer/plug icon should list `interactive-roadmaps` with 9 tools. Ask it:
    *"Call project_info and tell me the valid widget keys."*
 
-## 3. Register with Qwen Desktop / Qwen Code
+## 3. Register with Qwen
 
-Qwen reads MCP servers from its settings JSON — project-level
-`.qwen/settings.json` (this repo) or global `~/.qwen/settings.json`:
+**Short answer: yes, for Qwen Code** (the terminal client and its VS Code / Zed /
+JetBrains companions). It loads stdio MCP servers from `mcpServers` in `settings.json`,
+which is exactly what `mcp-server/server.mjs` speaks. The details below are from the
+Qwen Code MCP documentation.
 
-```json
+I cannot verify a product called "Qwen Desktop" — it is not in the Qwen Code docs I can
+read, so treat its config path as unknown. The server is a plain stdio MCP server, so any
+spec-compliant client should work; use "If a client shows no tools" at the end of this section
+to prove the server is healthy, and let that client's own docs supply the file location.
+
+### Option A — the CLI (least error-prone)
+
+```powershell
+qwen mcp add --scope project --transport stdio interactive-roadmaps node mcp-server/server.mjs
+```
+
+Run it from the repository root. `--scope user` registers it for every project on the
+machine instead.
+
+### Option B — edit the settings file
+
+Two scopes, highest specificity wins:
+
+| Scope | Path |
+|---|---|
+| User | `C:\Users\<you>\.qwen\settings.json` |
+| Project | `<repo>\.qwen\settings.json` |
+
+```jsonc
 {
   "mcpServers": {
     "interactive-roadmaps": {
+      // Absolute path: a relative one resolves against the client's cwd, not this repo.
       "command": "node",
-      "args": [
-        "C:\\Users\\<you>\\Desktop\\projects\\engineerAcademy\\mcp-server\\server.mjs"
-      ]
+      "args": ["C:\\Users\\<you>\\Desktop\\projects\\engineerAcademy\\mcp-server\\server.mjs"],
+      "cwd": "C:\\Users\\<you>\\Desktop\\projects\\engineerAcademy",
+      // Generation runs the Vitest validator, which can take a minute.
+      "timeout": 180000,
+      "env": {
+        // JSONC + env interpolation are supported, so a secret need not be committed.
+        "ROADMAPS_HOME": "$USERPROFILE"
+      }
     }
   }
 }
 ```
 
-Restart the session, then confirm with `/mcp` (or ask the agent to list tools).
-The same block works for any MCP-capable client (Cursor, Windsurf, Continue,
-`mcp-cli`), with the client's own config path.
+The file is JSON-with-comments, so the comments above are legal.
 
-**Debugging a client that shows no tools** — speak JSON-RPC to it yourself:
+### Verify, and the two behaviours that bite people
+
+```text
+/mcp
+```
+
+Shows each server and its tool count; expect `interactive-roadmaps` with 9 tools.
+
+- **A project-scoped server needs approval.** Adding it to `.qwen/settings.json` is not
+  enough: approve it in the prompt `/mcp` shows, or from a shell run
+  `qwen mcp approve interactive-roadmaps` inside the project and start a new session
+  (`qwen mcp reject` denies it). This is the usual reason a correct config shows no tools.
+- **An untrusted folder skips MCP entirely**, including user-scope servers. Trust the folder
+  first, then re-check `/mcp`.
+- Edits to `mcpServers` in `settings.json` are hot-reloaded by a running interactive session;
+  changes to a `.mcp.json` file need a restart in the same project.
+- `--bare` and `--safe-mode` ignore both `settings.json` and `.mcp.json` servers; pass the
+  server with `--mcp-config` instead.
+- On the Linux tool-execution sandbox, startup is refused outright when a session config
+  includes an MCP server, so run this server on a normal session or on Windows/macOS.
+
+### Same block, other clients
+
+Claude Desktop uses the block in section 2. Cursor, Windsurf, Continue, `mcp-cli` and Codex all
+take the identical `command`/`args` shape, only in their own config file.
+
+### If a client shows no tools
+
+Talk JSON-RPC to the server yourself, which separates a server fault from a client config
+fault:
 
 ```powershell
 '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | node mcp-server/server.mjs
 ```
 
-A `protocolVersion`/`serverInfo` reply means the server is fine and the client config
-(path, `command`, or backslash escaping) is the problem.
+A `protocolVersion`/`serverInfo` reply means the server is healthy and the problem is the
+client entry — path, `command`, backslash escaping, or (for Qwen) the approval step above.
 
 ---
 
