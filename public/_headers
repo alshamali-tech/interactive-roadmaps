@@ -1,0 +1,11 @@
+# Cloudflare Pages response headers.
+#
+# Scoped deliberately conservatively: the app injects inline <style> blocks (widget
+# animations) and loads a pinned CDN module for the optional WebLLM provider, so a strict
+# CSP would break both. Add a CSP only after auditing those two, and test with
+# `npm run build && npm run preview` first.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Cross-Origin-Opener-Policy: same-origin

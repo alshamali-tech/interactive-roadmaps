@@ -365,6 +365,12 @@ If you see "Cannot connect to AI" or CORS errors:
 
 ## 🗓️ Development Roadmap
 
+> **Numbering note.** The phases below are the repository's own build order (Phase 1 → 7) and are
+> what these headings mean. The planning documents use their own per-sprint numbering — e.g.
+> "PHASE 3: Production Hardening" in the sprint brief, with items `P1`–`P8`, and Sprint 2's
+> `S1`–`S9`. Those labels are task ids inside a brief, not roadmap phases. Mapping:
+> brief "PHASE 2 / S1–S9" → **Phase 6** below; brief "PHASE 3 / P1–P8" → **Phase 7** below.
+
 ### ✅ Phase 1: Foundation & Core Engine
 - [x] Vite + React + TypeScript setup
 - [x] Tailwind CSS + shadcn/ui configuration
@@ -460,13 +466,11 @@ See `src/engine/registry.ts` for the registry API and `AGENTS.md` for the repo's
 
 ## 📄 License
 
-This project is **intended** to be MIT-licensed, matching the "open-source, zero-backend" framing
-at the top of this file — but **no `LICENSE` file exists in the repository yet, and `package.json`
-carries no `license` field**, so the claim currently has no legal backing.
+Distributed under the **MIT License** — see [LICENSE](LICENSE). The `license` field in
+`package.json` matches, so the claim is backed by a file rather than an assertion.
 
-> ⚠️ **Maintainer action needed:** add a `LICENSE` file (and a `"license": "MIT"` field in
-> `package.json`) to make this statement true. Choosing the license is an ownership decision, so
-> it has deliberately not been done here. Until then, assume all rights are reserved.
+> The copyright line reads `alshamali-tech`, taken from the repository URL. If it should be a
+> personal name or legal entity, correct it in `LICENSE` — the license terms are unaffected.
 
 ---
 

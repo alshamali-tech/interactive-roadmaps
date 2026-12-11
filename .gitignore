@@ -22,4 +22,13 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-docs
+# Generated documentation output (typedoc/vitepress builds etc.) stays out of git.
+# The authored docs are part of the repo's contract — README links to them — so they
+# are explicitly re-included. Note the `docs/*` form: a bare `docs` excludes the
+# directory itself, and git cannot re-include a file whose parent directory is
+# excluded, which is why this used to require `git add -f` for every doc.
+docs/*
+!docs/MCP_INSTRUCTIONS.md
+!docs/MCP_SERVER_SETUP.md
+!docs/OLLAMA_SETUP.md
+!docs/ARCHITECTURE.md

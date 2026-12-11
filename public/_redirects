@@ -1,0 +1,10 @@
+# Cloudflare Pages SPA fallback.
+#
+# The app routes with React Router (BrowserRouter), so URLs like /lesson/lesson-1 or
+# /course/custom-123 exist only in the client. Without this file, loading or refreshing
+# one of those URLs directly returns Pages' 404 instead of booting the app — which breaks
+# every shared deep link and a browser refresh anywhere except the home page.
+#
+# 200 (rewrite) rather than 301/302: the URL stays as the learner typed it, and React
+# Router does the routing from there.
+/*    /index.html   200
