@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   buildStudySystemPrompt,
+  chunkViolations,
   countWords,
   endsWithStopToken,
   isTeachBackChunk,
@@ -104,6 +105,26 @@ describe('turn helpers', () => {
     expect(endsWithStopToken(`answer\n\n${STOP_TOKEN}`)).toBe(true);
     expect(endsWithStopToken(`${STOP_TOKEN} and then some more text`)).toBe(false);
     expect(countWords('one two  three')).toBe(3);
+  });
+
+  it('reports both format breaches and nothing for a compliant chunk', () => {
+    expect(chunkViolations(`short chunk\n${STOP_TOKEN}`)).toEqual([]);
+
+    const ignoredStop = chunkViolations('a chunk that just keeps talking');
+    expect(ignoredStop.join(' ')).toMatch(/stop token/);
+
+    const tooLong = chunkViolations(`${'word '.repeat(520)}${STOP_TOKEN}`);
+    expect(tooLong.join(' ')).toMatch(/words/);
+  });
+
+  it('stores violations on the session so the bar can warn the learner', () => {
+    useStudyStore.getState().startSession(config);
+    useStudyStore.getState().appendTurn({ role: 'assistant', content: 'kept going, no stop token' });
+
+    expect(useStudyStore.getState().getActive()?.lastViolations?.length).toBeGreaterThan(0);
+
+    useStudyStore.getState().appendTurn({ role: 'assistant', content: `ok\n${STOP_TOKEN}` });
+    expect(useStudyStore.getState().getActive()?.lastViolations).toEqual([]);
   });
 });
 

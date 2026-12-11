@@ -14,7 +14,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { StudyConfig, StudyMemory } from './studySession';
-import { buildStudySystemPrompt } from './studySession';
+import { buildStudySystemPrompt, chunkViolations } from './studySession';
 
 export interface StudyTurn {
   role: 'user' | 'assistant';
@@ -32,6 +32,11 @@ export interface StudySessionRecord {
   turns: StudyTurn[];
   weakSpots: string[];
   done: boolean;
+  /**
+   * Format breaches from the most recent chunk (word cap, missing stop token).
+   * Kept so the UI can tell the learner the model stopped following the method.
+   */
+  lastViolations?: string[];
 }
 
 /** Per-session turn cap. Oldest turns are dropped, the newest are what matter. */
@@ -103,8 +108,10 @@ export const useStudyStore = create<StudyState>()(
             const turns = [...session.turns, { ...turn, at: Date.now() }];
             return {
               ...session,
-              // Chunk count tracks assistant turns, which is what the loop rules key on.
+              // Chunk counting tracks assistant turns, which is what the loop rules key on.
               chunkCount: turn.role === 'assistant' ? session.chunkCount + 1 : session.chunkCount,
+              lastViolations:
+                turn.role === 'assistant' ? chunkViolations(turn.content) : session.lastViolations,
               turns: turns.slice(-MAX_TURNS_PER_SESSION),
               lastActiveAt: Date.now(),
             };

@@ -59,6 +59,12 @@ export function StudySessionBar({ defaultTopic = '', onModeChange }: StudySessio
             {active.config.domain} · {active.config.level} · chunk {active.chunkCount + 1}
             {active.weakSpots.length > 0 ? ` · ${active.weakSpots.length} weak spot(s)` : ''}
           </p>
+          {active.lastViolations && active.lastViolations.length > 0 && (
+            <p className="text-[0.7rem] text-amber-600 dark:text-amber-400">
+              Last chunk broke the method: {active.lastViolations.join('; ')}. Reply with
+              “continue” to get back into the loop.
+            </p>
+          )}
         </div>
         <button
           type="button"

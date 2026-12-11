@@ -62,6 +62,20 @@ export function endsWithStopToken(text: string): boolean {
   return text.trimEnd().endsWith(STOP_TOKEN);
 }
 
+/**
+ * Detects a chunk that broke the format contract: past the word cap, or ignoring the
+ * stop token. Surfaced as a hint in the session bar, because a model that keeps
+ * writing whole articles has stopped running this method, and the learner should know
+ * rather than wonder why the session feels like reading.
+ */
+export function chunkViolations(text: string): string[] {
+  const issues: string[] = [];
+  const words = countWords(text);
+  if (words > MAX_CHUNK_WORDS) issues.push(`${words} words (cap is ${MAX_CHUNK_WORDS})`);
+  if (!endsWithStopToken(text)) issues.push('no stop token — it kept going instead of waiting');
+  return issues;
+}
+
 /** Every 4th chunk asks for a teach-back, per the session rules. */
 export function isTeachBackChunk(chunkIndex: number): boolean {
   return chunkIndex > 0 && chunkIndex % 4 === 0;
@@ -222,13 +236,4 @@ START NOW: ${
       ? 'turn 1 is ONLY the running case (2 sentences) + your first bet question. Nothing else. Wait for me.'
       : 'continue the loop from where my last message left off. One chunk, then stop.'
   }`;
-}
-
-/**
- * Short instruction injected as a nudge when a chunk blows past the word cap.
- * Models drift; re-asserting the constraint mid-conversation works better than a
- * longer prompt at the start.
- */
-export function overLengthNudge(): string {
-  return `(System note: your last chunk exceeded ${MAX_CHUNK_WORDS} words. Cut it down — one chunk, then stop and wait for my answer.)`;
 }
