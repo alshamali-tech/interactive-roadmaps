@@ -1,6 +1,7 @@
 import { SYSTEM_PROMPT, buildLessonContext } from './prompts';
 import { buildContextWindow } from './contextManager';
 import { generateWithWebLLM, toSSEResponse } from './webllm';
+import { throwIfAborted } from './retry';
 import type { AISettings } from './settings';
 
 export interface ChatMessage {
@@ -26,10 +27,6 @@ export interface LessonContext {
 // ───────────────────────────────────────────────────────────────
 // Internal helpers
 // ───────────────────────────────────────────────────────────────
-
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) throw new DOMException('The user cancelled the request', 'AbortError');
-}
 
 function getEndpointAndHeaders(
   settings: AISettings

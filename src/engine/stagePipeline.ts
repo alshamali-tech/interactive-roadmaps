@@ -112,34 +112,18 @@ const TEMPERATURE: Record<StageType, number> = {
   review: 0.5,
 };
 
-function isAbortError(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    (error as { name?: string }).name === 'AbortError'
-  );
-}
+const ABORT_MESSAGE = 'Staged generation aborted.';
 
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) throw new DOMException('Generation aborted', 'AbortError');
-}
+// Re-used under local names so the call sites read the same, with the message kept
+// consistent with what stagePipeline already threw.
+import {
+  throwIfAborted,
+  delay as sharedDelay,
+  isAbortError,
+} from './retry';
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException('Generation aborted', 'AbortError'));
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    function onAbort() {
-      clearTimeout(timer);
-      reject(new DOMException('Generation aborted', 'AbortError'));
-    }
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
+  return sharedDelay(ms, signal, ABORT_MESSAGE);
 }
 
 /**

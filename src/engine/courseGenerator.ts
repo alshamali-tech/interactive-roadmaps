@@ -33,6 +33,7 @@ import {
   type GeneratedCourse,
 } from './generatorSchema';
 import { parseFocusedLesson } from './lessonParser';
+import { withRetry as sharedWithRetry } from './retry';
 import { track } from './analytics';
 import { generateLessonStaged, type StagePipelineProgress } from './stagePipeline';
 
@@ -94,28 +95,18 @@ function shouldUseStaged(options: { staged?: boolean }, settings: AISettings): b
 // Internal helpers
 // ───────────────────────────────────────────────────────────────
 
+/**
+ * Thin adapter over the shared retry helper. Keeps the positional call shape used
+ * throughout this file while fixing the behaviour the local copy got wrong: an
+ * AbortError is now fatal instead of being retried, and backoff grows.
+ */
 async function withRetry<T>(
   fn: () => Promise<T>,
   maxRetries: number,
-  stageName: string
+  stageName: string,
+  signal?: AbortSignal
 ): Promise<T> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      return await fn();
-    } catch (error) {
-      lastError = error;
-      console.warn(
-        `[courseGenerator] ${stageName} failed (attempt ${attempt + 1}/${maxRetries + 1}):`,
-        error instanceof Error ? error.message : error
-      );
-      if (attempt < maxRetries) {
-        // Brief pause before retry (gives the model a fresh shot)
-        await new Promise(r => setTimeout(r, 500));
-      }
-    }
-  }
-  throw lastError;
+  return sharedWithRetry(fn, { retries: maxRetries, label: stageName, signal });
 }
 
 /**
@@ -184,7 +175,8 @@ async function generateStagedOrFallback(args: {
           args.signal
         ),
       args.maxRetries,
-      `lesson-${args.lessonPlan.id}-staged-fallback`
+      `lesson-${args.lessonPlan.id}-staged-fallback`,
+      args.signal
     );
   }
 }
@@ -321,7 +313,8 @@ export async function generateCoursePlan(
   return await withRetry(
     () => generatePlan(sourceContent, clampedLessons, settings, signal),
     maxRetries,
-    'plan'
+    'plan',
+    signal
   );
 }
 
@@ -375,7 +368,8 @@ export async function generateLessonsFromPlan(
               signal
             ),
           maxRetries,
-          `lesson-${lessonPlan.id}`
+          `lesson-${lessonPlan.id}`,
+          signal
         );
 
     generatedLessons.push(lesson);
@@ -442,7 +436,8 @@ export async function regenerateLesson(
         signal
       ),
     maxRetries,
-    `lesson-${lessonPlan.id}-regen`
+    `lesson-${lessonPlan.id}-regen`,
+    signal
   );
 
   // Return a new array with the regenerated lesson in place

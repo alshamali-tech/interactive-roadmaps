@@ -28,6 +28,10 @@
 
 import { generateRawCompletion } from './aiService';
 import {
+  throwIfAborted as sharedThrowIfAborted,
+  delay as sharedDelay,
+} from './retry';
+import {
   extractJson,
   validateDiagram,
   formatDiagramErrors,
@@ -184,27 +188,13 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
+/** Diagram-flavoured abort helpers over the shared implementation. */
 function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) {
-    throw new DOMException('Diagram generation aborted.', 'AbortError');
-  }
+  sharedThrowIfAborted(signal, 'Diagram generation aborted.');
 }
 
-/** Abort-aware sleep used for exponential backoff between retries. */
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
-  throwIfAborted(signal);
-  if (ms <= 0) return Promise.resolve();
-  return new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    function onAbort() {
-      clearTimeout(timer);
-      reject(new DOMException('Diagram generation aborted.', 'AbortError'));
-    }
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
+  return sharedDelay(ms, signal, 'Diagram generation aborted.');
 }
 
 /** FIFO-bounded cache insert (prevents unbounded memory growth). */
