@@ -219,20 +219,52 @@ function tierModelName(settings: TierSettingsSlice): string {
     : settings.model;
 }
 
+/**
+ * Providers whose hardware ceiling makes a higher tier unrealistic, regardless of
+ * what the model name or a manual override implies.
+ *
+ * WebLLM's largest offered model is 8B running in the browser, and the heavy
+ * widgets (context-diagram, mutator) are exactly the ones small models produce
+ * invalid JSON for — the failure the tier system exists to prevent. So the tier
+ * is clamped here rather than in each caller, and a manual override cannot lift
+ * it: an override says "you are underestimating me", not "give me the heavy path".
+ */
+const PROVIDER_TIER_CEILINGS: Record<string, ModelTier> = {
+  webllm: 'weak',
+};
+
+const TIER_RANK: Record<ModelTier, number> = { weak: 0, medium: 1, strong: 2 };
+
+function clampTier(provider: string, tier: ModelTier): { tier: ModelTier; clamped: boolean } {
+  const ceiling = PROVIDER_TIER_CEILINGS[provider];
+  if (!ceiling || TIER_RANK[tier] <= TIER_RANK[ceiling]) return { tier, clamped: false };
+  return { tier: ceiling, clamped: true };
+}
+
 export function resolveModelTier(settings: TierSettingsSlice): TierDecision {
   const override = settings.modelTierOverride ?? 'auto';
   const name = tierModelName(settings);
-  if (override !== 'auto') {
-    return {
-      tier: override,
-      reason: `manual override (auto would say ${detectModelTierDetailed(
-        settings.provider,
-        name
-      ).tier})`,
-      source: 'override',
-    };
-  }
-  return detectModelTierDetailed(settings.provider, name);
+
+  const decided =
+    override === 'auto'
+      ? detectModelTierDetailed(settings.provider, name)
+      : {
+          tier: override,
+          reason: `manual override (auto would say ${detectModelTierDetailed(
+            settings.provider,
+            name
+          ).tier})`,
+          source: 'override' as const,
+        };
+
+  const clamped = clampTier(settings.provider, decided.tier);
+  if (!clamped.clamped) return decided;
+
+  return {
+    ...decided,
+    tier: clamped.tier,
+    reason: `${decided.reason}, lowered to ${clamped.tier} because ${settings.provider} runs in-browser models only`,
+  };
 }
 
 /** Returns a defensive copy so callers cannot mutate the shared table. */

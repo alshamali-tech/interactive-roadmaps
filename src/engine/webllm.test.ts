@@ -15,7 +15,7 @@ import {
   WebLLMError,
 } from './webllm';
 import { isAIConnected } from './settings';
-import { resolveModelTier } from './modelCapability';
+import { resolveModelTier, getModelTierConfig } from './modelCapability';
 
 beforeEach(() => {
   vi.unstubAllGlobals();
@@ -139,7 +139,7 @@ describe('integration with the settings store', () => {
     expect(decision.reason).toContain('8B');
   });
 
-  it('still honours a manual override for browser models', () => {
+  it('clamps any upward override, because browser models are hardware-capped', () => {
     vi.stubGlobal('navigator', { gpu: {} });
     const decision = resolveModelTier({
       provider: 'webllm',
@@ -148,7 +148,29 @@ describe('integration with the settings store', () => {
       modelTierOverride: 'medium',
     });
 
-    expect(decision.tier).toBe('medium');
+    // An override means "you are underestimating me", not "give me the heavy path".
+    expect(decision.tier).toBe('weak');
     expect(decision.source).toBe('override');
+    expect(decision.reason).toMatch(/lowered to weak/);
+  });
+
+  it('never offers the heavy widgets to the in-browser provider', () => {
+    vi.stubGlobal('navigator', { gpu: {} });
+    const config = getModelTierConfig(
+      resolveModelTier({
+        provider: 'webllm',
+        model: '',
+        webllmModel: 'Llama-3.1-8B-Instruct-q4f16_1-MLC',
+        modelTierOverride: 'strong',
+      }).tier
+    );
+
+    expect(config.allowedWidgets).toEqual(['sandbox', 'socratic-chat', 'trade-off']);
+  });
+
+  it('does not clamp a cloud provider override', () => {
+    expect(
+      resolveModelTier({ provider: 'openai', model: 'gpt-4o', modelTierOverride: 'strong' }).tier
+    ).toBe('strong');
   });
 });

@@ -13,7 +13,7 @@ Traditional learning platforms treat you like a passive consumer. Watch a video.
 
 **We believe you learn by doing.** That's why every lesson is interactive. Every concept has a sandbox. Every question gets a Socratic tutor that guides you — never gives you the answer.
 
-And because we use your own compute (local Ollama or your API keys), we have no server costs, no vendor lock-in, and no privacy concerns.
+And because we use your own compute (local Ollama or your API keys), **no data is sent to us; you control your provider.** Content, progress and generated courses stay in your browser, and the provider you pick is the only service that ever sees a prompt.
 
 ---
 
