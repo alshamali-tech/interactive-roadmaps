@@ -1,13 +1,16 @@
 /**
  * Chat Persona System
- * 
- * Defines three distinct learning experiences using the same chat infrastructure:
+ *
+ * Defines four distinct learning experiences using the same chat infrastructure:
  * - Tutor: Current Socratic teaching mode (default)
  * - Interview: Mock interview with scoring and feedback
  * - Challenge: Single question with immediate evaluation
+ * - Study: Prof. Stack chunked session with cross-session memory
  */
 
-export type ChatMode = 'tutor' | 'interview' | 'challenge';
+import { composeStudyPrompt, useStudyStore } from './studyStore';
+
+export type ChatMode = 'tutor' | 'interview' | 'challenge' | 'study';
 export type DifficultyLevel = 'junior' | 'mid' | 'senior';
 
 export interface PersonaConfig {
@@ -164,6 +167,39 @@ IMPORTANT RULES:
 - Ask only ONE question, then wait for the answer before evaluating.`;
 };
 
+/**
+ * STUDY MODE — Prof. Stack chunked tutoring sessions.
+ *
+ * The session config and memory live in the study store rather than in params:
+ * the recall and interleaving rules need earlier sessions, which a per-call
+ * argument could not supply. Falls back to a sensible single-session prompt when
+ * no session has been started yet.
+ */
+const STUDY_PROMPT: PersonaConfig['systemPrompt'] = (params) => {
+  const active = useStudyStore.getState().getActive();
+  const topic = (params.topic || active?.config.topic || '').trim();
+
+  if (!topic) {
+    return 'Start a study session by choosing a narrow topic first.';
+  }
+
+  const levelMap: Record<DifficultyLevel, 'Beginner' | 'Mid' | 'Senior'> = {
+    junior: 'Beginner',
+    mid: 'Mid',
+    senior: 'Senior',
+  };
+
+  return composeStudyPrompt(
+    active?.config.topic.toLowerCase() === topic.toLowerCase()
+      ? active.config
+      : {
+          topic,
+          domain: active?.config.domain ?? 'Backend',
+          level: levelMap[params.difficulty ?? 'mid'],
+        }
+  ) ?? `Build a study session around "${topic}".`;
+};
+
 export const PERSONA_CONFIGS: Record<ChatMode, PersonaConfig> = {
   tutor: {
     mode: 'tutor',
@@ -217,6 +253,24 @@ export const PERSONA_CONFIGS: Record<ChatMode, PersonaConfig> = {
       showFeedback: true,
     },
     systemPrompt: CHALLENGE_PROMPT,
+  },
+
+  study: {
+    mode: 'study',
+    title: 'Study Session',
+    icon: '🧠',
+    colorTheme: {
+      primary: 'bg-emerald-500',
+      secondary: 'bg-emerald-100 dark:bg-emerald-950/30',
+      accent: 'text-emerald-600 dark:text-emerald-400',
+    },
+    behavior: {
+      showScore: false,
+      showTimer: false,
+      allowHints: false,
+      showFeedback: true,
+    },
+    systemPrompt: STUDY_PROMPT,
   },
 };
 

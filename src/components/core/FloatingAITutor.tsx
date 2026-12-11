@@ -4,6 +4,8 @@ import { MessageCircle, X, Minimize2, Maximize2, Sparkles } from 'lucide-react';
 import { useSettingsStore } from '@/engine/settings';
 import { SocraticChat } from '@/components/universal/SocraticChat';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { StudySessionBar } from '@/components/core/StudySessionBar';
+import { useStudyStore } from '@/engine/studyStore';
 
 export interface FloatingAITutorProps {
   /** Controlled open state (owned by parent Lesson page) */
@@ -48,6 +50,13 @@ export function FloatingAITutor({
   prefilledMessage,
 }: FloatingAITutorProps) {
   const [isMaximized, setIsMaximized] = useState(false);
+  // Only used to force a remount when a session starts/ends, so the chat rebuilds
+  // its system prompt instead of keeping the tutor persona for a study session.
+  const [studying, setStudying] = useState(false);
+  const activeStudyTopic = useStudyStore((state) => {
+    const active = state.sessions.find((session) => session.id === state.activeSessionId);
+    return active && !active.done ? active.config.topic : null;
+  });
   // `closing` is true during the exit animation, so the panel stays mounted
   // while it slides out. After the animation we call onOpenChange(false).
   const [closing, setClosing] = useState(false);
@@ -236,10 +245,19 @@ export function FloatingAITutor({
               </div>
             )}
 
+            {/* Study sessions (Prof. Stack) */}
+            <StudySessionBar
+              defaultTopic={currentSection || lessonTitle}
+              onModeChange={setStudying}
+            />
+
             {/* Chat */}
             <div className="flex-1 overflow-hidden">
               <SocraticChat
+                key={`chat-${studying ? 'study' : 'tutor'}`}
                 context="global"
+                mode={activeStudyTopic ? 'study' : 'tutor'}
+                topic={activeStudyTopic ?? undefined}
                 lessonId={lessonId}
                 lessonTitle={lessonTitle}
                 lessonDescription={lessonDescription}

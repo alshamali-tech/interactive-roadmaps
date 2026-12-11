@@ -41,6 +41,16 @@ Instead of building 100 domain-specific UIs, we built **5 universal interaction 
 - **Socratic Tutor** — Built-in chat with an "Anti-Cheat" system prompt. The AI *guides* you to answers, never gives them away.
 - **Interview Mode** — Turns the chat into a progressive technical interview with scoring and feedback.
 - **Prompt Library** — 16 pre-built prompt starters to eliminate blank-canvas paralysis.
+- **Study Sessions (Prof. Stack)** — a second teaching shape: instead of answering a question about
+  the page, the tutor runs a chunked session where you **commit to a prediction before hearing the
+  answer**, one case is carried across every chunk, and each chunk ends on a cliffhanger and stops.
+  Configure it with three fields (topic / domain / level) from the AI Tutor panel.
+  Sessions are **stored in your browser** (`studyStore.ts`): chunk position, transcript and weak
+  spots survive a reload, a new session opens with recall questions from previous ones, and known
+  weak spots get re-tested without warning. Reopening a topic continues it rather than starting over.
+- **Export / import your data** — Settings → Your Data writes one JSON file containing generated
+  courses, progress, study sessions and settings, so you can move to another device. **API keys are
+  excluded unless you tick the box** — an exported file is an emailed or synced file.
 
 ### 🎓 AI Course Generator (Staged Pipeline)
 Turn any article, documentation page, or roadmap into a personalized interactive course — directly in your browser.

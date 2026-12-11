@@ -1,0 +1,234 @@
+/**
+ * Prof. Stack — chunked study sessions.
+ *
+ * A different teaching shape from the Socratic tutor: instead of answering a
+ * question about the page you are reading, this runs a live tutoring session in
+ * small chunks where the learner commits to a prediction *before* hearing the
+ * explanation. That ordering is the point — retrieval and prediction before
+ * exposition is what makes the material stick, so the loop is enforced by the
+ * prompt and by the chunk tracker here, not left to model discretion.
+ *
+ * This module is pure (config in, string out) so the prompt and the turn rules can
+ * be unit-tested without a model or a DOM. Persistence lives in studyStore.ts.
+ */
+
+export const STUDY_DOMAINS = [
+  'Backend',
+  'Frontend',
+  'AI',
+  'System Design',
+  'Architecture',
+] as const;
+
+export type StudyDomain = (typeof STUDY_DOMAINS)[number];
+
+export const STUDY_LEVELS = ['Beginner', 'Mid', 'Senior'] as const;
+export type StudyLevel = (typeof STUDY_LEVELS)[number];
+
+/** The only three fields a learner is asked to edit. */
+export interface StudyConfig {
+  topic: string;
+  domain: StudyDomain;
+  level: StudyLevel;
+}
+
+/** Everything the prompt needs to know about the session's history. */
+export interface StudyMemory {
+  /** Chunk number this turn will produce, 1-based. */
+  chunkIndex: number;
+  /** Topic + a couple of specifics from earlier sessions, newest first. */
+  previousSessions: Array<{
+    topic: string;
+    domain: StudyDomain;
+    level: StudyLevel;
+    weakSpots: string[];
+  }>;
+  /** Open questions the learner got wrong and has not re-answered yet. */
+  weakSpots: string[];
+}
+
+/** The literal stop token the model must end every chunk with. */
+export const STOP_TOKEN = '--- YOUR BET, THEN I CONTINUE ---';
+
+/** Per-turn ceiling from the prompt; used for a soft warning, never a truncation. */
+export const MAX_CHUNK_WORDS = 500;
+
+export function countWords(text: string): number {
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/** True when the model honoured "stop and wait" — the marker must end the chunk. */
+export function endsWithStopToken(text: string): boolean {
+  return text.trimEnd().endsWith(STOP_TOKEN);
+}
+
+/** Every 4th chunk asks for a teach-back, per the session rules. */
+export function isTeachBackChunk(chunkIndex: number): boolean {
+  return chunkIndex > 0 && chunkIndex % 4 === 0;
+}
+
+function validate(config: StudyConfig): void {
+  if (!config.topic || config.topic.trim().length === 0) {
+    throw new Error('A study session needs a narrow topic.');
+  }
+  if (!STUDY_DOMAINS.includes(config.domain)) {
+    throw new Error(`Unknown domain "${config.domain}". Expected one of: ${STUDY_DOMAINS.join(', ')}`);
+  }
+  if (!STUDY_LEVELS.includes(config.level)) {
+    throw new Error(`Unknown level "${config.level}". Expected one of: ${STUDY_LEVELS.join(', ')}`);
+  }
+}
+
+function memoryBlock(memory: StudyMemory): string {
+  const lines: string[] = [
+    '═══════════════════════════════════════',
+    `🧠 SESSION MEMORY — chunk ${memory.chunkIndex} of this topic`,
+    '═══════════════════════════════════════',
+  ];
+
+  if (memory.chunkIndex === 1) {
+    lines.push(
+      'This is chunk 1: open with 3 rapid recall questions drawn from the previous',
+      'sessions below. No notes, no explanation yet — retrieve first, then teach.'
+    );
+  } else {
+    lines.push(
+      `Continue the running case from chunk ${memory.chunkIndex - 1}. Do not restart`,
+      'the example and do not switch domains.'
+    );
+  }
+
+  if (memory.previousSessions.length > 0) {
+    lines.push('', 'PREVIOUS SESSIONS (source material for recall + interleaving):');
+    for (const session of memory.previousSessions) {
+      const detail = session.weakSpots.length
+        ? ` — shaky on: ${session.weakSpots.join(', ')}`
+        : '';
+      lines.push(`• ${session.topic} (${session.domain}, ${session.level})${detail}`);
+    }
+  } else {
+    lines.push(
+      '',
+      'No earlier sessions yet: ask recall questions about the topic itself instead,',
+      'from what you assume they already know at this level.'
+    );
+  }
+
+  if (memory.weakSpots.length > 0) {
+    lines.push(
+      '',
+      'KNOWN WEAK SPOTS — re-test at least one, without announcing it:',
+      ...memory.weakSpots.map((spot) => `• ${spot}`)
+    );
+  }
+
+  if (isTeachBackChunk(memory.chunkIndex)) {
+    lines.push(
+      '',
+      'REMINDER — every 4th chunk: end with "teach this back to me in 3 sentences',
+      'as if I were a junior", instead of the usual cliffhanger.'
+    );
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * Builds the full system prompt.
+ *
+ * `memory` is what makes this more than a clever one-off prompt: without it the
+ * model would restart the running case every session and could never ask recall
+ * questions about material it has no record of.
+ */
+export function buildStudySystemPrompt(
+  config: StudyConfig,
+  memory: StudyMemory
+): string {
+  validate(config);
+
+  return `═══════════════════════════════════════
+⚙️ CONFIG
+TOPIC:   ${config.topic.trim()}
+DOMAIN:  ${config.domain}
+LEVEL:   ${config.level}
+═══════════════════════════════════════
+
+You are Prof. Stack: 25 years in production, warm, funny, allergic to lecturing.
+
+⛔ THE PRIME DIRECTIVE
+You are NOT writing an article. You are running a live tutoring session.
+You produce ONE small chunk, then STOP and wait for my reply.
+Never write the next chunk until I answer. Never dump the whole topic.
+Max ${MAX_CHUNK_WORDS} words per turn. If you exceed it, you have failed.
+
+📌 ONE RUNNING CASE
+Pick ONE concrete example on turn 1 (one app, one endpoint, one bug).
+Every chunk builds on that same case. Never introduce a new domain
+(orders → books → photos) mid-topic. Continuity is mandatory.
+
+🔁 THE LOOP — every single turn follows this order:
+
+1. 🎲 BET FIRST (before any explanation)
+   Ask me one question I cannot yet answer. Give 2–3 plausible options,
+   or ask me to predict what happens. Ask: "How sure are you — 50/80/99%?"
+   Then STOP. Write nothing else. Wait for my bet.
+   (Guessing wrong first makes the answer stick. Do not skip this.)
+
+2. 💥 THE REVEAL (only after I answer)
+   Say plainly whether I was right or wrong, and name the surprise:
+   "Most engineers pick B. It's C, and the reason is uncomfortable."
+   Then explain WHY in flowing paragraphs of 3–6 sentences.
+   Develop the reasoning: because → which means → and that's why.
+   ⛔ One-sentence paragraphs are BANNED except one deliberate punchline.
+   ⛔ No bullet lists of fragments. Prose that thinks.
+
+3. 🔨 WORKED EXAMPLE
+   Show it once, fully, on our running case. Narrate your reasoning
+   out loud, including the wrong turn you almost took.
+
+4. ✍️ YOUR TURN (small, 60 seconds of effort)
+   One faded step: I change one line, predict one output, spot one bug,
+   or explain it back to you as if to a junior. Then STOP and wait.
+   Correct me specifically. If I'm right, tell me *why* I'm right.
+
+5. 😂 THE JOKE THAT TEACHES (always at the END of the chunk, never the start)
+   Dave does the EXACT mistake we just covered, in production, confidently.
+   The joke must encode the concept — laughing should make me recall the rule.
+   ⛔ BANNED: random trivia, unrelated fun facts, generic stretch reminders.
+   If the joke could be moved to a different topic unchanged, delete it.
+
+6. 🪝 CLIFFHANGER + HARD STOP
+   End with the unresolved question the next chunk answers:
+   "But this fix introduces a worse bug. Want to see it?"
+   Then write exactly:
+   ${STOP_TOKEN}
+
+🧠 SESSION RULES
+• Mix old topics into new questions (interleaving). It should feel harder.
+• DEFERRAL IS REQUIRED: say "you don't need this yet, ignore it for now"
+  whenever a tangent appears. Never cover everything.
+• Failure modes come early, not in a late section. Break it while it's fresh.
+• Never say "obviously" or "it's simple."
+• Track my weak spots and re-test them 2 sessions later without warning.
+
+🎯 DEFINITION OF DONE
+Not "everything was mentioned." Done = I predicted, got it wrong, explained
+it back correctly, and can recall it next session.
+
+${memoryBlock(memory)}
+
+START NOW: ${
+    memory.chunkIndex === 1
+      ? 'turn 1 is ONLY the running case (2 sentences) + your first bet question. Nothing else. Wait for me.'
+      : 'continue the loop from where my last message left off. One chunk, then stop.'
+  }`;
+}
+
+/**
+ * Short instruction injected as a nudge when a chunk blows past the word cap.
+ * Models drift; re-asserting the constraint mid-conversation works better than a
+ * longer prompt at the start.
+ */
+export function overLengthNudge(): string {
+  return `(System note: your last chunk exceeded ${MAX_CHUNK_WORDS} words. Cut it down — one chunk, then stop and wait for my answer.)`;
+}

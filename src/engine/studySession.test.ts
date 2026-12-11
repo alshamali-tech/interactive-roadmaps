@@ -1,0 +1,197 @@
+/**
+ * Study session tests: prompt shape, turn accounting, and the storage bounds.
+ */
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  buildStudySystemPrompt,
+  countWords,
+  endsWithStopToken,
+  isTeachBackChunk,
+  STOP_TOKEN,
+  MAX_CHUNK_WORDS,
+  STUDY_DOMAINS,
+  STUDY_LEVELS,
+} from './studySession';
+import { useStudyStore, buildStudyMemory, composeStudyPrompt } from './studyStore';
+import type { StudyConfig } from './studySession';
+
+const config: StudyConfig = { topic: 'Postgres connection pooling', domain: 'Backend', level: 'Mid' };
+
+const memory = {
+  chunkIndex: 1,
+  previousSessions: [],
+  weakSpots: [],
+};
+
+beforeEach(() => {
+  useStudyStore.setState({ sessions: [], activeSessionId: null });
+  localStorage.clear();
+});
+
+describe('buildStudySystemPrompt', () => {
+  it('injects the config so the model cannot guess the topic', () => {
+    const prompt = buildStudySystemPrompt(config, memory);
+    expect(prompt).toContain('TOPIC:   Postgres connection pooling');
+    expect(prompt).toContain('DOMAIN:  Backend');
+    expect(prompt).toContain('LEVEL:   Mid');
+    expect(prompt).toContain('Prof. Stack');
+  });
+
+  it('carries the prime directive, the six loop steps and the stop token', () => {
+    const prompt = buildStudySystemPrompt(config, memory);
+    expect(prompt).toContain('THE PRIME DIRECTIVE');
+    for (const marker of ['BET FIRST', 'THE REVEAL', 'WORKED EXAMPLE', 'YOUR TURN', 'JOKE THAT TEACHES', 'CLIFFHANGER']) {
+      expect(prompt).toContain(marker);
+    }
+    expect(prompt).toContain(STOP_TOKEN);
+    expect(prompt).toContain(`Max ${MAX_CHUNK_WORDS} words`);
+  });
+
+  it('validates the config instead of emitting a half-empty prompt', () => {
+    expect(() => buildStudySystemPrompt({ ...config, topic: '  ' }, memory)).toThrow(/narrow topic/);
+    expect(() =>
+      buildStudySystemPrompt({ ...config, domain: 'DevOps' as never }, memory)
+    ).toThrow(/Unknown domain/);
+    expect(() =>
+      buildStudySystemPrompt({ ...config, level: 'Expert' as never }, memory)
+    ).toThrow(/Unknown level/);
+  });
+
+  it('tells chunk 1 to open with recall questions and later chunks to continue', () => {
+    const first = buildStudySystemPrompt(config, memory);
+    expect(first).toContain('open with 3 rapid recall questions');
+
+    const later = buildStudySystemPrompt(config, { ...memory, chunkIndex: 4 });
+    expect(later).toContain('Continue the running case from chunk 3');
+    expect(later).not.toContain('open with 3 rapid recall questions');
+  });
+
+  it('lists previous sessions for interleaving and names their weak spots', () => {
+    const prompt = buildStudySystemPrompt(config, {
+      ...memory,
+      chunkIndex: 1,
+      previousSessions: [
+        { topic: 'Idempotency keys', domain: 'Backend', level: 'Senior', weakSpots: ['retries'] },
+      ],
+    });
+
+    expect(prompt).toContain('Idempotency keys');
+    expect(prompt).toContain('shaky on: retries');
+  });
+
+  it('explains what to do when there is no history yet', () => {
+    expect(buildStudySystemPrompt(config, memory)).toContain('No earlier sessions yet');
+  });
+
+  it('adds the teach-back reminder on every 4th chunk only', () => {
+    expect(isTeachBackChunk(4)).toBe(true);
+    expect(isTeachBackChunk(8)).toBe(true);
+    expect(isTeachBackChunk(3)).toBe(false);
+    expect(
+      buildStudySystemPrompt(config, { ...memory, chunkIndex: 4 })
+    ).toContain('every 4th chunk');
+  });
+
+  it('surfaces open weak spots for silent re-testing', () => {
+    const prompt = buildStudySystemPrompt(config, { ...memory, weakSpots: ['vacuum stalls'] });
+    expect(prompt).toContain('KNOWN WEAK SPOTS');
+    expect(prompt).toContain('vacuum stalls');
+  });
+});
+
+describe('turn helpers', () => {
+  it('detects the stop token only at the end', () => {
+    expect(endsWithStopToken(`answer\n\n${STOP_TOKEN}`)).toBe(true);
+    expect(endsWithStopToken(`${STOP_TOKEN} and then some more text`)).toBe(false);
+    expect(countWords('one two  three')).toBe(3);
+  });
+});
+
+describe('studyStore', () => {
+  it('starts a session and tracks chunk count on assistant turns only', () => {
+    const session = useStudyStore.getState().startSession(config);
+    expect(useStudyStore.getState().getActive()?.id).toBe(session.id);
+
+    useStudyStore.getState().appendTurn({ role: 'user', content: 'my bet is B' });
+    useStudyStore.getState().appendTurn({ role: 'assistant', content: 'Most pick B. It is C.' });
+
+    const stored = useStudyStore.getState().getActive()!;
+    expect(stored.turns).toHaveLength(2);
+    expect(stored.chunkCount).toBe(1);
+  });
+
+  it('resumes the same topic instead of starting over', () => {
+    const first = useStudyStore.getState().startSession(config);
+    useStudyStore.getState().appendTurn({ role: 'assistant', content: 'chunk 1' });
+    useStudyStore.getState().closeSession();
+
+    const again = useStudyStore.getState().startSession(config);
+    expect(again.id).toBe(first.id);
+    expect(again.chunkCount).toBe(1);
+  });
+
+  it('truncates long histories so storage cannot overflow', () => {
+    useStudyStore.getState().startSession(config);
+    for (let i = 0; i < 90; i++) {
+      useStudyStore.getState().appendTurn({ role: 'assistant', content: `chunk ${i}` });
+    }
+
+    const stored = useStudyStore.getState().getActive()!;
+    expect(stored.turns).toHaveLength(60);
+    expect(stored.turns.at(-1)?.content).toBe('chunk 89');
+    // Chunk counting keeps going even after history is trimmed.
+    expect(stored.chunkCount).toBe(90);
+  });
+
+  it('prunes the number of stored sessions', () => {
+    for (let i = 0; i < 25; i++) {
+      useStudyStore.getState().startSession({ ...config, topic: `topic ${i}` });
+    }
+    expect(useStudyStore.getState().sessions.length).toBeLessThanOrEqual(20);
+  });
+
+  it('records a weak spot once and drops sessions on delete', () => {
+    const session = useStudyStore.getState().startSession(config);
+    useStudyStore.getState().recordWeakSpot(config.topic, 'backpressure');
+    useStudyStore.getState().recordWeakSpot(config.topic, 'backpressure');
+
+    expect(useStudyStore.getState().getActive()?.weakSpots).toEqual(['backpressure']);
+
+    useStudyStore.getState().deleteSession(session.id);
+    expect(useStudyStore.getState().sessions).toHaveLength(0);
+    expect(useStudyStore.getState().activeSessionId).toBeNull();
+  });
+
+  it('marks a session complete and closes it', () => {
+    const session = useStudyStore.getState().startSession(config);
+    useStudyStore.getState().markComplete(session.id);
+
+    expect(useStudyStore.getState().sessions[0].done).toBe(true);
+    expect(useStudyStore.getState().activeSessionId).toBeNull();
+  });
+});
+
+describe('buildStudyMemory / composeStudyPrompt', () => {
+  it('advances chunk index with the session', () => {
+    useStudyStore.getState().startSession(config);
+    useStudyStore.getState().appendTurn({ role: 'assistant', content: 'x' });
+
+    const state = useStudyStore.getState();
+    expect(buildStudyMemory(state, state.activeSessionId).chunkIndex).toBe(2);
+  });
+
+  it('returns null when there is no topic to build around', () => {
+    expect(composeStudyPrompt({ ...config, topic: '' })).toBeNull();
+  });
+
+  it('produces a prompt that names the active topic', () => {
+    useStudyStore.getState().startSession(config);
+    const prompt = composeStudyPrompt(config);
+    expect(prompt).toContain('Postgres connection pooling');
+  });
+
+  it('exposes the domain and level choices the UI renders', () => {
+    expect(STUDY_DOMAINS).toContain('System Design');
+    expect(STUDY_LEVELS).toEqual(['Beginner', 'Mid', 'Senior']);
+  });
+});

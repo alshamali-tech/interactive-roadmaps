@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { useProgressStore } from '@/engine/progress';
 import { track } from '@/engine/analytics';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { DataBackupPanel } from '@/components/core/DataBackupPanel';
 import {
   useSettingsStore,
   type AIProvider,
@@ -714,6 +715,9 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                 </div>
               </label>
             </fieldset>
+
+            {/* Device migration: export / import */}
+            <DataBackupPanel />
 
             {/* Validation Errors */}
             {errors.length > 0 && (

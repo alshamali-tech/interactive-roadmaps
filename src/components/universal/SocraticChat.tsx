@@ -7,6 +7,7 @@ import {
   type PromptStarter,
 } from '@/data/promptLibrary';
 import { useSettingsStore } from '@/engine/settings';
+import { useStudyStore } from '@/engine/studyStore';
 import { useAIStream } from '@/hooks/useAIStream';
 import type { ChatMessage as AIServiceMessage } from '@/engine/aiService';
 import {
@@ -201,6 +202,23 @@ export function SocraticChat({
     isComplete: false,
   });
   const [timerPaused, setTimerPaused] = useState(false);
+
+  // Study mode owns cross-session memory: every finished chunk is recorded so the
+  // next prompt can say "continue the running case" and re-test weak spots. Keyed
+  // by message id, because an effect re-run must never double-count a chunk.
+  const recordedChunksRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (mode !== 'study') return;
+    const store = useStudyStore.getState();
+    if (!store.getActive()) return;
+
+    for (const message of messages) {
+      if (message.role !== 'assistant' || message.isStreaming || !message.content) continue;
+      if (recordedChunksRef.current.has(message.id)) continue;
+      recordedChunksRef.current.add(message.id);
+      store.appendTurn({ role: 'assistant', content: message.content });
+    }
+  }, [messages, mode]);
 
   // Get persona configuration for current mode
   const persona = useMemo(() => getPersonaConfig(mode), [mode]);
