@@ -8,13 +8,28 @@
  * The registry is strictly typed — all widget props must extend the base WidgetProps interface.
  */
 
-import type { ComponentType } from 'react';
+import { lazy, type ComponentType, type ExoticComponent } from 'react';
 import type { WidgetConfig } from '@/curriculum/schema';
 import { Sandbox } from '@/components/universal/Sandbox';
-import { Mutator } from '@/components/universal/Mutator';
-import { ContextDiagram } from '@/components/universal/ContextDiagram';
 import { TradeOff } from '@/components/universal/TradeOff';
 import { SocraticChat } from '@/components/universal/SocraticChat';
+
+/**
+ * The two heavy widgets are code-split.
+ *
+ * `Mutator` pulls in the Monaco editor machinery and `ContextDiagram` pulls in
+ * @xyflow/react; together they were the bulk of a 1.5 MB first-paint chunk that
+ * every visitor downloaded, including someone reading a lesson with neither. A
+ * lazy component is an ExoticComponent rather than a ComponentType, hence the
+ * cast at registration. Render sites must supply a Suspense boundary
+ * (MarkdownRenderer does).
+ */
+const LazyMutator = lazy(() =>
+  import('@/components/universal/Mutator').then((m) => ({ default: m.Mutator }))
+);
+const LazyContextDiagram = lazy(() =>
+  import('@/components/universal/ContextDiagram').then((m) => ({ default: m.ContextDiagram }))
+);
 
 // ─── Base Types ──────────────────────────────────────────────────────────────
 
@@ -37,7 +52,9 @@ export interface WidgetProps {
  * Must accept props that extend the base WidgetProps interface.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type WidgetComponent<P extends WidgetProps = any> = ComponentType<P>;
+export type WidgetComponent<P extends WidgetProps = any> =
+  | ComponentType<P>
+  | ExoticComponent<P>;
 
 // ─── Registry ────────────────────────────────────────────────────────────────
 
@@ -244,8 +261,11 @@ widgetRegistry
    * **Optional props:**
    * - `title`: Challenge title
    * - `difficulty`: 'easy' | 'medium' | 'hard'
+   *
+   * Registered lazily (see top of file) and cast for the same index-signature
+   * reason as `context-diagram` below.
    */
-  .register('mutator', Mutator)
+  .register('mutator', LazyMutator as unknown as WidgetComponent<WidgetProps>)
   
   /**
    * **Context Diagram Widget** (`context-diagram`)
@@ -279,7 +299,7 @@ widgetRegistry
    * TypeScript formality: the schema (generatorSchema.ts `props.diagram`) and
    * the parser (lessonParser.ts) both emit exactly this shape.
    */
-  .register('context-diagram', ContextDiagram as unknown as WidgetComponent<WidgetProps>)
+  .register('context-diagram', LazyContextDiagram as unknown as WidgetComponent<WidgetProps>)
   
   /**
    * **Trade-Off Widget** (`trade-off`)

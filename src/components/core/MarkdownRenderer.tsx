@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useRef } from 'react';
+import { useState, useCallback, useMemo, useRef, Suspense } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
@@ -34,6 +34,18 @@ interface CodeBlockProps extends React.HTMLAttributes<HTMLPreElement> {
  * goes through `{{widget:id}}` markers, parsed below into React segments rather
  * than through the HTML pipeline.
  */
+
+function WidgetLoadingPlaceholder({ type }: { type: string }) {
+  return (
+    <div
+      className="my-1 rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground animate-pulse"
+      role="status"
+    >
+      <Sparkles className="size-4 mx-auto mb-1" />
+      Loading {type} widget…
+    </div>
+  );
+}
 
 function CodeBlock({ children, handleCopyCode, className, node: _node, ...props }: CodeBlockProps) {
   const [isCopied, setIsCopied] = useState(false);
@@ -277,7 +289,12 @@ export function MarkdownRenderer({
                   subject={`the ${segment.widget.type} widget`}
                   title="This interactive widget crashed"
                 >
-                  <RegisteredComponent {...segment.widget.props} {...extraProps} />
+                  {/* Mutator and ContextDiagram are lazy in registry.ts, so the
+                      boundary has to live here rather than higher up — a lesson
+                      with no widgets should never wait on Monaco. */}
+                  <Suspense fallback={<WidgetLoadingPlaceholder type={segment.widget.type} />}>
+                    <RegisteredComponent {...segment.widget.props} {...extraProps} />
+                  </Suspense>
                 </ErrorBoundary>
               </div>
             );

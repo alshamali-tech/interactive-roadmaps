@@ -3,12 +3,42 @@ import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 import { defineConfig } from 'vitest/config'
 
+/**
+ * Deepest package name a module id belongs to, so a nested copy of react groups
+ * with the top-level one instead of being left in the entry chunk.
+ */
+function packageOf(id: string): string {
+  const relative = id.replace(/\\/g, '/').split('/node_modules/').pop() ?? ''
+  const segments = relative.split('/')
+  return segments[0]?.startsWith('@') ? segments.slice(0, 2).join('/') : segments[0]
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
+    },
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        // The pages and the heavy widgets already split on their own, through
+        // React.lazy in App.tsx and engine/registry.ts. This only pins the
+        // renderer into its own chunk, so editing app code no longer
+        // invalidates ~140 kB of react/react-dom/router for returning visitors.
+        //
+        // Kept deliberately narrow: naming a package here merges every module
+        // graph that reaches it, so adding a lazy-only dependency (xyflow, the
+        // markdown pipeline, monaco) would drag it back into first paint.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+          if (['react', 'react-dom', 'scheduler', 'react-router', 'react-router-dom'].includes(packageOf(id))) {
+            return 'react'
+          }
+        },
+      },
     },
   },
   test: {
