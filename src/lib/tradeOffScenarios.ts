@@ -12,12 +12,25 @@
  *   scalability 1 = limited,    10 = scalable    (higher is better)
  */
 import type { TradeOffOption } from '@/curriculum/schema';
+import { TRADEOFF_SCALABILITY_DEFAULT } from '@/engine/generatorSchema';
 import type { ChatMessage } from '@/engine/aiService';
 
 // ─── Metrics ─────────────────────────────────────────────────────────────────
 
 export type MetricKey = 'cost' | 'performance' | 'complexity' | 'scalability';
-export type Metrics = TradeOffOption['metrics'];
+
+/**
+ * `AuthoredMetrics` is what a content module may write: `scalability` may be
+ * omitted and the schema fills in the default. `Metrics` is the resolved shape
+ * used everywhere downstream, where all four values are known numbers. Keeping
+ * them distinct is what stops arithmetic on an omitted metric producing NaN.
+ */
+export type AuthoredMetrics = TradeOffOption['metrics'];
+export type Metrics = AuthoredMetrics & { scalability: number };
+
+export function resolveMetrics(metrics: AuthoredMetrics): Metrics {
+  return { ...metrics, scalability: metrics.scalability ?? TRADEOFF_SCALABILITY_DEFAULT };
+}
 
 export const METRIC_KEYS: readonly MetricKey[] = [
   'cost',
@@ -93,10 +106,11 @@ export const WHAT_IF_SCENARIOS: readonly WhatIfScenario[] = [
 ] as const;
 
 /** Apply a what-if scenario (or return a copy of the baseline when null). */
-export function applyWhatIf(metrics: Metrics, scenarioId: string | null): Metrics {
+export function applyWhatIf(metrics: AuthoredMetrics, scenarioId: string | null): Metrics {
+  const resolved = resolveMetrics(metrics);
   const scenario = WHAT_IF_SCENARIOS.find((s) => s.id === scenarioId);
-  if (!scenario) return { ...metrics };
-  return scenario.adjust({ ...metrics });
+  if (!scenario) return resolved;
+  return scenario.adjust({ ...resolved });
 }
 
 // ─── Consequence cards ───────────────────────────────────────────────────────
@@ -306,7 +320,7 @@ export function buildJustificationMessages(
 /** Overall "goodness": strengths minus burdens. Used only for ranking. */
 export function optionGoodness(o: TradeOffOption): number {
   const m = o.metrics;
-  return m.performance + m.scalability - m.cost - m.complexity;
+  return m.performance + (m.scalability ?? TRADEOFF_SCALABILITY_DEFAULT) - m.cost - m.complexity;
 }
 
 /**

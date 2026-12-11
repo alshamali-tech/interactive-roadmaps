@@ -11,8 +11,20 @@
  */
 
 import type { WidgetProps } from '@/engine/registry';
+import type { WidgetConfigInput } from '@/engine/generatorSchema';
 
 // ─── Widget System ──────────────────────────────────────────────────────────
+
+/**
+ * Authored props for one widget type, taken from the Zod union — the single
+ * source of truth (src/engine/generatorSchema.ts). The interfaces below add only
+ * what is *not* authored (callbacks and UI-only options); repeating schema fields
+ * here is what previously let the two definitions drift apart.
+ */
+type SchemaProps<T extends WidgetConfigInput['type']> = Extract<
+  WidgetConfigInput,
+  { type: T }
+>['props'];
 
 /**
  * Props for a mutator widget — the code fixer challenge widget.
@@ -33,18 +45,10 @@ import type { WidgetProps } from '@/engine/registry';
  * }
  * ```
  */
-export interface MutatorProps extends WidgetProps {
-  /** Programming language for the Monaco editor (e.g., 'javascript', 'typescript') */
-  language: string;
-  /** The broken code snippet that the user must fix */
-  brokenCode: string;
-  /** Array of test case strings in the format "functionCall(args) => expected" */
+export interface MutatorProps extends WidgetProps, SchemaProps<'mutator'> {
+  /** Required by the editor UI even though the schema defaults it to [] */
   testCases: string[];
-  /** A hint to help the user if they're stuck (shown in a collapsible section) */
-  hint: string;
-  /** Optional title displayed in the widget header */
-  title?: string;
-  /** Maximum number of hints available to the user (default: 1) */
+  /** Maximum number of hints available to the user (default: 1) — not authored */
   maxHints?: number;
   /** Callback invoked when the user clicks "Proceed to Next Lesson" after success */
   onNextLesson?: () => void;
@@ -76,10 +80,7 @@ export interface MutatorProps extends WidgetProps {
  * }
  * ```
  */
-export interface ContextDiagramProps extends WidgetProps {
-  /** The diagram data (nodes, edges, type, title) */
-  diagram: import('@/engine/generatorSchema').Diagram;
-}
+export type ContextDiagramProps = WidgetProps & SchemaProps<'context-diagram'>;
 
 /**
  * Props for a sandbox widget — the universal Input → Process → Output primitive.
@@ -105,27 +106,7 @@ export interface ContextDiagramProps extends WidgetProps {
  * }
  * ```
  */
-export interface SandboxProps extends WidgetProps {
-  /** Whether the input pane is a plain textarea or a code editor */
-  inputType: 'text' | 'code';
-  /** Whether the output pane renders text, HTML, or JSON */
-  outputType: 'text' | 'html' | 'json';
-  /** Initial content of the input pane */
-  initialState: string;
-  /**
-   * Optional JavaScript source string that must define a function
-   * `process(input)` returning the output value. Omit for echo mode.
-   */
-  processFunction?: string;
-  /** Display label shown in the sandbox header */
-  label?: string;
-  /** Placeholder text for the input pane */
-  placeholder?: string;
-  /** Optional token limit. If set, shows a progress bar that turns red when exceeded */
-  tokenLimit?: number;
-  /** Unique widget ID for localStorage persistence */
-  widgetId?: string;
-}
+export type SandboxProps = WidgetProps & SchemaProps<'sandbox'>;
 
 /**
  * A single option within a TradeOff decision matrix.
@@ -133,29 +114,7 @@ export interface SandboxProps extends WidgetProps {
  * Each option represents a technology, approach, or solution that the
  * user can evaluate against the others.
  */
-export interface TradeOffOption {
-  /** Unique identifier for this option */
-  id: string;
-  /** Display name (e.g., "PostgreSQL", "Cassandra") */
-  name: string;
-  /** Brief one-line description of the option */
-  description: string;
-  /** Array of advantages / positive aspects */
-  pros: string[];
-  /** Array of disadvantages / negative aspects */
-  cons: string[];
-  /** Quantitative metrics on a 1–10 scale */
-  metrics: {
-    /** Cost (1 = cheap, 10 = expensive) */
-    cost: number;
-    /** Performance (1 = slow, 10 = fast) */
-    performance: number;
-    /** Complexity (1 = simple, 10 = complex) */
-    complexity: number;
-    /** Scalability (1 = limited, 10 = highly scalable) */
-    scalability: number;
-  };
-}
+export type TradeOffOption = SchemaProps<'trade-off'>['options'][number];
 
 /**
  * Props for a trade-off widget — the decision matrix that teaches
@@ -178,13 +137,7 @@ export interface TradeOffOption {
  * }
  * ```
  */
-export interface TradeOffProps extends WidgetProps {
-  /** The question / context presented to the user */
-  scenario: string;
-  /** Array of choices (minimum 2, maximum 5 — extras are truncated) */
-  options: TradeOffOption[];
-  /** Optional explanation shown below the consequences after selection */
-  explanation?: string;
+export interface TradeOffProps extends WidgetProps, SchemaProps<'trade-off'> {
   /**
    * When true, the user must write a justification of at least 2 sentences
    * before the consequences are revealed. The justification is sent to the
@@ -197,12 +150,9 @@ export interface TradeOffProps extends WidgetProps {
 /**
  * A single challenge question for challenge mode.
  */
-export interface ChallengeQuestionConfig {
-  /** The challenge question text */
-  question: string;
-  /** The expected correct answer */
-  modelAnswer: string;
-}
+export type ChallengeQuestionConfig = NonNullable<
+  SchemaProps<'socratic-chat'>['challengeQuestions']
+>[number];
 
 /**
  * Props for a socratic-chat widget — AI-powered chat with three modes.
@@ -222,63 +172,33 @@ export interface ChallengeQuestionConfig {
  * }
  * ```
  */
-export interface SocraticChatProps extends WidgetProps {
-  /** Chat mode: 'tutor' (default), 'interview', or 'challenge' */
-  mode?: 'tutor' | 'interview' | 'challenge';
-  /** Topic for interview mode (required when mode='interview') */
-  topic?: string;
-  /** Difficulty level for interview/challenge modes */
-  difficulty?: 'junior' | 'mid' | 'senior';
-  /** Time limit in minutes for interview/challenge modes */
-  timeLimit?: number;
-  /** Maximum questions for interview mode (default: 5) */
-  maxQuestions?: number;
-  /** Array of challenge questions for challenge mode */
-  challengeQuestions?: ChallengeQuestionConfig[];
-}
+export type SocraticChatProps = WidgetProps & SchemaProps<'socratic-chat'>;
 
 // ─── Widget Discriminated Union ─────────────────────────────────────────────
 
-export interface SandboxWidget {
-  id: string;
-  type: 'sandbox';
-  props: SandboxProps;
-}
-
-export interface MutatorWidget {
-  id: string;
-  type: 'mutator';
-  props: MutatorProps;
-}
-
-export interface ContextDiagramWidget {
-  id: string;
-  type: 'context-diagram';
-  props: ContextDiagramProps;
-}
-
-export interface TradeOffWidget {
-  id: string;
-  type: 'trade-off';
-  props: TradeOffProps;
-}
-
-export interface SocraticChatWidget {
-  id: string;
-  type: 'socratic-chat';
-  props: SocraticChatProps;
-}
-
 /**
- * Discriminated union of all widget configurations.
- * Use `widget.type` to narrow the type at runtime.
+ * Discriminated union of all widget configurations, derived from
+ * `WidgetConfigSchema` — do not re-declare it here.
+ *
+ * This is the *authored* (pre-parse) shape. `WidgetConfig` from
+ * `@/engine/generatorSchema` is the parsed output shape, where defaulted fields are
+ * guaranteed present; parsed values remain assignable here, not the reverse.
+ *
+ * Use `widget.type` to narrow at runtime.
  */
-export type WidgetConfig =
-  | SandboxWidget
-  | MutatorWidget
-  | ContextDiagramWidget
-  | TradeOffWidget
-  | SocraticChatWidget;
+export type WidgetConfig = WidgetConfigInput;
+
+export type SandboxWidget = Extract<WidgetConfigInput, { type: 'sandbox' }>;
+export type MutatorWidget = Extract<WidgetConfigInput, { type: 'mutator' }>;
+export type ContextDiagramWidget = Extract<
+  WidgetConfigInput,
+  { type: 'context-diagram' }
+>;
+export type TradeOffWidget = Extract<WidgetConfigInput, { type: 'trade-off' }>;
+export type SocraticChatWidget = Extract<
+  WidgetConfigInput,
+  { type: 'socratic-chat' }
+>;
 
 // ─── Lesson ─────────────────────────────────────────────────────────────────
 

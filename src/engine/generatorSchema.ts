@@ -517,6 +517,14 @@ export function fixCommonDiagramErrors(
 // Widget schema (shared across all stages)
 // ───────────────────────────────────────────────────────────────
 
+/**
+ * Authored trade-off metrics may omit `scalability`, so the schema supplies this
+ * default. Readers must apply the same value: arithmetic on an omitted metric
+ * yields NaN rather than an error. Exported so components and static scenarios
+ * cannot drift from the schema default.
+ */
+export const TRADEOFF_SCALABILITY_DEFAULT = 5;
+
 export const WidgetConfigSchema = z.discriminatedUnion('type', [
   z.object({
     id: z.string(),
@@ -558,7 +566,7 @@ export const WidgetConfigSchema = z.discriminatedUnion('type', [
           cost: z.number().min(1).max(10),
           performance: z.number().min(1).max(10),
           complexity: z.number().min(1).max(10),
-          scalability: z.number().min(1).max(10).default(5),
+          scalability: z.number().min(1).max(10).default(TRADEOFF_SCALABILITY_DEFAULT),
         }),
       })).min(2).max(4),
       explanation: z.string().optional(),
@@ -596,6 +604,20 @@ export const WidgetConfigSchema = z.discriminatedUnion('type', [
 ]);
 
 export type WidgetConfig = z.infer<typeof WidgetConfigSchema>;
+
+/**
+ * Authored (pre-validation) shape of a widget config.
+ *
+ * `z.infer` is the *output* type: fields with schema defaults are always present
+ * after parsing. Content modules and component prop contracts must be typed
+ * against the *input* type, where those same fields are optional — otherwise
+ * every authored lesson would have to spell out values the schema already supplies.
+ *
+ * `src/curriculum/schema.ts` derives its prop types from this, so the Zod union is
+ * the single definition and any widget-shape change lands as a compile error
+ * rather than silent drift between two hand-written unions.
+ */
+export type WidgetConfigInput = z.input<typeof WidgetConfigSchema>;
 
 // ───────────────────────────────────────────────────────────────
 // Stage 1: Plan schema (lightweight blueprint)

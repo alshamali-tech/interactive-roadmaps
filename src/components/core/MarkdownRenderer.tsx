@@ -1,8 +1,6 @@
 import { useState, useCallback, useMemo, useRef } from 'react';
-import type { HTMLAttributes } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import rehypeRaw from 'rehype-raw';
 import rehypeHighlight from 'rehype-highlight';
 import type { Components } from 'react-markdown';
 import { Copy, Check, Sparkles } from 'lucide-react';
@@ -26,11 +24,16 @@ interface CodeBlockProps extends React.HTMLAttributes<HTMLPreElement> {
   node?: unknown; // react-markdown passes this Hast node - we filter it out
 }
 
-/** Props react-markdown hands the custom <widget> element. */
-interface WidgetElementProps extends HTMLAttributes<HTMLElement> {
-  node?: unknown;
-  id?: string;
-}
+/**
+ * No rehype-raw here, deliberately.
+ *
+ * Lesson markdown is model-produced from untrusted input (a pasted article or a
+ * fetched URL), so raw HTML in it is an injection channel: an article can
+ * prompt the model into emitting `<img onerror=…>`, which would then run in this
+ * origin and read the API keys held in localStorage. Widget placement therefore
+ * goes through `{{widget:id}}` markers, parsed below into React segments rather
+ * than through the HTML pipeline.
+ */
 
 function CodeBlock({ children, handleCopyCode, className, node: _node, ...props }: CodeBlockProps) {
   const [isCopied, setIsCopied] = useState(false);
@@ -70,9 +73,10 @@ function CodeBlock({ children, handleCopyCode, className, node: _node, ...props 
   );
 }
 
-type Segment = 
+type Segment =
   | { type: 'markdown'; content: string }
   | { type: 'widget'; widget: WidgetConfig }
+  | { type: 'widget-missing'; widgetId: string }
   | { type: 'ai-prompt'; sectionTitle: string };
 
 export function MarkdownRenderer({
@@ -124,6 +128,13 @@ export function MarkdownRenderer({
       </h3>
     ),
     pre: (props) => <CodeBlock {...props} handleCopyCode={handleCopyCode} />,
+    a: ({ node: _node, children, ...props }) => (
+      // Links come from model-produced text: open externally and never let the
+      // target reach back to this origin (which holds the API keys).
+      <a {...props} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    ),
     code: ({ className, children, node: _node, ...props }) => {
       const isInline = !className;
       if (isInline) {
@@ -142,62 +153,22 @@ export function MarkdownRenderer({
         </code>
       );
     },
-    widget: ({ node: _node, ...props }: WidgetElementProps) => {
-      const widgetId = props.id;
-
-      if (!widgetId) {
-        return (
-          <div className="not-prose p-4 bg-red-100 text-red-800 rounded-lg border border-red-300 text-sm">
-            ⚠️ Widget Error: No <code>id</code> attribute provided on &lt;widget&gt; tag.
-          </div>
-        );
-      }
-
-      const widgetConfig = widgets.find((w) => w.id === widgetId);
-
-      if (!widgetConfig) {
-        return (
-          <div className="not-prose p-4 bg-red-100 text-red-800 rounded-lg border border-red-300 text-sm">
-            ⚠️ Widget Error: Configuration for ID <code>{widgetId}</code> not found in lesson data.
-          </div>
-        );
-      }
-
-      const WidgetComponent = widgetRegistry.resolve(widgetConfig);
-
-      if (!WidgetComponent) {
-        return (
-          <div className="not-prose p-4 bg-yellow-100 text-yellow-800 rounded-lg border border-yellow-300 text-sm">
-            ⚠️ Widget Error: Component type <code>{widgetConfig.type}</code> is not registered.
-          </div>
-        );
-      }
-
-      // Pass onExplainThisDiagram callback to context-diagram widgets
-      const extraProps = widgetConfig.type === 'context-diagram' && onExplainThisDiagram
-        ? { onExplainThisDiagram }
-        : {};
-
-      // A single broken widget must not take the lesson (and therefore the
-      // learner's whole page) down with it.
-      return (
-        <div className="not-prose my-6 p-4 bg-muted/40 border border-border rounded-xl shadow-sm">
-          <ErrorBoundary
-            resetKey={widgetConfig.id}
-            subject={`the ${widgetConfig.type} widget`}
-            title="This interactive widget crashed"
-          >
-            <WidgetComponent {...widgetConfig.props} {...extraProps} />
-          </ErrorBoundary>
-        </div>
-      );
-    },
   }), [handleCopyCode, widgets, onExplainThisDiagram]);
 
   // Split markdown into segments (text, widgets, AI prompts)
   const segments = useMemo(() => {
     const result: Segment[] = [];
-    const lines = markdown.split('\n');
+    // Widget placement arrives in two dialects: `{{widget:id}}` from authored
+    // curriculum and `<widget id="…" />` injected by lessonParser. Folding the
+    // HTML form into the brace form and forcing it onto its own line is what
+    // lets this file render no raw HTML at all (see rehypePlugins below).
+    const normalized = markdown.replace(
+      /<widget\b[^>]*?\bid=(?:"([^"]+)"|'([^']+)')[^>]*\/?>(?:\s*<\/widget>)?/gi,
+      (_match, double: string | undefined, single: string | undefined) =>
+        `\n\n{{widget:${double ?? single ?? ''}}}\n\n`
+    );
+
+    const lines = normalized.split('\n');
     let currentMarkdown: string[] = [];
     let sectionCount = 0;
     let inCodeBlock = false;
@@ -230,8 +201,12 @@ export function MarkdownRenderer({
         flushMarkdown();
         const widgetId = widgetMatch[1];
         const widget = widgets.find((w) => w.id === widgetId);
+        // Report a dangling marker instead of dropping it in silence: with the
+        // widget element gone, an unresolved id would otherwise print literally.
         if (widget) {
           result.push({ type: 'widget', widget });
+        } else if (widgetId) {
+          result.push({ type: 'widget-missing', widgetId });
         }
         continue;
       }
@@ -265,11 +240,24 @@ export function MarkdownRenderer({
             <ReactMarkdown
               key={index}
               remarkPlugins={[remarkGfm]}
-              rehypePlugins={[rehypeRaw, rehypeHighlight]}
+              rehypePlugins={[rehypeHighlight]}
               components={components}
             >
               {segment.content}
             </ReactMarkdown>
+          );
+        }
+
+        if (segment.type === 'widget-missing') {
+          return (
+            <div
+              key={index}
+              className="my-5 rounded-lg border border-dashed border-destructive/40 bg-destructive/5 p-4 text-center text-sm text-muted-foreground"
+              role="note"
+            >
+              A widget (<code className="text-xs bg-muted px-1.5 py-0.5 rounded">{segment.widgetId}</code>)
+              was referenced here but is missing from this lesson.
+            </div>
           );
         }
 
@@ -282,7 +270,15 @@ export function MarkdownRenderer({
               : {};
             return (
               <div key={index} className="my-5">
-                <RegisteredComponent {...segment.widget.props} {...extraProps} />
+                {/* A single broken widget must not take the lesson — and with it
+                    the learner's whole page — down. */}
+                <ErrorBoundary
+                  resetKey={segment.widget.id}
+                  subject={`the ${segment.widget.type} widget`}
+                  title="This interactive widget crashed"
+                >
+                  <RegisteredComponent {...segment.widget.props} {...extraProps} />
+                </ErrorBoundary>
               </div>
             );
           }

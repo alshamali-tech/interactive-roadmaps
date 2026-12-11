@@ -5,7 +5,6 @@ import { useProgressStore } from '@/engine/progress';
 import { track } from '@/engine/analytics';
 import type { CustomCourse } from '@/engine/localCourses';
 import { MarkdownRenderer } from '@/components/core/MarkdownRenderer';
-import type { WidgetConfig } from '@/curriculum/schema';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, ArrowRight, BookOpen } from 'lucide-react';
 import { usePageMeta } from '@/hooks/usePageMeta';
@@ -190,7 +189,7 @@ export function CustomCourse() {
         <h2 className="text-xl sm:text-3xl font-bold mb-6">{currentLesson.title}</h2>
         <MarkdownRenderer
           markdown={currentLesson.content.markdown}
-          widgets={currentLesson.content.widgets as WidgetConfig[]}
+          widgets={currentLesson.content.widgets}
         />
       </div>
 
