@@ -22,7 +22,9 @@ And because we use your own compute (local Ollama or your API keys), we have no 
 ### 🏗️ Core Engine
 - **Zero-Backend Architecture** — Hosted entirely on Cloudflare Pages. All state managed locally via Zustand and IndexedDB.
 - **Bring Your Own Compute (BYOK)** — Connect your own OpenAI, Groq, or local Ollama instance. No API keys stored on our servers.
-- **Offline-First Design** — Works without an internet connection once loaded (with local Ollama).
+- **Offline-First Design** — Authored content, progress, generated courses and widgets all work
+  with no network. A service worker caches the app shell, so a reload works offline too; AI
+  features need a provider (local Ollama keeps that fully offline).
 
 ### 🧩 Universal Widget Engine
 Instead of building 100 domain-specific UIs, we built **5 universal interaction primitives** that work across ANY roadmap:
@@ -38,7 +40,7 @@ Instead of building 100 domain-specific UIs, we built **5 universal interaction 
 ### 🧠 AI-Powered Learning
 - **Socratic Tutor** — Built-in chat with an "Anti-Cheat" system prompt. The AI *guides* you to answers, never gives them away.
 - **Interview Mode** — Turns the chat into a progressive technical interview with scoring and feedback.
-- **Prompt Library** — 10+ pre-built prompt starters to eliminate blank-canvas paralysis.
+- **Prompt Library** — 16 pre-built prompt starters to eliminate blank-canvas paralysis.
 
 ### 🎓 AI Course Generator (Staged Pipeline)
 Turn any article, documentation page, or roadmap into a personalized interactive course — directly in your browser.
@@ -66,15 +68,21 @@ Turn any article, documentation page, or roadmap into a personalized interactive
 
 ---
 
-## 🗺️ Roadmaps (Planned)
+## 🗺️ Roadmaps
+
+Two tracks ship with the app; anything else you can generate yourself from an article or doc
+page (see the Course Generator), which is the intended way to grow the catalogue.
 
 | Roadmap | Status | Description |
 | :--- | :--- | :--- |
-| **Software Engineering** | 🟡 In Progress | Programming fundamentals, data structures, algorithms |
-| **AI Engineer** | 🔴 Planned | LLMs, RAG, Agents, Prompt Engineering, Evaluation |
+| **Software Engineering** | 🟡 In Progress | `track-software-engineering` — Programming Fundamentals module (3 lessons) |
+| **AI Engineer** | 🟡 In Progress | `ai-engineer` — Foundations module, with sandbox, mutator, trade-off and context-diagram widgets |
 | **System Design** | 🔴 Planned | Load balancers, caching, databases, scalability |
 | **Backend** | 🔴 Planned | APIs, microservices, message queues, security |
 | **Frontend** | 🔴 Planned | React, state management, performance, accessibility |
+
+To add a track, create a module bundle under `src/content/` and register it in
+`src/curriculum/graph.ts` — the graph integrity test will reject broken prerequisites.
 
 ---
 
@@ -83,32 +91,51 @@ Turn any article, documentation page, or roadmap into a personalized interactive
 ```text
 src/
 ├── components/
-│   ├── core/          # SettingsModal, MarkdownRenderer, FloatingAITutor
-│   ├── layout/        # Header, Sidebar
-│   └── universal/     # Widget components (Sandbox, Mutator, ContextDiagram, TradeOff, SocraticChat)
+│   ├── core/          # SettingsModal, MarkdownRenderer, FloatingAITutor,
+│   │                  # ErrorBoundary, GenerationProgress + progressStages, McpDraftsPanel
+│   ├── layout/        # Header, Sidebar, Layout, themeStore
+│   └── universal/     # Widgets: Sandbox, Mutator, ContextDiagram, TradeOff, SocraticChat
 ├── engine/            # Core logic
-│   ├── aiService.ts         # Unified adapter for OpenAI/Groq/Ollama
-│   ├── courseGenerator.ts   # Two-phase generation orchestrator
-│   ├── diagramGenerator.ts  # Staged diagram pipeline (text → JSON → merge)
-│   ├── diagramPrompts.ts    # Per-stage diagram prompts + retry variants
-│   ├── stageContext.ts      # S3 stage/course concept + budget + terminology tracker
+│   ├── aiService.ts         # Unified adapter: OpenAI / Groq / Ollama / WebLLM
+│   ├── webllm.ts            # Optional in-browser model, lazy-loaded from a pinned CDN URL
+│   ├── courseGenerator.ts   # Two-phase generation orchestrator (+ staged routing, S9)
+│   ├── stagePipeline.ts     # S1 staged lesson generation
 │   ├── stagePrompts.ts      # S2 per-stage prompt templates + retry variants
-│   ├── stageValidators.ts   # S4 per-stage output validation (tier-tolerant)
+│   ├── stageContext.ts      # S3 concept / word-budget / terminology tracker
+│   ├── stageValidators.ts   # S4 tier-tolerant per-stage output validation
 │   ├── stageAssembler.ts    # S5 merges stage output into a GeneratedLesson
-│   ├── stagePipeline.ts     # S1 staged lesson generation orchestrator
 │   ├── modelCapability.ts   # S6 model tier detection + tier configs
-│   ├── generationHistory.ts # S8 IndexedDB stage journal for resume
-│   ├── contextManager.ts    # Chat context-window trimming for conversations
-│   ├── lessonParser.ts      # Two-pass parser (markdown + widget markers → JSON)
-│   ├── generatorSchema.ts   # Zod schemas for plans, lessons, and widgets
-│   └── registry.ts          # Universal widget registry
-├── lib/               # Shared helpers (cn, diagramLayout auto-positioning)
-├── curriculum/        # DAG data model and graph utilities
-├── data/              # Prompt library, static content
-├── hooks/             # Custom React hooks (useAIStream, useAIContext)
-└── pages/             # Route components (Lesson, Home, CourseGenerator)
+│   ├── generationHistory.ts # S8 IndexedDB journal of completed stages
+│   ├── generationSession.ts # S8 resumable session (plan + source + finished lessons)
+│   ├── mcpBridge.ts         # Client for the drafts bridge (preview before promote)
+│   ├── analytics.ts         # Local-first event journal (opt-in delivery)
+│   ├── diagramGenerator.ts  # Staged diagram pipeline (text → JSON → merge)
+│   ├── diagramPrompts.ts    # Diagram prompts + retry variants
+│   ├── generatorSchema.ts   # THE schema source: Zod widgets, lessons, plans, diagrams
+│   ├── lessonParser.ts      # Markdown + widget markers → validated JSON
+│   ├── registry.ts          # Universal widget registry
+│   ├── contextManager.ts    # Chat context-window trimming (not the stage tracker)
+│   ├── progress.ts          # Learner progress (localStorage)
+│   ├── chatHistory.ts / interviewState… etc.
+│   └── contentValidation.test.ts  # Validates all authored content against Zod
+├── curriculum/        # graph.ts (tracks → modules → lessons) + schema.ts (types, derived from Zod)
+├── content/           # Authored module bundles (+ _drafts/ written by the MCP server)
+├── data/              # promptLibrary.ts (16 starters)
+├── lib/               # utils.ts (cn), diagramLayout.ts (deterministic auto-layout)
+├── hooks/             # useAIStream, usePageMeta, useFocusTrap, useOnlineStatus
+├── print.css          # P6 print / save-as-PDF rules
+└── pages/             # Home, Lesson, CourseGenerator, MyCourses, CustomCourse
 
-docs/MCP_INSTRUCTIONS.md # The "Brain" file for the MCP Content Factory
+public/
+├── sw.js              # Service worker: caches the shell, never caches AI calls
+├── robots.txt, sitemap.xml, favicon.svg, icons.svg
+
+mcp-server/
+├── server.mjs         # Dependency-free MCP stdio server (9 authoring tools)
+└── bridge.mjs         # Loopback HTTP bridge so the live site can preview drafts
+
+docs/                  # MCP_INSTRUCTIONS.md, MCP_SERVER_SETUP.md, OLLAMA_SETUP.md, ARCHITECTURE.md
+AGENTS.md              # Working notes for AI coding agents (invariants, commands, hazards)
 ```
 
 ---
@@ -136,16 +163,18 @@ graph TD
 ```
 
 ### Tech Stack
-- **Framework:** Vite + React 18 + TypeScript (Strict Mode)
-- **Styling:** Tailwind CSS + shadcn/ui
-- **State:** Zustand (persisted to localStorage/IndexedDB)
-- **Routing:** React Router
-- **Content:** react-markdown + rehype-raw + rehype-highlight
-- **Code Editor:** Monaco Editor
-- **Storage:** Dexie (IndexedDB wrapper) for generated courses
-- **Validation:** Zod schemas for all AI-generated content and stages
-- **Testing:** Vitest + React Testing Library (230+ tests)
-- **Hosting:** Cloudflare Pages
+- **Framework:** Vite + React 19 + TypeScript (strict mode)
+- **Styling:** Tailwind CSS v4 + shadcn-style primitives (`components.json`, CVA, `clsx`, `tailwind-merge`)
+- **State:** Zustand (persisted to localStorage); generated courses in IndexedDB via Dexie
+- **Routing:** React Router 7
+- **Content:** react-markdown + remark-gfm + rehype-highlight — **no raw-HTML plugin**: lesson
+  markdown is model-produced from untrusted input, so HTML in it is treated as text, not markup
+- **Diagrams:** @xyflow/react (React Flow) with automatic layout in `src/lib/diagramLayout.ts`
+- **Code Editor:** Monaco Editor (`@monaco-editor/react`)
+- **Motion:** framer-motion
+- **Validation:** Zod — the single source of truth for widget, lesson and plan shapes
+- **Testing:** Vitest + React Testing Library (800+ tests, jsdom; AI is always mocked)
+- **Hosting:** Cloudflare Pages (static output, no server)
 
 ---
 
@@ -193,9 +222,24 @@ make the change permanent on Windows: [docs/OLLAMA_SETUP.md](docs/OLLAMA_SETUP.m
 
 #### Option 2: Cloud API
 Get an API key from **OpenAI** or **Groq** and enter it in **Settings → Cloud Providers**.
-These are the only two cloud providers built in (`AIProvider` in `src/engine/settings.ts` is
-`none | openai | groq | ollama`) — Anthropic and other OpenAI-compatible services are reachable
-today by pointing the Ollama base URL at their `/v1` endpoint with a key.
+These are the only two **cloud** providers built in (`AIProvider` in `src/engine/settings.ts` is
+`none | openai | groq | ollama | webllm`) — Anthropic and other OpenAI-compatible services are
+reachable today by pointing the Ollama base URL at their `/v1` endpoint with a key.
+
+#### Option 3: In-Browser Model (WebLLM, experimental)
+No key, no local server, nothing installed. **Settings → In-Browser** picks a model that
+downloads into your browser cache and runs on your GPU via WebGPU.
+
+- Requires a WebGPU-capable browser (recent Chrome or Edge with hardware acceleration). The tab
+  says so plainly and offers no provider when the browser cannot run one.
+- First use downloads roughly 0.9–4.9 GB depending on the model; later visits reuse the cache.
+- The package is **not** an npm dependency — it loads from a pinned CDN URL only when this
+  provider is chosen, so the bundle stays small and the build stays dependency-light.
+- Quality is around small-local-model level: expect the reduced widget set, and the tutor
+  answering in one block rather than typing token by token.
+
+If you already run Ollama, it remains the better local option — no browser download, and it works
+in any browser.
 
 ---
 
@@ -298,21 +342,6 @@ localhost dev origins, and rejects a non-loopback `Host` header. It never writes
 
 Full reference: [docs/MCP_SERVER_SETUP.md](docs/MCP_SERVER_SETUP.md).
 
-#### Option 3: In-Browser Model (WebLLM, experimental)
-No key, no local server, nothing installed. **Settings → In-Browser** picks a model that
-downloads into your browser cache and runs on your GPU via WebGPU.
-
-- Requires a WebGPU-capable browser (recent Chrome or Edge with hardware acceleration). The
-  tab says so plainly and offers no provider when the browser cannot run one.
-- First use downloads roughly 0.9–4.9 GB depending on the model; later visits reuse the cache.
-- The package is **not** an npm dependency — it loads from a pinned CDN URL only when this
-  provider is chosen, so the bundle stays small and the build stays dependency-light.
-- Quality is around small-local-model level: expect the reduced widget set, and the tutor
-  answering in one block rather than typing token by token.
-
-If you already run Ollama, it remains the better local option — no browser download, and it
-works in any browser.
-
 ---
 
 ## 🛠️ Troubleshooting
@@ -371,15 +400,35 @@ If you see "Cannot connect to AI" or CORS errors:
 - [x] **Staged Lesson Pipeline:** Lesson generation is broken into atomic stages (Intro → Motivation → Explain → Example → Widgets → Quiz → Summary → Review) with per-stage validation, one retry and automatic fallback. Opt-in via Settings while it settles.
 - [x] **Context Summary Manager:** Structured stage context (`stageContext.ts`) carries concepts, terminology, word budget and anti-repetition bans between stages, persisted per lesson.
 - [x] **Model Capability Detection:** `modelCapability.ts` detects weak/medium/strong from provider + model name (with a manual override) and adapts stage count, widget availability, retries and filler stripping.
-- [ ] **MCP Integration:** `docs/MCP_INSTRUCTIONS.md` now teaches the syntax the parser actually accepts and content is validated by `src/engine/contentValidation.test.ts`; still open is the end-to-end authoring workflow for local AI agents.
+- [x] **MCP Integration:** `mcp-server/server.mjs` exposes nine authoring tools to Qwen/Claude
+  Desktop; `docs/MCP_INSTRUCTIONS.md` teaches the syntax the parser actually accepts; authored
+  content is validated by `src/engine/contentValidation.test.ts`, which `promote_draft` runs and
+  rolls back on. A loopback bridge lets the running site preview drafts before promotion.
+- [ ] **Content depth:** the authored catalogue is still thin (two tracks, one module each) — the
+  generator is the intended way to scale it, and real-model output quality is unverified.
 - [x] **Context Diagram Widget:** AI-generated, read-only React Flow diagram (Zod schema, staged prompts, auto-layout, parser registration and tests) — replaces the removed free-form DiagramWidget.
 
-### 🔴 Phase 7: Production Hardening
-- [ ] Mobile responsiveness polish (especially for Monaco Editor fallbacks)
-- [ ] React Error Boundaries for widget crashes
-- [ ] SEO meta tags and OpenGraph images
-- [ ] Accessibility audit (WCAG 2.1 AA)
-- [ ] WebLLM integration (Tiny Models for zero-friction onboarding)
+### 🟡 Phase 7: Production Hardening (mostly landed)
+- [x] Error boundaries — shared `ErrorBoundary` at the route outlet (reset keyed by pathname) and
+  around every widget render; a throwing widget can no longer blank a lesson.
+- [x] SEO head metadata — per-route title/description/OpenGraph via `usePageMeta`, plus
+  `public/robots.txt` and `public/sitemap.xml`. Indexing is still **off** by the `noindex` meta in
+  `index.html` (a publishing decision), and there is no branded `og:image` yet.
+- [x] PDF export — print stylesheet + in-page Print button (`src/print.css`); no PDF dependency.
+- [x] Offline support — service worker (`public/sw.js`) that never caches cross-origin AI traffic,
+  plus an offline banner.
+- [x] Local-first analytics — `src/engine/analytics.ts`; nothing leaves the browser unless an
+  endpoint is configured, and no content text is ever collected.
+- [x] WebLLM provider (experimental) — optional, WebGPU-gated, lazy-loaded from a CDN.
+- [x] Generation resume — `generationSession.ts` persists plan/source/lessons; the generator
+  offers Resume and regenerates only the unfinished slice.
+- [x] Security: lesson markdown renders **without** `rehype-raw`, closing a raw-HTML injection
+  channel into an origin that holds API keys.
+- [ ] Accessibility: full **WCAG 2.1 AA audit** outstanding. Done so far: skip link, focus traps in
+  both dialogs, `aria-live` status regions, labelled icon buttons, `inert` mobile drawer,
+  non-link disabled states, 32–44px touch targets.
+- [ ] Mobile responsiveness polish outstanding: contrast pass, and a real-device check of the
+  Monaco-based Mutator at 320–375px.
 
 ---
 
@@ -388,20 +437,36 @@ If you see "Cannot connect to AI" or CORS errors:
 This project is in active development. We welcome contributions!
 
 ### Adding New Widgets
-Want to add a new universal widget? See `src/engine/registry.ts`. All widgets must:
-- Accept JSON props (no hardcoded data)
-- Be domain-agnostic (work for AI, Backend, Frontend, etc.)
-- Include unit tests
-- Be registered in the widget registry and generator schema
+All widgets must accept JSON props (no hardcoded data), be domain-agnostic, and ship unit tests.
+Because `WidgetConfigSchema` is the single source of truth, the order matters:
 
-### Adding New Roadmaps
-Create a new module bundle in `src/content/` and update `src/curriculum/graph.ts`.
+1. **Add the props schema to `WidgetConfigSchema`** in `src/engine/generatorSchema.ts`. Every
+   authored type in `src/curriculum/schema.ts` derives from it, so nothing else needs a duplicate
+   declaration. Use the **hyphenated** key (`context-diagram`, `trade-off`, `socratic-chat`) —
+   underscore spellings match no registry entry and the widget silently never renders.
+2. **Build the component** in `src/components/universal/` and export its props interface.
+3. **Register it** in `src/engine/registry.ts` with a JSDoc block describing real props.
+4. **Teach the parser** in `src/engine/lessonParser.ts` — add the type to `WIDGET_BLOCK_RE` and a
+   `normalize…` function that validates through `WidgetConfigSchema`.
+5. **Offer it to the AI** in the plan/lesson prompts in `generatorSchema.ts`, and add the key to
+   the tier `allowedWidgets` in `src/engine/modelCapability.ts`. A test asserts every entry there
+   exists in the registry.
+6. **Document it** in `src/components/universal/README.md` and `docs/MCP_INSTRUCTIONS.md`.
+7. **Verify:** `npx tsc -b && npx vitest run`.
+
+See `src/engine/registry.ts` for the registry API and `AGENTS.md` for the repo's invariants.
 
 ---
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+This project is **intended** to be MIT-licensed, matching the "open-source, zero-backend" framing
+at the top of this file — but **no `LICENSE` file exists in the repository yet, and `package.json`
+carries no `license` field**, so the claim currently has no legal backing.
+
+> ⚠️ **Maintainer action needed:** add a `LICENSE` file (and a `"license": "MIT"` field in
+> `package.json`) to make this statement true. Choosing the license is an ownership decision, so
+> it has deliberately not been done here. Until then, assume all rights are reserved.
 
 ---
 
