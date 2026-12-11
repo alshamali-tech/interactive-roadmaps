@@ -8,8 +8,11 @@ import {
   AlertCircle,
   Loader2,
   ExternalLink,
+  RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useProgressStore } from '@/engine/progress';
+import { track } from '@/engine/analytics';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import {
   useSettingsStore,
@@ -21,13 +24,14 @@ import {
   getModelTierConfig,
   type ModelTierSelection,
 } from '@/engine/modelCapability';
+import { isWebLLMSupported, WEBLLM_MODELS } from '@/engine/webllm';
 
 interface SettingsModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-type Tab = 'cloud' | 'ollama';
+type Tab = 'cloud' | 'ollama' | 'browser';
 
 interface Draft {
   provider: AIProvider;
@@ -38,6 +42,7 @@ interface Draft {
   modelTierOverride: ModelTierSelection;
   /** Optional so settings persisted before this flag still hydrate. */
   useStagedGeneration?: boolean;
+  webllmModel?: string;
 }
 
 export function SettingsModal({ open, onClose }: SettingsModalProps) {
@@ -54,11 +59,15 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   >('idle');
   const [testError, setTestError] = useState('');
 
-  const firstInputRef = useRef<HTMLInputElement>(null);
   // Focus stays inside the dialog while it is open; `aria-modal` alone does not
-  // stop Tab from walking the page behind the overlay.
+  // stop Tab from walking the page behind the overlay. Inputs opt into being the
+  // initial target with `data-autofocus`, which the trap reads.
   const panelRef = useRef<HTMLDivElement>(null);
   useFocusTrap(panelRef, open);
+
+  // Computed once: WebGPU presence does not change during a session, and the
+  // In-Browser tab must not offer a provider that cannot run.
+  const webgpuSupported = isWebLLMSupported();
 
   // S6: live capability preview, recomputed from the draft so the user sees the
   // consequence of a model name before saving.
@@ -66,6 +75,27 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const effectiveTier =
     draft.modelTierOverride === 'auto' ? detectedTier.tier : draft.modelTierOverride;
   const tierConfig = getModelTierConfig(effectiveTier);
+
+  // resetProgress has been in the store all along with no caller: learners could
+  // finish lessons but never undo that.
+  const resetProgress = useProgressStore((state) => state.resetProgress);
+  const completedCount = useProgressStore((state) => state.completedLessons.length);
+  const [progressNotice, setProgressNotice] = useState<string | null>(null);
+
+  const handleResetProgress = () => {
+    if (completedCount === 0) {
+      setProgressNotice('No completed lessons to reset.');
+      return;
+    }
+    const confirmed = window.confirm(
+      `Clear the completion mark on ${completedCount} lesson(s)? This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    resetProgress();
+    track('progress_reset', { lessons: completedCount });
+    setProgressNotice('Progress cleared — every lesson is available again.');
+  };
 
   // Reset draft state when modal opens
   useEffect(() => {
@@ -245,6 +275,21 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             >
               Local Ollama
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'browser'}
+              aria-controls="panel-browser"
+              onClick={() => handleTabChange('browser')}
+              className={
+                'px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ' +
+                (tab === 'browser'
+                  ? 'border-primary text-foreground'
+                  : 'border-transparent text-muted-foreground hover:text-foreground')
+              }
+            >
+              In-Browser
+            </button>
           </div>
 
           {/* Content - Scrollable area */}
@@ -260,7 +305,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   <div className="space-y-2">
                     <label className="flex items-center gap-2.5 text-sm text-foreground cursor-pointer hover:bg-muted/50 rounded px-2 py-1.5 -mx-2 transition-colors">
                       <input
-                        ref={firstInputRef}
+                        data-autofocus
                         type="radio"
                         name="provider"
                         value="openai"
@@ -382,7 +427,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     Base URL
                   </label>
                   <input
-                    ref={firstInputRef}
+                    data-autofocus
                     id="baseUrl"
                     type="text"
                     value={draft.baseUrl}
@@ -467,6 +512,71 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {/* In-Browser / WebLLM (P5) */}
+            {tab === 'browser' && (
+              <div id="panel-browser" role="tabpanel" className="space-y-5">
+                {!webgpuSupported ? (
+                  <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3">
+                    <p className="flex items-start gap-2 text-sm text-amber-800 dark:text-amber-200">
+                      <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                      <span>
+                        This browser has no WebGPU, so a model cannot run here. Update Chrome
+                        or Edge, enable hardware acceleration, or use Ollama instead.
+                      </span>
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <label
+                        htmlFor="webllm-model"
+                        className="block text-sm font-medium text-foreground mb-1.5"
+                      >
+                        Model
+                      </label>
+                      <select
+                        id="webllm-model"
+                        value={draft.webllmModel ?? WEBLLM_MODELS[0].id}
+                        onChange={(event) => updateDraft({ webllmModel: event.target.value })}
+                        className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
+                      >
+                        {WEBLLM_MODELS.map((model) => (
+                          <option key={model.id} value={model.id}>
+                            {model.label} — {model.approxSize} download
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <p className="text-xs text-muted-foreground">
+                      The model downloads into your browser cache on first use and then runs
+                      entirely on your device — no key, no server, no data leaves the tab. The
+                      first start can take several minutes; later visits reuse the cache.
+                    </p>
+
+                    <p className="text-xs text-muted-foreground">
+                      Quality is roughly comparable to a small local model, so expect the
+                      reduced widget set. If generation stalls, switch to Ollama or a cloud
+                      provider.
+                    </p>
+
+                    <Button
+                      type="button"
+                      variant={draft.provider === 'webllm' ? 'default' : 'outline'}
+                      size="sm"
+                      onClick={() =>
+                        draft.provider === 'webllm'
+                          ? updateDraft({ provider: 'none' })
+                          : updateDraft({ provider: 'webllm' })
+                      }
+                    >
+                      {draft.provider === 'webllm' ? 'Using this provider' : 'Use this provider'}
+                    </Button>
+                  </>
+                )}
               </div>
             )}
 
@@ -622,7 +732,24 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           </div>
 
           {/* Footer Buttons */}
-          <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-4 shrink-0">
+          <div className="flex items-center justify-between gap-2 border-t border-border px-6 py-4 shrink-0">
+            <div className="min-w-0" role="status" aria-live="polite">
+              {progressNotice ? (
+                <p className="text-xs text-muted-foreground truncate">{progressNotice}</p>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleResetProgress}
+                  className="gap-1.5 text-destructive hover:text-destructive"
+                >
+                  <RotateCcw className="size-3.5" />
+                  Reset my progress
+                </Button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
             <Button
               type="button"
               variant="outline"
@@ -639,6 +766,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             >
               Save Settings
             </Button>
+            </div>
           </div>
         </div>
       </div>

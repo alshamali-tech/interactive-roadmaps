@@ -20,6 +20,7 @@ const MAX_BATCH = 25;
 export type AnalyticsEventName =
   | 'course_plan_generated'
   | 'course_generation_completed'
+  | 'course_generation_resumed'
   | 'lesson_generated'
   | 'stage_retry'
   | 'staged_fallback'
@@ -30,6 +31,7 @@ export type AnalyticsEventName =
   | 'course_saved'
   | 'course_deleted'
   | 'mcp_draft_previewed'
+  | 'progress_reset'
   | 'offline_session';
 
 export interface AnalyticsEvent {

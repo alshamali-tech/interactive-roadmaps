@@ -95,23 +95,44 @@ and the other is dead code that reads like the real one.
 
 ## Low risk / hygiene
 
-- `src/hooks/useTheme.ts` is dead (the live one is `layout/themeStore.ts`); `SettingsModal`
-  keeps an unused `firstInputRef`; `generateCourse`, `resetProgress`, `validateDAG`,
-  `defaultTrack` have no callers.
-- 21 `any` annotations remain, almost all in test files; the single production one is the
-  widget props bag in `MarkdownRenderer.tsx:133`.
+- **Resolved 2026-11-28 — audited item by item rather than deleted on sight, and the verdicts
+  differed:**
+  - `src/hooks/useTheme.ts` — deleted. Zero importers; the live implementation is
+    `layout/themeStore.ts`, and this copy also carried unguarded `localStorage` access.
+  - `interviewPrompts.ts` — deleted with its tests. `chatPersona.ts` already implements
+    difficulty-aware interview/challenge prompts and is what `SocraticChat` uses, so this was a
+    superseded second implementation of one mode.
+  - `interviewState.ts` — deleted with its tests, **but this was a real feature, not junk**: it
+    persisted interview progress across reloads, which the component's `useState` does not. Its
+    ~50 passing tests measured code nothing called, which reads like a guarantee that does not
+    exist. Follow-up if surviving a refresh matters: persist scores, question index and timer.
+  - `TcpIpHandshake.tsx` — deleted; superseded by the registered `context-diagram` widget.
+  - `defaultTrack` — deleted; zero references, including in docs.
+  - `generateCourse` — **kept.** Not dead: the no-review convenience API, with ten test call
+    sites. The UI deliberately uses the two-phase path so the plan can be reviewed.
+  - `validateDAG` — **not dead code, a missed integration.** A complete prerequisite/cycle
+    validator with zero callers, not even tests. Now wired in `src/curriculum/schema.test.ts`,
+    alongside uniqueness and minimum-length checks. The shipped graph passes.
+  - `resetProgress` — same story: it existed with no caller, so learners could complete lessons
+    but never undo that. Now wired into Settings.
+  - `SettingsModal.firstInputRef` — attached but never focused; replaced with the `data-autofocus`
+    attribute `useFocusTrap` actually reads, so the original intent works.
+- `any` annotations remain almost only in test files; the production one in
+  `MarkdownRenderer.tsx` was typed. ESLint now honours the `_`-prefixed discard convention,
+  which dropped repo-wide errors from 67 to ~52.
 - `graph.ts` still advertises drag/connect/delete for the pipeline lesson although the widget is
   now read-only React Flow; `module-01-foundations.ts` ships a commented-out widget TODO.
 - No coverage provider, so the >80% diagram-code target is unmeasurable.
 
-## Not yet implemented (Phase 3 items)
+## Phase 3 status
 
-| Item | Recommended dependency-free approach |
+| Item | Status |
 |---|---|
-| P5 WebLLM in-browser model | Needs `@mlc-ai/web-llm` (large, GPU-gated). Build the provider seam + "unsupported without the optional dep" path first |
-| P6 PDF export | `window.print()` + a print stylesheet — no html2pdf dependency needed |
-| P7 Offline indicator | Hand-written service worker + cache-first for hashed assets; the app is already offline-capable after first load |
-| P8 Analytics | Local event bus + queued `localStorage` counters, optional POST target; nothing phones home today and that should stay the default |
+| P5 WebLLM | ✅ In-browser provider shipped as an opt-in. **Not** an npm dependency: loaded from a pinned CDN URL only when the provider is selected, and the Settings tab refuses to offer it without WebGPU. Untested part: the real model download needs a WebGPU browser. |
+| P6 PDF export | ✅ `window.print()` + `src/print.css` — selectable text, no html2pdf |
+| P7 Offline | ✅ `public/sw.js` (never caches cross-origin AI traffic) + offline banner |
+| P8 Analytics | ✅ `src/engine/analytics.ts` — local ring buffer; nothing leaves the browser unless an endpoint is configured; no content text is ever collected |
+| S8 resume | ✅ `src/engine/generationSession.ts` persists plan/source/lessons; the generator offers Resume and regenerates only the unfinished slice |
 
 ## Suggested order of attack
 

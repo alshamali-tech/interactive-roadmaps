@@ -1,0 +1,154 @@
+/**
+ * P5 — WebLLM tests.
+ *
+ * Scope note: the model download/initialisation path cannot be exercised here — it needs
+ * a real WebGPU browser and a multi-gigabyte fetch. These tests cover everything up to
+ * that boundary: capability detection, model-id validation, the SSE wrapper the tutor
+ * consumes, and error mapping. `loadEngine` is intentionally not asserted on.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  isWebLLMSupported,
+  parseModelId,
+  toSSEResponse,
+  WEBLLM_MODELS,
+  WebLLMError,
+} from './webllm';
+import { isAIConnected } from './settings';
+import { resolveModelTier } from './modelCapability';
+
+beforeEach(() => {
+  vi.unstubAllGlobals();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('isWebLLMSupported', () => {
+  it('is false when the browser exposes no gpu', () => {
+    vi.stubGlobal('navigator', {});
+    expect(isWebLLMSupported()).toBe(false);
+  });
+
+  it('is true when navigator.gpu exists', () => {
+    vi.stubGlobal('navigator', { gpu: {} });
+    expect(isWebLLMSupported()).toBe(true);
+  });
+});
+
+describe('parseModelId', () => {
+  it('accepts the published ids and trims whitespace', () => {
+    expect(parseModelId(`  ${WEBLLM_MODELS[0].id}  `)).toBe(WEBLLM_MODELS[0].id);
+  });
+
+  it('rejects unknown ids before any network request', () => {
+    expect(() => parseModelId('GPT-9-Ultra')).toThrow(/Unknown browser model/);
+    expect(() => parseModelId(undefined)).toThrow(WebLLMError);
+    expect(() => parseModelId('')).toThrow(/\(empty\)/);
+  });
+
+  it('lists the choices so the message is actionable', () => {
+    try {
+      parseModelId('nope');
+      throw new Error('should have thrown');
+    } catch (error) {
+      const message = (error as Error).message;
+      for (const model of WEBLLM_MODELS) {
+        expect(message).toContain(model.id);
+      }
+    }
+  });
+
+  it('documents every model with an approximate download size', () => {
+    // The size is the main user cost of this provider, so it must not be omitted.
+    for (const model of WEBLLM_MODELS) {
+      expect(model.approxSize).toMatch(/GB/);
+      expect(model.label.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('toSSEResponse', () => {
+  it('produces a body the existing stream reader parses into the same text', async () => {
+    const response = toSSEResponse('Hello from the browser model.');
+
+    expect(response.headers.get('Content-Type')).toContain('text/event-stream');
+    expect(response.status).toBe(200);
+
+    const text = await response.text();
+    const lines = text.split('\n').filter((line) => line.startsWith('data: '));
+
+    expect(lines).toHaveLength(2);
+    const first = JSON.parse(lines[0].slice(6)) as {
+      choices: Array<{ delta: { content: string }; finish_reason: string }>;
+    };
+    expect(first.choices[0].delta.content).toBe('Hello from the browser model.');
+    expect(first.choices[0].finish_reason).toBe('stop');
+    expect(lines[1]).toBe('data: [DONE]');
+  });
+
+  it('keeps newlines and code intact inside the payload', async () => {
+    const payload = '```python\nprint("hi")\n```\n\nDone.';
+    const text = await toSSEResponse(payload).text();
+    const line = text.split('\n').find((l) => l.startsWith('data: ') && l !== 'data: [DONE]')!;
+    const parsed = JSON.parse(line.slice(6)) as {
+      choices: Array<{ delta: { content: string } }>;
+    };
+    // A raw newline would have broken the line-based parser, so round-tripping
+    // proves the JSON encoding is what carries it.
+    expect(parsed.choices[0].delta.content).toBe(payload);
+  });
+
+  it('handles an empty completion', async () => {
+    const parsed = JSON.parse(
+      (await toSSEResponse('').text()).split('\n')[0].slice(6)
+    ) as { choices: Array<{ delta: { content: string } }> };
+    expect(parsed.choices[0].delta.content).toBe('');
+  });
+});
+
+describe('integration with the settings store', () => {
+  const base = { apiKey: '', baseUrl: '', model: '', generationMode: 'focused' as const };
+
+  it('reports webllm disconnected without a model id', () => {
+    vi.stubGlobal('navigator', { gpu: {} });
+    expect(isAIConnected({ ...base, provider: 'webllm' })).toBe(false);
+    expect(
+      isAIConnected({ ...base, provider: 'webllm', webllmModel: WEBLLM_MODELS[0].id })
+    ).toBe(true);
+  });
+
+  it('reports webllm disconnected on a browser without WebGPU', () => {
+    vi.stubGlobal('navigator', {});
+    expect(
+      isAIConnected({ ...base, provider: 'webllm', webllmModel: WEBLLM_MODELS[0].id })
+    ).toBe(false);
+  });
+
+  it('detects a tier from the browser model id, not an empty model name', () => {
+    vi.stubGlobal('navigator', { gpu: {} });
+    const decision = resolveModelTier({
+      provider: 'webllm',
+      model: '',
+      webllmModel: 'Llama-3.1-8B-Instruct-q4f16_1-MLC',
+    });
+
+    // 8B must land on weak, and the reason must not be "no model name configured".
+    expect(decision.tier).toBe('weak');
+    expect(decision.reason).toContain('8B');
+  });
+
+  it('still honours a manual override for browser models', () => {
+    vi.stubGlobal('navigator', { gpu: {} });
+    const decision = resolveModelTier({
+      provider: 'webllm',
+      model: '',
+      webllmModel: 'Llama-3.2-1B-Instruct-q4f16_1-MLC',
+      modelTierOverride: 'medium',
+    });
+
+    expect(decision.tier).toBe('medium');
+    expect(decision.source).toBe('override');
+  });
+});

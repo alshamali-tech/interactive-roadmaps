@@ -1,5 +1,6 @@
 import { SYSTEM_PROMPT, buildLessonContext } from './prompts';
 import { buildContextWindow } from './contextManager';
+import { generateWithWebLLM, toSSEResponse } from './webllm';
 import type { AISettings } from './settings';
 
 export interface ChatMessage {
@@ -25,6 +26,10 @@ export interface LessonContext {
 // ───────────────────────────────────────────────────────────────
 // Internal helpers
 // ───────────────────────────────────────────────────────────────
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new DOMException('The user cancelled the request', 'AbortError');
+}
 
 function getEndpointAndHeaders(
   settings: AISettings
@@ -94,6 +99,20 @@ export async function streamChatCompletion(
   };
 
   const payloadMessages = buildContextWindow(systemMessage, messages);
+
+  // P5: a local engine has no SSE endpoint, so the completed answer is wrapped in
+  // one so the existing stream reader consumes it unchanged. The tutor receives
+  // the reply in a single chunk rather than token-by-token.
+  if (settings.provider === 'webllm') {
+    throwIfAborted(signal);
+    const text = await generateWithWebLLM(payloadMessages, {
+      model: settings.webllmModel ?? '',
+      temperature: 0.7,
+    });
+    throwIfAborted(signal);
+    return toSSEResponse(text);
+  }
+
   const { url, headers } = getEndpointAndHeaders(settings);
 
   const body = JSON.stringify({
@@ -142,6 +161,14 @@ export async function generateChatCompletion(
   };
 
   const payloadMessages = buildContextWindow(systemMessage, messages);
+
+  if (settings.provider === 'webllm') {
+    return generateWithWebLLM(payloadMessages, {
+      model: settings.webllmModel ?? '',
+      temperature: 0.7,
+    });
+  }
+
   const { url, headers } = getEndpointAndHeaders(settings);
 
   const body = JSON.stringify({
@@ -184,6 +211,24 @@ export async function generateRawCompletion(
   options: { temperature?: number; signal?: AbortSignal; maxTokens?: number } = {}
 ): Promise<string> {
   const { temperature = 0.3, signal, maxTokens } = options;
+
+  const messages: ChatMessage[] = [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userPrompt },
+  ];
+
+  // Course generation (including the staged pipeline) goes through here, so
+  // WebLLM works for generation without any key, URL or local server.
+  if (settings.provider === 'webllm') {
+    throwIfAborted(signal);
+    const text = await generateWithWebLLM(messages, {
+      model: settings.webllmModel ?? '',
+      temperature,
+      maxTokens,
+    });
+    throwIfAborted(signal);
+    return text;
+  }
 
   const { url, headers } = getEndpointAndHeaders(settings);
 

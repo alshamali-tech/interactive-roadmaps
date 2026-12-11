@@ -1,14 +1,15 @@
 ﻿/**
  * Settings Store — Zustand + localStorage persistence
  *
- * Manages AI provider configuration (OpenAI, Groq, Ollama)
+ * Manages AI provider configuration (OpenAI, Groq, Ollama, in-browser WebLLM)
  * with secure API key storage in browser localStorage.
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ModelTierSelection } from './modelCapability';
+import { isWebLLMSupported, WEBLLM_MODELS } from './webllm';
 
-export type AIProvider = 'none' | 'openai' | 'groq' | 'ollama';
+export type AIProvider = 'none' | 'openai' | 'groq' | 'ollama' | 'webllm';
 
 /**
  * Generation mode controls how the AI produces lesson content.
@@ -39,6 +40,11 @@ export interface AISettings {
    * absent means off, which preserves the original single-call behaviour.
    */
   useStagedGeneration?: boolean;
+  /**
+   * P5: model id for the in-browser (WebGPU) provider. Used only when
+   * provider === 'webllm'; valid ids live in src/engine/webllm.ts.
+   */
+  webllmModel?: string;
 }
 
 interface SettingsState {
@@ -54,6 +60,13 @@ function computeConnected(settings: AISettings): boolean {
   }
   if (settings.provider === 'ollama') {
     return settings.baseUrl.trim() !== '' && settings.model.trim() !== '';
+  }
+  if (settings.provider === 'webllm') {
+    // No key or URL needed, but a model must be chosen and the browser must be
+    // able to run it — otherwise "connected" would be a lie.
+    return (
+      !!settings.webllmModel && settings.webllmModel.trim() !== '' && isWebLLMSupported()
+    );
   }
   return false;
 }
@@ -77,6 +90,7 @@ export const useSettingsStore = create<SettingsState>()(
         generationMode: 'focused',
         modelTierOverride: 'auto',
         useStagedGeneration: false,
+        webllmModel: WEBLLM_MODELS[0].id,
       },
       isAIConnected: false,
 

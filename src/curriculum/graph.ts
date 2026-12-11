@@ -436,8 +436,3 @@ export const tracks: Track[] = [
     modules: [aiFoundationsModule],
   },
 ];
-
-/**
- * The default track to render when no specific track is selected.
- */
-export const defaultTrack = tracks[0];

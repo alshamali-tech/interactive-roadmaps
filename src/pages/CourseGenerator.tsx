@@ -21,6 +21,13 @@ import { STAGE_LABELS } from '@/engine/stagePrompts';
 import type { StagePipelineProgress } from '@/engine/stagePipeline';
 import type { StageType } from '@/engine/stageContext';
 import {
+  clearSession,
+  isResumable,
+  loadSession,
+  saveSession,
+  type GenerationSession,
+} from '@/engine/generationSession';
+import {
   Loader2,
   AlertCircle,
   CheckCircle2,
@@ -77,6 +84,13 @@ export function CourseGenerator() {
   const [editingTitleIndex, setEditingTitleIndex] = useState<number | null>(null);
   const [editingTitleValue, setEditingTitleValue] = useState('');
   const [regeneratingIndex, setRegeneratingIndex] = useState<number | null>(null);
+  // S8: an interrupted run from a previous session, if one is recoverable.
+  const [resumable, setResumable] = useState<GenerationSession | null>(null);
+
+  useEffect(() => {
+    const session = loadSession();
+    if (isResumable(session)) setResumable(session);
+  }, []);
 
   // S7: per-stage progress, only populated when the staged pipeline (S1/S9) runs.
   const [stageEvents, setStageEvents] = useState<StagePipelineProgress[]>([]);
@@ -186,6 +200,8 @@ export function CourseGenerator() {
       setPlan(newPlan);
       setState('review-plan');
       endAbortable();
+      // S8: persist immediately — a plan took a full model round trip to produce.
+      saveSession({ plan: newPlan, sourceContent: content, generatedLessons: [] });
       track('course_plan_generated', { lessons: newPlan.lessons.length, model: aiSettings.model });
     } catch (err: unknown) {
       if (isAbort(err)) {
@@ -246,6 +262,8 @@ export function CourseGenerator() {
       setGeneratedLessons(course.lessons);
       setState('review-lessons');
       endAbortable();
+      // S8: a reload right now would otherwise throw away every finished lesson.
+      saveSession({ plan, sourceContent, generatedLessons: course.lessons });
       track('course_generation_completed', {
         lessons: course.lessons.length,
         staged: aiSettings.useStagedGeneration ?? false,
@@ -263,6 +281,87 @@ export function CourseGenerator() {
       setError({ message });
       endAbortable();
     }
+  };
+
+  /**
+   * S8: continue an interrupted run. Only the unfinished slice is regenerated, so
+   * lessons paid for earlier are not paid for twice; with staged mode on the
+   * per-stage journal also skips stages that already completed inside a lesson.
+   */
+  const handleResume = async () => {
+    if (!resumable) return;
+    const session = resumable;
+    setError(null);
+    setPlan(session.plan);
+    setSourceContent(session.sourceContent);
+    setGeneratedLessons(session.generatedLessons);
+    setResumable(null);
+
+    const remaining = session.plan.lessons.slice(session.generatedLessons.length);
+
+    // No source text and nothing to re-derive it from: keep what exists rather
+    // than failing, and let the user review or discard it.
+    if (session.sourceTruncated && session.sourceContent === '') {
+      setState('review-lessons');
+      setError({
+        message:
+          'The source text was too large to restore, so only the lessons already generated are available. Review them, or regenerate the rest after pasting the source again.',
+      });
+      return;
+    }
+
+    if (remaining.length === 0) {
+      setState('review-lessons');
+      return;
+    }
+
+    const signal = beginAbortable();
+    try {
+      setState('generating-lessons');
+      const course = await generateLessonsFromPlan(
+        session.sourceContent,
+        { ...session.plan, lessons: remaining },
+        aiSettings,
+        { onProgress: handleGenerationProgress, signal, resume: true }
+      );
+
+      const merged = [...session.generatedLessons, ...course.lessons];
+      if (merged.length !== session.plan.lessons.length) {
+        // Trust but verify: a mismatch would misalign prerequisite wiring.
+        console.warn(
+          `[CourseGenerator] resume produced ${merged.length} lessons for a ${session.plan.lessons.length}-lesson plan`
+        );
+      }
+
+      setGeneratedLessons(merged);
+      setState('review-lessons');
+      endAbortable();
+      saveSession({
+        plan: session.plan,
+        sourceContent: session.sourceContent,
+        generatedLessons: merged,
+      });
+      track('course_generation_resumed', {
+        restored: session.generatedLessons.length,
+        generated: course.lessons.length,
+      });
+    } catch (err: unknown) {
+      if (isAbort(err)) {
+        setState(session.generatedLessons.length > 0 ? 'review-lessons' : 'review-plan');
+        setProgress(null);
+        endAbortable();
+        return;
+      }
+      setState('review-lessons');
+      const message = err instanceof Error ? err.message : 'An unknown error occurred';
+      setError({ message });
+      endAbortable();
+    }
+  };
+
+  const handleDiscardSession = () => {
+    clearSession();
+    setResumable(null);
   };
 
   const handleRegenerateSingleLesson = async (lessonIndex: number) => {
@@ -287,6 +386,9 @@ export function CourseGenerator() {
 
       setGeneratedLessons(updatedLessons);
       endAbortable();
+      if (plan) {
+        saveSession({ plan, sourceContent, generatedLessons: updatedLessons });
+      }
     } catch (err: unknown) {
       if (!isAbort(err)) {
         const message = err instanceof Error ? err.message : 'An unknown error occurred';
@@ -314,6 +416,8 @@ export function CourseGenerator() {
 
       const courseId = await saveGeneratedCourse(course);
       setState('success');
+      // Persisted work is done with once the course is saved to IndexedDB.
+      clearSession();
       track('course_saved', { lessons: course.lessons.length });
       // Cleared on unmount so a cancel cannot navigate a dead component.
       redirectRef.current = window.setTimeout(() => navigate(`/course/${courseId}`), 1500);
@@ -470,6 +574,42 @@ export function CourseGenerator() {
       </div>
 
       {/* Generate Button */}
+      {/* S8: recover an interrupted run instead of starting over */}
+      {state === 'idle' && resumable && (
+        <div
+          role="status"
+          className="mb-6 rounded-lg border border-primary/40 bg-primary/5 p-4 space-y-3"
+        >
+          <div className="flex items-start gap-3">
+            <RefreshCw className="size-5 text-primary shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">
+                You have an unfinished course: {resumable.plan.title}
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {resumable.generatedLessons.length} of {resumable.plan.lessons.length} lessons
+                were generated{' '}
+                {resumable.savedAt
+                  ? `· saved ${new Date(resumable.savedAt).toLocaleString(undefined, {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}`
+                  : ''}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onClick={() => void handleResume()} className="gap-1.5">
+              <Play className="size-3.5" />
+              Resume generation
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={handleDiscardSession}>
+              Discard
+            </Button>
+          </div>
+        </div>
+      )}
+
       {state === 'idle' && (
         <button
           onClick={handleGenerate}

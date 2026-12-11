@@ -208,21 +208,31 @@ export interface TierSettingsSlice {
   provider: string;
   model: string;
   modelTierOverride?: ModelTierSelection;
+  /** P5: browser models keep their id here rather than in `model`. */
+  webllmModel?: string;
+}
+
+/** The model name tier detection should read for these settings. */
+function tierModelName(settings: TierSettingsSlice): string {
+  return settings.provider === 'webllm' && !settings.model
+    ? (settings.webllmModel ?? '')
+    : settings.model;
 }
 
 export function resolveModelTier(settings: TierSettingsSlice): TierDecision {
   const override = settings.modelTierOverride ?? 'auto';
+  const name = tierModelName(settings);
   if (override !== 'auto') {
     return {
       tier: override,
       reason: `manual override (auto would say ${detectModelTierDetailed(
         settings.provider,
-        settings.model
+        name
       ).tier})`,
       source: 'override',
     };
   }
-  return detectModelTierDetailed(settings.provider, settings.model);
+  return detectModelTierDetailed(settings.provider, name);
 }
 
 /** Returns a defensive copy so callers cannot mutate the shared table. */

@@ -60,7 +60,9 @@ Turn any article, documentation page, or roadmap into a personalized interactive
 - **Print / Save as PDF** — Each lesson has a PDF button using the browser's own print pipeline (`src/print.css`): real selectable text, no PDF dependency, app chrome and controls removed.
 - **Offline support** — A service worker (`public/sw.js`) caches the app shell and hashed assets so a reload works without a network; AI calls are never cached. An offline banner explains what still works.
 - **Local-first analytics** — `src/engine/analytics.ts` journals learning events in `localStorage` only. Nothing is sent anywhere unless you configure an endpoint, and no prompt or typed content is ever collected.
-- **Accessibility** — Skip link, labelled icon buttons, `aria-live` generation status, modal escape/focus handling, and a mobile drawer that is `inert` (not just off-screen) when closed.
+- **Resume interrupted generation** — `src/engine/generationSession.ts` persists the plan, source text and finished lessons as you go, so reloading mid-run no longer discards everything. The generator offers "Resume — N of M lessons done", regenerates only the unfinished slice, and clears the session on save or discard.
+- **In-browser model (experimental)** — an optional WebGPU provider that loads WebLLM from a pinned CDN URL only when selected, so the dependency stays out of the bundle and out of everyone else's experience.
+- **Accessibility** — Skip link, labelled icon buttons, `aria-live` generation status, focus traps in both dialogs, and a mobile drawer that is `inert` (not just off-screen) when closed.
 
 ---
 
@@ -295,6 +297,21 @@ The bridge is read-only, binds `127.0.0.1` only, allows `GET`/`OPTIONS`, restric
 localhost dev origins, and rejects a non-loopback `Host` header. It never writes to disk.
 
 Full reference: [docs/MCP_SERVER_SETUP.md](docs/MCP_SERVER_SETUP.md).
+
+#### Option 3: In-Browser Model (WebLLM, experimental)
+No key, no local server, nothing installed. **Settings → In-Browser** picks a model that
+downloads into your browser cache and runs on your GPU via WebGPU.
+
+- Requires a WebGPU-capable browser (recent Chrome or Edge with hardware acceleration). The
+  tab says so plainly and offers no provider when the browser cannot run one.
+- First use downloads roughly 0.9–4.9 GB depending on the model; later visits reuse the cache.
+- The package is **not** an npm dependency — it loads from a pinned CDN URL only when this
+  provider is chosen, so the bundle stays small and the build stays dependency-light.
+- Quality is around small-local-model level: expect the reduced widget set, and the tutor
+  answering in one block rather than typing token by token.
+
+If you already run Ollama, it remains the better local option — no browser download, and it
+works in any browser.
 
 ---
 

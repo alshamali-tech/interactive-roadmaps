@@ -1,0 +1,184 @@
+/**
+ * P5 — WebLLM: a model that runs entirely in the browser (WebGPU).
+ *
+ * Deliberately NOT an npm dependency. `@mlc-ai/web-llm` is a heavy runtime, and bundling
+ * it would contradict this project's "no build complexity, works offline, static host"
+ * premise for a feature only some browsers can use. Instead it is loaded from a CDN at
+ * runtime, and only when the user picks the provider and the browser reports WebGPU —
+ * so nobody else pays a byte of it.
+ *
+ * Two things to know before using this:
+ * - The model weights (1-6 GB) download into the browser cache on first use.
+ * - The actual download path cannot be exercised from unit tests or CI: it needs a real
+ *   WebGPU browser. Everything below the boundary (`parseModelId`, `toSSEResponse`,
+ *   support detection, error mapping) is tested; `loadModel` is not.
+ */
+import type { ChatMessage } from './aiService';
+
+/**
+ * Pinned so a upstream release cannot silently change the API under the app.
+ * Bump deliberately and re-test in a WebGPU browser.
+ */
+export const WEBLLM_MODULE_URL = 'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.84/+esm';
+
+export interface WebLLMModelOption {
+  id: string;
+  label: string;
+  /** Approximate download size, shown because it is the main user cost. */
+  approxSize: string;
+}
+
+export const WEBLLM_MODELS: WebLLMModelOption[] = [
+  { id: 'Llama-3.2-1B-Instruct-q4f16_1-MLC', label: 'Llama 3.2 1B', approxSize: '~0.9 GB' },
+  { id: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', label: 'Qwen 2.5 1.5B', approxSize: '~1.1 GB' },
+  { id: 'Llama-3.1-8B-Instruct-q4f16_1-MLC', label: 'Llama 3.1 8B', approxSize: '~4.9 GB' },
+];
+
+/** Engines stay alive for the page session; creating one re-downloads/re-warms weights. */
+let enginePromise: Promise<WebLLMEngine> | null = null;
+let engineModelId: string | null = null;
+
+interface WebLLMEngine {
+  chatcompletions: {
+    create(request: {
+      model: string;
+      messages: Array<{ role: string; content: string }>;
+      temperature?: number;
+      max_tokens?: number;
+      stream?: boolean;
+    }): Promise<{ choices?: Array<{ message?: { content?: string } }> }>;
+  };
+  unload?: () => Promise<void>;
+}
+
+export class WebLLMError extends Error {}
+
+/** WebGPU is the hard requirement; without it the option should not even be offered. */
+export function isWebLLMSupported(): boolean {
+  return typeof navigator !== 'undefined' && 'gpu' in navigator;
+}
+
+/** Rejects anything that is not one of the known model ids before touching the network. */
+export function parseModelId(candidate: string | undefined): string {
+  const id = (candidate ?? '').trim();
+  const match = WEBLLM_MODELS.find((model) => model.id === id);
+  if (!match) {
+    throw new WebLLMError(
+      `Unknown browser model "${id || '(empty)'}". Choose one of: ${WEBLLM_MODELS.map(
+        (model) => model.id
+      ).join(', ')}`
+    );
+  }
+  return match.id;
+}
+
+function describeFailure(error: unknown): WebLLMError {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/failed to fetch|networkerror|load dynamically/i.test(message)) {
+    return new WebLLMError(
+      'Could not download the WebLLM runtime. It is loaded from a CDN, so this needs an internet connection on first use.'
+    );
+  }
+  if (/webgpu|gpu/i.test(message)) {
+    return new WebLLMError(
+      'This browser reported WebGPU but the model could not initialise — check that hardware acceleration is enabled.'
+    );
+  }
+  return new WebLLMError(`WebLLM error: ${message}`);
+}
+
+async function loadEngine(modelId: string, onProgress?: (text: string) => void): Promise<WebLLMEngine> {
+  if (enginePromise && engineModelId === modelId) return enginePromise;
+
+  // A different model means a new engine; drop the old one so GPU memory is released.
+  if (enginePromise && engineModelId !== modelId) {
+    await unloadModel().catch(() => undefined);
+  }
+
+  engineModelId = modelId;
+  enginePromise = (async () => {
+    let module: { CreateMLCEngine: (id: string, options?: unknown) => Promise<WebLLMEngine> };
+    try {
+      // `/* @vite-ignore */` keeps Vite from trying to bundle a remote URL at build time.
+      module = await import(/* @vite-ignore */ WEBLLM_MODULE_URL);
+    } catch (error) {
+      throw describeFailure(error);
+    }
+
+    try {
+      return await module.CreateMLCEngine(modelId, {
+        initProgressCallback: (event: { text?: string; progress?: number }) => {
+          const percent = Math.round((Number(event?.progress) || 0) * 100);
+          onProgress?.(`${event?.text ?? 'Loading model'} (${percent}%)`);
+        },
+      });
+    } catch (error) {
+      // Failed to create: do not cache a rejected promise.
+      enginePromise = null;
+      engineModelId = null;
+      throw describeFailure(error);
+    }
+  })();
+
+  return enginePromise;
+}
+
+export async function unloadModel(): Promise<void> {
+  const engine = enginePromise;
+  enginePromise = null;
+  engineModelId = null;
+  if (!engine) return;
+  (await engine).unload?.();
+}
+
+/** Runs a chat completion to completion. WebLLM's API mirrors OpenAI's shape. */
+export async function generateWithWebLLM(
+  messages: ChatMessage[],
+  options: {
+    model: string;
+    temperature?: number;
+    maxTokens?: number;
+    onProgress?: (text: string) => void;
+  }
+): Promise<string> {
+  const modelId = parseModelId(options.model);
+  const engine = await loadEngine(modelId, options.onProgress);
+
+  try {
+    const response = await engine.chatcompletions.create({
+      model: modelId,
+      messages: messages.map((message) => ({ role: message.role, content: message.content })),
+      temperature: options.temperature ?? 0.3,
+      max_tokens: options.maxTokens ?? 2048,
+      stream: false,
+    });
+
+    const content = response.choices?.[0]?.message?.content;
+    if (typeof content !== 'string') {
+      throw new WebLLMError('WebLLM returned no message content.');
+    }
+    return content;
+  } catch (error) {
+    if (error instanceof WebLLMError) throw error;
+    throw describeFailure(error);
+  }
+}
+
+/**
+ * Wraps a finished completion as an OpenAI-style SSE body so the existing streaming
+ * consumer works unchanged.
+ *
+ * Trade-off worth stating: the tutor receives the answer in one chunk, so it appears at
+ * once instead of typing out token by token. WebLLM can stream, but plumbing its async
+ * iterator through this Response shape adds a second code path for no learner benefit.
+ */
+export function toSSEResponse(text: string): Response {
+  const payload = `data: ${JSON.stringify({
+    choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: 'stop' }],
+  })}\n\ndata: [DONE]\n\n`;
+
+  return new Response(payload, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+}
