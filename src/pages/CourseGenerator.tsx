@@ -4,6 +4,7 @@ import { usePageMeta } from '@/hooks/usePageMeta';
 import { extractContentFromUrl, extractContentFromText } from '@/engine/extractor';
 import { saveGeneratedCourse } from '@/engine/localCourses';
 import { useSettingsStore } from '@/engine/settings';
+import { openSettings } from '@/components/core/settingsGate';
 import { track } from '@/engine/analytics';
 import { Button } from '@/components/ui/button';
 import {
@@ -84,13 +85,13 @@ export function CourseGenerator() {
   const [editingTitleIndex, setEditingTitleIndex] = useState<number | null>(null);
   const [editingTitleValue, setEditingTitleValue] = useState('');
   const [regeneratingIndex, setRegeneratingIndex] = useState<number | null>(null);
-  // S8: an interrupted run from a previous session, if one is recoverable.
-  const [resumable, setResumable] = useState<GenerationSession | null>(null);
-
-  useEffect(() => {
+  // S8: an interrupted run from a previous session, if one is recoverable. Read
+  // during initialisation rather than in an effect — it is synchronous localStorage,
+  // and the effect only cost a second render (plus a lint flag for writing state).
+  const [resumable, setResumable] = useState<GenerationSession | null>(() => {
     const session = loadSession();
-    if (isResumable(session)) setResumable(session);
-  }, []);
+    return isResumable(session) ? session : null;
+  });
 
   // S7: per-stage progress, only populated when the staged pipeline (S1/S9) runs.
   const [stageEvents, setStageEvents] = useState<StagePipelineProgress[]>([]);
@@ -487,10 +488,12 @@ export function CourseGenerator() {
       <div className="mb-6">
         <div className="flex gap-2 p-1 bg-muted rounded-lg w-fit">
           <button
+            type="button"
             onClick={() => setMode('url')}
+            aria-pressed={mode === 'url'}
             className={`flex items-center gap-2 px-4 py-2 rounded-md transition-colors ${
               mode === 'url'
-                ? 'bg-background shadow-sm'
+                ? 'bg-background shadow-sm text-foreground'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
@@ -498,10 +501,12 @@ export function CourseGenerator() {
             From URL
           </button>
           <button
+            type="button"
             onClick={() => setMode('text')}
+            aria-pressed={mode === 'text'}
             className={`flex items-center gap-2 px-4 py-2 rounded-md transition-colors ${
               mode === 'text'
-                ? 'bg-background shadow-sm'
+                ? 'bg-background shadow-sm text-foreground'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
@@ -611,14 +616,33 @@ export function CourseGenerator() {
       )}
 
       {state === 'idle' && (
-        <button
-          onClick={handleGenerate}
-          disabled={mode === 'url' ? !url.trim() : !text.trim()}
-          className="w-full py-3 px-6 bg-primary text-primary-foreground rounded-lg font-semibold flex items-center justify-center gap-2 hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-        >
-          <Sparkles size={20} />
-          Generate Interactive Course
-        </button>
+        <>
+          {!isAIConnected && (
+            <div
+              role="note"
+              className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg
+                         border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-sm"
+            >
+              <span className="text-muted-foreground">
+                Generation runs on <strong className="text-foreground">your</strong> model, and none
+                is connected yet.
+              </span>
+              <Button size="sm" variant="outline" onClick={openSettings}>
+                Connect a model
+              </Button>
+            </div>
+          )}
+          <Button
+            type="button"
+            size="lg"
+            onClick={handleGenerate}
+            disabled={mode === 'url' ? !url.trim() : !text.trim()}
+            className="w-full gap-2"
+          >
+            <Sparkles size={20} />
+            Generate Interactive Course
+          </Button>
+        </>
       )}
 
       {/* Extracting */}

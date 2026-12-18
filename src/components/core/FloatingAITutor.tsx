@@ -73,6 +73,14 @@ export function FloatingAITutor({
   const panelRef = useRef<HTMLDivElement>(null);
   const isAIConnected = useSettingsStore((s) => s.isAIConnected);
 
+  const handleClose = () => {
+    setClosing(true);
+    setTimeout(() => {
+      setClosing(false);
+      onOpenChange(false);
+    }, 300);
+  };
+
   // ── Global keyboard shortcut: Ctrl+K / Cmd+K ────────────────────────────
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -95,6 +103,9 @@ export function FloatingAITutor({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
+    // handleClose is recreated every render and only ever reads `onOpenChange`, so
+    // listing it would re-bind the listener on each keystroke for no behaviour change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, closing, onOpenChange]);
 
   // ── Focus management ────────────────────────────────────────────────────
@@ -116,22 +127,13 @@ export function FloatingAITutor({
     }
   }, [open, closing]);
 
-  // Reset maximized state when panel closes
-  useEffect(() => {
-    if (!open) setIsMaximized(false);
-  }, [open]);
-
-  const handleClose = () => {
-    setClosing(true);
-    setTimeout(() => {
-      setClosing(false);
-      onOpenChange(false);
-    }, 300);
-  };
-
   // ── Visibility decisions ────────────────────────────────────────────────
   const showFab = !open || closing; // hide FAB while panel is fully open
   const showPanel = open || closing; // keep panel mounted during exit animation
+
+  // Derived rather than reset from an effect on `open`: a closed panel cannot be
+  // maximized, so the extra state write (and its render) was never needed.
+  const maximized = isMaximized && open;
 
   const panelTranslate = open && !closing ? 'translate-x-0' : 'translate-x-full';
   const backdropOpacity = open && !closing ? 'opacity-100' : 'opacity-0';
@@ -199,7 +201,7 @@ export function FloatingAITutor({
                         pointer-events-auto
                         w-full sm:w-[450px] md:w-[500px]
                         ${panelTranslate}
-                        ${isMaximized ? 'sm:w-full md:w-full' : ''}`}
+                        ${maximized ? 'sm:w-full md:w-full' : ''}`}
           >
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card">
