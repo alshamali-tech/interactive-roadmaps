@@ -15,6 +15,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { StudyConfig, StudyMemory } from './studySession';
 import { buildStudySystemPrompt, chunkViolations, extractWeakSpots } from './studySession';
+import { clearConversationsMatching } from './chatHistory';
 
 export interface StudyTurn {
   role: 'user' | 'assistant';
@@ -138,11 +139,15 @@ export const useStudyStore = create<StudyState>()(
           activeSessionId: state.activeSessionId === id ? null : state.activeSessionId,
         })),
 
-      deleteSession: (id) =>
+      deleteSession: (id) => {
+        // The transcript lives in chatHistory under `study:<id>:<mode>`, not in this
+        // store, so deleting the record alone left the conversation behind forever.
+        clearConversationsMatching(`study:${id}:`);
         set((state) => ({
           sessions: state.sessions.filter((session) => session.id !== id),
           activeSessionId: state.activeSessionId === id ? null : state.activeSessionId,
-        })),
+        }));
+      },
 
       getActive: () => {
         const { sessions, activeSessionId } = get();

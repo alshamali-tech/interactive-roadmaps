@@ -185,7 +185,8 @@ export function SocraticChat({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   // Track whether we've loaded persisted conversation for this lesson
-  const loadedRef = useRef(false);
+  /** Set when lessonId changes, so the persist effect skips that one commit. */
+  const skipPersistRef = useRef(true);
 
   // ── Challenge Mode State ──────────────────────────────────────────────
   const [challengeIndex, setChallengeIndex] = useState(0);
@@ -279,28 +280,35 @@ export function SocraticChat({
 
   // ── Load persisted conversation on mount / lesson change ───────────────
   useEffect(() => {
-    if (!lessonId) {
-      loadedRef.current = true;
-      return;
-    }
-    const stored = loadConversation(lessonId);
-    if (stored.length > 0) {
-      setMessages(
-        stored.map((m) => ({
-          id: m.id,
-          role: m.role,
-          content: m.content,
-          timestamp: new Date(m.timestamp),
-          metadata: m.metadata,
-        }))
-      );
-    }
-    loadedRef.current = true;
+    // Navigating between lessons keeps this component mounted (same route shape),
+    // so an empty store has to *clear* the previous lesson's transcript rather than
+    // leave it on screen under the new title.
+    const stored = lessonId ? loadConversation(lessonId) : [];
+    setMessages(
+      stored.map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        timestamp: new Date(m.timestamp),
+        metadata: m.metadata,
+      }))
+    );
+    // Both effects fire on this commit, load first, and `messages` in state still
+    // belongs to the outgoing lesson. Tell the persist effect to sit this one out.
+    skipPersistRef.current = true;
   }, [lessonId]);
 
   // ── Persist messages whenever they change ──────────────────────────────
   useEffect(() => {
-    if (!loadedRef.current || !lessonId) return;
+    // Skipping the commit where lessonId changed is what stops the outgoing lesson's
+    // transcript being written under the incoming lesson's key. Comparing a ref that
+    // the load effect just set does NOT work — it already holds the new id by the time
+    // this runs. The next pass, with the loaded messages in state, does the write.
+    if (skipPersistRef.current) {
+      skipPersistRef.current = false;
+      return;
+    }
+    if (!lessonId) return;
     const toStore: StoredMessage[] = messages
       .filter((m) => m.role !== 'system' && !m.isStreaming)
       .map((m) => ({
@@ -659,20 +667,13 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
       },
     ];
 
-    // Fallback: demo evaluation when AI not connected
+    // The submit button is disabled until a model is connected, so this only guards a
+    // programmatic caller. It used to invent a verdict with `Math.random()` — a
+    // fabricated score on a learner's answer is worse than no score, and the disabled
+    // button meant no learner could ever reach it. The banner above says what to do.
     if (!aiConnected) {
-      setTimeout(() => {
-        const isCorrect = Math.random() > 0.5;
-        setChallengeEvaluation({
-          correct: isCorrect,
-          score: isCorrect ? 85 : 35,
-          explanation: isCorrect
-            ? 'Your answer demonstrates good understanding! (Demo evaluation — connect AI for real feedback)'
-            : 'Your answer is partially correct but missing key details. (Demo evaluation — connect AI for real feedback)',
-          modelAnswer: currentChallenge.modelAnswer,
-        });
-        setChallengeEvaluating(false);
-      }, 1000);
+      setChallengeSubmitted(false);
+      setChallengeEvaluating(false);
       return;
     }
 

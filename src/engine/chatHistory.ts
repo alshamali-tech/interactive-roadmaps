@@ -96,6 +96,30 @@ export function clearConversation(lessonId: string): void {
   }
 }
 
+/**
+ * Delete every conversation whose id starts with `prefix`, returning how many went.
+ *
+ * Needed because the ids are namespaced (`custom:<courseId>:<lessonId>`,
+ * `study:<sessionId>:<mode>`): deleting a course or a study session otherwise left
+ * its transcripts in localStorage forever, which is both a quota leak and a promise
+ * the delete button does not keep.
+ */
+export function clearConversationsMatching(prefix: string): number {
+  if (!prefix) return 0;
+  try {
+    if (typeof localStorage === 'undefined') return 0;
+    const doomed: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(`${STORAGE_KEY_PREFIX}${prefix}`)) doomed.push(key);
+    }
+    doomed.forEach((key) => localStorage.removeItem(key));
+    return doomed.length;
+  } catch {
+    return 0;
+  }
+}
+
 function isValidStoredMessage(m: unknown): m is StoredMessage {
   if (typeof m !== 'object' || m === null) return false;
   const obj = m as Record<string, unknown>;

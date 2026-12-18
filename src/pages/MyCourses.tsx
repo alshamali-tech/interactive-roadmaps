@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { getAllCustomCourses, deleteCustomCourse } from '@/engine/localCourses';
 import { openSettings } from '@/components/core/settingsGate';
 import { clearLessonHistory, pruneHistory } from '@/engine/generationHistory';
+import { clearConversationsMatching } from '@/engine/chatHistory';
 import { isDraftPreview } from '@/engine/mcpBridge';
 import { track } from '@/engine/analytics';
 import { McpDraftsPanel } from '@/components/core/McpDraftsPanel';
@@ -89,10 +90,18 @@ export function MyCourses() {
   const progressByCourse = useMemo(() => {
     const completed = new Set(completedLessons);
     return new Map(
-      courses.map((course) => [
-        course.id,
-        course.lessons.filter((lesson) => completed.has(lessonKey(course.id, lesson.id))).length,
-      ])
+      courses.map((course) => {
+        const keys = course.lessons.map((lesson) => lessonKey(course.id, lesson.id));
+        return [
+          course.id,
+          {
+            done: keys.filter((key) => completed.has(key)).length,
+            // "Continue" must mean the first lesson still unfinished, not `done + 1`:
+            // a learner who jumped ahead would be sent past the ones they skipped.
+            next: keys.findIndex((key) => !completed.has(key)),
+          },
+        ];
+      })
     );
   }, [courses, completedLessons]);
 
@@ -109,8 +118,11 @@ export function MyCourses() {
         await Promise.all(target.lessons.map((lesson) => clearLessonHistory(lesson.id)));
       }
       await deleteCustomCourse(id);
+      // Tutor conversations about this course are keyed by course id in localStorage,
+      // so deleting the IndexedDB row alone left every chat about it behind.
+      const chats = clearConversationsMatching(`custom:${id}:`);
       setCourses(courses.filter((c) => c.id !== id));
-      track('course_deleted', { lessons: target?.lessons.length ?? 0 });
+      track('course_deleted', { lessons: target?.lessons.length ?? 0, chats });
     } catch (err) {
       console.error('Failed to delete course:', err);
       setLoadError('The course could not be deleted. Try again.');
@@ -209,7 +221,7 @@ export function MyCourses() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {courses.map((course) => {
-            const done = progressByCourse.get(course.id) ?? 0;
+            const { done, next } = progressByCourse.get(course.id) ?? { done: 0, next: 0 };
             const percent = course.lessons.length
               ? Math.round((done / course.lessons.length) * 100)
               : 0;
@@ -257,7 +269,9 @@ export function MyCourses() {
                 </CardContent>
                 <CardFooter className="gap-2">
                   <Button
-                    onClick={() => navigate(`/course/${course.id}${done > 0 ? `?l=${done + 1}` : ''}`)}
+                    onClick={() =>
+                      navigate(`/course/${course.id}${next > 0 ? `?l=${next + 1}` : ''}`)
+                    }
                     className="flex-1"
                   >
                     {done > 0 && done < course.lessons.length ? 'Continue' : 'Open Course'}

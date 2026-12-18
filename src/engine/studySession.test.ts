@@ -15,6 +15,7 @@ import {
 } from './studySession';
 import { countWords } from '@/lib/wordStats';
 import { useStudyStore, buildStudyMemory, composeStudyPrompt } from './studyStore';
+import { loadConversation, saveConversation } from './chatHistory';
 import type { StudyConfig } from './studySession';
 
 const config: StudyConfig = { topic: 'Postgres connection pooling', domain: 'Backend', level: 'Mid' };
@@ -214,6 +215,30 @@ describe('studyStore', () => {
 
     expect(useStudyStore.getState().sessions[0].done).toBe(true);
     expect(useStudyStore.getState().activeSessionId).toBeNull();
+  });
+
+  it('deleting a session also deletes its transcripts, and leaves other sessions alone', () => {
+    const doomed = useStudyStore.getState().startSession(config);
+    const kept = useStudyStore
+      .getState()
+      .startSession({ ...config, topic: 'a different narrow topic' });
+
+    // The chat layer stores transcripts under its own keys, not in this store.
+    saveConversation(`study:${doomed.id}:study`, [
+      { id: '1', role: 'user', content: 'my bet', timestamp: Date.now() },
+    ]);
+    saveConversation(`study:${doomed.id}:interview`, [
+      { id: '2', role: 'user', content: 'my answer', timestamp: Date.now() },
+    ]);
+    saveConversation(`study:${kept.id}:study`, [
+      { id: '3', role: 'user', content: 'other bet', timestamp: Date.now() },
+    ]);
+
+    useStudyStore.getState().deleteSession(doomed.id);
+
+    expect(loadConversation(`study:${doomed.id}:study`)).toEqual([]);
+    expect(loadConversation(`study:${doomed.id}:interview`)).toEqual([]);
+    expect(loadConversation(`study:${kept.id}:study`)).toHaveLength(1);
   });
 });
 

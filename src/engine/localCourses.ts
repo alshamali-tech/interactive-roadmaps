@@ -40,7 +40,10 @@ export async function saveGeneratedCourse(
   course: GeneratedCourse,
   id?: string
 ): Promise<string> {
-  const courseId = id ?? `custom-${Date.now()}`;
+  // Same reasoning as studyStore's ids: a bare millisecond timestamp collides when
+  // two saves land in the same tick, and `put` would silently overwrite the earlier
+  // course while its progress keys (`custom:<id>:<lesson>`) stayed behind.
+  const courseId = id ?? `custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const existing = id ? await db.courses.get(id) : undefined;
   const courseToSave: CustomCourse = {
     ...course,

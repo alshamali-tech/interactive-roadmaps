@@ -3,6 +3,7 @@ import {
   loadConversation,
   saveConversation,
   clearConversation,
+  clearConversationsMatching,
   type StoredMessage,
 } from './chatHistory';
 
@@ -108,6 +109,29 @@ describe('chatHistory', () => {
       expect(loadConversation('')).toEqual([]);
       expect(() => saveConversation('', [msg()])).not.toThrow();
       expect(() => clearConversation('')).not.toThrow();
+    });
+  });
+
+  describe('clearConversationsMatching', () => {
+    it('removes only the namespaced conversations and reports how many', () => {
+      saveConversation('custom:course-1:lesson-1', [msg()]);
+      saveConversation('custom:course-1:lesson-2', [msg()]);
+      saveConversation('custom:course-2:lesson-1', [msg()]);
+      saveConversation('study:abc:study', [msg()]);
+      localStorage.setItem('unrelated-key', 'keep me');
+
+      expect(clearConversationsMatching('custom:course-1:')).toBe(2);
+      expect(loadConversation('custom:course-1:lesson-1')).toEqual([]);
+      expect(loadConversation('custom:course-2:lesson-1')).toHaveLength(1);
+      expect(loadConversation('study:abc:study')).toHaveLength(1);
+      expect(localStorage.getItem('unrelated-key')).toBe('keep me');
+    });
+
+    it('is a no-op for an empty prefix or an unknown one', () => {
+      saveConversation('study:abc:study', [msg()]);
+      expect(clearConversationsMatching('')).toBe(0);
+      expect(clearConversationsMatching('study:missing:')).toBe(0);
+      expect(loadConversation('study:abc:study')).toHaveLength(1);
     });
   });
 });
