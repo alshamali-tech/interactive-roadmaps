@@ -1,8 +1,21 @@
-﻿import { Outlet, useLocation } from 'react-router-dom';
+﻿import { Suspense } from 'react';
+import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { ErrorBoundary } from '@/components/core/ErrorBoundary';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+
+/** Shown while a lazily loaded page chunk is in flight (see App.tsx). */
+function PageFallback() {
+  return (
+    <div
+      className="flex items-center justify-center min-h-[50vh] text-sm text-muted-foreground"
+      role="status"
+    >
+      Loading…
+    </div>
+  );
+}
 
 /**
  * App shell: sidebar, header, and the main content region.
@@ -39,8 +52,12 @@ export function Layout() {
               URL fetching need a connection.
             </p>
           )}
+          {/* Boundary here rather than above <Routes> in App: a lazy page chunk
+              must not take the sidebar and header down with it. */}
           <ErrorBoundary resetKey={location.pathname} subject="this page">
-            <Outlet />
+            <Suspense fallback={<PageFallback />}>
+              <Outlet />
+            </Suspense>
           </ErrorBoundary>
         </main>
       </div>
