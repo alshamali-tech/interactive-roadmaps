@@ -15,6 +15,8 @@ Traditional learning platforms treat you like a passive consumer. Watch a video.
 
 And because we use your own compute (local Ollama or your API keys), **no data is sent to us; you control your provider.** Content, progress and generated courses stay in your browser, and the provider you pick is the only service that ever sees a prompt.
 
+One exception worth knowing: **"From URL" sends the URL to `r.jina.ai`**, a third-party reader, to fetch clean text past CORS and paywalls. It sees the URL and the page, not your prompts or keys. Use "From Text" to keep everything local. Only the first 15,000 characters of a source are used, and the generator tells you when it dropped the rest.
+
 ---
 
 ## ✨ Key Features

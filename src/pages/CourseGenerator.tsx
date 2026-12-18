@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePageMeta } from '@/hooks/usePageMeta';
-import { extractContentFromUrl, extractContentFromText } from '@/engine/extractor';
+import {
+  extractContentFromUrl,
+  extractContentFromText,
+  MAX_SOURCE_CHARS,
+} from '@/engine/extractor';
 import { saveGeneratedCourse } from '@/engine/localCourses';
 import { useSettingsStore } from '@/engine/settings';
 import { openSettings } from '@/components/core/settingsGate';
@@ -185,7 +189,7 @@ export function CourseGenerator() {
       setState('extracting');
       const content =
         mode === 'url'
-          ? await extractContentFromUrl(url)
+          ? await extractContentFromUrl(url, signal)
           : await extractContentFromText(text);
 
       if (signal.aborted) throw new DOMException('Generation cancelled', 'AbortError');
@@ -542,7 +546,9 @@ export function CourseGenerator() {
               disabled={state !== 'idle'}
             />
             <p className="text-xs text-muted-foreground mt-1">
-              We'll extract clean text from the page, bypassing ads and navigation
+              The URL is sent to <span className="font-mono">r.jina.ai</span>, a third-party reader,
+              to get clean text past ads, navigation and CORS. Nothing goes to us — there is no
+              server. Only the first {MAX_SOURCE_CHARS.toLocaleString()} characters are used.
             </p>
           </div>
         ) : (
@@ -560,7 +566,14 @@ export function CourseGenerator() {
               disabled={state !== 'idle'}
             />
             <p className="text-xs text-muted-foreground mt-1">
-              Minimum 100 characters recommended for meaningful course generation
+              Minimum 100 characters. Only the first {MAX_SOURCE_CHARS.toLocaleString()} characters
+              are used
+              {text.trim().length > MAX_SOURCE_CHARS && (
+                <span className="text-amber-600 dark:text-amber-400">
+                  {' '}— you have {text.trim().length.toLocaleString()}, so the rest will be ignored.
+                  Split it into two courses if you need all of it.
+                </span>
+              )}
             </p>
           </div>
         )}
@@ -656,12 +669,25 @@ export function CourseGenerator() {
 
       {/* Extracting */}
       {state === 'extracting' && (
-        <div className="p-6 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-lg flex items-center gap-3">
+        <div
+          role="status"
+          aria-live="polite"
+          className="p-6 bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 rounded-lg flex items-center gap-3"
+        >
           <Loader2 className="animate-spin text-blue-600 dark:text-blue-400" size={24} />
-          <div>
+          <div className="min-w-0 flex-1">
             <p className="font-semibold text-blue-900 dark:text-blue-100">Reading content from source...</p>
-            <p className="text-sm text-blue-700 dark:text-blue-300">Extracting clean text from the provided source</p>
+            <p className="text-sm text-blue-700 dark:text-blue-300">
+              {mode === 'url'
+                ? 'Asking the reader service for clean text (up to 30s)'
+                : 'Preparing the text you pasted'}
+            </p>
           </div>
+          {/* This state had no way out: a slow reader request could only be escaped
+              by reloading the page. */}
+          <Button type="button" variant="outline" size="sm" onClick={handleCancel}>
+            Cancel
+          </Button>
         </div>
       )}
 
@@ -712,6 +738,17 @@ export function CourseGenerator() {
             <p className="text-sm text-amber-700 dark:text-amber-300 mb-4">
               Review and adjust the lesson outline before generating content. You can edit titles, reorder lessons, or regenerate the plan.
             </p>
+            {sourceContent.length >= MAX_SOURCE_CHARS && (
+              <p
+                role="note"
+                className="mb-4 rounded-md border border-amber-400/50 bg-amber-100/60 px-3 py-2
+                           text-xs text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
+              >
+                This plan was built from the first {MAX_SOURCE_CHARS.toLocaleString()} characters of
+                the source — the rest was dropped to fit the model's context. Anything later in the
+                document is not covered.
+              </p>
+            )}
 
             <div className="mb-4">
               <label htmlFor="course-plan-title" className="block text-sm font-medium text-amber-800 dark:text-amber-200 mb-1">Course Title</label>
