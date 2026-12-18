@@ -18,7 +18,7 @@ offline.** Propose a Vitest-powered solution before proposing a new script.
 | Task | Command |
 |---|---|
 | Dev server | `npm run dev` (port 5173) |
-| Full test suite | `npx vitest run` — expect 55 files / 888 tests, 886 green, 2 skipped |
+| Full test suite | `npx vitest run` — expect 56 files / 892 tests, 890 green, 2 skipped |
 | Single file | `npx vitest run src/engine/stagePipeline.test.ts` |
 | Typecheck | `npx tsc -b` (must be clean; **run it — Vitest strips types without checking**) |
 | Build | `npm run build` (`tsc -b && vite build`) |
@@ -149,6 +149,9 @@ docs/           MCP_INSTRUCTIONS.md, MCP_SERVER_SETUP.md, OLLAMA_SETUP.md,
 - Mock `window.matchMedia` per test and reset it in `beforeEach`; a leaked mobile mock makes
   desktop assertions depend on file order.
 - Guard every async state write against unmount (`aliveRef` pattern in the pages).
+- Rendering a **lazy route** needs a raised wait: RTL's `findBy*` defaults to 1 s, which
+  passes for a single file and times out once the whole suite runs in parallel. Pass
+  `{ timeout: 8000 }` (see `src/App.test.tsx`).
 
 ## Known-broken baseline (do not blame your change, but do not extend)
 
