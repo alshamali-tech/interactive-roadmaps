@@ -4,6 +4,7 @@ import { getAllCustomCourses, deleteCustomCourse } from '@/engine/localCourses';
 import { openSettings } from '@/components/core/settingsGate';
 import { clearLessonHistory, pruneHistory } from '@/engine/generationHistory';
 import { isDraftPreview } from '@/engine/mcpBridge';
+import { track } from '@/engine/analytics';
 import { McpDraftsPanel } from '@/components/core/McpDraftsPanel';
 import { LearningStatsPanel } from '@/components/core/LearningStatsPanel';
 import { isResumable, loadSession, pendingLessonCount } from '@/engine/generationSession';
@@ -109,6 +110,7 @@ export function MyCourses() {
       }
       await deleteCustomCourse(id);
       setCourses(courses.filter((c) => c.id !== id));
+      track('course_deleted', { lessons: target?.lessons.length ?? 0 });
     } catch (err) {
       console.error('Failed to delete course:', err);
       setLoadError('The course could not be deleted. Try again.');

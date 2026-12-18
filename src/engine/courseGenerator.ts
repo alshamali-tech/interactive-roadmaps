@@ -373,6 +373,9 @@ export async function generateLessonsFromPlan(
         );
 
     generatedLessons.push(lesson);
+    // Emitted here rather than in either branch so the staged and single-call paths
+    // count identically — the panel compares generated lessons to completed ones.
+    track('lesson_generated', { lessonId: lessonPlan.id, staged: shouldUseStaged(options, settings) });
   }
 
   onProgress?.({

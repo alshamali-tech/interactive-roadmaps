@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { track } from '@/engine/analytics';
 import type { MutatorProps } from '@/curriculum/schema';
 import {
   Bug,
@@ -266,13 +267,18 @@ export function Mutator({
       const allPass = testResults.every(r => r.passed);
       if (!allPass) {
         setFailedAttempts(prev => prev + 1);
+      } else if (!allPassed) {
+        // The learning-stats panel counts "widgets finished", which until now was a
+        // label no code path could ever produce. Re-running an already-solved drill
+        // stays silent so the number means what it says.
+        track('widget_completed', { widget: 'mutator' });
       }
 
       setResults(testResults);
       setRunState('done');
       testTimeoutRef.current = null;
     }, 1200);
-  }, [code, testCases, runState]);
+  }, [code, testCases, runState, allPassed]);
 
   const resetCode = useCallback(() => {
     if (testTimeoutRef.current !== null) {

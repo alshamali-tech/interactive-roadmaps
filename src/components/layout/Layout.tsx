@@ -1,9 +1,10 @@
-﻿import { Suspense } from 'react';
+﻿import { Suspense, useEffect, useRef } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { ErrorBoundary } from '@/components/core/ErrorBoundary';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { track } from '@/engine/analytics';
 
 /** Shown while a lazily loaded page chunk is in flight (see App.tsx). */
 function PageFallback() {
@@ -30,6 +31,20 @@ function PageFallback() {
 export function Layout() {
   const location = useLocation();
   const online = useOnlineStatus();
+  const countedOffline = useRef(false);
+
+  // "Offline sessions" was a row in the learning-stats panel that nothing produced.
+  // One event per dropout, not per render, so the count means visits.
+  useEffect(() => {
+    if (online) {
+      countedOffline.current = false;
+      return;
+    }
+    if (!countedOffline.current) {
+      countedOffline.current = true;
+      track('offline_session');
+    }
+  }, [online]);
 
   return (
     <div className="min-h-dvh flex bg-background text-foreground">

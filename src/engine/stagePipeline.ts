@@ -41,6 +41,7 @@ import {
 import { validateProseStage, validateWidgetStage } from './stageValidators';
 import { assembleStagedLesson, type StageOutput } from './stageAssembler';
 import { clearLessonHistory, getCompletedStages, saveStageOutput } from './generationHistory';
+import { track } from './analytics';
 
 /** Order stages run in before merging/removal is applied. */
 const STAGE_ORDER: StageType[] = [
@@ -486,6 +487,9 @@ async function runStage(args: StageRunArgs): Promise<StageOutcome> {
         percent: Math.round(((args.stageIndex - 0.5) / args.totalStages) * 100),
         retries: attempt + 1,
       });
+      // A retry is the cheapest available evidence that a prompt or tier is
+      // under-performing, which is what the local-model evaluation is graded on.
+      track('stage_retry', { stage, lessonId: args.lessonPlan.id, attempt: attempt + 1 });
       await delay(500 * 2 ** attempt, signal);
       messages = buildStageRetryPrompt(baseParams, errors);
     }

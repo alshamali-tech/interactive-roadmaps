@@ -7,6 +7,7 @@ import {
   type PromptStarter,
 } from '@/data/promptLibrary';
 import { useSettingsStore } from '@/engine/settings';
+import { track } from '@/engine/analytics';
 import { openSettings } from '@/components/core/settingsGate';
 import { useStudyStore } from '@/engine/studyStore';
 import { useAIStream } from '@/hooks/useAIStream';
@@ -380,6 +381,7 @@ export function SocraticChat({
             }
             // Track final evaluation when interview is complete
             if (metadata.isFinalEvaluation) {
+              track('interview_finished', { topic: topic ?? lessonTitle ?? 'unknown' });
               setInterviewState((prevState) => ({
                 ...prevState,
                 isComplete: true,
@@ -466,6 +468,7 @@ export function SocraticChat({
 
     setMessages(updatedMessages);
     setInput('');
+    track('tutor_message', { mode });
 
     const assistantId = crypto.randomUUID();
     const assistantMessage: ChatMessage = {
