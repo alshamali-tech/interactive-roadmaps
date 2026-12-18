@@ -285,7 +285,11 @@ export function Study() {
                 </CardTitle>
                 <CardDescription className="text-xs">
                   {active
-                    ? `${active.config.domain} · ${active.config.level} · chunk ${active.chunkCount + 1}`
+                    ? `${active.config.domain} · ${active.config.level} · ${
+                        active.done
+                          ? `finished after ${active.chunkCount} chunks — its weak spots still feed new sessions`
+                          : `chunk ${active.chunkCount + 1}`
+                      }`
                     : 'Pick a topic on the left to start'}
                 </CardDescription>
               </div>

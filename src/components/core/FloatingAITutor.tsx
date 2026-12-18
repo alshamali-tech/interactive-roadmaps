@@ -262,6 +262,8 @@ export function FloatingAITutor({
                 <button
                   type="button"
                   role="tab"
+                  id={`tutor-tab-${lessonId}`}
+                  aria-controls={`chat-panel-${lessonId}`}
                   aria-selected={tab === 'tutor'}
                   onClick={() => setTab('tutor')}
                   className={
@@ -276,6 +278,8 @@ export function FloatingAITutor({
                 <button
                   type="button"
                   role="tab"
+                  id={`study-tab-${lessonId}`}
+                  aria-controls={`chat-panel-${lessonId}`}
                   aria-selected={tab === 'study'}
                   onClick={() => setTab('study')}
                   className={
@@ -307,7 +311,12 @@ export function FloatingAITutor({
             </div>
 
             {/* Chat */}
-            <div className="flex-1 overflow-hidden">
+            <div
+              className="flex-1 overflow-hidden"
+              role="tabpanel"
+              id={`chat-panel-${lessonId}`}
+              aria-labelledby={tab === 'study' ? `study-tab-${lessonId}` : `tutor-tab-${lessonId}`}
+            >
               <SocraticChat
                 key={`chat-${studying ? 'study' : 'tutor'}`}
                 context="global"
