@@ -26,15 +26,18 @@ const contentModules = import.meta.glob('../content/**/*.ts', {
   eager: true,
 }) as Record<string, Record<string, unknown>>;
 
+function isLessonShape(value: unknown): value is LooseLesson {
+  return !!value && typeof value === 'object' && 'content' in (value as object);
+}
+
 function lessonsFrom(module: Record<string, unknown>): LooseLesson[] {
-  return Object.values(module).flatMap((exported) =>
-    Array.isArray(exported)
-      ? exported.filter(
-          (item): item is LooseLesson =>
-            !!item && typeof item === 'object' && 'content' in (item as object)
-        )
-      : []
-  );
+  // A module may export a bare lesson or an array of them. Only accepting arrays
+  // silently skipped `content/test/integration-test.ts`, which is the one module
+  // that exercises every widget type.
+  return Object.values(module).flatMap((exported) => {
+    if (Array.isArray(exported)) return exported.filter(isLessonShape);
+    return isLessonShape(exported) ? [exported] : [];
+  });
 }
 
 const collected = Object.entries(contentModules).flatMap(([filePath, module]) =>
@@ -42,15 +45,23 @@ const collected = Object.entries(contentModules).flatMap(([filePath, module]) =>
 );
 
 describe('authored content validation', () => {
-  it('finds at least one content module to validate', () => {
+  it('finds lessons in every authored content module', () => {
     // Guards against the glob silently matching nothing and the suite passing vacuously.
     expect(contentModules).not.toEqual({});
     expect(collected.length).toBeGreaterThan(0);
+    // `integration-test.ts` exports one bare lesson, not an array — the collector
+    // used to skip that shape and never validate the module holding all 5 widgets.
+    expect([...new Set(collected.map((c) => c.filePath))]).toEqual(
+      expect.arrayContaining([
+        '../content/ai-engineer/module-01-foundations.ts',
+        '../content/test/integration-test.ts',
+      ])
+    );
   });
 
-  it.each(collected.map(({ filePath, lesson }) => [filePath, lesson.id ?? '(missing id)', lesson]))(
-    'validates lesson %s in %s',
-    (_filePath, _lessonId, lesson) => {
+  it.each(collected.map(({ filePath, lesson }) => [lesson.id ?? '(missing id)', filePath, lesson]))(
+    'validates lesson %s (%s)',
+    (lessonId, _filePath, lesson) => {
       expect(typeof lesson.title).toBe('string');
       expect((lesson.title ?? '').length).toBeGreaterThan(0);
       expect(Array.isArray(lesson.content?.widgets)).toBe(true);
@@ -62,7 +73,7 @@ describe('authored content validation', () => {
         const result = WidgetConfigSchema.safeParse(widget);
         if (!result.success) {
           throw new Error(
-            `Widget "${String(widget?.id)}" in lesson "${_lessonId}" is invalid: ` +
+            `Widget "${String(widget?.id)}" in lesson "${lessonId}" is invalid: ` +
               result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
           );
         }

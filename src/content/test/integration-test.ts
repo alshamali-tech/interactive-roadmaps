@@ -123,7 +123,7 @@ Use the Socratic chat to ask questions about this lesson.
               { id: 'success', label: 'Login Success', type: 'output', description: 'User receives JWT token' }
             ],
             edges: [
-              { from: 'user', to: 'frontend', label: 'Enters credentials' },
+              { from: 'user', to: 'frontend', label: 'Submits login' },
               { from: 'frontend', to: 'api', label: 'POST /login' },
               { from: 'api', to: 'auth', label: 'Validate' },
               { from: 'auth', to: 'success', label: 'Return token' }
