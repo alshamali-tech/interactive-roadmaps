@@ -18,7 +18,7 @@ offline.** Propose a Vitest-powered solution before proposing a new script.
 | Task | Command |
 |---|---|
 | Dev server | `npm run dev` (port 5173) |
-| Full test suite | `npx vitest run` — expect 53 files / 878 tests, 876 green, 2 skipped |
+| Full test suite | `npx vitest run` — expect 55 files / 888 tests, 886 green, 2 skipped |
 | Single file | `npx vitest run src/engine/stagePipeline.test.ts` |
 | Typecheck | `npx tsc -b` (must be clean; **run it — Vitest strips types without checking**) |
 | Build | `npm run build` (`tsc -b && vite build`) |
@@ -45,7 +45,12 @@ src/components/core/        SettingsModal, MarkdownRenderer, FloatingAITutor,
                             GenerationProgress + progressStages, ErrorBoundary,
                             DataBackupPanel, LearningStatsPanel, StudySessionBar,
                             McpDraftsPanel
-src/components/layout/      Header, Sidebar, Layout, themeStore
+src/components/layout/      Header, Sidebar, Layout, themeStore, sidebarStore,
+                            navItems.ts (the one section list)
+src/components/core/        ... + settingsGate.ts (openSettings(), so any component
+                            can raise the Settings dialog)
+src/pages/                  Home, Lesson, CourseGenerator, MyCourses, CustomCourse,
+                            Study (/study — Prof. Stack)
 src/lib/        utils (cn), diagramLayout + tokenCounter + tradeOffScenarios
                 (widget internals), wordStats (the one countWords/stripMarkdown)
 src/content/    authored curriculum modules (+ _drafts/)
@@ -110,6 +115,13 @@ docs/           MCP_INSTRUCTIONS.md, MCP_SERVER_SETUP.md, OLLAMA_SETUP.md,
     endpoint, no `fetch` and no timer; the earlier `setEndpoint`/`flush`/`startAutoFlush`
     trio was deleted rather than wired because a stored URL that study telemetry posts to
     needs human review, not an agent cleanup.
+15. **A feature is not finished until something links to it.** Prof. Stack shipped with a
+    prompt builder, a store and a bar and was still unreachable, because its only entry was
+    a control inside a floating panel on one route. `src/components/layout/navItems.ts` is
+    the single section list (header + drawer both render it) — add a route there, and
+    `src/components/layout/navigation.test.tsx` will fail if a section loses its link.
+    `src/engine/analytics.ts`'s event union is likewise a promise: a name in it with no
+    emitter shows up as a dead row in `LearningStatsPanel`.
 
 ## House conventions
 

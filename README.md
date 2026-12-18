@@ -38,16 +38,20 @@ Instead of building 100 domain-specific UIs, we built **5 universal interaction 
 | **SocraticChat** | AI tutor with **Tutor / Interview / Challenge** modes | Guided learning, mock interviews, quick knowledge checks |
 
 ### 🧠 AI-Powered Learning
-- **Socratic Tutor** — Built-in chat with an "Anti-Cheat" system prompt. The AI *guides* you to answers, never gives them away.
-- **Interview Mode** — Turns the chat into a progressive technical interview with scoring and feedback.
+- **Socratic Tutor** — Built-in chat with an "Anti-Cheat" system prompt. The AI *guides* you to answers, never gives them away. On any lesson: the chat bubble bottom-right, or `Ctrl+K`.
+- **Interview Mode** — Turns the chat into a progressive technical interview with scoring, a timer and a downloadable report. Start one from a study session's **Interview** button, or let a generated lesson place one with `mode: interview`.
 - **Prompt Library** — 16 pre-built prompt starters to eliminate blank-canvas paralysis.
 - **Study Sessions (Prof. Stack)** — a second teaching shape: instead of answering a question about
   the page, the tutor runs a chunked session where you **commit to a prediction before hearing the
   answer**, one case is carried across every chunk, and each chunk ends on a cliffhanger and stops.
-  Configure it with three fields (topic / domain / level) from the AI Tutor panel.
+  Reach it at **`/study`** (header, sidebar, or the landing page) to pick topic / domain / level and
+  see what a session remembers; or from inside the AI Tutor panel's **Prof. Stack** tab while
+  reading a lesson, which is the same store and the same loop.
   Sessions are **stored in your browser** (`studyStore.ts`): chunk position, transcript and weak
   spots survive a reload, a new session opens with recall questions from previous ones, and known
-  weak spots get re-tested without warning. Reopening a topic continues it rather than starting over.
+  weak spots get re-tested without warning — the model marks them with a `WEAK:` line when your bet
+  was wrong, and the page shows the list as one-click follow-up topics. Reopening a topic continues
+  it rather than starting over.
 - **Export / import your data** — Settings → Your Data writes one JSON file containing generated
   courses, progress, study sessions and settings, so you can move to another device. **API keys are
   excluded unless you tick the box** — an exported file is an emailed or synced file.
