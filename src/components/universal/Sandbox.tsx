@@ -163,6 +163,11 @@ export function Sandbox({
     (inputVal: string): { out: string; err: string | null } => {
       if (!processFunction) return { out: inputVal, err: null };
       try {
+        // The widget exists to run a snippet, so this is the feature, not a hole:
+        // `processFunction` is authored lesson content and the body is whatever the
+        // learner at this keyboard typed. Strict mode keeps it out of sloppy-mode
+        // globals; running in this origin is the accepted trade-off (a sandbox that
+        // could not reach globals would not teach JavaScript).
         // eslint-disable-next-line no-new-func
         const executor = new Function(
           'input',

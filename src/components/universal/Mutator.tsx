@@ -82,6 +82,8 @@ function parseExpected(raw: string): unknown {
 
   // Arrays or objects — use Function to parse JSON-like
   try {
+    // Authored `expected` literals are JS, not JSON (unquoted keys, trailing
+    // commas), so JSON.parse cannot read them. Input comes from the lesson file.
     // eslint-disable-next-line no-new-func
     return new Function(`return (${trimmed})`)();
   } catch {
@@ -238,6 +240,9 @@ export function Mutator({
             ${currentCode}
             return (${call});
           `;
+          // Runs the learner's own broken code against an authored test call, which
+          // is the whole exercise. Strict mode; the call string comes from the lesson,
+          // never from the editor buffer.
           // eslint-disable-next-line no-new-func
           const fn = new Function(wrappedCode);
           actual = fn();

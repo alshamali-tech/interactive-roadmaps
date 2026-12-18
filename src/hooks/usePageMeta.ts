@@ -52,6 +52,11 @@ export function usePageMeta({
   type = 'website',
   jsonLd,
 }: PageMeta): void {
+  // Serialised before the effect so the dependency is a string. A page passes
+  // `jsonLd` as an object literal, which is a new reference on every render, so
+  // depending on it directly re-ran the whole head update on each keystroke.
+  const jsonLdString = jsonLd ? JSON.stringify(jsonLd) : null;
+
   useEffect(() => {
     document.title = title;
 
@@ -84,16 +89,16 @@ export function usePageMeta({
     // than none, because a crawler can act on the wrong course.
     const scriptId = 'page-json-ld';
     let script = document.getElementById(scriptId) as HTMLScriptElement | null;
-    if (jsonLd) {
+    if (jsonLdString) {
       if (!script) {
         script = document.createElement('script');
         script.id = scriptId;
         script.type = 'application/ld+json';
         document.head.appendChild(script);
       }
-      script.textContent = JSON.stringify(jsonLd);
+      script.textContent = jsonLdString;
     } else if (script) {
       script.remove();
     }
-  }, [title, description, image, type, jsonLd]);
+  }, [title, description, image, type, jsonLdString]);
 }

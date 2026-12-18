@@ -19,6 +19,12 @@ export default defineConfig([
       globals: globals.browser,
     },
     rules: {
+      // Code execution *is* the product here — Sandbox runs a learner's snippet
+      // and Mutator runs broken code against test cases — so this is not a ban.
+      // Turning it on makes every `new Function` a site that has to state why it
+      // is safe, and stops a fourth one appearing by accident. It is not part of
+      // eslint:recommended in this ESLint version, hence the explicit entry.
+      'no-new-func': 'error',
       // The codebase discards unwanted props/params with a leading underscore
       // (e.g. `node: _node` in the react-markdown component overrides, where the
       // node must be removed before spreading onto a DOM element). Without these
