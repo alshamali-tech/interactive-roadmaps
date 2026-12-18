@@ -10,7 +10,11 @@
  *
  * This module is pure (config in, string out) so the prompt and the turn rules can
  * be unit-tested without a model or a DOM. Persistence lives in studyStore.ts.
+ * Word counting comes from `@/lib/wordStats`, shared with the staged pipeline, so a
+ * "word" means the same thing in both — including that a code block costs none.
  */
+
+import { countWords } from '@/lib/wordStats';
 
 export const STUDY_DOMAINS = [
   'Backend',
@@ -50,12 +54,27 @@ export interface StudyMemory {
 /** The literal stop token the model must end every chunk with. */
 export const STOP_TOKEN = '--- YOUR BET, THEN I CONTINUE ---';
 
+/**
+ * Marker the model emits on a chunk where the learner's bet was wrong, so
+ * `weakSpots` becomes real data instead of a promise in the prompt. A model that
+ * never writes it costs nothing — the list simply stays empty, as it was before.
+ */
+export const WEAK_SPOT_MARKER = 'WEAK:';
+
+/** Reads the `WEAK: <concept>` lines out of a chunk; longest accepted phrase is 60 chars. */
+export function extractWeakSpots(text: string): string[] {
+  const found: string[] = [];
+  for (const line of text.split('\n')) {
+    const index = line.toUpperCase().indexOf(WEAK_SPOT_MARKER.toUpperCase());
+    if (index === -1) continue;
+    const spot = line.slice(index + WEAK_SPOT_MARKER.length).replace(/[*_`#]/g, '').trim();
+    if (spot.length > 1 && spot.length <= 60 && !found.includes(spot)) found.push(spot);
+  }
+  return found;
+}
+
 /** Per-turn ceiling from the prompt; used for a soft warning, never a truncation. */
 export const MAX_CHUNK_WORDS = 500;
-
-export function countWords(text: string): number {
-  return text.trim().split(/\s+/).filter(Boolean).length;
-}
 
 /** True when the model honoured "stop and wait" — the marker must end the chunk. */
 export function endsWithStopToken(text: string): boolean {
@@ -193,6 +212,9 @@ Every chunk builds on that same case. Never introduce a new domain
    "Most engineers pick B. It's C, and the reason is uncomfortable."
    Then explain WHY in flowing paragraphs of 3–6 sentences.
    Develop the reasoning: because → which means → and that's why.
+   If my bet was wrong, put one line at the end of the chunk, on its own:
+   ${WEAK_SPOT_MARKER} <the 3-6 word thing I actually got wrong>
+   The app reads it and re-tests that phrase later. Skip it when I was right.
    ⛔ One-sentence paragraphs are BANNED except one deliberate punchline.
    ⛔ No bullet lists of fragments. Prose that thinks.
 

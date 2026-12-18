@@ -22,6 +22,7 @@
 
 import type { LessonPlan } from './generatorSchema';
 import type { ModelTier } from './modelCapability';
+import { countWords, stripMarkdown } from '@/lib/wordStats';
 
 /** Canonical definition lives in modelCapability.ts (S6). */
 export type { ModelTier };
@@ -157,44 +158,6 @@ const REDEFINITION_PATTERNS: Array<{ pattern: RegExp; severity: 'error' | 'warni
   { pattern: /is\s+a\s+(?:process|technique|method|approach|system|tool|concept|term)\b/i, severity: 'warning' },
   { pattern: /is\s+the\s+(?:process|practice|ability|act)\s+of/i, severity: 'warning' },
 ];
-
-/** Counts words in prose, ignoring markdown syntax and code. */
-export function countWords(text: string): number {
-  return stripMarkdown(text)
-    .split(/\s+/)
-    .filter((word) => word.replace(/[^A-Za-z0-9]/g, '').length > 0).length;
-}
-
-/**
- * Reduces markdown to plain words: fenced and inline code removed entirely (a
- * code sample should not eat the prose budget), markup characters dropped, link
- * text kept over URLs.
- */
-export function stripMarkdown(text: string): string {
-  return (
-    text
-      // fenced code blocks
-      .replace(/```[\s\S]*?```/g, ' ')
-      // inline code
-      .replace(/`[^`\n]*`/g, ' ')
-      // images then links -> keep the label
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-      // html comments and tags
-      .replace(/<!--[\s\S]*?-->/g, ' ')
-      .replace(/<[^>]+>/g, ' ')
-      // headings, emphasis, blockquotes, list markers, tables, rules
-      .replace(/^#{1,6}\s+/gm, ' ')
-      .replace(/^\s*>\s?/gm, ' ')
-      .replace(/^\s*[-*+]\s+/gm, ' ')
-      .replace(/^\s*\d+\.\s+/gm, ' ')
-      .replace(/\|/g, ' ')
-      .replace(/^\s*[-:]{3,}\s*$/gm, ' ')
-      .replace(/[*_~]+/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-  );
-}
 
 function normalizePhrase(value: string): string {
   return value.replace(/\s+/g, ' ').trim().replace(/[.,;:!?]+$/, '');

@@ -14,7 +14,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { StudyConfig, StudyMemory } from './studySession';
-import { buildStudySystemPrompt, chunkViolations } from './studySession';
+import { buildStudySystemPrompt, chunkViolations, extractWeakSpots } from './studySession';
 
 export interface StudyTurn {
   role: 'user' | 'assistant';
@@ -52,7 +52,6 @@ interface StudyState {
   resumeSession: (id: string) => void;
   closeSession: () => void;
   appendTurn: (turn: Omit<StudyTurn, 'at'>) => void;
-  recordWeakSpot: (session: string, spot: string) => void;
   markComplete: (id: string) => void;
   deleteSession: (id: string) => void;
   getActive: () => StudySessionRecord | null;
@@ -106,30 +105,26 @@ export const useStudyStore = create<StudyState>()(
           sessions: state.sessions.map((session) => {
             if (session.id !== state.activeSessionId) return session;
             const turns = [...session.turns, { ...turn, at: Date.now() }];
+            // The model's `WEAK:` line is the only writer. It is what makes the
+            // prompt's "re-test 2 sessions later" rule have anything to read.
+            const spots = turn.role === 'assistant' ? extractWeakSpots(turn.content) : [];
+            const weakSpots = spots.length
+              ? [
+                  ...session.weakSpots,
+                  ...spots.filter((spot) => !session.weakSpots.includes(spot)),
+                ].slice(-10)
+              : session.weakSpots;
             return {
               ...session,
               // Chunk counting tracks assistant turns, which is what the loop rules key on.
               chunkCount: turn.role === 'assistant' ? session.chunkCount + 1 : session.chunkCount,
               lastViolations:
                 turn.role === 'assistant' ? chunkViolations(turn.content) : session.lastViolations,
+              weakSpots,
               turns: turns.slice(-MAX_TURNS_PER_SESSION),
               lastActiveAt: Date.now(),
             };
           }),
-        })),
-
-      recordWeakSpot: (session, spot) =>
-        set((state) => ({
-          sessions: state.sessions.map((record) =>
-            record.id === state.activeSessionId && record.config.topic === session
-              ? {
-                  ...record,
-                  weakSpots: record.weakSpots.includes(spot)
-                    ? record.weakSpots
-                    : [...record.weakSpots, spot].slice(-10),
-                }
-              : record
-          ),
         })),
 
       markComplete: (id) =>

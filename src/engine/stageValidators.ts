@@ -11,7 +11,7 @@
  *
  * Reuse over re-specification: `extractJson`, `WidgetConfigSchema`,
  * `DiagramSchema` and `fixCommonDiagramErrors` come from generatorSchema,
- * `countWords` from stageContext, `stripFiller` from modelCapability, and
+ * `countWords` from lib/wordStats, `stripFiller` from modelCapability, and
  * repetition detection is injected from S3's `checkRepetition` so there is only
  * ever one definition of "already explained".
  */
@@ -23,7 +23,8 @@ import {
   type WidgetConfig,
   type Diagram,
 } from './generatorSchema';
-import { countWords, type RepetitionIssue } from './stageContext';
+import { type RepetitionIssue } from './stageContext';
+import { countWords } from '@/lib/wordStats';
 import { getModelTierConfig, stripFiller, type ModelTier } from './modelCapability';
 import type { StagePromptContext, StageType } from './stageContext';
 

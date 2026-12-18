@@ -9,8 +9,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   StageContextManager,
-  countWords,
-  stripMarkdown,
   extractCandidateConcepts,
   extractTerminology,
   extractCodeLanguages,
@@ -281,16 +279,6 @@ describe('anti-repetition list and prompt rendering', () => {
 });
 
 describe('markdown-aware helpers', () => {
-  it('excludes code from the word count', () => {
-    const withCode = 'Prose words here.\n\n```python\n' + 'x = 1\n'.repeat(50) + '```\n';
-    expect(countWords(withCode)).toBe(3);
-  });
-
-  it('keeps link text but drops markup, fences and headings', () => {
-    const text = '## Title\nSee [the docs](https://example.com) for `tokens` and more.\n';
-    expect(stripMarkdown(text)).toBe('Title See the docs for and more.');
-  });
-
   it('extracts candidate concepts while filtering stopword-only noise', () => {
     const found = extractCandidateConcepts(
       'A Vector Store keeps Chunking Strategy details. It is a good idea.'

@@ -5,14 +5,15 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   buildStudySystemPrompt,
   chunkViolations,
-  countWords,
   endsWithStopToken,
+  extractWeakSpots,
   isTeachBackChunk,
   STOP_TOKEN,
   MAX_CHUNK_WORDS,
   STUDY_DOMAINS,
   STUDY_LEVELS,
 } from './studySession';
+import { countWords } from '@/lib/wordStats';
 import { useStudyStore, buildStudyMemory, composeStudyPrompt } from './studyStore';
 import type { StudyConfig } from './studySession';
 
@@ -117,6 +118,17 @@ describe('turn helpers', () => {
     expect(tooLong.join(' ')).toMatch(/words/);
   });
 
+  it('reads WEAK lines out of a chunk and ignores prose that merely mentions it', () => {
+    expect(extractWeakSpots(`It is C.\nWEAK: vacuum stalls\n${STOP_TOKEN}`)).toEqual([
+      'vacuum stalls',
+    ]);
+    // Markdown emphasis and a stray label inside a sentence still resolve.
+    expect(extractWeakSpots('WEAK: **retry storms**\nother text')).toEqual(['retry storms']);
+    expect(extractWeakSpots('no marker here at all')).toEqual([]);
+    // Empty, and over-long phrases are not concepts.
+    expect(extractWeakSpots('WEAK:   \nWEAK: ' + 'x'.repeat(80))).toEqual([]);
+  });
+
   it('stores violations on the session so the bar can warn the learner', () => {
     useStudyStore.getState().startSession(config);
     useStudyStore.getState().appendTurn({ role: 'assistant', content: 'kept going, no stop token' });
@@ -171,12 +183,25 @@ describe('studyStore', () => {
     expect(useStudyStore.getState().sessions.length).toBeLessThanOrEqual(20);
   });
 
-  it('records a weak spot once and drops sessions on delete', () => {
+  it('records a weak spot from the model marker, once, and drops sessions on delete', () => {
     const session = useStudyStore.getState().startSession(config);
-    useStudyStore.getState().recordWeakSpot(config.topic, 'backpressure');
-    useStudyStore.getState().recordWeakSpot(config.topic, 'backpressure');
+    useStudyStore
+      .getState()
+      .appendTurn({ role: 'assistant', content: `You guessed B. It is C.\nWEAK: backpressure\n${STOP_TOKEN}` });
+    useStudyStore
+      .getState()
+      .appendTurn({ role: 'assistant', content: `Again.\nWEAK: backpressure\n${STOP_TOKEN}` });
 
     expect(useStudyStore.getState().getActive()?.weakSpots).toEqual(['backpressure']);
+
+    // A learner-side turn must not invent a weak spot.
+    useStudyStore.getState().appendTurn({ role: 'user', content: 'WEAK: not from the model' });
+    expect(useStudyStore.getState().getActive()?.weakSpots).toEqual(['backpressure']);
+
+    // The recorded phrase is what the next prompt re-tests, closing the loop.
+    const memory = buildStudyMemory(useStudyStore.getState(), session.id);
+    expect(memory.weakSpots).toEqual(['backpressure']);
+    expect(buildStudySystemPrompt(config, memory)).toContain('KNOWN WEAK SPOTS');
 
     useStudyStore.getState().deleteSession(session.id);
     expect(useStudyStore.getState().sessions).toHaveLength(0);
