@@ -256,12 +256,21 @@ export function CourseGenerator() {
     if (!plan || !sourceContent) return;
     setError(null);
 
+    // The engine's accumulated lessons are local to the call and only returned on
+    // success, so a cancel used to discard everything already generated — the catch
+    // below read the `generatedLessons` state, which is still empty during a run.
+    const finished: GeneratedLesson[] = [];
     const signal = beginAbortable();
     try {
       setState('generating-lessons');
       const course = await generateLessonsFromPlan(sourceContent, plan, aiSettings, {
         onProgress: handleGenerationProgress,
         signal,
+        onLessonGenerated: (lesson) => {
+          finished.push(lesson);
+          // Persist as we go: a reload or a crash mid-run must not cost paid lessons.
+          saveSession({ plan, sourceContent, generatedLessons: [...finished] });
+        },
       });
 
       setGeneratedLessons(course.lessons);
@@ -275,11 +284,20 @@ export function CourseGenerator() {
       });
     } catch (err: unknown) {
       if (isAbort(err)) {
-        // Generated lessons up to the cancelled one are kept, not discarded.
-        setState(generatedLessons.length > 0 ? 'review-lessons' : 'review-plan');
+        // Keep what was actually finished in this run, and make it resumable.
+        if (finished.length > 0) {
+          setGeneratedLessons(finished);
+          saveSession({ plan, sourceContent, generatedLessons: finished });
+        }
+        setState(finished.length > 0 ? 'review-lessons' : 'review-plan');
         setProgress(null);
         endAbortable();
         return;
+      }
+      // A failure mid-run is the same loss as a cancel: keep the finished lessons.
+      if (finished.length > 0) {
+        setGeneratedLessons(finished);
+        saveSession({ plan, sourceContent, generatedLessons: finished });
       }
       setState('error');
       const message = err instanceof Error ? err.message : 'An unknown error occurred';
@@ -289,9 +307,10 @@ export function CourseGenerator() {
   };
 
   /**
-   * S8: continue an interrupted run. Only the unfinished slice is regenerated, so
-   * lessons paid for earlier are not paid for twice; with staged mode on the
-   * per-stage journal also skips stages that already completed inside a lesson.
+   * S8: continue an interrupted run. The full plan goes back in with the finished
+   * lessons, so the remaining ones keep their position, context and prerequisites;
+   * with staged mode on, the per-stage journal also skips stages already completed
+   * inside a lesson.
    */
   const handleResume = async () => {
     if (!resumable) return;
@@ -320,6 +339,8 @@ export function CourseGenerator() {
       return;
     }
 
+    // Declared outside the try so the catch can keep what this run finished.
+    const finished = [...session.generatedLessons];
     const signal = beginAbortable();
     try {
       setState('generating-lessons');
@@ -336,6 +357,14 @@ export function CourseGenerator() {
           signal,
           resume: true,
           alreadyGenerated: session.generatedLessons,
+          onLessonGenerated: (lesson) => {
+            finished.push(lesson);
+            saveSession({
+              plan: session.plan,
+              sourceContent: session.sourceContent,
+              generatedLessons: [...finished],
+            });
+          },
         }
       );
 
@@ -357,11 +386,15 @@ export function CourseGenerator() {
       });
       track('course_generation_resumed', {
         restored: session.generatedLessons.length,
-        generated: course.lessons.length,
+        // The engine now returns the whole course, so only the difference is new work.
+        generated: course.lessons.length - session.generatedLessons.length,
       });
     } catch (err: unknown) {
       if (isAbort(err)) {
-        setState(session.generatedLessons.length > 0 ? 'review-lessons' : 'review-plan');
+        if (finished.length > session.generatedLessons.length) {
+          setGeneratedLessons(finished);
+        }
+        setState(finished.length > 0 ? 'review-lessons' : 'review-plan');
         setProgress(null);
         endAbortable();
         return;

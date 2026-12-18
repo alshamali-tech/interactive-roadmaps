@@ -142,6 +142,24 @@ describe('generateLessonsFromPlan with alreadyGenerated', () => {
     expect(course.lessons[1].prerequisites).toEqual(['lesson-1']);
   });
 
+  it('hands back each finished lesson before a cancel can discard it', async () => {
+    const seen: string[] = [];
+    mockCompletion
+      .mockResolvedValueOnce(JSON.stringify(lesson(1)))
+      .mockResolvedValueOnce(JSON.stringify(lesson(2)))
+      .mockRejectedValueOnce(new DOMException('Generation cancelled', 'AbortError'));
+
+    await expect(
+      generateLessonsFromPlan('Source', plan, settings, {
+        onLessonGenerated: (lesson_) => seen.push(lesson_.id),
+      })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    // The accumulated array is local and never returned on a throw, so this callback
+    // is the only way the caller can persist the two lessons already paid for.
+    expect(seen).toEqual(['lesson-1', 'lesson-2']);
+  });
+
   it('returns the restored course untouched when nothing is left to generate', async () => {
     const course = await generateLessonsFromPlan('Source', plan, settings, {
       alreadyGenerated: [lesson(1), lesson(2), lesson(3), lesson(4)],

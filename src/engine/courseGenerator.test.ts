@@ -338,6 +338,42 @@ describe('regenerateLesson', () => {
     expect(mockGenerateRawCompletion).toHaveBeenCalledTimes(1);
   });
 
+  it('re-wires prerequisites after replacing a lesson that is not the first', async () => {
+    const plan: CoursePlan = {
+      title: 'Test',
+      description: 'Test',
+      lessons: [1, 2, 3].map((n) => ({
+        id: `lesson-${n}`,
+        title: `L${n}`,
+        suggestedDifficulty: 'beginner' as const,
+        keyPoints: [`k${n}`],
+        widgetSuggestions: [],
+      })),
+    };
+
+    const existingLessons: GeneratedLesson[] = [1, 2, 3].map((n) => ({
+      id: `lesson-${n}`,
+      title: `L${n}`,
+      metadata: { difficulty: 'beginner' as const, estimatedMinutes: 10, tags: [], version: '1.0.0' },
+      prerequisites: n > 1 ? [`lesson-${n - 1}`] : [],
+      content: { markdown: `# Original L${n}`, widgets: [] },
+    }));
+
+    // A generated lesson always arrives with empty prerequisites; the batch path
+    // re-wires them in mergeCourse, and regenerate must do the same or the replaced
+    // lesson becomes available ahead of its turn.
+    vi.mocked(aiService.generateRawCompletion).mockResolvedValueOnce(
+      JSON.stringify({ ...existingLessons[1], title: 'L2 (Better)' })
+    );
+
+    const updated = await regenerateLesson('Source', plan, 1, existingLessons, mockSettingsStructured);
+
+    expect(updated[1].title).toBe('L2 (Better)');
+    expect(updated[1].prerequisites).toEqual(['lesson-1']);
+    expect(updated[2].prerequisites).toEqual(['lesson-2']);
+    expect(updated[0].prerequisites).toEqual([]);
+  });
+
   it('throws on invalid lesson index', async () => {
     const plan: CoursePlan = {
       title: 'Test',

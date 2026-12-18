@@ -92,6 +92,12 @@ export interface LessonGenerationOptions {
    * all three.
    */
   alreadyGenerated?: GeneratedLesson[];
+  /**
+   * Called as each lesson finishes. The accumulated array is local to this call and
+   * only returned on success, so without this a cancel or a mid-run failure throws
+   * away every lesson already paid for — the caller has no way to persist them.
+   */
+  onLessonGenerated?: (lesson: GeneratedLesson, index: number) => void;
 }
 
 /** Whether the staged pipeline should drive generation for this call. */
@@ -270,12 +276,20 @@ async function generateSingleLesson(
 // Stage 3: MERGE (no LLM)
 // ───────────────────────────────────────────────────────────────
 
-function mergeCourse(plan: CoursePlan, lessons: GeneratedLesson[]): GeneratedCourse {
-  // Wire prerequisites: each lesson depends on the previous one
-  const wiredLessons = lessons.map((lesson, index) => ({
+/**
+ * Each lesson depends on the previous one. Shared by the batch merge and the
+ * single-lesson regenerate path: a freshly generated lesson always arrives with
+ * `prerequisites: []`, so splicing one in without re-wiring unlocked it out of order.
+ */
+function wirePrerequisites(lessons: GeneratedLesson[]): GeneratedLesson[] {
+  return lessons.map((lesson, index) => ({
     ...lesson,
     prerequisites: index > 0 ? [lessons[index - 1].id] : [],
   }));
+}
+
+function mergeCourse(plan: CoursePlan, lessons: GeneratedLesson[]): GeneratedCourse {
+  const wiredLessons = wirePrerequisites(lessons);
 
   const course: GeneratedCourse = {
     title: plan.title,
@@ -394,6 +408,7 @@ export async function generateLessonsFromPlan(
         );
 
     generatedLessons.push(lesson);
+    options.onLessonGenerated?.(lesson, i);
     // Emitted here rather than in either branch so the staged and single-call paths
     // count identically — the panel compares generated lessons to completed ones.
     track('lesson_generated', { lessonId: lessonPlan.id, staged: shouldUseStaged(options, settings) });
@@ -480,8 +495,9 @@ export async function regenerateLesson(
         signal
       );
 
-  // Return a new array with the regenerated lesson in place
-  return existingLessons.map((l, i) => (i === lessonIndex ? newLesson : l));
+  // Return a new array with the regenerated lesson in place, re-wired: the new lesson
+  // arrives with no prerequisites, which would make it available ahead of its turn.
+  return wirePrerequisites(existingLessons.map((l, i) => (i === lessonIndex ? newLesson : l)));
 }
 
 /**
