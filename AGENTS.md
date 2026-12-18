@@ -18,7 +18,7 @@ offline.** Propose a Vitest-powered solution before proposing a new script.
 | Task | Command |
 |---|---|
 | Dev server | `npm run dev` (port 5173) |
-| Full test suite | `npx vitest run` — expect ~41 files / 800 tests green |
+| Full test suite | `npx vitest run` — expect 53 files / 878 tests, 876 green, 2 skipped |
 | Single file | `npx vitest run src/engine/stagePipeline.test.ts` |
 | Typecheck | `npx tsc -b` (must be clean; **run it — Vitest strips types without checking**) |
 | Build | `npm run build` (`tsc -b && vite build`) |
@@ -33,18 +33,28 @@ offline.** Propose a Vitest-powered solution before proposing a new script.
 ```
 src/engine/     aiService, courseGenerator, stagePipeline (S1), stagePrompts (S2),
                 stageContext (S3), stageValidators (S4), stageAssembler (S5),
-                modelCapability (S6), generationHistory (S8), lessonParser,
-                generatorSchema (all Zod schemas), registry, diagramGenerator,
-                contentValidation.test.ts
+                modelCapability (S6), generationHistory + generationSession + retry (S8),
+                lessonParser, extractor, prompts, diagramPrompts, diagramGenerator,
+                generatorSchema (all Zod schemas), registry, contextManager (chat
+                trimming, NOT the stage tracker), chatHistory, chatPersona,
+                challengePrompts, localCourses (Dexie), backup, analytics, mcpBridge,
+                webllm, settings, progress, studySession + studyStore,
+                contentValidation.test.ts, liveAbCheck.test.ts (env-gated)
 src/components/universal/   the 5 widgets
 src/components/core/        SettingsModal, MarkdownRenderer, FloatingAITutor,
-                            GenerationProgress + progressStages, ErrorBoundary
+                            GenerationProgress + progressStages, ErrorBoundary,
+                            DataBackupPanel, LearningStatsPanel, StudySessionBar,
+                            McpDraftsPanel
 src/components/layout/      Header, Sidebar, Layout, themeStore
-src/lib/        utils (cn), diagramLayout (auto-positioning)
+src/lib/        utils (cn), diagramLayout + tokenCounter + tradeOffScenarios
+                (widget internals), wordStats (the one countWords/stripMarkdown)
 src/content/    authored curriculum modules (+ _drafts/)
-src/curriculum/ graph.ts (tracks/modules/lessons), schema.ts (hand-written types)
+src/curriculum/ graph.ts (tracks/modules/lessons), schema.ts — types DERIVED from
+                generatorSchema's Zod via z.infer/z.input, not hand-written
 mcp-server/     server.mjs (MCP stdio), bridge.mjs (loopback HTTP)
-docs/           MCP_INSTRUCTIONS.md, MCP_SERVER_SETUP.md, OLLAMA_SETUP.md — GITIGNORED
+docs/           MCP_INSTRUCTIONS.md, MCP_SERVER_SETUP.md, OLLAMA_SETUP.md,
+                ARCHITECTURE.md, EVALUATION.md — tracked, but only via `!docs/...`
+                negations (see invariant 4)
 ```
 
 ## Non-obvious invariants (violating these causes silent breakage)
@@ -60,10 +70,11 @@ docs/           MCP_INSTRUCTIONS.md, MCP_SERVER_SETUP.md, OLLAMA_SETUP.md — GI
    filename was taken). Do not "fix" this by overwriting it.
 3. **There is no `lessonLength` field** anywhere. Lesson size is
    `metadata.estimatedMinutes` (1–60); word budgets derive from it at 130 words/minute.
-4. **`docs/` is gitignored** (bare `docs` entry in `.gitignore`), including the agent
-   authoring contract `docs/MCP_INSTRUCTIONS.md`, which `README.md` references. New files
-   there need `git add -f`. A plain `!docs/file` negation cannot work — the parent directory
-   is excluded.
+4. **`docs/` is ignored by `docs/*`, with each tracked file re-included by its own
+   `!docs/NAME.md` negation.** A bare `docs` rule could never be negated per-file (the
+   excluded parent directory is not re-entered), so the rule was changed to `docs/*`.
+   A new doc is therefore **untracked unless you add a matching negation line** —
+   `git add -f` alone leaves it invisible to the next clone.
 5. **Validation entry point is a test, not a script.** `npm run validate:lesson` does not
    exist and cannot: plain Node cannot resolve this project's extensionless TS imports or
    the `@` alias. Use `src/engine/contentValidation.test.ts`.
@@ -82,6 +93,23 @@ docs/           MCP_INSTRUCTIONS.md, MCP_SERVER_SETUP.md, OLLAMA_SETUP.md — GI
 10. **AI must always be mocked** in tests (`vi.mock('@/engine/aiService', ...)`), and every
     generation entry point takes `settings` as a parameter — nothing in `src/engine` should
     read `useSettingsStore` except `diagramGenerator`, which falls back to it deliberately.
+11. **The bundle is split on purpose.** `App.tsx` lazily loads every route but `Home`, and
+    `registry.ts` registers `mutator` + `context-diagram` lazily (they carry Monaco and
+    @xyflow/react). That took first paint from 1,461 kB to ~490 kB. Two consequences: a new
+    render site for a widget needs a `Suspense` boundary (`MarkdownRenderer` has one), and
+    `vite.config.ts`'s `manualChunks` must stay limited to the eager react runtime — naming a
+    lazy-only package there merges it back into the entry chunk.
+12. **`src/lib/wordStats.ts` owns `countWords`/`stripMarkdown`.** Both the staged word budget
+    and the study-chunk cap read it; a third local definition would silently disagree about
+    whether a code block costs words.
+13. **Study weak spots come from a `WEAK:` line the model writes.** `studySession.ts` instructs
+    it in rule 2, `studyStore.appendTurn` parses it via `extractWeakSpots`, and
+    `buildStudyMemory` feeds it back into the next prompt. Rename the marker in only one of
+    those places and the loop goes quiet without failing.
+14. **Analytics never leaves the device.** `analytics.ts` is a localStorage journal with no
+    endpoint, no `fetch` and no timer; the earlier `setEndpoint`/`flush`/`startAutoFlush`
+    trio was deleted rather than wired because a stored URL that study telemetry posts to
+    needs human review, not an agent cleanup.
 
 ## House conventions
 
@@ -112,10 +140,14 @@ docs/           MCP_INSTRUCTIONS.md, MCP_SERVER_SETUP.md, OLLAMA_SETUP.md — GI
 
 ## Known-broken baseline (do not blame your change, but do not extend)
 
-- `npx eslint .` is red repo-wide (~67 errors): mostly `no-explicit-any` in older tests and
-  `react-hooks/set-state-in-effect` in `SettingsModal` and elsewhere. Lint **your** files
-  individually and compare against that baseline instead of claiming lint is clean.
-- `src/engine/generatorSchema.ts:738` throws without a `cause` (pre-existing).
+- `npx eslint src` is red repo-wide (51 errors, 3 warnings): mostly `no-explicit-any` in
+  older tests and `react-hooks/set-state-in-effect` in `SettingsModal`, `Sandbox` and
+  elsewhere. Lint **your** files individually and compare against that baseline instead of
+  claiming lint is clean. `no-new-func` is on (error) and every intentional `new Function`
+  carries a directive that says why — do not add one without that comment.
+- `tsc -b` is incremental and has reported a stale clean result right after an edit. Trust
+  the exit code of the run that follows a change, and re-run `npm run build` before
+  concluding a file typechecks.
 - `index.html` still ships `noindex, nofollow`; `public/robots.txt` matches it. Flipping to
   public indexing is a human decision, not an agent cleanup.
 - Per-route SEO is limited by client-only rendering; real indexing needs build-time
