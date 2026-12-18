@@ -114,23 +114,3 @@ export async function pruneHistory(maxAgeMs = 24 * 60 * 60 * 1000): Promise<numb
     return 0;
   }
 }
-
-/**
- * Lessons with a non-empty journal, i.e. generation that started but never
- * finished. Used by the UI to offer "resume where you left off".
- */
-export async function getInterruptedLessons(): Promise<Map<string, StageOutputRecord[]>> {
-  const store = await table();
-  const grouped = new Map<string, StageOutputRecord[]>();
-  if (!store) return grouped;
-  try {
-    for (const record of await store.where('lessonId').toArray()) {
-      const bucket = grouped.get(record.lessonId) ?? [];
-      bucket.push(record);
-      grouped.set(record.lessonId, bucket);
-    }
-  } catch {
-    return grouped;
-  }
-  return grouped;
-}

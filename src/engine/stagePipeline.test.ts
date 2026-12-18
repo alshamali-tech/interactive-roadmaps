@@ -22,7 +22,6 @@ vi.mock('./generationHistory', () => ({
   getStageOutput: vi.fn().mockResolvedValue(null),
   clearLessonHistory: vi.fn().mockResolvedValue(undefined),
   pruneHistory: vi.fn().mockResolvedValue(0),
-  getInterruptedLessons: vi.fn().mockResolvedValue(new Map()),
 }));
 
 const mockGenerate = vi.mocked(generateRawCompletion);

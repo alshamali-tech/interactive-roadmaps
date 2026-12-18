@@ -1,25 +1,15 @@
 /**
- * P8 — analytics tests: strictly local by default, never throws, never loses
- * events on a failed delivery.
+ * P8 — analytics tests: strictly local, never throws, and a returned list that
+ * cannot be mutated back into the journal.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import {
-  track,
-  getEvents,
-  summarize,
-  clearEvents,
-  setEndpoint,
-  getEndpoint,
-  flush,
-  startAutoFlush,
-} from './analytics';
+import { track, getEvents, summarize, clearEvents } from './analytics';
 
 const STORAGE_KEY = 'interactive-roadmaps-analytics';
 
 beforeEach(() => {
   localStorage.clear();
   clearEvents();
-  setEndpoint('');
   vi.restoreAllMocks();
 });
 
@@ -78,92 +68,5 @@ describe('local journal', () => {
     const copy = getEvents();
     copy.pop();
     expect(getEvents()).toHaveLength(1);
-  });
-});
-
-describe('remote delivery (opt-in only)', () => {
-  it('does nothing and issues no request when no endpoint is configured', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    track('lesson_completed');
-    expect(await flush()).toBe(0);
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(getEvents()).toHaveLength(1);
-  });
-
-  it('posts the queue and clears only what it delivered', async () => {
-    setEndpoint('https://example.invalid/collect');
-    track('lesson_completed', { lessonId: 'a' });
-    track('course_saved');
-
-    const calls: RequestInit[] = [];
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-      calls.push(init ?? {});
-      return new Response('{}', { status: 200 });
-    });
-
-    expect(await flush()).toBe(2);
-    expect(getEvents()).toHaveLength(0);
-    const body = JSON.parse(String(calls[0].body)) as {
-      events: unknown[];
-      source: string;
-    };
-    expect(body.events).toHaveLength(2);
-    expect(body.source).toBe('interactive-roadmaps');
-  });
-
-  it('keeps events when delivery fails so nothing is silently lost', async () => {
-    setEndpoint('https://example.invalid/collect');
-    track('staged_fallback');
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('nope', { status: 503 }));
-
-    expect(await flush()).toBe(0);
-    expect(getEvents()).toHaveLength(1);
-  });
-
-  it('keeps events when the network throws', async () => {
-    setEndpoint('https://example.invalid/collect');
-    track('offline_session');
-    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
-
-    await expect(flush()).resolves.toBe(0);
-    expect(getEvents()).toHaveLength(1);
-  });
-
-  it('never rejects even when storage is unavailable', async () => {
-    setEndpoint('https://example.invalid/collect');
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = () => {
-      throw new Error('quota');
-    };
-    track('lesson_completed');
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
-    await expect(flush()).resolves.toBeLessThanOrEqual(1);
-    Storage.prototype.setItem = original;
-  });
-});
-
-describe('auto flush', () => {
-  it('flushes on an interval and stops when cancelled', async () => {
-    vi.useFakeTimers();
-    setEndpoint('https://example.invalid/collect');
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 200 }));
-    track('widget_completed');
-    const stop = startAutoFlush(1000);
-
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(getEvents()).toHaveLength(0);
-
-    track('widget_completed');
-    stop();
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(getEvents()).toHaveLength(1);
-  });
-});
-
-describe('endpoint accessors', () => {
-  it('round-trips the configured value and defaults to empty', () => {
-    expect(getEndpoint()).toBe('');
-    setEndpoint('  https://example.invalid/x  ');
-    expect(getEndpoint()).toBe('https://example.invalid/x');
   });
 });

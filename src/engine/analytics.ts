@@ -2,10 +2,10 @@
  * P8 — local-first analytics
  *
  * The project has no backend and must not start phoning home, so this is a
- * *local* event journal by default: events are kept in localStorage and read back
- * in-app ("what did I struggle with?"). An endpoint is only used if the user
- * explicitly configures one in Settings, and delivery is best-effort with an
- * exponential retry so a dead endpoint can never break generation or learning.
+ * *local* event journal, full stop: events are kept in localStorage and read back
+ * in-app ("what did I struggle with?"). There is deliberately no endpoint to
+ * configure — a stored URL that study telemetry silently posts to is a feature a
+ * human has to review, not a leftover to wire up.
  *
  * Nothing here collects content text, prompts, or anything typed by the learner —
  * only event names, coarse properties, and ids.
@@ -14,8 +14,6 @@
 const STORAGE_KEY = 'interactive-roadmaps-analytics';
 /** Ring-buffer cap: oldest events are dropped past this point. */
 const MAX_EVENTS = 200;
-const FLUSH_INTERVAL_MS = 30_000;
-const MAX_BATCH = 25;
 
 export type AnalyticsEventName =
   | 'course_plan_generated'
@@ -42,9 +40,6 @@ export interface AnalyticsEvent {
 
 interface AnalyticsState {
   events: AnalyticsEvent[];
-  /** Set from Settings; empty means strictly local. */
-  endpoint: string;
-  flushing: boolean;
 }
 
 function safeLocalStorage(): Storage | null {
@@ -77,8 +72,6 @@ function readEvents(): AnalyticsEvent[] {
 
 const state: AnalyticsState = {
   events: readEvents(),
-  endpoint: '',
-  flushing: false,
 };
 
 function persist(): void {
@@ -122,47 +115,4 @@ export function summarize(): Record<string, number> {
 export function clearEvents(): void {
   state.events = [];
   persist();
-}
-
-/** Configure a POST target for the journal. Empty string disables remote delivery. */
-export function setEndpoint(endpoint: string): void {
-  state.endpoint = endpoint.trim();
-}
-
-export function getEndpoint(): string {
-  return state.endpoint;
-}
-
-/**
- * Sends queued events if an endpoint is configured. Returns how many were delivered.
- * Failures keep the queue intact for the next attempt.
- */
-export async function flush(): Promise<number> {
-  if (!state.endpoint || state.flushing || state.events.length === 0) return 0;
-  state.flushing = true;
-  const batch = state.events.slice(0, MAX_BATCH);
-
-  try {
-    const response = await fetch(state.endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ events: batch, source: 'interactive-roadmaps' }),
-    });
-    if (!response.ok) return 0;
-    state.events = state.events.slice(batch.length);
-    persist();
-    return batch.length;
-  } catch {
-    return 0;
-  } finally {
-    state.flushing = false;
-  }
-}
-
-/** Starts periodic flushing. Returns a stop function. */
-export function startAutoFlush(intervalMs = FLUSH_INTERVAL_MS): () => void {
-  const timer = setInterval(() => {
-    void flush();
-  }, intervalMs);
-  return () => clearInterval(timer);
 }

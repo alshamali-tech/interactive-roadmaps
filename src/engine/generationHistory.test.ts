@@ -8,7 +8,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   clearLessonHistory,
   getCompletedStages,
-  getInterruptedLessons,
   getStageOutput,
   pruneHistory,
   saveStageOutput,
@@ -132,24 +131,6 @@ describe('pruneHistory', () => {
     expect(await pruneHistory(24 * 60 * 60 * 1000)).toBe(1);
     expect(await getCompletedStages('stale')).toEqual([]);
     expect((await getCompletedStages('fresh')).length).toBe(1);
-  });
-});
-
-describe('getInterruptedLessons', () => {
-  it('groups unfinished journals by lesson', async () => {
-    await saveStageOutput({ lessonId: 'a', stage: 'quiz', output: 'x', savedAt: 1, valid: true });
-    await saveStageOutput({
-      lessonId: 'a',
-      stage: 'summary',
-      output: 'y',
-      savedAt: 2,
-      valid: true,
-    });
-    await saveStageOutput({ lessonId: 'b', stage: 'quiz', output: 'z', savedAt: 3, valid: true });
-
-    const grouped = await getInterruptedLessons();
-    expect(grouped.get('a')?.length).toBe(2);
-    expect(grouped.get('b')?.length).toBe(1);
   });
 });
 
