@@ -128,11 +128,15 @@ describe('restoreBundle', () => {
       settings: true,
       studySessions: 1,
     });
+    // zustand/persist reads `{ state, version }`. The earlier version of this test
+    // asserted a bare slice, which is exactly the shape that rehydrates to nothing —
+    // see backupRehydrate.test.ts for the end-to-end check.
     expect(JSON.parse(localStorage.getItem('interactive-roadmaps-progress') ?? '{}')).toEqual({
-      completedLessons: ['a'],
+      state: { completedLessons: ['a'] },
+      version: 0,
     });
     expect(
-      JSON.parse(localStorage.getItem('interactive-roadmaps-study-sessions') ?? '{}').sessions
+      JSON.parse(localStorage.getItem('interactive-roadmaps-study-sessions') ?? '{}').state.sessions
     ).toHaveLength(1);
   });
 

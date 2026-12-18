@@ -74,6 +74,11 @@ export function DataBackupPanel() {
         Everything lives in this browser. Export a single file to move generated courses,
         progress, study sessions and settings to another device.
       </p>
+      <p className="text-xs text-muted-foreground mb-3">
+        Importing <strong className="text-foreground">adds</strong> to what is here: lessons you
+        already completed stay completed, a session present on both devices keeps the more recent
+        one, and a file exported without keys never clears the key you are using.
+      </p>
 
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" size="sm" variant="outline" onClick={() => void handleExport()} disabled={busy !== null} className="gap-1.5">

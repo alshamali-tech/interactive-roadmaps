@@ -148,8 +148,92 @@ function writeJson(key: string, value: unknown): void {
 }
 
 /**
- * Restores a bundle. Courses are upserted by id, so importing twice does not
- * duplicate them. Returns counts so the UI can say what actually landed.
+ * zustand/persist stores `{ state, version }`, not the slice itself. Writing a bare
+ * slice looks correct in localStorage and rehydrates to nothing, which is how an
+ * imported study session used to vanish. Every write goes through here.
+ */
+function writeSlice(key: string, state: Record<string, unknown>, local: unknown): void {
+  const version =
+    local && typeof local === 'object' && 'version' in local
+      ? (local as { version?: number }).version
+      : 0;
+  writeJson(key, { state, version: version ?? 0 });
+}
+
+function sliceOf(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object') return {};
+  const envelope = raw as { state?: unknown };
+  const inner = envelope.state;
+  if (inner && typeof inner === 'object') return inner as Record<string, unknown>;
+  return raw as Record<string, unknown>;
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+/**
+ * Import is additive. Replacing wholesale meant that importing a friend's course
+ * file erased your own completed lessons, your study memory and — because an export
+ * omits keys by default — your API key.
+ */
+function mergeProgress(local: unknown, incoming: unknown): Record<string, unknown> {
+  const before = sliceOf(local);
+  const after = sliceOf(incoming);
+  return {
+    ...before,
+    ...after,
+    completedLessons: [
+      ...new Set([...stringList(before.completedLessons), ...stringList(after.completedLessons)]),
+    ],
+  };
+}
+
+function mergeStudySessions(
+  local: unknown,
+  incoming: StudySessionRecord[]
+): Record<string, unknown> {
+  const before = sliceOf(local);
+  const existing = Array.isArray(before.sessions) ? (before.sessions as StudySessionRecord[]) : [];
+  const byId = new Map(existing.map((session) => [session.id, session]));
+  for (const session of incoming) {
+    const current = byId.get(session.id);
+    // Same id on both devices: keep whichever was worked on most recently.
+    if (!current || (session.lastActiveAt ?? 0) >= (current.lastActiveAt ?? 0)) {
+      byId.set(session.id, session);
+    }
+  }
+  return { ...before, sessions: [...byId.values()], activeSessionId: null };
+}
+
+function mergeSettings(local: unknown, incoming: RawSettingsState): Record<string, unknown> {
+  const before = sliceOf(local);
+  const after = sliceOf(incoming);
+  const localAi = (before.aiSettings ?? {}) as Record<string, unknown>;
+  const incomingAi = (after.aiSettings ?? {}) as Record<string, unknown>;
+  const incomingKey = typeof incomingAi.apiKey === 'string' ? incomingAi.apiKey : '';
+  const localKey = typeof localAi.apiKey === 'string' ? localAi.apiKey : '';
+
+  return {
+    ...before,
+    ...after,
+    aiSettings: {
+      ...localAi,
+      ...incomingAi,
+      // An export strips keys unless the owner ticked the box, so an empty incoming
+      // key means "not supplied", never "delete mine".
+      apiKey: incomingKey || localKey,
+    },
+  };
+}
+
+/**
+ * Restores a bundle additively. Courses are upserted by id, completed lessons are
+ * unioned, study sessions merge by id (newest activity wins) and settings overlay
+ * without blanking a local API key. Importing twice — or importing someone else's
+ * file — must never cost the learner what they already had.
+ *
+ * Returns counts so the UI can say what actually landed.
  */
 export async function restoreBundle(
   bundle: BackupBundle
@@ -171,9 +255,19 @@ export async function restoreBundle(
     }
   }
 
-  writeJson(KEYS.progress, bundle.progress);
-  writeJson(KEYS.settings, bundle.settings);
-  writeJson(KEYS.study, { sessions: bundle.studySessions, activeSessionId: null });
+  const localProgress = readJson(KEYS.progress);
+  const localSettings = readJson(KEYS.settings);
+  const localStudy = readJson(KEYS.study);
+
+  if (bundle.progress !== null && bundle.progress !== undefined) {
+    writeSlice(KEYS.progress, mergeProgress(localProgress, bundle.progress), localProgress);
+  }
+  if (bundle.settings !== null) {
+    writeSlice(KEYS.settings, mergeSettings(localSettings, bundle.settings), localSettings);
+  }
+  if (bundle.studySessions.length > 0) {
+    writeSlice(KEYS.study, mergeStudySessions(localStudy, bundle.studySessions), localStudy);
+  }
 
   return {
     courses,
