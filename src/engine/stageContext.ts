@@ -115,6 +115,12 @@ export interface StageContextOptions {
   targetWordCount?: number;
   /** Disables the localStorage write after each stage (used by tests). */
   persist?: boolean;
+  /**
+   * Persistence key override. Generated plans all use `lesson-1, lesson-2, …`, so
+   * keying on the bare lesson id lets one course's tracked context stand in for
+   * another's. Defaults to the lesson id for callers that already have a unique one.
+   */
+  storageId?: string;
 }
 
 const STORAGE_PREFIX = 'stage-context:';
@@ -256,6 +262,7 @@ export class StageContextManager {
   // running the constructor's derivation.
   private state: StageContext;
   private persistEnabled: boolean;
+  private storageId: string;
 
   constructor(
     lessonPlan: Pick<LessonPlan, 'id' | 'title' | 'keyPoints'> & {
@@ -269,6 +276,7 @@ export class StageContextManager {
     );
 
     this.persistEnabled = options.persist !== false;
+    this.storageId = options.storageId ?? lessonPlan.id;
     this.state = {
       lessonId: lessonPlan.id,
       lessonTitle: lessonPlan.title,
@@ -303,10 +311,11 @@ export class StageContextManager {
   }
 
   /** Rebuilds a manager from persisted state without recomputing anything. */
-  private static hydrate(state: StageContext): StageContextManager {
+  private static hydrate(state: StageContext, storageId?: string): StageContextManager {
     const manager = Object.create(StageContextManager.prototype) as StageContextManager;
     manager.state = state;
     manager.persistEnabled = true;
+    manager.storageId = storageId ?? state.lessonId;
     return manager;
   }
 
@@ -495,7 +504,7 @@ export class StageContextManager {
    * Rebuilds a manager from `serialize()` output.
    * @throws when the payload is not a versioned stage context.
    */
-  static deserialize(json: string): StageContextManager {
+  static deserialize(json: string, storageId?: string): StageContextManager {
     const parsed = JSON.parse(json) as { version?: number; context?: Partial<StageContext> };
     if (!parsed || parsed.version !== CONTEXT_VERSION || !parsed.context) {
       throw new Error('StageContextManager.deserialize: unrecognized payload');
@@ -530,7 +539,7 @@ export class StageContextManager {
       antiRepetitionList: context.antiRepetitionList ?? [],
       modelTier: context.modelTier ?? 'medium',
     };
-    return StageContextManager.hydrate(state);
+    return StageContextManager.hydrate(state, storageId);
   }
 
   /** localStorage key for a lesson's tracked context. */
@@ -541,7 +550,7 @@ export class StageContextManager {
   private save(): void {
     if (!canUseStorage()) return;
     try {
-      globalThis.localStorage.setItem(StageContextManager.storageKey(this.state.lessonId), this.serialize());
+      globalThis.localStorage.setItem(StageContextManager.storageKey(this.storageId), this.serialize());
       StageContextManager.prune();
     } catch {
       // Quota errors must never abort generation.
@@ -553,7 +562,8 @@ export class StageContextManager {
     const raw = globalThis.localStorage.getItem(StageContextManager.storageKey(lessonId));
     if (!raw) return null;
     try {
-      return StageContextManager.deserialize(raw);
+      // Keep writing back to the key it was read from, which may be course-scoped.
+      return StageContextManager.deserialize(raw, lessonId);
     } catch {
       return null;
     }

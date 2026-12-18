@@ -47,6 +47,19 @@ export function stageRecordId(lessonId: string, stage: StageType): string {
   return `${lessonId}:${stage}`;
 }
 
+/**
+ * Course-scoped journal/context id.
+ *
+ * The plan prompt asks the model for `lesson-1, lesson-2, …`, so every generated
+ * course reuses the same lesson ids. Keying the journal on the bare id means one
+ * course's saved stages are another's: deleting a course wiped the resume journal of
+ * every other course's same-numbered lesson, and a fresh run overwrote a paused one.
+ * The course title is what `mergeCourse` stores, so the delete path can rebuild it.
+ */
+export function scopedLessonId(courseTitle: string, lessonId: string): string {
+  return `${courseTitle}::${lessonId}`;
+}
+
 /** Records one finished stage. Resolves false when no store is available. */
 export async function saveStageOutput(record: Omit<StageOutputRecord, 'id'>): Promise<boolean> {
   const store = await table();

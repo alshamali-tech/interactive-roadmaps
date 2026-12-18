@@ -11,6 +11,7 @@ import {
   getStageOutput,
   pruneHistory,
   saveStageOutput,
+  scopedLessonId,
   stageRecordId,
   type StageOutputRecord,
 } from './generationHistory';
@@ -131,6 +132,47 @@ describe('pruneHistory', () => {
     expect(await pruneHistory(24 * 60 * 60 * 1000)).toBe(1);
     expect(await getCompletedStages('stale')).toEqual([]);
     expect((await getCompletedStages('fresh')).length).toBe(1);
+  });
+});
+
+describe('course-scoped journal ids', () => {
+  it('keeps two courses that both use lesson-1 apart', async () => {
+    const courseA = scopedLessonId('Vector Databases', 'lesson-1');
+    const courseB = scopedLessonId('TCP Fundamentals', 'lesson-1');
+    expect(courseA).not.toBe(courseB);
+
+    await saveStageOutput({
+      lessonId: courseA,
+      stage: 'introduction',
+      output: 'A introduction',
+      savedAt: 1,
+      valid: true,
+    });
+    await saveStageOutput({
+      lessonId: courseB,
+      stage: 'introduction',
+      output: 'B introduction',
+      savedAt: 2,
+      valid: true,
+    });
+
+    // Deleting course B must not cost course A its paid-for stages.
+    await clearLessonHistory(courseB);
+
+    expect((await getCompletedStages(courseA)).map((r) => r.output)).toEqual(['A introduction']);
+    expect(await getCompletedStages(courseB)).toEqual([]);
+  });
+
+  it('a fresh run of one course cannot read another course stages', async () => {
+    await saveStageOutput({
+      lessonId: scopedLessonId('Other Course', 'lesson-1'),
+      stage: 'introduction',
+      output: 'not yours',
+      savedAt: 1,
+      valid: true,
+    });
+
+    expect(await getCompletedStages(scopedLessonId('This Course', 'lesson-1'))).toEqual([]);
   });
 });
 

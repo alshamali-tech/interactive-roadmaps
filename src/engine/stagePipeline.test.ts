@@ -16,12 +16,14 @@ import type { CoursePlan, GeneratedLesson, LessonPlan } from './generatorSchema'
 import type { AISettings } from './settings';
 
 vi.mock('./aiService', () => ({ generateRawCompletion: vi.fn() }));
-vi.mock('./generationHistory', () => ({
+vi.mock('./generationHistory', async (importOriginal) => ({
   saveStageOutput: vi.fn().mockResolvedValue(true),
   getCompletedStages: vi.fn().mockResolvedValue([]),
   getStageOutput: vi.fn().mockResolvedValue(null),
   clearLessonHistory: vi.fn().mockResolvedValue(undefined),
   pruneHistory: vi.fn().mockResolvedValue(0),
+  // Real implementation: the scoping is part of what these tests exercise.
+  scopedLessonId: (await importOriginal<typeof import('./generationHistory')>()).scopedLessonId,
 }));
 
 const mockGenerate = vi.mocked(generateRawCompletion);
@@ -141,7 +143,9 @@ describe('generateLessonStaged', () => {
     expect(result.lesson.content.markdown).toContain('alpha0');
     expect(result.lesson.id).toBe('lesson-1');
     expect(saveStageOutput).toHaveBeenCalledTimes(5);
-    expect(clearLessonHistory).toHaveBeenCalledWith('lesson-1');
+    // Course-scoped: every generated plan reuses `lesson-1`, so a bare id would let
+    // one course's journal stand in for another's.
+    expect(clearLessonHistory).toHaveBeenCalledWith('AI Engineer::lesson-1');
     expect(localStorage.getItem('stage-context:lesson-1')).toBeNull();
   });
 
@@ -244,8 +248,8 @@ describe('generateLessonStaged', () => {
   it('skips AI calls for stages already journaled (resume)', async () => {
     vi.mocked(getCompletedStages).mockResolvedValueOnce([
       {
-        id: 'lesson-1:introduction',
-        lessonId: 'lesson-1',
+        id: 'AI Engineer::lesson-1:introduction',
+        lessonId: 'AI Engineer::lesson-1',
         stage: 'introduction',
         output: 'Previously written introduction.',
         savedAt: 1,

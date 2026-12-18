@@ -84,6 +84,14 @@ export interface LessonGenerationOptions {
   staged?: boolean;
   /** S8: reuse the stage journal to skip completed stages. */
   resume?: boolean;
+  /**
+   * Lessons already finished in an earlier run, in plan order. Pass the FULL plan
+   * alongside them: generation continues after these, so the remaining lessons keep
+   * their real index, see the earlier lessons as context, and get their prerequisites
+   * wired against the whole course. Truncating the plan at the call site instead loses
+   * all three.
+   */
+  alreadyGenerated?: GeneratedLesson[];
 }
 
 /** Whether the staged pipeline should drive generation for this call. */
@@ -331,9 +339,22 @@ export async function generateLessonsFromPlan(
   const { onProgress, signal, maxRetries = 2 } = options;
 
   const lessonsToGenerate = plan.lessons;
-  const generatedLessons: GeneratedLesson[] = [];
 
-  for (let i = 0; i < lessonsToGenerate.length; i++) {
+  // Only trust restored lessons that still line up with the plan prefix. If the plan
+  // was edited after the interrupt (a lesson renamed, reordered or removed), continue
+  // from the first divergence instead of splicing mismatched lessons together.
+  const restored = options.alreadyGenerated ?? [];
+  let restoredCount = 0;
+  while (
+    restoredCount < restored.length &&
+    restoredCount < lessonsToGenerate.length &&
+    restored[restoredCount].id === lessonsToGenerate[restoredCount].id
+  ) {
+    restoredCount += 1;
+  }
+  const generatedLessons: GeneratedLesson[] = restored.slice(0, restoredCount);
+
+  for (let i = restoredCount; i < lessonsToGenerate.length; i++) {
     const lessonPlan = lessonsToGenerate[i];
 
     onProgress?.({

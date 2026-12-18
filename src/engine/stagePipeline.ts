@@ -40,7 +40,12 @@ import {
 } from './stagePrompts';
 import { validateProseStage, validateWidgetStage } from './stageValidators';
 import { assembleStagedLesson, type StageOutput } from './stageAssembler';
-import { clearLessonHistory, getCompletedStages, saveStageOutput } from './generationHistory';
+import {
+  clearLessonHistory,
+  getCompletedStages,
+  saveStageOutput,
+  scopedLessonId,
+} from './generationHistory';
 import { track } from './analytics';
 
 /** Order stages run in before merging/removal is applied. */
@@ -253,7 +258,9 @@ export async function generateLessonStaged(
   const warnings: string[] = [...(context.getContext().keyDecisionsMade ?? [])];
   let retriesUsed = 0;
 
-  const resumed = journal ? await getCompletedStages(lessonPlan.id) : [];
+  // Course-scoped: every generated plan reuses `lesson-1, lesson-2, …`.
+  const journalId = scopedLessonId(plan.title, lessonPlan.id);
+  const resumed = journal ? await getCompletedStages(journalId) : [];
   const resumedStages = resumed
     .map((entry) => entry.stage)
     .filter((stage): stage is StageType => stages.includes(stage));
@@ -316,7 +323,7 @@ export async function generateLessonStaged(
     context.updateAfterStage(stage, outcome.text);
     if (journal) {
       await saveStageOutput({
-        lessonId: lessonPlan.id,
+        lessonId: journalId,
         stage,
         output: outcome.text,
         savedAt: Date.now(),
@@ -356,8 +363,8 @@ export async function generateLessonStaged(
     );
   }
 
-  if (journal) await clearLessonHistory(lessonPlan.id);
-  StageContextManager.clear(lessonPlan.id);
+  if (journal) await clearLessonHistory(journalId);
+  StageContextManager.clear(journalId);
 
   return {
     lesson: validated.data,
@@ -540,12 +547,13 @@ function buildContext(
     estimatedMinutes,
   };
 
+  const storageId = scopedLessonId(plan.title, lessonPlan.id);
   if (resume && journal) {
-    const restored = StageContextManager.load(lessonPlan.id);
+    const restored = StageContextManager.load(storageId);
     if (restored) return { context: restored, restored: true };
   }
   return {
-    context: new StageContextManager(lessonPlan, courseContext, { persist: journal }),
+    context: new StageContextManager(lessonPlan, courseContext, { persist: journal, storageId }),
     restored: false,
   };
 }

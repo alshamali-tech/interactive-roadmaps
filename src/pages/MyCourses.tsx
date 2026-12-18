@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getAllCustomCourses, deleteCustomCourse } from '@/engine/localCourses';
 import { openSettings } from '@/components/core/settingsGate';
-import { clearLessonHistory, pruneHistory } from '@/engine/generationHistory';
+import { clearLessonHistory, pruneHistory, scopedLessonId } from '@/engine/generationHistory';
 import { clearConversationsMatching } from '@/engine/chatHistory';
 import { isDraftPreview } from '@/engine/mcpBridge';
 import { track } from '@/engine/analytics';
@@ -115,7 +115,13 @@ export function MyCourses() {
       // the course row left those IndexedDB records orphaned permanently.
       const target = courses.find((c) => c.id === id);
       if (target) {
-        await Promise.all(target.lessons.map((lesson) => clearLessonHistory(lesson.id)));
+        // Scoped by course title: generated lessons are all `lesson-1, lesson-2, …`,
+        // so clearing by bare id deleted every other course's resume journal too.
+        await Promise.all(
+          target.lessons.map((lesson) =>
+            clearLessonHistory(scopedLessonId(target.title, lesson.id))
+          )
+        );
       }
       await deleteCustomCourse(id);
       // Tutor conversations about this course are keyed by course id in localStorage,

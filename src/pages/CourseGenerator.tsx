@@ -319,14 +319,23 @@ export function CourseGenerator() {
     const signal = beginAbortable();
     try {
       setState('generating-lessons');
+      // The full plan goes in, with the finished lessons handed back: the engine
+      // continues after them so the remaining lessons keep their real position, see
+      // the earlier ones as context, and get prerequisites wired across the whole
+      // course. Passing only `remaining` used to reset all three at the seam.
       const course = await generateLessonsFromPlan(
         session.sourceContent,
-        { ...session.plan, lessons: remaining },
+        session.plan,
         aiSettings,
-        { onProgress: handleGenerationProgress, signal, resume: true }
+        {
+          onProgress: handleGenerationProgress,
+          signal,
+          resume: true,
+          alreadyGenerated: session.generatedLessons,
+        }
       );
 
-      const merged = [...session.generatedLessons, ...course.lessons];
+      const merged = course.lessons;
       if (merged.length !== session.plan.lessons.length) {
         // Trust but verify: a mismatch would misalign prerequisite wiring.
         console.warn(
