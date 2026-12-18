@@ -1,21 +1,26 @@
-import { useEffect, useRef, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { getCustomCourseById } from '@/engine/localCourses';
 import { useProgressStore } from '@/engine/progress';
 import { track } from '@/engine/analytics';
 import type { CustomCourse } from '@/engine/localCourses';
+import type { Diagram } from '@/engine/generatorSchema';
 import { MarkdownRenderer } from '@/components/core/MarkdownRenderer';
+import { FloatingAITutor } from '@/components/core/FloatingAITutor';
+import { extractSectionTitles } from '@/engine/prompts';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, ArrowRight, BookOpen } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, MessageCircle, Printer } from 'lucide-react';
 import { usePageMeta } from '@/hooks/usePageMeta';
 
 export function CustomCourse() {
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
   const [course, setCourse] = useState<CustomCourse | null>(null);
-  const [currentLessonIndex, setCurrentLessonIndex] = useState(0);
+  const [params, setParams] = useSearchParams();
   const [loading, setLoading] = useState(true);
   const aliveRef = useRef(true);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [prefilledMessage, setPrefilledMessage] = useState<string | undefined>();
   const { completedLessons, markComplete, markIncomplete } = useProgressStore();
 
   // Loading is inlined in the effect rather than a hoisted helper: the state writes
@@ -57,6 +62,29 @@ export function CustomCourse() {
       'A generated, self-paced course stored locally in your browser with interactive widgets.',
     type: 'article',
   });
+
+  // Which lesson is open lives in the URL, because it used to live in state and a
+  // reload — or a shared link — dropped the learner back on lesson 1.
+  const lessonParam = Number.parseInt(params.get('l') ?? '1', 10);
+  const totalLessons = course?.lessons.length ?? 0;
+  const currentLessonIndex = Number.isFinite(lessonParam)
+    ? Math.min(Math.max(lessonParam - 1, 0), Math.max(totalLessons - 1, 0))
+    : 0;
+  const goToLesson = (index: number) => setParams({ l: String(index + 1) });
+
+  const sectionTitles = useMemo(() => {
+    const markdown = course?.lessons[currentLessonIndex]?.content.markdown ?? '';
+    return markdown ? extractSectionTitles(markdown) : [];
+  }, [course, currentLessonIndex]);
+
+  const handleExplainDiagram = (diagram: Diagram) => {
+    const nodeNames = diagram.nodes.map((node) => node.label).join(' → ');
+    setPrefilledMessage(
+      `Explain the diagram "${diagram.title}" (${diagram.type}). It shows: ${nodeNames}. ` +
+        `Walk through what happens from start to finish and call out the most important connection.`
+    );
+    setAiOpen(true);
+  };
 
   if (loading) {
     return (
@@ -119,7 +147,7 @@ export function CustomCourse() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setCurrentLessonIndex(Math.max(0, currentLessonIndex - 1))}
+            onClick={() => goToLesson(Math.max(0, currentLessonIndex - 1))}
             disabled={isFirstLesson}
           >
             <ArrowLeft size={16} className="mr-1" />
@@ -137,7 +165,7 @@ export function CustomCourse() {
             variant="outline"
             size="sm"
             onClick={() =>
-              setCurrentLessonIndex(Math.min(course.lessons.length - 1, currentLessonIndex + 1))
+              goToLesson(Math.min(course.lessons.length - 1, currentLessonIndex + 1))
             }
             disabled={isLastLesson}
           >
@@ -190,14 +218,46 @@ export function CustomCourse() {
         <MarkdownRenderer
           markdown={currentLesson.content.markdown}
           widgets={currentLesson.content.widgets}
+          showAITutor
+          onAskAI={(sectionTitle) => {
+            setPrefilledMessage(
+              `I'm reading the "${sectionTitle}" section of ${currentLesson.title}. Can you explain the key ideas with a concrete example?`
+            );
+            setAiOpen(true);
+          }}
+          onExplainThisDiagram={handleExplainDiagram}
         />
+
+        {/* Parity with the authored lesson page: a discoverable way into the tutor
+            and a real PDF export, neither of which existed here. */}
+        <div className="mt-6 flex flex-col sm:flex-row gap-2">
+          {!aiOpen && (
+            <Button
+              variant="outline"
+              className="flex-1 justify-start gap-2"
+              onClick={() => {
+                setPrefilledMessage(
+                  `I just finished "${currentLesson.title}". Can you quiz me on the key concepts to make sure I understood them?`
+                );
+                setAiOpen(true);
+              }}
+            >
+              <MessageCircle className="size-4 text-primary" />
+              Review what I learned
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => window.print()} title="Print or save this lesson as PDF">
+            <Printer className="size-4 mr-1.5" />
+            PDF
+          </Button>
+        </div>
       </div>
 
       {/* Lesson Navigation Footer */}
       <div className="flex items-center justify-between pt-6 border-t border-border">
         <Button
           variant="outline"
-          onClick={() => setCurrentLessonIndex(Math.max(0, currentLessonIndex - 1))}
+          onClick={() => goToLesson(Math.max(0, currentLessonIndex - 1))}
           disabled={isFirstLesson}
         >
           <ArrowLeft size={16} className="mr-2" />
@@ -206,7 +266,7 @@ export function CustomCourse() {
 
         <Button
           onClick={() =>
-            setCurrentLessonIndex(Math.min(course.lessons.length - 1, currentLessonIndex + 1))
+            goToLesson(Math.min(course.lessons.length - 1, currentLessonIndex + 1))
           }
           disabled={isLastLesson}
         >
@@ -214,6 +274,25 @@ export function CustomCourse() {
           <ArrowRight size={16} className="ml-2" />
         </Button>
       </div>
+
+      {/* Generated courses had no tutor at all, which left the product's headline
+          feature — ask about what you just read — unavailable in the place learners
+          spend most of their time. */}
+      <FloatingAITutor
+        open={aiOpen}
+        onOpenChange={(next) => {
+          setAiOpen(next);
+          if (!next) setPrefilledMessage(undefined);
+        }}
+        lessonId={`custom:${courseId}:${currentLesson.id}`}
+        lessonTitle={currentLesson.title}
+        lessonDescription={currentLesson.description}
+        lessonContent={currentLesson.content.markdown}
+        moduleName={course.title}
+        tags={currentLesson.metadata?.tags ?? []}
+        sectionTitles={sectionTitles}
+        prefilledMessage={prefilledMessage}
+      />
     </div>
   );
 }

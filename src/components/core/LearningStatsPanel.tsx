@@ -17,6 +17,8 @@ const LABELS: Record<string, string> = {
   widget_completed: 'Widgets finished',
   tutor_message: 'Tutor messages',
   interview_finished: 'Interviews finished',
+  study_session_started: 'Study sessions started',
+  study_session_completed: 'Study sessions finished',
   course_saved: 'Courses saved',
   course_deleted: 'Courses deleted',
   mcp_draft_previewed: 'MCP drafts previewed',

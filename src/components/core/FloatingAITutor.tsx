@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { MessageCircle, X, Minimize2, Maximize2, Sparkles } from 'lucide-react';
+import { MessageCircle, X, Minimize2, Maximize2, Sparkles, GraduationCap } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useSettingsStore } from '@/engine/settings';
 import { SocraticChat } from '@/components/universal/SocraticChat';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
@@ -50,13 +51,21 @@ export function FloatingAITutor({
   prefilledMessage,
 }: FloatingAITutorProps) {
   const [isMaximized, setIsMaximized] = useState(false);
-  // Only used to force a remount when a session starts/ends, so the chat rebuilds
-  // its system prompt instead of keeping the tutor persona for a study session.
-  const [studying, setStudying] = useState(false);
   const activeStudyTopic = useStudyStore((state) => {
     const active = state.sessions.find((session) => session.id === state.activeSessionId);
     return active && !active.done ? active.config.topic : null;
   });
+  /**
+   * Which chat this panel is running. It used to be implied: any open study session
+   * hijacked the panel, so a learner who started one earlier could no longer ask a
+   * plain lesson question without finding the End button first.
+   *
+   * The initial value still honours a live session (resuming the loop is the point),
+   * and `tab` — not a session-exists check — decides the mode, so switching is
+   * always possible. Remounting on change is what rebuilds the system prompt.
+   */
+  const [tab, setTab] = useState<'tutor' | 'study'>(() => (activeStudyTopic ? 'study' : 'tutor'));
+  const studying = tab === 'study' && !!activeStudyTopic;
   // `closing` is true during the exit animation, so the panel stays mounted
   // while it slides out. After the animation we call onOpenChange(false).
   const [closing, setClosing] = useState(false);
@@ -245,18 +254,62 @@ export function FloatingAITutor({
               </div>
             )}
 
-            {/* Study sessions (Prof. Stack) */}
-            <StudySessionBar
-              defaultTopic={currentSection || lessonTitle}
-              onModeChange={setStudying}
-            />
+            {/* Mode tabs + study-session launcher */}
+            <div className="border-b border-border bg-card">
+              <div className="flex items-center gap-1 px-3 pt-2" role="tablist" aria-label="Chat mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'tutor'}
+                  onClick={() => setTab('tutor')}
+                  className={
+                    tab === 'tutor'
+                      ? 'rounded-t-md px-3 py-1.5 text-xs font-semibold text-foreground border-b-2 border-primary'
+                      : 'rounded-t-md px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground border-b-2 border-transparent'
+                  }
+                >
+                  <MessageCircle className="size-3.5 inline mr-1 -mt-0.5" />
+                  Lesson tutor
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'study'}
+                  onClick={() => setTab('study')}
+                  className={
+                    tab === 'study'
+                      ? 'rounded-t-md px-3 py-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400 border-b-2 border-emerald-500'
+                      : 'rounded-t-md px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground border-b-2 border-transparent'
+                  }
+                >
+                  <GraduationCap className="size-3.5 inline mr-1 -mt-0.5" />
+                  Prof. Stack
+                  {activeStudyTopic && tab !== 'study' && (
+                    <span className="ml-1.5 size-1.5 rounded-full bg-emerald-500 inline-block align-middle" />
+                  )}
+                </button>
+                <Link
+                  to="/study"
+                  className="ml-auto rounded-md px-2 py-1 text-[0.7rem] text-muted-foreground hover:bg-muted hover:text-foreground"
+                  title="Open Prof. Stack as a full-page session with your saved topics"
+                >
+                  Full view
+                </Link>
+              </div>
+              {tab === 'study' && (
+                <StudySessionBar
+                  defaultTopic={currentSection || lessonTitle}
+                  onModeChange={(isStudying) => setTab(isStudying ? 'study' : 'tutor')}
+                />
+              )}
+            </div>
 
             {/* Chat */}
             <div className="flex-1 overflow-hidden">
               <SocraticChat
                 key={`chat-${studying ? 'study' : 'tutor'}`}
                 context="global"
-                mode={activeStudyTopic ? 'study' : 'tutor'}
+                mode={studying ? 'study' : 'tutor'}
                 topic={activeStudyTopic ?? undefined}
                 lessonId={lessonId}
                 lessonTitle={lessonTitle}

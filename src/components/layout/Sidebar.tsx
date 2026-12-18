@@ -16,6 +16,7 @@ import {
   PanelLeft,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { NAV_ITEMS } from './navItems';
 import { useSidebarStore } from './sidebarStore';
 
 export function Sidebar() {
@@ -90,14 +91,22 @@ export function Sidebar() {
           >
             <PanelLeft className="size-5 text-muted-foreground" />
           </button>
-          <NavLink
-            to="/"
-            className="p-2 rounded-md hover:bg-muted transition-colors"
-            title="Home"
-            aria-label="Home"
-          >
-            <BookOpen className="size-5 text-primary" />
-          </NavLink>
+          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+            <NavLink
+              key={to}
+              to={to}
+              title={label}
+              aria-label={label}
+              className={({ isActive }) =>
+                cn(
+                  'p-2 rounded-md hover:bg-muted transition-colors',
+                  isActive ? 'text-primary' : 'text-muted-foreground'
+                )
+              }
+            >
+              <Icon className="size-5" />
+            </NavLink>
+          ))}
         </aside>
       )}
 
@@ -142,7 +151,30 @@ export function Sidebar() {
           </Button>
         </div>
 
+        <nav className="p-3 border-b border-border space-y-0.5" aria-label="Sections">
+          {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
+            <NavLink
+              key={to}
+              to={to}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors',
+                  isActive
+                    ? 'bg-primary/10 text-primary'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                )
+              }
+            >
+              <Icon className="size-4 shrink-0" />
+              {label}
+            </NavLink>
+          ))}
+        </nav>
+
         <nav className="flex-1 p-4 space-y-6">
+          <p className="text-[0.7rem] font-semibold uppercase tracking-wide text-muted-foreground px-2">
+            Curriculum
+          </p>
           {tracks.map((track) => (
             <div key={track.id}>
               <div className="flex items-center gap-2 px-2 py-1.5 mb-3">
@@ -280,8 +312,11 @@ export function Sidebar() {
           ))}
         </nav>
 
-        <div className="p-4 border-t border-border text-xs text-muted-foreground">
-          <p>© {new Date().getFullYear()} Software Engineer Academy</p>
+        <div className="p-4 border-t border-border text-xs text-muted-foreground space-y-1">
+          <p>© {new Date().getFullYear()} Interactive Roadmaps</p>
+          <p className="text-[0.7rem]">
+            Everything you make stays in this browser. Bring your own model.
+          </p>
         </div>
       </aside>
     </>

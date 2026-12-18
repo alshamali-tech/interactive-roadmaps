@@ -26,6 +26,8 @@ export type AnalyticsEventName =
   | 'widget_completed'
   | 'tutor_message'
   | 'interview_finished'
+  | 'study_session_started'
+  | 'study_session_completed'
   | 'course_saved'
   | 'course_deleted'
   | 'mcp_draft_previewed'

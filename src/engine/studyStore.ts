@@ -80,7 +80,10 @@ export const useStudyStore = create<StudyState>()(
         }
 
         const session: StudySessionRecord = {
-          id: `study-${Date.now()}`,
+          // A millisecond timestamp alone collides whenever two sessions are
+          // started in the same tick, and every later lookup keys on this id:
+          // resume, delete and the backup round-trip would then act on two rows.
+          id: `study-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           config: { ...config, topic: config.topic.trim() },
           startedAt: Date.now(),
           lastActiveAt: Date.now(),

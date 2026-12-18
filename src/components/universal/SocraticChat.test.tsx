@@ -110,8 +110,11 @@ describe('SocraticChat', () => {
 
     render(<SocraticChat />);
     
-    // Banner should be visible
-    expect(screen.getByText(/AI not connected/i)).toBeInTheDocument();
+    // Banner should be visible and offer the way out, because the composer is
+    // closed until a model exists. It used to promise "demo responses" that the
+    // disabled input made unreachable.
+    expect(screen.getByText(/No model connected/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Connect AI/i })).toBeInTheDocument();
     
     // Input and buttons should be disabled
     const textarea = screen.getByLabelText('Chat message input');

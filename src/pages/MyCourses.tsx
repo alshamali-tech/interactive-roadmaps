@@ -1,19 +1,49 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getAllCustomCourses, deleteCustomCourse } from '@/engine/localCourses';
+import { openSettings } from '@/components/core/settingsGate';
 import { clearLessonHistory, pruneHistory } from '@/engine/generationHistory';
 import { isDraftPreview } from '@/engine/mcpBridge';
 import { McpDraftsPanel } from '@/components/core/McpDraftsPanel';
 import { LearningStatsPanel } from '@/components/core/LearningStatsPanel';
+import { isResumable, loadSession, pendingLessonCount } from '@/engine/generationSession';
+import type { GenerationSession } from '@/engine/generationSession';
 import type { CustomCourse } from '@/engine/localCourses';
-import { BookOpen, Clock, Trash2, Plus } from 'lucide-react';
+import { useProgressStore } from '@/engine/progress';
+import {
+  AlertCircle,
+  BookOpen,
+  Clock,
+  FolderOpen,
+  PlayCircle,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+  CardContent,
+  CardFooter,
+} from '@/components/ui/card';
 import { usePageMeta } from '@/hooks/usePageMeta';
+
+/** Same namespacing CustomCourse uses — see invariant 9 in AGENTS.md. */
+function lessonKey(courseId: string, lessonId: string): string {
+  return `custom:${courseId}:${lessonId}`;
+}
 
 export function MyCourses() {
   const navigate = useNavigate();
   const [courses, setCourses] = useState<CustomCourse[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [pending, setPending] = useState<GenerationSession | null>(null);
   const aliveRef = useRef(true);
+  const completedLessons = useProgressStore((state) => state.completedLessons);
 
   usePageMeta({
     title: 'My Courses · Interactive Roadmaps',
@@ -30,6 +60,13 @@ export function MyCourses() {
         if (aliveRef.current) setCourses(allCourses);
       } catch (err) {
         console.error('Failed to load courses:', err);
+        if (aliveRef.current) {
+          setLoadError(
+            err instanceof Error
+              ? `Could not read your courses (${err.message}). Private browsing or a full IndexedDB is the usual cause.`
+              : 'Could not read your courses.'
+          );
+        }
       } finally {
         if (aliveRef.current) setLoading(false);
       }
@@ -38,11 +75,25 @@ export function MyCourses() {
     void run();
     // Age out abandoned stage journals (S8) — nothing else calls this.
     void pruneHistory();
+    // A generation interrupted before its first save has no course row to show it,
+    // so this is the only place a learner can find out work is waiting.
+    const resumable = loadSession();
+    if (aliveRef.current && isResumable(resumable)) setPending(resumable);
 
     return () => {
       aliveRef.current = false;
     };
   }, []);
+
+  const progressByCourse = useMemo(() => {
+    const completed = new Set(completedLessons);
+    return new Map(
+      courses.map((course) => [
+        course.id,
+        course.lessons.filter((lesson) => completed.has(lessonKey(course.id, lesson.id))).length,
+      ])
+    );
+  }, [courses, completedLessons]);
 
   const handleDelete = async (id: string, title: string) => {
     if (!confirm(`Are you sure you want to delete "${title}"?`)) {
@@ -60,15 +111,23 @@ export function MyCourses() {
       setCourses(courses.filter((c) => c.id !== id));
     } catch (err) {
       console.error('Failed to delete course:', err);
+      setLoadError('The course could not be deleted. Try again.');
     }
   };
 
   if (loading) {
     return (
-      <div className="max-w-6xl mx-auto p-8">
-        <div className="flex items-center justify-center py-12">
-          <div className="text-muted-foreground">Loading your courses...</div>
+      <div className="max-w-6xl mx-auto p-4 sm:p-8">
+        <div className="h-9 w-64 mb-2 rounded-md bg-muted animate-pulse" />
+        <div className="h-4 w-80 mb-8 rounded-md bg-muted animate-pulse" />
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {[0, 1, 2].map((n) => (
+            <div key={n} className="h-44 rounded-lg bg-muted animate-pulse" />
+          ))}
         </div>
+        <p className="sr-only" role="status">
+          Loading your courses…
+        </p>
       </div>
     );
   }
@@ -82,14 +141,43 @@ export function MyCourses() {
             Courses you've generated from articles, documentation, and notes
           </p>
         </div>
-        <button
-          onClick={() => navigate('/generate')}
-          className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg font-medium hover:bg-primary/90 transition-colors"
-        >
-          <Plus size={18} />
+        <Button onClick={() => navigate('/generate')} className="gap-1.5 self-start sm:self-auto">
+          <Plus className="size-4" />
           Generate New Course
-        </button>
+        </Button>
       </div>
+
+      {loadError && (
+        <div
+          role="alert"
+          className="mb-6 flex items-start gap-2 rounded-lg border border-destructive/40
+                     bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        >
+          <AlertCircle className="size-4 mt-0.5 shrink-0" />
+          <span>{loadError}</span>
+        </div>
+      )}
+
+      {pending && (
+        <Card className="mb-6 border-primary/30 bg-primary/5">
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                “{pending.plan.title}” is part-generated
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {pending.generatedLessons.length} of {pending.plan.lessons.length} lessons finished
+                ({pendingLessonCount(pending)} still to go). Resuming costs no extra calls for the
+                stages already done.
+              </p>
+            </div>
+            <Button size="sm" onClick={() => navigate('/generate')} className="gap-1.5">
+              <PlayCircle className="size-4" />
+              Resume generation
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* What this browser recorded about your learning */}
       <div className="mb-8">
@@ -102,74 +190,103 @@ export function MyCourses() {
       </div>
 
       {courses.length === 0 ? (
-        <div className="text-center py-16">
-          <BookOpen className="mx-auto mb-4 text-muted-foreground" size={64} />
-          <h2 className="text-2xl font-semibold mb-2">No courses yet</h2>
-          <p className="text-muted-foreground mb-6">
-            Generate your first interactive course from any article or documentation
-          </p>
-          <button
-            onClick={() => navigate('/generate')}
-            className="inline-flex items-center gap-2 px-6 py-3 bg-primary text-primary-foreground rounded-lg font-semibold hover:bg-primary/90 transition-colors"
-          >
-            <Plus size={20} />
-            Generate Your First Course
-          </button>
-        </div>
+        <Card>
+          <CardContent className="py-16 text-center">
+            <FolderOpen className="mx-auto mb-4 size-12 text-muted-foreground/50" />
+            <h2 className="text-2xl font-semibold mb-2">No courses yet</h2>
+            <p className="text-muted-foreground mb-6 max-w-md mx-auto">
+              Generate your first interactive course from any article or documentation. It stays in
+              this browser and works offline.
+            </p>
+            <Button size="lg" onClick={() => navigate('/generate')} className="gap-2">
+              <Plus className="size-4" />
+              Generate Your First Course
+            </Button>
+          </CardContent>
+        </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {courses.map((course) => (
-            <div
-              key={course.id}
-              className="bg-card border border-border rounded-lg overflow-hidden hover:shadow-lg transition-shadow"
-            >
-              <div className="p-6">
-                <h3 className="text-xl font-semibold mb-2 line-clamp-2">
-                  {course.title}
-                  {isDraftPreview(course.id) && (
-                    <span className="ml-2 align-middle rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
-                      draft preview
-                    </span>
+          {courses.map((course) => {
+            const done = progressByCourse.get(course.id) ?? 0;
+            const percent = course.lessons.length
+              ? Math.round((done / course.lessons.length) * 100)
+              : 0;
+
+            return (
+              <Card key={course.id} className="hover:shadow-lg transition-shadow">
+                <CardHeader>
+                  <CardTitle className="text-lg line-clamp-2">
+                    {course.title}
+                    {isDraftPreview(course.id) && (
+                      <Badge variant="outline" className="ml-2 align-middle text-[0.6rem]">
+                        draft preview
+                      </Badge>
+                    )}
+                  </CardTitle>
+                  {course.description && (
+                    <CardDescription className="line-clamp-2">{course.description}</CardDescription>
                   )}
-                </h3>
-                {course.description && (
-                  <p className="text-sm text-muted-foreground mb-4 line-clamp-2">
-                    {course.description}
-                  </p>
-                )}
-
-                <div className="flex items-center gap-4 text-xs text-muted-foreground mb-4">
-                  <div className="flex items-center gap-1">
-                    <BookOpen size={14} />
-                    <span>{course.lessons.length} lessons</span>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-1">
+                      <BookOpen className="size-3.5" />
+                      {course.lessons.length} lessons
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <Clock className="size-3.5" />
+                      {new Date(course.createdAt).toLocaleDateString()}
+                    </span>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <Clock size={14} />
-                    <span>{new Date(course.createdAt).toLocaleDateString()}</span>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[0.7rem] text-muted-foreground">
+                      <span>
+                        {done} of {course.lessons.length} complete
+                      </span>
+                      {percent === 100 && <span className="text-green-600 dark:text-green-400">done</span>}
+                    </div>
+                    <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-primary rounded-full transition-all duration-500"
+                        style={{ width: `${percent}%` }}
+                      />
+                    </div>
                   </div>
-                </div>
-
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => navigate(`/course/${course.id}`)}
-                    className="flex-1 py-2 px-4 bg-primary text-primary-foreground rounded-lg font-medium hover:bg-primary/90 transition-colors"
+                </CardContent>
+                <CardFooter className="gap-2">
+                  <Button
+                    onClick={() => navigate(`/course/${course.id}${done > 0 ? `?l=${done + 1}` : ''}`)}
+                    className="flex-1"
                   >
-                    Open Course
-                  </button>
-                  <button
-                    onClick={() => handleDelete(course.id, course.title)}
-                    className="py-2 px-3 bg-destructive text-destructive-foreground rounded-lg hover:bg-destructive/90 transition-colors"
-                    title="Delete course"
+                    {done > 0 && done < course.lessons.length ? 'Continue' : 'Open Course'}
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="icon-sm"
+                    onClick={() => void handleDelete(course.id, course.title)}
                     aria-label={`Delete ${course.title}`}
+                    title="Delete course"
                   >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
+                    <Trash2 className="size-4" />
+                  </Button>
+                </CardFooter>
+              </Card>
+            );
+          })}
         </div>
       )}
+
+      <p className="mt-8 text-xs text-muted-foreground">
+        Moving to another device?{' '}
+        <button
+          type="button"
+          onClick={openSettings}
+          className="text-primary underline underline-offset-2 hover:text-primary/80"
+        >
+          Export your data
+        </button>{' '}
+        — Settings → Your Data writes everything on this page into one file you can import anywhere.
+      </p>
     </div>
   );
 }

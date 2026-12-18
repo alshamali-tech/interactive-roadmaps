@@ -20,6 +20,8 @@ import {
   Hash,
   Sparkles,
   FolderOpen,
+  GraduationCap,
+  MessageSquareText,
 } from 'lucide-react';
 import type { Difficulty } from '@/curriculum/schema';
 import { usePageMeta } from '@/hooks/usePageMeta';
@@ -74,33 +76,62 @@ export function Home() {
         </div>
       </div>
 
-      {/* Custom Course Generation */}
-      <Card className="bg-gradient-to-br from-primary/10 via-primary/5 to-transparent border-primary/20">
-        <CardHeader>
-          <div className="flex items-center gap-3">
-            <div className="p-2 bg-primary/20 rounded-lg">
-              <Sparkles className="size-5 text-primary" />
+      {/* Entry points for the two things this app does beyond the curriculum */}
+      <div className="grid md:grid-cols-2 gap-6">
+        <Card className="bg-gradient-to-br from-primary/10 via-primary/5 to-transparent border-primary/20">
+          <CardHeader>
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-primary/20 rounded-lg">
+                <Sparkles className="size-5 text-primary" />
+              </div>
+              <div>
+                <CardTitle className="text-xl">Generate Your Own Course</CardTitle>
+                <CardDescription>
+                  Transform any article, blog post, or documentation into an interactive learning
+                  experience
+                </CardDescription>
+              </div>
             </div>
-            <div>
-              <CardTitle className="text-xl">Generate Your Own Course</CardTitle>
-              <CardDescription>
-                Transform any article, blog post, or documentation into an interactive learning
-                experience
-              </CardDescription>
+          </CardHeader>
+          <CardContent className="flex gap-3">
+            <Button onClick={() => navigate('/generate')} className="flex-1">
+              <Sparkles className="size-4 mr-2" />
+              Generate New Course
+            </Button>
+            <Button onClick={() => navigate('/my-courses')} variant="outline" className="flex-1">
+              <FolderOpen className="size-4 mr-2" />
+              My Courses
+            </Button>
+          </CardContent>
+        </Card>
+
+        <Card className="border-emerald-500/20 bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent">
+          <CardHeader>
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-emerald-500/20 rounded-lg">
+                <GraduationCap className="size-5 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <div>
+                <CardTitle className="text-xl">Study with Prof. Stack</CardTitle>
+                <CardDescription>
+                  Chunked tutoring on any narrow topic: you predict first, get corrected, and your
+                  weak spots come back two sessions later
+                </CardDescription>
+              </div>
             </div>
-          </div>
-        </CardHeader>
-        <CardContent className="flex gap-3">
-          <Button onClick={() => navigate('/generate')} className="flex-1">
-            <Sparkles className="size-4 mr-2" />
-            Generate New Course
-          </Button>
-          <Button onClick={() => navigate('/my-courses')} variant="outline" className="flex-1">
-            <FolderOpen className="size-4 mr-2" />
-            My Custom Courses
-          </Button>
-        </CardContent>
-      </Card>
+          </CardHeader>
+          <CardContent>
+            <Button
+              onClick={() => navigate('/study')}
+              variant="outline"
+              className="w-full border-emerald-500/30 hover:border-emerald-500/60"
+            >
+              <MessageSquareText className="size-4 mr-2" />
+              Start a study session
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
 
       {/* Track Cards */}
       <div className="grid md:grid-cols-2 gap-6">

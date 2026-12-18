@@ -7,6 +7,7 @@ import {
   type PromptStarter,
 } from '@/data/promptLibrary';
 import { useSettingsStore } from '@/engine/settings';
+import { openSettings } from '@/components/core/settingsGate';
 import { useStudyStore } from '@/engine/studyStore';
 import { useAIStream } from '@/hooks/useAIStream';
 import type { ChatMessage as AIServiceMessage } from '@/engine/aiService';
@@ -449,16 +450,15 @@ export function SocraticChat({
 
     // Add system message on first send if not already present
     if (messages.length === 0 || messages[0].role !== 'system') {
-      const systemPrompt = buildSystemPrompt(mode, {
-        lessonTitle,
-        topic,
-        difficulty,
-        maxQuestions,
-      });
       const systemMessage: ChatMessage = {
         id: crypto.randomUUID(),
         role: 'system',
-        content: systemPrompt,
+        content: buildSystemPrompt(mode, {
+          lessonTitle,
+          topic,
+          difficulty,
+          maxQuestions,
+        }),
         timestamp: new Date(),
       };
       updatedMessages = [systemMessage, ...updatedMessages];
@@ -477,46 +477,22 @@ export function SocraticChat({
     };
     setMessages((prev) => [...prev, assistantMessage]);
 
-    // Fallback: demo response when AI not connected
+    // The composer is disabled until a model is connected, so this only guards a
+    // programmatic caller: firing at a provider with no key would stream an opaque
+    // error where the panel should say what is missing. The earlier version of this
+    // block returned scripted "demo" answers, which no learner could ever reach.
     if (!aiConnected) {
-      setTimeout(() => {
-        setMessages((prev) =>
-          prev.map((m) => {
-            if (m.id === assistantId) {
-              let content = '';
-              let metadata: MessageMetadata | undefined;
-
-              if (mode === 'tutor') {
-                content = "I'm the Socratic Tutor. I'll help guide you to the answer, but I won't give it away! (Note: Connect your AI provider in Settings to enable real responses.)";
-              } else if (mode === 'interview') {
-                content = "Great answer! Let me evaluate it.\n\n```json\n{\n  \"score\": 4,\n  \"feedback\": {\n    \"strengths\": \"Clear explanation\",\n    \"improvements\": \"Could add more detail\",\n    \"correct\": true\n  }\n}\n```\n\n(Note: Connect your AI provider in Settings to enable real responses.)";
-                metadata = {
-                  score: 4,
-                  feedback: {
-                    strengths: 'Clear explanation',
-                    improvements: 'Could add more detail',
-                    correct: true,
-                  },
-                };
-              } else if (mode === 'challenge') {
-                content = "Let me evaluate your answer.\n\n```json\n{\n  \"correct\": true,\n  \"explanation\": \"Your understanding is correct!\"\n}\n```\n\n(Note: Connect your AI provider in Settings to enable real responses.)";
-                metadata = {
-                  correct: true,
-                  explanation: 'Your understanding is correct!',
-                };
-              }
-
-              return {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantId
+            ? {
                 ...m,
-                content,
-                metadata,
+                content: 'No model is connected yet. Open Settings and choose a provider.',
                 isStreaming: false,
-              };
-            }
-            return m;
-          })
-        );
-      }, 1000);
+              }
+            : m
+        )
+      );
       return;
     }
 
@@ -533,11 +509,23 @@ export function SocraticChat({
         }
       : undefined;
 
-    // Convert to AI service message format
-    const aiMessages: AIServiceMessage[] = updatedMessages.map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
+    // Convert to AI service message format. The system prompt is rebuilt here rather
+    // than replayed from the transcript: the study loop's memory block is per-chunk
+    // (chunk index, the every-4th teach-back, weak spots recorded since the session
+    // started), so reusing turn 1 would tell Prof. Stack it is still on chunk 1
+    // forever and silently disable the memory the store keeps.
+    const systemPrompt = buildSystemPrompt(mode, {
+      lessonTitle,
+      topic,
+      difficulty,
+      maxQuestions,
+    });
+    const aiMessages: AIServiceMessage[] = [
+      { role: 'system', content: systemPrompt },
+      ...updatedMessages
+        .filter((m) => m.role !== 'system')
+        .map((m) => ({ role: m.role, content: m.content })),
+    ];
 
     // Start streaming
     await startStream(aiMessages, lessonContext);
@@ -938,12 +926,19 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
       {/* No AI Connected Banner */}
       {!aiConnected && (
         <div
-          className="bg-yellow-50 dark:bg-yellow-950/30 border-b
-                     border-yellow-200 dark:border-yellow-800
-                     text-yellow-800 dark:text-yellow-200 text-xs p-2 px-4"
+          className="bg-amber-50 dark:bg-amber-950/30 border-b
+                     border-amber-200 dark:border-amber-800
+                     text-amber-800 dark:text-amber-200 text-xs p-2 px-4
+                     flex items-center justify-between gap-3"
         >
-          ⚠️ AI not connected. Showing demo responses. Go to Settings to connect
-          your API key or local Ollama.
+          <span>No model connected — the chat stays closed until you pick one.</span>
+          <button
+            type="button"
+            onClick={openSettings}
+            className="shrink-0 font-medium underline underline-offset-2 hover:text-amber-900 dark:hover:text-amber-100"
+          >
+            Connect AI
+          </button>
         </div>
       )}
 
@@ -1079,6 +1074,8 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
               {mode === 'tutor' && 'Ask me anything about this lesson. I\'ll guide you, not give you answers.'}
               {mode === 'interview' && `Ready for your mock interview on ${topic || 'the topic'}. Answer my questions to receive scored feedback.`}
               {mode === 'challenge' && 'Test your knowledge with a focused question. Answer to receive immediate feedback.'}
+              {mode === 'study' &&
+                'Prof. Stack opens with a bet you have to call before the explanation. Say “start” — or ask about anything you already half-know.'}
             </p>
           </div>
         ) : (
@@ -1388,7 +1385,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
             aria-label="Chat message input"
             disabled={isLoading || !aiConnected}
             className={cn(
-              'flex-1 rounded-lg border border-slate-200 dark:border-slate-700 p-3 text-sm',
+              'flex-1 rounded-lg border border-border p-3 text-sm',
               'resize-none focus:outline-none focus:ring-2',
               mode === 'tutor'
                 ? 'focus:ring-blue-500'
