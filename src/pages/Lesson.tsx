@@ -1,5 +1,6 @@
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useProgressStore } from '@/engine/progress';
+import { classifyLesson, useContentUpdatesStore } from '@/engine/contentUpdates';
 import { tracks } from '@/curriculum/graph';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -24,6 +25,7 @@ import {
   Sparkles,
   MessageCircle,
   Printer,
+  RefreshCw,
 } from 'lucide-react';
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import type { LessonStatus } from '@/engine/progress';
@@ -119,6 +121,35 @@ export function Lesson() {
     }
   }, []);
 
+  // ── Content-update notice ──
+  // Capture the status BEFORE marking the lesson seen, so the banner survives
+  // this visit while the sidebar badge clears for next time. Only openable
+  // lessons are marked seen — a locked lesson the learner cannot read yet must
+  // keep its badge. `lesson` is a stable object from the curriculum data, so
+  // this effect re-runs exactly when the learner navigates to another lesson.
+  const [updateNotice, setUpdateNotice] = useState<'updated' | null>(null);
+  const processedLessonRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!lesson) {
+      setUpdateNotice(null);
+      return;
+    }
+    // StrictMode (dev) runs effects twice on the same mount; without this guard
+    // the second run would classify the just-marked lesson as 'seen' and wipe
+    // the banner before the learner ever sees it.
+    if (processedLessonRef.current === lesson.id) return;
+    processedLessonRef.current = lesson.id;
+    const updates = useContentUpdatesStore.getState();
+    updates.ensureBaseline(tracks.flatMap((t) => t.modules.flatMap((m) => m.lessons)));
+    if (useProgressStore.getState().getLessonStatus(lesson.id) === 'locked') {
+      setUpdateNotice(null);
+      return;
+    }
+    const { seen, baselineDone, markSeen } = useContentUpdatesStore.getState();
+    setUpdateNotice(classifyLesson(lesson, seen, baselineDone) === 'updated' ? 'updated' : null);
+    markSeen(lesson);
+  }, [lesson]);
+
   if (!lesson) {
     return (
       <div className="max-w-3xl mx-auto space-y-6">
@@ -196,6 +227,19 @@ export function Lesson() {
                   Ctrl+K
                 </kbd>{' '}
                 to ask questions about this lesson
+              </span>
+            </div>
+          )}
+          {updateNotice === 'updated' && (
+            <div
+              role="status"
+              className="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200
+                         bg-amber-500/10 border border-amber-500/30 rounded-lg px-3 py-2 mt-2"
+            >
+              <RefreshCw className="size-3.5 shrink-0" />
+              <span>
+                <span className="font-medium">This lesson was updated</span> since you last
+                opened it — the content below has changed, so it is worth a re-read.
               </span>
             </div>
           )}

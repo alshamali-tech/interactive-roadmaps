@@ -1,5 +1,6 @@
 import type { Lesson, Module, Track } from './schema';
 import { module01Lessons } from '@/content/ai-engineer/module-01-foundations';
+import { loadJsonTracks } from './jsonTracks';
 
 // ─── Lessons ────────────────────────────────────────────────────────────────
 
@@ -435,4 +436,8 @@ export const tracks: Track[] = [
       'Master the skills needed to build, deploy, and scale AI-powered applications.',
     modules: [aiFoundationsModule],
   },
+  // JSON-authored tracks: every live `kind: "track-module"` bundle under
+  // src/content/** (drafts excluded). New JSON modules need no edit here —
+  // see src/curriculum/jsonTracks.ts for the bundle contract.
+  ...loadJsonTracks(),
 ];

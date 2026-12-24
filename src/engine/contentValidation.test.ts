@@ -9,10 +9,17 @@
  * It exists so the workflow needs no bespoke CLI script: Vite resolves the
  * TypeScript sources and the `@` alias here, which plain `node` cannot do for
  * extensionless relative imports.
+ *
+ * Hybrid content: authored lessons may also ship as JSON (live `track-module`
+ * bundles loaded by src/curriculum/jsonTracks.ts, plus inert JSON drafts under
+ * _drafts). JSON has no tsc coverage, so every JSON lesson is parsed here with
+ * the FULL GeneratedLessonSchema — stricter than the widget-level check the TS
+ * modules get, because tsc already checks their lesson shape.
  */
 import { describe, it, expect } from 'vitest';
-import { WidgetConfigSchema, DiagramSchema } from './generatorSchema';
+import { WidgetConfigSchema, DiagramSchema, GeneratedLessonSchema } from './generatorSchema';
 import type { WidgetConfig } from './generatorSchema';
+import { JsonModuleBundleSchema } from '@/curriculum/jsonTracks';
 
 type LooseLesson = {
   id?: string;
@@ -43,6 +50,75 @@ function lessonsFrom(module: Record<string, unknown>): LooseLesson[] {
 const collected = Object.entries(contentModules).flatMap(([filePath, module]) =>
   lessonsFrom(module).map((lesson) => ({ filePath, lesson }))
 );
+
+// ─── JSON content (hybrid path) ───────────────────────────────────────────────
+// Live bundles (kind: "track-module") and JSON drafts both carry `lessons`.
+// Files without lessons (course metadata, plans) are skipped. A lessons-bearing
+// file OUTSIDE _drafts that lacks the kind marker is flagged: the loader would
+// silently ignore it, which is exactly the failure mode this suite exists to kill.
+const jsonFiles = import.meta.glob('../content/**/*.json', {
+  eager: true,
+  import: 'default',
+}) as Record<string, unknown>;
+
+const jsonCollected: { filePath: string; lesson: LooseLesson }[] = [];
+const jsonBundles: { filePath: string; data: unknown }[] = [];
+const jsonShapeErrors: string[] = [];
+
+for (const [filePath, data] of Object.entries(jsonFiles)) {
+  if (!data || typeof data !== 'object') continue;
+  const obj = data as { kind?: unknown; lessons?: unknown };
+  const isDraft = filePath.includes('/_drafts/');
+
+  if ('kind' in obj) {
+    if (obj.kind !== 'track-module') {
+      jsonShapeErrors.push(
+        `${filePath}: unknown kind "${String(obj.kind)}" — the only loadable kind is "track-module"`
+      );
+      continue;
+    }
+    jsonBundles.push({ filePath, data });
+  } else if ('lessons' in obj && !Array.isArray(obj.lessons)) {
+    jsonShapeErrors.push(`${filePath}: "lessons" must be an array`);
+    continue;
+  } else if (Array.isArray(obj.lessons) && !isDraft) {
+    jsonShapeErrors.push(
+      `${filePath}: has lessons but no kind: "track-module" — the loader would silently ignore it`
+    );
+  }
+
+  if (Array.isArray(obj.lessons)) {
+    obj.lessons.forEach((lesson, i) => {
+      if (isLessonShape(lesson)) jsonCollected.push({ filePath, lesson });
+      else jsonShapeErrors.push(`${filePath}: lessons[${i}] is not a lesson object`);
+    });
+  }
+}
+
+/**
+ * Every widget needs a marker, and every marker needs a widget — an unmatched
+ * reference renders as dead text or an unused component. HTML comments are
+ * stripped first: content files park disabled markers like
+ * <!-- {{widget:tcp-visualizer}} --> as authoring TODOs, and those never reach
+ * the renderer, so flagging them would be a false positive.
+ */
+function assertWidgetMarkers(lessonId: string, markdown: string, widgets: WidgetConfig[]): void {
+  const liveMarkdown = markdown.replace(/<!--[\s\S]*?-->/g, '');
+  const referenced = [...liveMarkdown.matchAll(/\{\{widget:([^}]+)\}\}/g)].map((m) => m[1].trim());
+  const declared = widgets.map((w) => w.id);
+  for (const id of referenced) {
+    expect(
+      declared,
+      `lesson "${lessonId}": markdown references {{widget:${id}}} with no matching widget`
+    ).toContain(id);
+  }
+  for (const id of declared) {
+    expect(
+      referenced,
+      `lesson "${lessonId}": widget "${id}" is declared but never placed in the markdown`
+    ).toContain(id);
+  }
+}
 
 describe('authored content validation', () => {
   it('finds lessons in every authored content module', () => {
@@ -79,24 +155,8 @@ describe('authored content validation', () => {
         }
       }
 
-      // Every widget needs a marker, and every marker needs a widget — an
-      // unmatched reference renders as dead text or an unused component.
-      // HTML comments are stripped first: content files park disabled markers
-      // like <!-- {{widget:tcp-visualizer}} --> as authoring TODOs, and those
-      // never reach the renderer, so flagging them would be a false positive.
-      const liveMarkdown = markdown.replace(/<!--[\s\S]*?-->/g, '');
-      const referenced = [...liveMarkdown.matchAll(/\{\{widget:([^}]+)\}\}/g)].map((m) =>
-        m[1].trim()
-      );
-      const declared = widgets.map((w) => w.id);
-      for (const id of referenced) {
-        expect(declared, `markdown references {{widget:${id}}} with no matching widget`).toContain(id);
-      }
-      for (const id of declared) {
-        expect(referenced, `widget "${id}" is declared but never placed in the markdown`).toContain(
-          id
-        );
-      }
+      // Every widget needs a marker, and every marker needs a widget.
+      assertWidgetMarkers(String(lessonId), markdown, widgets);
 
       // Diagrams are the newest widget type and the easiest to get wrong by hand.
       for (const widget of widgets) {
@@ -110,6 +170,51 @@ describe('authored content validation', () => {
           }`
         ).toBe(true);
       }
+    }
+  );
+});
+
+describe('JSON content validation', () => {
+  it('collects JSON lessons without shape errors (non-vacuous)', () => {
+    expect(jsonShapeErrors).toEqual([]);
+    // Guards against the JSON path passing vacuously: JSON drafts and/or live
+    // bundles exist today. If all JSON content is ever removed, update this.
+    expect(jsonCollected.length).toBeGreaterThan(0);
+  });
+
+  it.each(jsonBundles.map(({ filePath, data }) => [filePath, data]))(
+    'validates live bundle envelope %s',
+    (filePath, data) => {
+      const result = JsonModuleBundleSchema.safeParse(data);
+      if (!result.success) {
+        throw new Error(
+          `${filePath}: ${result.error.issues
+            .map((i) => `${i.path.join('.')}: ${i.message}`)
+            .join('; ')}`
+        );
+      }
+    }
+  );
+
+  it.each(
+    jsonCollected.map(({ filePath, lesson }) => [lesson.id ?? '(missing id)', filePath, lesson])
+  )(
+    'validates JSON lesson %s (%s)',
+    (lessonId, filePath, lesson) => {
+      // Full lesson schema — JSON has no tsc, so metadata/prerequisites/etc.
+      // must be checked here, not just the widgets.
+      const result = GeneratedLessonSchema.safeParse(lesson);
+      if (!result.success) {
+        throw new Error(
+          `JSON lesson "${String(lessonId)}" in ${filePath} is invalid: ` +
+            result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
+        );
+      }
+      assertWidgetMarkers(
+        String(lessonId),
+        lesson.content?.markdown ?? '',
+        lesson.content?.widgets ?? []
+      );
     }
   );
 });

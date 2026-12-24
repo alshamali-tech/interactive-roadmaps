@@ -1,6 +1,11 @@
 ﻿import { NavLink, useLocation } from 'react-router-dom';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useProgressStore } from '@/engine/progress';
+import {
+  useContentUpdatesStore,
+  classifyLesson,
+  type LessonUpdateStatus,
+} from '@/engine/contentUpdates';
 import { tracks } from '@/curriculum/graph';
 import { cn } from '@/lib/utils';
 import {
@@ -29,6 +34,28 @@ export function Sidebar() {
   const toggleModule = useSidebarStore((s) => s.toggleModule);
   const expandedModules = useSidebarStore((s) => s.expandedModules);
   const location = useLocation();
+
+  // ── Content-update badges (NEW / UPDATED) ──
+  const seenFingerprints = useContentUpdatesStore((s) => s.seen);
+  const baselineDone = useContentUpdatesStore((s) => s.baselineDone);
+  const ensureBaseline = useContentUpdatesStore((s) => s.ensureBaseline);
+  // tracks is a module-level constant (TS + JSON bundles merged once at load).
+  const allLessons = useMemo(
+    () => tracks.flatMap((t) => t.modules.flatMap((m) => m.lessons)),
+    []
+  );
+  useEffect(() => {
+    ensureBaseline(allLessons);
+  }, [ensureBaseline, allLessons]);
+  const updateStatuses = useMemo(() => {
+    const map: Record<string, LessonUpdateStatus> = {};
+    for (const lesson of allLessons) {
+      map[lesson.id] = classifyLesson(lesson, seenFingerprints, baselineDone);
+    }
+    return map;
+  }, [allLessons, seenFingerprints, baselineDone]);
+  const newCount = Object.values(updateStatuses).filter((s) => s === 'new').length;
+  const updatedCount = Object.values(updateStatuses).filter((s) => s === 'updated').length;
 
   const [isDesktop, setIsDesktop] = useState(
     typeof window !== 'undefined'
@@ -175,6 +202,20 @@ export function Sidebar() {
           <p className="text-[0.7rem] font-semibold uppercase tracking-wide text-muted-foreground px-2">
             Curriculum
           </p>
+          {(newCount > 0 || updatedCount > 0) && (
+            <p className="px-2 text-[0.65rem] text-muted-foreground" role="status">
+              {newCount > 0 && (
+                <span className="font-semibold text-primary">{newCount} new</span>
+              )}
+              {newCount > 0 && updatedCount > 0 && ' · '}
+              {updatedCount > 0 && (
+                <span className="font-semibold text-amber-700 dark:text-amber-400">
+                  {updatedCount} updated
+                </span>
+              )}
+              {' '}since your last visit
+            </p>
+          )}
           {tracks.map((track) => (
             <div key={track.id}>
               <div className="flex items-center gap-2 px-2 py-1.5 mb-3">
@@ -278,6 +319,7 @@ export function Sidebar() {
                               <span className="truncate text-[0.8rem]">
                                 {lesson.title}
                               </span>
+                              <UpdateBadge status={updateStatuses[lesson.id]} />
                               <span className="sr-only">
                                 {lockedPrereqs > 0
                                   ? `Locked — ${lockedPrereqs} prerequisite${
@@ -296,6 +338,7 @@ export function Sidebar() {
                               <span className="truncate text-[0.8rem]">
                                 {lesson.title}
                               </span>
+                              <UpdateBadge status={updateStatuses[lesson.id]} />
                               {/* Always shown: locked lessons render in their own
                                   branch above, so this branch is only reached when
                                   the lesson is openable. */}
@@ -329,4 +372,31 @@ function StatusIcon({ status }: { status: 'locked' | 'available' | 'completed' }
   if (status === 'available')
     return <CirclePlay className="size-3.5 text-primary shrink-0" />;
   return <Lock className="size-3.5 text-muted-foreground shrink-0" />;
+}
+
+/**
+ * NEW = lesson added since this device's baseline/last visit.
+ * UPDATED = content changed since the learner last opened it (hash-based, so
+ * it works even when the author forgets to bump metadata.version).
+ * Cleared by opening the lesson (Lesson.tsx marks it seen).
+ */
+function UpdateBadge({ status }: { status?: LessonUpdateStatus }) {
+  if (status === 'new') {
+    return (
+      <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-[0.55rem] font-bold uppercase tracking-wide text-primary">
+        New
+      </span>
+    );
+  }
+  if (status === 'updated') {
+    return (
+      <span
+        className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[0.55rem] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400"
+        title="Updated since you last opened it"
+      >
+        Updated
+      </span>
+    );
+  }
+  return null;
 }
