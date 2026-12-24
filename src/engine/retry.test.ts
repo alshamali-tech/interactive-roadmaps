@@ -40,9 +40,12 @@ describe('withRetry', () => {
   it('throws the last error once retries are exhausted', async () => {
     const fn = vi.fn().mockRejectedValue(new Error('always'));
     const promise = withRetry(fn, { retries: 1, label: 'plan', baseDelayMs: 10 });
+    // Attach the rejection handler BEFORE flushing timers. The promise rejects
+    // during the flush; with no handler attached yet, that window is an
+    // unhandled rejection — Vitest reports it even though the test later passes.
+    const assertion = expect(promise).rejects.toThrow('always');
     await vi.runAllTimersAsync();
-
-    await expect(promise).rejects.toThrow('always');
+    await assertion;
     expect(fn).toHaveBeenCalledTimes(2);
   });
 
@@ -103,8 +106,11 @@ describe('withRetry', () => {
     });
 
     // If the cap were ignored this would need 1000+2000+4000+8000 ms.
+    // Handler attached before advancing — same unhandled-rejection window as
+    // the exhaustion test above.
+    const assertion = expect(promise).rejects.toThrow('slow failure');
     await vi.advanceTimersByTimeAsync(7000);
-    await expect(promise).rejects.toThrow('slow failure');
+    await assertion;
     expect(fn).toHaveBeenCalledTimes(5);
   });
 });
