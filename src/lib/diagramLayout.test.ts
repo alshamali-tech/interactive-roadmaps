@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateDiagramLayout,
+  decisionSourceHandle,
+  nodeVisualWidth,
   NODE_WIDTH,
   NODE_HEIGHT,
+  DECISION_SIZE,
   type LayoutNode,
 } from './diagramLayout';
 import type { DiagramNode, DiagramEdge } from '@/engine/generatorSchema';
@@ -13,36 +16,36 @@ function makeNode(id: string, type: DiagramNode['type'], label?: string): Diagra
 }
 
 /**
- * Rendered visual boxes, mirrored from ContextDiagram.tsx. A decision node is a
- * 112px square rotated 45°, so its axis-aligned footprint is 112·√2 ≈ 158px —
- * using NODE_HEIGHT (60) for it would hide real overlaps, which is exactly the
- * blind spot this suite originally had.
+ * Rendered visual boxes, mirrored from ContextDiagram.tsx. React Flow `position`
+ * is the TOP-LEFT anchor of the node box. Decision nodes are 128px clip-path
+ * diamonds and service nodes 160×80 clip-path hexagons — both painted inside an
+ * UNROTATED box, so layout size equals visual size and no offset modeling is
+ * needed (the old rotate-45 square inflated the visual box to ~159px and bled
+ * ~24px above/left of the anchor). Everything else uses the fixed 190×60 box.
  */
-const VISUAL_BOX: Record<string, { w: number; h: number }> = {
-  decision: { w: 159, h: 159 },
-  service: { w: 160, h: 80 },
-};
-
-function boxOf(node: LayoutNode): { w: number; h: number } {
-  return VISUAL_BOX[node.type] ?? { w: NODE_WIDTH, h: NODE_HEIGHT };
+function boxOf(node: LayoutNode): { x: number; y: number; w: number; h: number } {
+  return {
+    x: node.position.x,
+    y: node.position.y,
+    w: nodeVisualWidth(node.type),
+    h: node.type === 'decision' ? DECISION_SIZE : node.type === 'service' ? 80 : NODE_HEIGHT,
+  };
 }
 
 /**
- * Two nodes overlap when their rendered bounding boxes intersect. Positions are
- * box anchors, so comparing against the larger of each pair keeps the test
- * conservative (it can over-report, never under-report).
+ * Exact axis-aligned bounding-box intersection for top-left anchors. The previous
+ * center-distance heuristic (|dx| < max(w) && |dy| < max(h)) over-reported when a
+ * short node sat above a tall one (e.g. a 60px process above a 159px decision with
+ * a 56px gap) — a false positive that would reject a correct, compact layout.
+ * True AABB intersection is geometrically exact and still catches every real overlap.
  */
 function findOverlap(nodes: LayoutNode[]): string | null {
   for (let i = 0; i < nodes.length; i++) {
     for (let j = i + 1; j < nodes.length; j++) {
-      const a = nodes[i];
-      const b = nodes[j];
-      const boxA = boxOf(a);
-      const boxB = boxOf(b);
-      const horizontal = Math.abs(a.position.x - b.position.x);
-      const vertical = Math.abs(a.position.y - b.position.y);
-      if (horizontal < Math.max(boxA.w, boxB.w) && vertical < Math.max(boxA.h, boxB.h)) {
-        return `${a.id}/${b.id} (dx=${horizontal.toFixed(1)}, dy=${vertical.toFixed(1)})`;
+      const a = boxOf(nodes[i]);
+      const b = boxOf(nodes[j]);
+      if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) {
+        return `${nodes[i].id}/${nodes[j].id}`;
       }
     }
   }
@@ -157,20 +160,21 @@ describe('calculateDiagramLayout', () => {
       expect(result.nodes[0].position).toEqual({ x: 0, y: 0 });
     });
 
-    it('handles two nodes for flow (side by side)', () => {
+    it('handles two nodes for flow (top to bottom)', () => {
       const nodes = [makeNode('a', 'input'), makeNode('b', 'output')];
       const edges: DiagramEdge[] = [{ from: 'a', to: 'b' }];
       const result = calculateDiagramLayout(nodes, edges, 'flow');
       expect(result.nodes).toHaveLength(2);
-      // Nodes should have different x positions (left-to-right)
-      const nodeA = result.nodes.find((n) => n.id === 'a');
-      const nodeB = result.nodes.find((n) => n.id === 'b');
-      expect(nodeA!.position.x).toBeLessThan(nodeB!.position.x);
+      const nodeA = result.nodes.find((n) => n.id === 'a')!;
+      const nodeB = result.nodes.find((n) => n.id === 'b')!;
+      // Flow reads downward: same column, a above b.
+      expect(nodeA.position.x).toBe(nodeB.position.x);
+      expect(nodeA.position.y).toBeLessThan(nodeB.position.y);
     });
   });
 
   describe('Flow diagram layout', () => {
-    it('places nodes left-to-right in topological order', () => {
+    it('places nodes top-to-bottom in topological order', () => {
       const nodes = [
         makeNode('start', 'input', 'Start'),
         makeNode('process', 'process', 'Process'),
@@ -183,15 +187,15 @@ describe('calculateDiagramLayout', () => {
       const result = calculateDiagramLayout(nodes, edges, 'flow');
       expect(result.nodes).toHaveLength(3);
 
-      const startX = result.nodes.find((n) => n.id === 'start')!.position.x;
-      const processX = result.nodes.find((n) => n.id === 'process')!.position.x;
-      const endX = result.nodes.find((n) => n.id === 'end')!.position.x;
+      const startY = result.nodes.find((n) => n.id === 'start')!.position.y;
+      const processY = result.nodes.find((n) => n.id === 'process')!.position.y;
+      const endY = result.nodes.find((n) => n.id === 'end')!.position.y;
 
-      expect(startX).toBeLessThan(processX);
-      expect(processX).toBeLessThan(endX);
+      expect(startY).toBeLessThan(processY);
+      expect(processY).toBeLessThan(endY);
     });
 
-    it('groups parallel nodes in the same column', () => {
+    it('groups parallel nodes in the same rank', () => {
       const nodes = [
         makeNode('start', 'input'),
         makeNode('a', 'process'),
@@ -209,10 +213,9 @@ describe('calculateDiagramLayout', () => {
       const nodeA = result.nodes.find((n) => n.id === 'a')!;
       const nodeB = result.nodes.find((n) => n.id === 'b')!;
 
-      // a and b should be in the same column (same x)
-      expect(nodeA.position.x).toBe(nodeB.position.x);
-      // but different y positions
-      expect(nodeA.position.y).not.toBe(nodeB.position.y);
+      // a and b share a rank (same y) but sit side by side (different x)
+      expect(nodeA.position.y).toBe(nodeB.position.y);
+      expect(nodeA.position.x).not.toBe(nodeB.position.x);
     });
 
     it('handles cycles gracefully (places remaining nodes)', () => {
@@ -271,8 +274,8 @@ describe('calculateDiagramLayout', () => {
 
       // The hub should be closest to the center of the bounding box
       const hubNode = result.nodes.find((n) => n.id === 'hub')!;
-      const centerX = result.width / 2 - 90; // Adjust for node width
-      const centerY = result.height / 2 - 30; // Adjust for node height
+      const centerX = result.width / 2 - NODE_WIDTH / 2;
+      const centerY = result.height / 2 - NODE_HEIGHT / 2;
 
       // Hub should be near center
       const distanceFromCenter = Math.sqrt(
@@ -520,6 +523,61 @@ describe('calculateDiagramLayout', () => {
       expect(findOverlap(apart)).toBeNull();
     });
 
+    it('does not false-positive a short node above a tall decision (compact ranks)', () => {
+      // Regression for the AABB helper: a service (80px) directly above a decision
+      // (128px clip-path diamond) with a 56px rank gap is NOT an overlap, but the
+      // old center-distance heuristic flagged it because dy < max height.
+      const nodes = [
+        makeNode('svc', 'service'),
+        makeNode('dec', 'decision'),
+        makeNode('out1', 'output'),
+        makeNode('out2', 'output'),
+      ];
+      const edges: DiagramEdge[] = [
+        { from: 'svc', to: 'dec' },
+        { from: 'dec', to: 'out1', label: 'yes' },
+        { from: 'dec', to: 'out2', label: 'no' },
+      ];
+      const result = calculateDiagramLayout(nodes, edges, 'flow');
+      expect(findOverlap(result.nodes)).toBeNull();
+      const svc = result.nodes.find((n) => n.id === 'svc')!;
+      const dec = result.nodes.find((n) => n.id === 'dec')!;
+      // Per-rank height keeps the gap compact (80 + 56 = 136) instead of
+      // inflating every row to the tallest node in the whole diagram.
+      expect(dec.position.y - svc.position.y).toBe(136);
+    });
+
+    it('still detects a genuine overlap involving a decision diamond (non-vacuous)', () => {
+      const clashing: LayoutNode[] = [
+        { id: 'd', label: 'D', type: 'decision', position: { x: 0, y: 0 } },
+        { id: 'p', label: 'P', type: 'process', position: { x: 100, y: 100 } },
+      ];
+      expect(findOverlap(clashing)).toContain('d/p');
+    });
+
+    it('orders siblings under their parent via barycenter, not raw ID', () => {
+      // rank0 {a,b}; cross edges a→n, b→m mean n belongs under a (left) and m
+      // under b (right). Pure ID sort would put m before n — barycenter reverses it.
+      const nodes = [
+        makeNode('a', 'input'),
+        makeNode('b', 'input'),
+        makeNode('m', 'process'),
+        makeNode('n', 'process'),
+        makeNode('end', 'output'),
+      ];
+      const edges: DiagramEdge[] = [
+        { from: 'a', to: 'n' },
+        { from: 'b', to: 'm' },
+        { from: 'm', to: 'end' },
+        { from: 'n', to: 'end' },
+      ];
+      const result = calculateDiagramLayout(nodes, edges, 'flow');
+      const m = result.nodes.find((x) => x.id === 'm')!;
+      const n = result.nodes.find((x) => x.id === 'n')!;
+      expect(n.position.y).toBe(m.position.y);
+      expect(n.position.x).toBeLessThan(m.position.x);
+    });
+
     it('keeps bounding boxes apart for every diagram type at the 8-node maximum', () => {
       for (const [type, fixture] of Object.entries(EIGHT_NODE_FIXTURES)) {
         const result = calculateDiagramLayout(
@@ -540,9 +598,9 @@ describe('calculateDiagramLayout', () => {
       expect(result.nodes).toHaveLength(9);
       expect(findOverlap(result.nodes)).toBeNull();
     });
-    it('does not overlap a rotated decision node on a sequence timeline', () => {
+    it('does not overlap a decision node on a sequence timeline', () => {
       // Regression: SEQUENCE_ROW_PITCH was a fixed 150px while a decision node
-      // occupies ~158px vertically, so every decision collided with its row.
+      // occupies 128px vertically, so every decision collided with its row.
       const nodes = [
         makeNode('user', 'service', 'User'),
         makeNode('valid', 'decision', 'Valid?'),
@@ -556,10 +614,11 @@ describe('calculateDiagramLayout', () => {
       expect(findOverlap(result.nodes)).toBeNull();
 
       const y = (id: string) => result.nodes.find((n) => n.id === id)!.position.y;
-      expect(y('valid') - y('user')).toBeGreaterThanOrEqual(158);
+      // Row pitch = tallest node (128) + SEQUENCE_ROW_GAP (90).
+      expect(y('valid') - y('user')).toBe(218);
     });
 
-    it('does not overlap stacked decision nodes in a compressed (>8 node) flow column', () => {
+    it('does not overlap sibling decision nodes in a compressed (>8 node) flow rank', () => {
       const nodes = [
         makeNode('start', 'input'),
         makeNode('decA', 'decision'),
@@ -590,8 +649,10 @@ describe('calculateDiagramLayout', () => {
 
       const decA = result.nodes.find((n) => n.id === 'decA')!;
       const decB = result.nodes.find((n) => n.id === 'decB')!;
-      expect(decA.position.x).toBe(decB.position.x);
-      expect(Math.abs(decA.position.y - decB.position.y)).toBeGreaterThanOrEqual(158);
+      // Both decisions share rank 1 (same y); siblings are spread horizontally
+      // by exactly (128 + 128)/2 + dense gap 68 = 196 center-to-center.
+      expect(decA.position.y).toBe(decB.position.y);
+      expect(Math.abs(decA.position.x - decB.position.x)).toBe(196);
     });
 
     it('reports a taller layout height when a decision node is present', () => {
@@ -606,6 +667,109 @@ describe('calculateDiagramLayout', () => {
         'sequence'
       );
       expect(tall.height).toBeGreaterThan(plain.height);
+    });
+  });
+
+  describe('Center-axis placement (straight edges, classic branch grammar)', () => {
+    const centerOf = (result: { nodes: LayoutNode[] }, id: string): number => {
+      const n = result.nodes.find((x) => x.id === id)!;
+      return n.position.x + nodeVisualWidth(n.type) / 2;
+    };
+
+    it('aligns a mixed-width chain on one exact vertical axis', () => {
+      // input(190) → service(160) → decision(128) → output(190): content-driven
+      // min-widths used to offset every center by ~12px, which made smoothstep
+      // corners overshoot (a visible down-right-UP-right-down wiggle).
+      const nodes = [
+        makeNode('i', 'input'),
+        makeNode('s', 'service'),
+        makeNode('d', 'decision'),
+        makeNode('o', 'output'),
+      ];
+      const edges: DiagramEdge[] = [
+        { from: 'i', to: 's' },
+        { from: 's', to: 'd' },
+        { from: 'd', to: 'o' },
+      ];
+      const result = calculateDiagramLayout(nodes, edges, 'flow');
+      const axis = centerOf(result, 'i');
+      for (const id of ['s', 'd', 'o']) {
+        expect(centerOf(result, id), `${id} off-axis`).toBe(axis);
+      }
+      // Single-child decision exits straight down: rank delta = 128 + 56.
+      const d = result.nodes.find((n) => n.id === 'd')!;
+      const o = result.nodes.find((n) => n.id === 'o')!;
+      expect(o.position.y - d.position.y).toBe(DECISION_SIZE + 56);
+    });
+
+    it('places branch children symmetrically under their decision parent', () => {
+      const nodes = [
+        makeNode('s', 'input'),
+        makeNode('d', 'decision'),
+        makeNode('l', 'output'),
+        makeNode('r', 'output'),
+      ];
+      const edges: DiagramEdge[] = [
+        { from: 's', to: 'd' },
+        { from: 'd', to: 'l', label: 'yes' },
+        { from: 'd', to: 'r', label: 'no' },
+      ];
+      const result = calculateDiagramLayout(nodes, edges, 'flow');
+      const dc = centerOf(result, 'd');
+      const lc = centerOf(result, 'l');
+      const rc = centerOf(result, 'r');
+      expect(centerOf(result, 's')).toBe(dc);
+      // Integer rounding may skew the midpoint by at most 1px.
+      expect(Math.abs((lc + rc) / 2 - dc)).toBeLessThanOrEqual(1);
+      expect(lc).toBeLessThan(dc);
+      expect(rc).toBeGreaterThan(dc);
+      // The branch offsets are far above the smoothstep corner-overshoot zone.
+      expect(Math.abs(lc - dc)).toBeGreaterThanOrEqual(14);
+      expect(Math.abs(rc - dc)).toBeGreaterThanOrEqual(14);
+    });
+
+    it('centers a merge node under the midpoint of its parents (no leftward swing)', () => {
+      // Regression: left-aligned ranks sent root→tld ~119px back across the
+      // diagram. A child must sit under its parent's center, and a merge under
+      // the mean of its parents.
+      const nodes = [
+        makeNode('d', 'decision'),
+        makeNode('a', 'process'),
+        makeNode('b', 'process'),
+        makeNode('m', 'output'),
+      ];
+      const edges: DiagramEdge[] = [
+        { from: 'd', to: 'a', label: 'hit' },
+        { from: 'd', to: 'b', label: 'miss' },
+        { from: 'a', to: 'm' },
+        { from: 'b', to: 'm' },
+      ];
+      const result = calculateDiagramLayout(nodes, edges, 'flow');
+      const mid = (centerOf(result, 'a') + centerOf(result, 'b')) / 2;
+      expect(Math.abs(centerOf(result, 'm') - mid)).toBeLessThanOrEqual(1);
+      expect(Math.abs(centerOf(result, 'm') - centerOf(result, 'd'))).toBeLessThanOrEqual(1);
+    });
+
+    it('keeps the rect-to-rect rank gap at exactly 116 (60 + 56)', () => {
+      const result = calculateDiagramLayout(
+        [makeNode('a', 'input'), makeNode('b', 'process')],
+        [{ from: 'a', to: 'b' }],
+        'flow'
+      );
+      const a = result.nodes.find((n) => n.id === 'a')!;
+      const b = result.nodes.find((n) => n.id === 'b')!;
+      expect(b.position.y - a.position.y).toBe(NODE_HEIGHT + 56);
+    });
+
+    it('routes decision branches through left/right/bottom vertex handles', () => {
+      expect(decisionSourceHandle(230, 95)).toBe('l');
+      expect(decisionSourceHandle(230, 365)).toBe('r');
+      expect(decisionSourceHandle(230, 230)).toBe('b');
+      // ±2px dead-zone: sub-pixel jogs stay on the bottom handle.
+      expect(decisionSourceHandle(100, 102)).toBe('b');
+      expect(decisionSourceHandle(100, 98)).toBe('b');
+      expect(decisionSourceHandle(100, 103)).toBe('r');
+      expect(decisionSourceHandle(100, 97)).toBe('l');
     });
   });
 
@@ -634,9 +798,9 @@ describe('calculateDiagramLayout', () => {
       const a = result.nodes.find((n) => n.id === 'a')!;
       const b = result.nodes.find((n) => n.id === 'B')!;
 
-      // Same column (both depth 1), stacked in code-point order: B above a.
-      expect(b.position.x).toBe(a.position.x);
-      expect(b.position.y).toBeLessThan(a.position.y);
+      // Same rank (both depth 1), ordered left-to-right by code point: B left of a.
+      expect(b.position.y).toBe(a.position.y);
+      expect(b.position.x).toBeLessThan(a.position.x);
     });
   });
 

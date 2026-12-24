@@ -54,6 +54,8 @@ import {
   Settings,
   HelpCircle,
   ArrowUpFromLine,
+  CirclePlay,
+  Flag,
   Database,
   Cloud,
   MessageCircle,
@@ -82,7 +84,11 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Diagram, DiagramNode, DiagramNodeType } from '@/engine/generatorSchema';
-import { calculateDiagramLayout } from '@/lib/diagramLayout';
+import {
+  calculateDiagramLayout,
+  decisionSourceHandle,
+  nodeVisualWidth,
+} from '@/lib/diagramLayout';
 
 // ─── Props ───────────────────────────────────────────────────────────────────
 
@@ -149,21 +155,75 @@ const nodeStyles: Record<DiagramNodeType, string> = {
     'bg-teal-50 dark:bg-teal-950/40 border-teal-500 dark:border-teal-600 text-teal-900 dark:text-teal-100',
 };
 
+/**
+ * Layer styles for the clip-path shaped nodes (decision diamond, service
+ * hexagon). The shape is painted by three stacked clipped layers — border
+ * colour, opaque canvas colour, translucent fill — so the 2px "border" follows
+ * the slanted edges. Handles live OUTSIDE the clipped layers (clipping is
+ * paint-only, but a handle inside would be half cut off), and the wrapper is
+ * NOT rotated: a CSS rotate-45 square drags its Top/Bottom handles onto the
+ * slanted edge midpoints, which is exactly where edges used to connect.
+ * Colours mirror nodeStyles above; keep both in step.
+ */
+const shapedNodeLayers: Record<
+  'decision' | 'service',
+  { edge: string; fill: string; text: string; clip: string; box: string; labelMax: string }
+> = {
+  decision: {
+    edge: 'bg-yellow-500 dark:bg-yellow-600',
+    fill: 'bg-yellow-50 dark:bg-yellow-950/40',
+    text: 'text-yellow-900 dark:text-yellow-100',
+    clip: 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)',
+    box: 'w-32 h-32', // 128×128 — DECISION_SIZE in diagramLayout.ts
+    labelMax: 'max-w-[84px]',
+  },
+  service: {
+    edge: 'bg-teal-500 dark:bg-teal-600',
+    fill: 'bg-teal-50 dark:bg-teal-950/40',
+    text: 'text-teal-900 dark:text-teal-100',
+    clip: 'polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)',
+    box: 'w-40 h-20', // 160×80 — SERVICE_WIDTH/HEIGHT in diagramLayout.ts
+    labelMax: 'max-w-[112px]',
+  },
+};
+
+/**
+ * Handles are invisible anchors. This is a read-only teaching diagram: the
+ * learner never draws connections, and a visible dot on the start node's top
+ * or the end node's bottom suggests a connection that does not exist. The
+ * element stays in the DOM (edges still anchor to it); only the paint goes.
+ */
+const HANDLE_CLASS = '!size-2 !opacity-0';
+
+/**
+ * Read-only handle contract. `isConnectable={false}` alone is NOT enough in
+ * React Flow v12: `isConnectableStart`/`isConnectableEnd` are independent
+ * props that default to true (see @xyflow/system HandleProps), so handles
+ * still advertise connection affordances (`connectablestart`/`connectableend`
+ * classes) even when `connectable` is gone. All three must be off for a
+ * teaching diagram where the learner never draws connections.
+ */
+const READ_ONLY_HANDLE = {
+  isConnectable: false,
+  isConnectableStart: false,
+  isConnectableEnd: false,
+} as const;
+
 const nodeIcons: Record<DiagramNodeType, React.ComponentType<{ className?: string }>> = {
-  input: ArrowDownToLine,
+  input: CirclePlay,
   process: Settings,
   decision: HelpCircle,
-  output: ArrowUpFromLine,
+  output: Flag,
   storage: Database,
   service: Cloud,
 };
 
 /** Stable icon identifiers — also exposed as data-icon for tests. */
 const nodeIconNames: Record<DiagramNodeType, string> = {
-  input: 'arrow-down-to-line',
+  input: 'circle-play',
   process: 'settings',
   decision: 'help-circle',
-  output: 'arrow-up-from-line',
+  output: 'flag',
   storage: 'database',
   service: 'cloud',
 };
@@ -181,6 +241,8 @@ const iconRegistry: Record<string, React.ComponentType<{ className?: string }>> 
   settings: Settings,
   'help-circle': HelpCircle,
   'arrow-up-from-line': ArrowUpFromLine,
+  'circle-play': CirclePlay,
+  flag: Flag,
   database: Database,
   cloud: Cloud,
   server: Server,
@@ -246,6 +308,103 @@ function DiagramNodeComponent({ data, type }: NodeProps<CustomNode>) {
   const isDecision = nodeType === 'decision';
   const isService = nodeType === 'service';
 
+  const handleKeyDown = (event: React.KeyboardEvent) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      data.onClick();
+    }
+  };
+
+  // ── Shaped nodes: clip-path layers inside an UNROTATED wrapper ──
+  // Handles sit on the wrapper (outside the clip), exactly on the shape's
+  // vertices: top vertex = target, bottom/left/right vertices = sources.
+  // Branch edges pick left/right/bottom via decisionSourceHandle so a decision
+  // reads like a classic flowchart diamond instead of leaking arrows through
+  // its slanted sides.
+  if (isDecision || isService) {
+    const shape = shapedNodeLayers[isDecision ? 'decision' : 'service'];
+    return (
+      <div
+        data-node-type={nodeType}
+        data-icon={iconName}
+        data-color={data.color}
+        role="button"
+        tabIndex={0}
+        aria-label={data.label}
+        className={cn(
+          'relative cursor-pointer transition-[filter] duration-150 hover:drop-shadow-lg',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          shape.box
+        )}
+        // borderColor is published for the authored-colour contract (tests read
+        // it); the visible border is the clipped edge layer below.
+        style={data.color ? { borderColor: data.color } : undefined}
+        onClick={data.onClick}
+        onKeyDown={handleKeyDown}
+      >
+        <div
+          aria-hidden
+          className={cn('absolute inset-0', shape.edge)}
+          style={{
+            clipPath: shape.clip,
+            ...(data.color ? { backgroundColor: data.color } : {}),
+          }}
+        />
+        <div
+          aria-hidden
+          className="absolute inset-[3px] bg-background"
+          style={{ clipPath: shape.clip }}
+        />
+        <div
+          aria-hidden
+          className={cn('absolute inset-[3px]', shape.fill)}
+          style={{
+            clipPath: shape.clip,
+            ...(data.color
+              ? { backgroundColor: `color-mix(in srgb, ${data.color} 14%, transparent)` }
+              : {}),
+          }}
+        />
+
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: data.index * 0.1, duration: 0.4 }}
+          className={cn(
+            'absolute inset-0 flex flex-col items-center justify-center gap-0.5 px-2',
+            shape.text
+          )}
+        >
+          <Icon className="size-4 shrink-0" />
+          <span className={cn('text-xs font-medium text-center leading-tight', shape.labelMax)}>
+            {data.label}
+          </span>
+        </motion.div>
+
+        <Handle type="target" position={Position.Top} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+        {isDecision ? (
+          <>
+            <Handle id="b" type="source" position={Position.Bottom} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+            <Handle id="l" type="source" position={Position.Left} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+            <Handle id="r" type="source" position={Position.Right} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+          </>
+        ) : (
+          <Handle type="source" position={Position.Bottom} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+        )}
+      </div>
+    );
+  }
+
+  // ── Rectangular nodes: FIXED width so every center sits on the layout's
+  // axis. Content-driven min-widths used to offset centers by ~12px, and
+  // smoothstep corners overshoot on offsets that small (visible zig-zug).
+  // No hover:scale — scaling moves the visual box without React Flow
+  // remeasuring, so edges detach from the node while hovered.
+  // Terminals (input/output) render as stadium pills — the classic flowchart
+  // start/end shape — so they read as endpoints at a glance instead of being
+  // another process box distinguished only by colour. Shape carries meaning
+  // even without colour vision. Width stays fixed at 190px (layout contract).
+  const isTerminal = nodeType === 'input' || nodeType === 'output';
   return (
     <div
       data-node-type={nodeType}
@@ -255,43 +414,28 @@ function DiagramNodeComponent({ data, type }: NodeProps<CustomNode>) {
       tabIndex={0}
       aria-label={data.label}
       className={cn(
-        'border-2 shadow-md cursor-pointer transition-all hover:shadow-lg hover:scale-105 flex items-center justify-center text-sm font-medium',
-        style,
-        isDecision ? 'rotate-45 w-28 h-28 rounded-none' : 'px-4 py-3 rounded-lg min-w-[150px]'
+        'border-2 shadow-md cursor-pointer transition-shadow hover:shadow-lg flex items-center justify-center text-sm font-medium px-4 py-3 w-[190px]',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        isTerminal ? 'rounded-full' : 'rounded-lg',
+        style
       )}
-      style={{
-        ...(isService
-          ? {
-              clipPath: 'polygon(25% 0%, 75% 0%, 100% 50%, 75% 100%, 25% 100%, 0% 50%)',
-              width: '160px',
-              height: '80px',
-              paddingLeft: '20px',
-              paddingRight: '20px',
-            }
-          : {}),
-        ...colorOverrides(data.color),
-      }}
+      style={colorOverrides(data.color)}
       onClick={data.onClick}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          data.onClick();
-        }
-      }}
+      onKeyDown={handleKeyDown}
     >
-      <Handle type="target" position={Position.Top} className="!bg-foreground !size-2 !border-2 !border-card" />
+      <Handle type="target" position={Position.Top} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
 
       <motion.div
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: data.index * 0.1, duration: 0.4 }}
-        className={cn('flex items-center gap-2', isDecision && '-rotate-45')}
+        className="flex items-center gap-2"
       >
         <Icon className="size-4 shrink-0" />
-        <span className={cn(isDecision && 'text-xs text-center leading-tight')}>{data.label}</span>
+        <span className="text-center leading-snug">{data.label}</span>
       </motion.div>
 
-      <Handle type="source" position={Position.Bottom} className="!bg-foreground !size-2 !border-2 !border-card" />
+      <Handle type="source" position={Position.Bottom} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
     </div>
   );
 }
@@ -379,16 +523,47 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
     !!diagram && Array.isArray(diagram.nodes) && Array.isArray(diagram.edges);
   const nodeCount = isValidShape ? diagram.nodes.length : 0;
 
-  // Convert diagram nodes → React Flow nodes with auto-layout (W1.5).
+  // Auto-layout (W1.5). Computed once and shared by the node list and the
+  // adaptive canvas height below.
+  const layout = useMemo(
+    () =>
+      isValidShape ? calculateDiagramLayout(diagram.nodes, diagram.edges, diagram.type) : null,
+    [diagram, isValidShape]
+  );
+
+  // Convert diagram nodes → React Flow nodes.
   const layoutNodes = useMemo<CustomNode[]>(() => {
-    if (!isValidShape) return [];
-    const layout = calculateDiagramLayout(diagram.nodes, diagram.edges, diagram.type);
+    if (!layout) return [];
     return layout.nodes.map((n, index) => ({
       id: n.id,
       type: n.type,
       position: n.position,
       draggable: false,
       selectable: true,
+      // The custom child is the single keyboard stop (role=button, tabIndex=0,
+      // focus ring below). React Flow's own wrapper tab stop is redundant and,
+      // once its box-shadow is reset, would be an invisible focus trap.
+      focusable: false,
+      // React Flow ships built-in styles for the `input`/`output`/`default`
+      // wrapper classes: a 150px-wide, white, dark-bordered, 10px-padded, 3px-
+      // rounded rectangle (see @xyflow/react/dist/style.css). Our custom child
+      // is a 190px pill with no `position:relative`, so that default wrapper
+      // (a) paints a ghost rectangle behind/offset from the pill and (b) anchors
+      // the absolute-positioned handles to ITS 75px center instead of the pill's
+      // 95px center — a 20px offset that bent every terminal edge and left an
+      // ~11px padding gap between pill and arrow. Resetting the wrapper to the
+      // exact visual box (width = nodeVisualWidth, no padding/border/background/
+      // shadow) makes wrapper == child, so handles land on the pill's true
+      // center/edges. `process`/`decision`/`service`/`storage` are custom types
+      // with no default wrapper styles, but we reset them too for uniformity.
+      style: {
+        width: nodeVisualWidth(n.type),
+        padding: 0,
+        border: 'none',
+        borderRadius: 0,
+        background: 'transparent',
+        boxShadow: 'none',
+      },
       data: {
         label: n.label,
         description: n.description,
@@ -401,31 +576,67 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
         },
       },
     }));
-  }, [diagram, isValidShape]);
+  }, [layout, diagram]);
+
+  // Size the canvas to the laid-out diagram so fitView never has to shrink a
+  // tall vertical flow into unreadable labels. Bounded so one diagram cannot
+  // dominate the lesson page; beyond the cap the learner pans (Controls + drag).
+  const canvasHeight = layout
+    ? Math.max(460, Math.min(780, Math.round(layout.height * 0.82) + 96))
+    : 500;
 
   // Convert diagram edges → React Flow edges (respecting optional W1.2 styling).
+  // Decision sources route through the left/right/bottom vertex handle so
+  // branches leave the diamond the way flowcharts are read, instead of through
+  // a slanted side.
+  //
+  // Edge routing: a single-parent chain shares one exact vertical axis (the
+  // layout guarantees it, and the wrapper reset above puts each handle on that
+  // axis). For those aligned bottom→top edges we use a STRAIGHT edge — a clean
+  // `M x y L x y`. The old smoothstep-on-everything emitted degenerate center
+  // points (duplicate `L x midY` vertices and sub-pixel `Q` corners) on aligned
+  // edges, which rendered as stray dots/jogs. Side-exiting decision branches and
+  // genuinely offset merges keep smoothstep for their right-angle bends.
+  //
+  // Label plates use the OPAQUE canvas colour with no border: a 0.92-opacity
+  // plate let the line ghost through and read as a "broken" line; a fully opaque
+  // chip reads as an intentional flowchart label (the convention every diagram
+  // tool uses). fontSize 11 / weight 600 / muted keeps it quiet, not node-like.
   const flowEdges = useMemo<Edge[]>(() => {
-    if (!isValidShape) return [];
-    return diagram.edges.map((e, i) => ({
-      id: `e-${i}`,
-      source: e.from,
-      target: e.to,
-      label: e.label,
-      type: 'smoothstep',
-      animated: e.animated ?? false,
-      style: {
-        stroke: e.style?.stroke ?? 'var(--primary)',
-        strokeWidth: e.style?.strokeWidth ?? 2,
-        strokeDasharray: e.style?.dashed ? '6 4' : undefined,
-        opacity: e.style?.opacity ?? 1,
-      },
-      markerEnd: { type: MarkerType.ArrowClosed, color: e.style?.stroke ?? 'var(--primary)' },
-      labelStyle: { fill: 'var(--foreground)', fontWeight: 600, fontSize: 12 },
-      labelBgStyle: { fill: 'var(--card)', stroke: 'var(--border)' },
-      labelPaddingX: 8,
-      labelPaddingY: 4,
-    }));
-  }, [diagram, isValidShape]);
+    if (!isValidShape || !layout) return [];
+    const centerOf = new Map(
+      layout.nodes.map((n) => [n.id, n.position.x + nodeVisualWidth(n.type) / 2])
+    );
+    const typeOf = new Map(diagram.nodes.map((n) => [n.id, n.type]));
+    return diagram.edges.map((e, i) => {
+      const sc = centerOf.get(e.from) ?? 0;
+      const tc = centerOf.get(e.to) ?? 0;
+      const sourceHandle =
+        typeOf.get(e.from) === 'decision' ? decisionSourceHandle(sc, tc) : undefined;
+      const isSideExit = sourceHandle === 'l' || sourceHandle === 'r';
+      const aligned = sc === tc && !isSideExit;
+      return {
+        id: `e-${i}`,
+        source: e.from,
+        target: e.to,
+        sourceHandle,
+        label: e.label,
+        type: aligned ? 'straight' : 'smoothstep',
+        animated: e.animated ?? false,
+        style: {
+          stroke: e.style?.stroke ?? 'var(--primary)',
+          strokeWidth: e.style?.strokeWidth ?? 2,
+          strokeDasharray: e.style?.dashed ? '6 4' : undefined,
+          opacity: e.style?.opacity ?? 1,
+        },
+        markerEnd: { type: MarkerType.ArrowClosed, color: e.style?.stroke ?? 'var(--primary)' },
+        labelStyle: { fill: 'var(--muted-foreground)', fontWeight: 600, fontSize: 11 },
+        labelBgStyle: { fill: 'var(--background)', fillOpacity: 1 },
+        labelBgPadding: [6, 3] as [number, number],
+        labelBgBorderRadius: 6,
+      };
+    });
+  }, [diagram, isValidShape, layout]);
 
   // Edges reveal AFTER the staggered node fade-in (100ms per node).
   useEffect(() => {
@@ -612,19 +823,27 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
         )}
       </div>
 
-      <div className="h-[500px] bg-background">
+      <div className="bg-background" style={{ height: canvasHeight }}>
         <ReactFlow
           nodes={layoutNodes}
           edges={edgesVisible ? flowEdges : []}
           nodeTypes={nodeTypes}
           fitView
+          fitViewOptions={{ padding: 0.08, minZoom: 0.5, maxZoom: 1 }}
+          minZoom={0.4}
+          maxZoom={1.5}
           nodesDraggable={false}
           nodesConnectable={false}
+          edgesReconnectable={false}
           elementsSelectable={true}
+          deleteKeyCode={null}
+          edgesFocusable={false}
           zoomOnScroll={false}
+          zoomOnDoubleClick={false}
+          preventScrolling={false}
           panOnDrag={true}
           zoomOnPinch={true}
-          attributionPosition="bottom-left"
+          attributionPosition="bottom-right"
         >
           <Background color="var(--border)" gap={16} />
           <Controls

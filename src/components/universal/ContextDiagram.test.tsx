@@ -167,12 +167,12 @@ describe('ContextDiagram', () => {
     // The component publishes data-node-type/data-icon on each node so this map
     // stays covered without depending on Tailwind class strings.
     const expectedIcons: Record<string, string> = {
-      input: 'arrow-down-to-line',
+      input: 'circle-play',
       service: 'cloud',
       process: 'settings',
       decision: 'help-circle',
       storage: 'database',
-      output: 'arrow-up-from-line',
+      output: 'flag',
     };
     for (const [nodeType, icon] of Object.entries(expectedIcons)) {
       const node = rendered.find((el) => el.getAttribute('data-node-type') === nodeType);
@@ -182,6 +182,89 @@ describe('ContextDiagram', () => {
     // Every type must render a distinguishable style, not just an icon name.
     const styles = new Set(rendered.map((el) => el.getAttribute('data-node-type')));
     expect(styles.size).toBe(6);
+  });
+
+  it('connects decision diamonds at their vertices, not their slanted sides', () => {
+    // Regression: a CSS rotate-45 square drags its Top/Bottom handles onto the
+    // midpoints of the slanted edges, so arrows pierced the diamond's sides.
+    // The clip-path rebuild keeps the wrapper unrotated and publishes four
+    // vertex handles: top target + bottom/left/right sources.
+    const { container } = render(<ContextDiagram diagram={mockDiagram} />);
+    const decision = container.querySelector('[data-node-type="decision"]') as HTMLElement;
+    expect(decision).toBeTruthy();
+    expect(decision.className).not.toContain('rotate-45');
+
+    const handles = Array.from(decision.querySelectorAll('.react-flow__handle'));
+    const positions = handles.map((h) => h.getAttribute('data-handlepos')).sort();
+    expect(positions).toEqual(['bottom', 'left', 'right', 'top']);
+    const sources = handles.filter((h) => h.classList.contains('source'));
+    const targets = handles.filter((h) => h.classList.contains('target'));
+    expect(sources).toHaveLength(3);
+    expect(targets).toHaveLength(1);
+    // Branch handles are addressable by id so edges can pick a vertex.
+    const sourceIds = sources.map((h) => h.getAttribute('data-id')).join('|');
+    for (const id of ['-b', '-l', '-r']) {
+      expect(sourceIds).toContain(id);
+    }
+  });
+
+  it('renders rectangular nodes at a fixed width without hover scaling', () => {
+    // Regression: content-driven min-widths offset node centers by ~12px and
+    // smoothstep corners overshoot on offsets that small (visible zig-zag);
+    // hover:scale moved the visual box without React Flow remeasuring, so
+    // edges detached from the node while hovered.
+    const { container } = render(<ContextDiagram diagram={mockDiagram} />);
+    const input = container.querySelector('[data-node-type="input"]') as HTMLElement;
+    expect(input.className).toContain('w-[190px]');
+    expect(input.className).not.toContain('min-w-');
+    expect(input.className).not.toContain('hover:scale');
+  });
+
+  it('renders terminals as stadium pills and keeps handle dots invisible', () => {
+    // Regression: input/output used to be the same rounded rectangle as
+    // process (colour was the only cue), and visible handle dots dangled off
+    // the start's top and the end's bottom, suggesting connections that do
+    // not exist. Terminals are pills now; handles remain as invisible anchors
+    // and are explicitly non-connectable (read-only teaching diagram).
+    const { container } = render(<ContextDiagram diagram={mockDiagram} />);
+    const input = container.querySelector('[data-node-type="input"]') as HTMLElement;
+    const output = container.querySelector('[data-node-type="output"]') as HTMLElement;
+    const process = container.querySelector('[data-node-type="process"]') as HTMLElement;
+    expect(input.className).toContain('rounded-full');
+    expect(output.className).toContain('rounded-full');
+    expect(process.className).toContain('rounded-lg');
+    expect(process.className).not.toContain('rounded-full');
+
+    const handles = Array.from(container.querySelectorAll('.react-flow__handle'));
+    expect(handles.length).toBeGreaterThan(0);
+    for (const handle of handles) {
+      expect(handle.className).toContain('opacity-0');
+      expect(handle.className).not.toContain('connectable');
+    }
+  });
+
+  it('resets the built-in node wrapper so handles sit on the pill center (no ghost box)', () => {
+    // Regression: React Flow's default .react-flow__node-input/output styles are
+    // a 150px-wide, white, dark-bordered, 10px-padded rectangle. Our 190px pill
+    // child has no position:relative, so that wrapper (a) painted a ghost box
+    // behind/offset from the pill and (b) anchored the absolute handles to its
+    // 75px center instead of the pill's 95px center — a 20px offset that bent
+    // every terminal edge and left an ~11px gap between pill and arrow. The
+    // wrapper must be reset to the exact visual box so wrapper == child.
+    const { container } = render(<ContextDiagram diagram={mockDiagram} />);
+    for (const cls of ['.react-flow__node-input', '.react-flow__node-output']) {
+      const wrapper = container.querySelector(cls) as HTMLElement;
+      expect(wrapper, cls).toBeTruthy();
+      expect(wrapper.style.width).toBe('190px');
+      expect(wrapper.style.padding).toBe('0px');
+      expect(wrapper.style.borderStyle).toBe('none');
+      expect(wrapper.style.backgroundColor).toBe('transparent');
+      expect(wrapper.style.boxShadow).toBe('none');
+    }
+    // The interactive child is the single keyboard stop and carries a visible
+    // focus ring (the wrapper's focus shadow was removed with the reset).
+    const input = container.querySelector('[data-node-type="input"]') as HTMLElement;
+    expect(input.className).toContain('focus-visible:ring-2');
   });
 
   it('renders the "Explain This Diagram" button when callback is provided', () => {

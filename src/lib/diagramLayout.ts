@@ -4,14 +4,19 @@
  * AI-generated diagrams never include coordinates — this module positions
  * nodes automatically so every diagram type reads cleanly:
  *
- *   - flow:         left-to-right columns in topological (dependency) order
+ *   - flow:         top-to-bottom ranks in topological (dependency) order
  *   - relationship: radial — most-connected node at the center
  *   - architecture: vertical layers grouped by node type
  *   - sequence:     vertical timeline (time flows top → bottom) with actor lanes
  *
  * ── Determinism & tiebreaking rules (same input → same output, always) ──
  * 1. Topological sort (Kahn): among "ready" nodes, the smallest ID goes first.
- * 2. Flow columns: nodes within a column are sorted by ID.
+ * 2. Flow ranks: nodes within a rank are ordered by the mean position of their
+ *    predecessors in the previous rank (barycenter, compared as exact integer
+ *    fractions); ties and predecessor-less nodes fall back to smallest ID.
+ *    Horizontal placement then centers each node under the mean CENTER of its
+ *    already-placed predecessors, so single-parent chains share one vertical
+ *    axis (straight edges) and branches sit symmetrically under their parent.
  * 3. Relationship hub: highest degree wins; ties → smallest ID. Satellites are
  *    ordered by degree (desc), then ID (asc) — equally-connected nodes end up
  *    adjacent on the circle.
@@ -48,14 +53,34 @@ export interface LayoutResult {
 
 // ─── Spacing constants ───────────────────────────────────────────────────────
 
-/** Nominal node bounding box used for overlap-free spacing. */
-export const NODE_WIDTH = 180;
+/**
+ * FIXED rendered width of the rectangular node types (input/process/output/
+ * storage). ContextDiagram renders them with `w-[190px]` — fixed, not min-width,
+ * because variable content widths put every node's center on a different x,
+ * and smoothstep edges between near-aligned centers (~12px apart) overshoot
+ * their own corner radius and draw a visible down-right-UP-right-down wiggle.
+ * Must stay in step with the node markup in ContextDiagram.tsx.
+ */
+export const NODE_WIDTH = 190;
 export const NODE_HEIGHT = 60;
 
-/** Flow: horizontal gap between columns (edge-to-edge). */
-const FLOW_COLUMN_GAP = 200;
-/** Flow: vertical gap between stacked nodes in one column. */
-const FLOW_ROW_GAP = 100;
+/**
+ * Decision nodes render as a 128px clip-path diamond (NOT a rotated square).
+ * A CSS `rotate-45` square keeps a 112px layout box while its visual bounding
+ * box is 112·√2 ≈ 158px, and — worse — its Top/Bottom handles rotate with it,
+ * landing on the midpoints of the slanted edges instead of the vertices.
+ * clip-path paints the diamond inside an unrotated 128×128 box, so layout size
+ * equals visual size and handles sit exactly on the four vertices.
+ */
+export const DECISION_SIZE = 128;
+/** Service nodes render as a fixed 160×80 clip-path hexagon. */
+export const SERVICE_WIDTH = 160;
+export const SERVICE_HEIGHT = 80;
+
+/** Flow: vertical gap between consecutive ranks (edge-to-edge). */
+const FLOW_RANK_GAP = 56;
+/** Flow: horizontal gap between sibling nodes in one rank (edge-to-edge). */
+const FLOW_NODE_GAP = 80;
 /** Architecture: vertical pitch between layers (inputs y=0, processes y=200, ...). */
 const ARCH_LAYER_PITCH = 200;
 /** Architecture: horizontal gap between nodes within a layer. */
@@ -75,30 +100,38 @@ const TWO_NODE_GAP = 200;
 /** Dense diagrams (>8 nodes): compress gaps slightly, keep readability. */
 const DENSE_SCALE = 0.85;
 
-/**
- * Height a node actually occupies on screen, which is NOT NODE_HEIGHT for two
- * of the six types. ContextDiagram renders a decision node as a 112px square
- * rotated 45° (Tailwind `w-28 h-28 rotate-45`), whose axis-aligned bounding box
- * is 112·√2 ≈ 158px because a CSS transform leaves layout size untouched, and a
- * service node as a fixed 160×80 hexagon. Spacing computed from NODE_HEIGHT=60
- * alone therefore overlaps consecutive rows by 8px (sequence) or 13px (dense
- * flow) whenever a decision node is involved.
- *
- * Must stay in step with the node markup in
- * src/components/universal/ContextDiagram.tsx.
- */
-const DECISION_VISUAL_HEIGHT = Math.ceil(112 * Math.SQRT2);
-const SERVICE_VISUAL_HEIGHT = 80;
+/** Rendered width per node type — mirrors the markup in ContextDiagram.tsx. */
+export function nodeVisualWidth(type: DiagramNode['type']): number {
+  if (type === 'decision') return DECISION_SIZE;
+  if (type === 'service') return SERVICE_WIDTH;
+  return NODE_WIDTH;
+}
 
-function nodeVisualHeight(type: DiagramNode['type']): number {
-  if (type === 'decision') return DECISION_VISUAL_HEIGHT;
-  if (type === 'service') return SERVICE_VISUAL_HEIGHT;
+/** Rendered height per node type — mirrors the markup in ContextDiagram.tsx. */
+export function nodeVisualHeight(type: DiagramNode['type']): number {
+  if (type === 'decision') return DECISION_SIZE;
+  if (type === 'service') return SERVICE_HEIGHT;
   return NODE_HEIGHT;
 }
 
 /** Vertical pitch needed so the tallest node in a row set cannot collide. */
 function tallestNode(nodes: DiagramNode[]): number {
   return nodes.reduce((height, node) => Math.max(height, nodeVisualHeight(node.type)), NODE_HEIGHT);
+}
+
+/**
+ * Which source handle a decision's outgoing edge should leave from.
+ * Classic flowchart grammar: a branch to the LEFT exits the left vertex, a
+ * branch to the RIGHT exits the right vertex, and a child directly below
+ * exits the bottom vertex. The ±2px dead-zone keeps near-aligned children on
+ * the bottom handle (a 1–2px smoothstep jog is sub-pixel; a sideways exit for
+ * a 1px offset would look broken).
+ */
+export function decisionSourceHandle(sourceCenterX: number, targetCenterX: number): 'b' | 'l' | 'r' {
+  const dx = targetCenterX - sourceCenterX;
+  if (dx < -2) return 'l';
+  if (dx > 2) return 'r';
+  return 'b';
 }
 
 // ─── Public helpers ──────────────────────────────────────────────────────────
@@ -262,7 +295,7 @@ export function calculateDiagramLayout(
   if (nodes.length === 1) {
     return {
       nodes: [toLayoutNode(nodes[0], 0, 0)],
-      width: NODE_WIDTH,
+      width: nodeVisualWidth(nodes[0].type),
       height: nodeVisualHeight(nodes[0].type),
     };
   }
@@ -286,22 +319,46 @@ export function calculateDiagramLayout(
   }
 }
 
-// ─── Flow: left-to-right columns in dependency order ────────────────────────
+// ─── Flow: top-to-bottom ranks in dependency order ──────────────────────────
+//
+// Flow diagrams read like a story: time/cause flows DOWN the page. This matches
+// the node handles (target=Top, source=Bottom), the mobile card stack, and the
+// learner's reading order.
+//
+// Two placement rules keep edges clean:
+// 1. Each rank's height is the tallest node IN THAT RANK, so one decision
+//    diamond no longer inflates every row.
+// 2. Horizontal placement is CENTER-based, not slot-based: every node sits
+//    under the mean center of its already-placed predecessors. Left-aligning
+//    ranks (the old behaviour) sent branch edges swinging back across the
+//    diagram — e.g. root→tld jumped ~119px left. With center placement, a
+//    single-parent chain shares one exact vertical axis (perfectly straight
+//    edges), branches sit symmetrically under their parent, and merges sit
+//    under the midpoint of their parents.
+//
+// Ordering uses exact integer cross-multiplication; placement uses integer
+// centers with Math.round only at the two mean computations, so output is
+// deterministic and single-parent alignment is exact (no rounding at all).
 
 function layoutFlow(nodes: DiagramNode[], edges: DiagramEdge[]): LayoutResult {
   const scale = nodes.length > 8 ? DENSE_SCALE : 1;
-  const columnPitch = NODE_WIDTH + FLOW_COLUMN_GAP * scale;
-  const rowPitch = tallestNode(nodes) + FLOW_ROW_GAP * scale;
+  const siblingGap = Math.round(FLOW_NODE_GAP * scale);
+  const rankGap = Math.round(FLOW_RANK_GAP * scale);
 
   const ordered = topologicalSort(nodes, edges);
 
-  // Longest-path depth from any start node → column index. Computed in
+  // Longest-path depth from any start node → rank index. Computed in
   // topological order so every predecessor is finalized before its successors.
   const adjacency = new Map<string, string[]>();
-  for (const node of nodes) adjacency.set(node.id, []);
+  const predecessors = new Map<string, string[]>();
+  for (const node of nodes) {
+    adjacency.set(node.id, []);
+    predecessors.set(node.id, []);
+  }
   for (const edge of edges) {
     if (adjacency.has(edge.from) && adjacency.has(edge.to)) {
       adjacency.get(edge.from)!.push(edge.to);
+      predecessors.get(edge.to)!.push(edge.from);
     }
   }
   const depth = new Map<string, number>(ordered.map((n) => [n.id, 0]));
@@ -311,25 +368,109 @@ function layoutFlow(nodes: DiagramNode[], edges: DiagramEdge[]): LayoutResult {
     }
   }
 
-  // Group by column; sort columns by depth and nodes within a column by ID.
-  const columns = new Map<number, DiagramNode[]>();
+  // Group by rank; sort ranks by depth.
+  const ranks = new Map<number, DiagramNode[]>();
   for (const node of ordered) {
-    const col = depth.get(node.id) ?? 0;
-    if (!columns.has(col)) columns.set(col, []);
-    columns.get(col)!.push(node);
+    const rank = depth.get(node.id) ?? 0;
+    if (!ranks.has(rank)) ranks.set(rank, []);
+    ranks.get(rank)!.push(node);
   }
-  const sortedColumns = [...columns.entries()].sort((a, b) => a[0] - b[0]);
+  const sortedRanks = [...ranks.entries()].sort((a, b) => a[0] - b[0]);
 
   const layoutNodes: LayoutNode[] = [];
-  for (const [col, columnNodes] of sortedColumns) {
-    columnNodes.sort((a, b) => compareIds(a.id, b.id));
-    const x = col * columnPitch;
-    // Center each column vertically around y = 0 (multiple start/end nodes
-    // are distributed vertically automatically).
-    const startY = -((columnNodes.length - 1) * rowPitch) / 2;
-    columnNodes.forEach((node, row) => {
-      layoutNodes.push(toLayoutNode(node, x, startY + row * rowPitch));
+  const centerX = new Map<string, number>();
+  let rankY = 0;
+  let prevOrder: string[] = [];
+  const prevIndex = new Map<string, number>();
+
+  for (let r = 0; r < sortedRanks.length; r++) {
+    const members = sortedRanks[r][1];
+
+    let orderedMembers: DiagramNode[];
+    if (r === 0) {
+      orderedMembers = [...members].sort((a, b) => compareIds(a.id, b.id));
+    } else {
+      // Barycenter = mean index of predecessors in the previous rank. Compared
+      // as exact fractions (sum/count) via cross-multiplication so ordering is
+      // deterministic and float-free. Nodes with no predecessor in the previous
+      // rank sort after those that have one, then by ID.
+      const barycenter = (id: string): { has: boolean; sum: number; count: number } => {
+        let sum = 0;
+        let count = 0;
+        for (const parentId of prevOrder) {
+          if ((adjacency.get(parentId) ?? []).includes(id)) {
+            sum += prevIndex.get(parentId) ?? 0;
+            count++;
+          }
+        }
+        return { has: count > 0, sum, count };
+      };
+      orderedMembers = [...members].sort((a, b) => {
+        const ba = barycenter(a.id);
+        const bb = barycenter(b.id);
+        if (ba.has !== bb.has) return ba.has ? -1 : 1;
+        if (ba.has) {
+          const lhs = ba.sum * bb.count;
+          const rhs = bb.sum * ba.count;
+          if (lhs !== rhs) return lhs < rhs ? -1 : 1;
+        }
+        return compareIds(a.id, b.id);
+      });
+    }
+
+    // ── Horizontal centers ──
+    const widths = orderedMembers.map((n) => nodeVisualWidth(n.type));
+    // Minimum center-to-center distance between adjacent siblings so their
+    // bounding boxes keep `siblingGap` of clear space (widths are even, so the
+    // half-sum is an exact integer).
+    const separation = (i: number): number =>
+      Math.round((widths[i - 1] + widths[i]) / 2) + siblingGap;
+
+    let centers: number[];
+    if (r === 0) {
+      // Root rank: pack around 0, then re-center the group on 0.
+      centers = [0];
+      for (let i = 1; i < orderedMembers.length; i++) {
+        centers.push(centers[i - 1] + separation(i));
+      }
+      const mean = Math.round(centers.reduce((s, c) => s + c, 0) / centers.length);
+      centers = centers.map((c) => c - mean);
+    } else {
+      // Desired center = mean center of ALL already-placed predecessors.
+      // Every rank>0 node has at least one predecessor (depth = maxPred + 1);
+      // the empty fallback is defensive only.
+      const desired = orderedMembers.map((n) => {
+        const preds = predecessors.get(n.id) ?? [];
+        if (preds.length === 0) return 0;
+        const sum = preds.reduce((s, p) => s + (centerX.get(p) ?? 0), 0);
+        return Math.round(sum / preds.length);
+      });
+      // Left-to-right sweep: honour the desire unless it would overlap the
+      // previous sibling, then shift the whole group so the average displacement
+      // from the desires is zero (keeps separations intact).
+      centers = [desired[0]];
+      for (let i = 1; i < orderedMembers.length; i++) {
+        centers.push(Math.max(desired[i], centers[i - 1] + separation(i)));
+      }
+      const shift = Math.round(
+        desired.reduce((s, d, i) => s + (d - centers[i]), 0) / centers.length
+      );
+      centers = centers.map((c) => c + shift);
+    }
+
+    const rankHeight = tallestNode(orderedMembers);
+    orderedMembers.forEach((node, index) => {
+      centerX.set(node.id, centers[index]);
+      const x = centers[index] - Math.round(widths[index] / 2);
+      // Center shorter nodes vertically within the rank so edges stay tidy.
+      const y = rankY + Math.round((rankHeight - nodeVisualHeight(node.type)) / 2);
+      layoutNodes.push(toLayoutNode(node, x, y));
     });
+
+    prevOrder = orderedMembers.map((n) => n.id);
+    prevIndex.clear();
+    orderedMembers.forEach((n, index) => prevIndex.set(n.id, index));
+    rankY += rankHeight + rankGap;
   }
 
   return normalizePositions(layoutNodes);
@@ -541,8 +682,8 @@ function layoutDisconnectedComponents(
         position: { x: node.position.x, y: node.position.y + currentY },
       });
     }
-    // result.height already includes NODE_HEIGHT → exactly COMPONENT_GAP of
-    // clear space between the bounding boxes of consecutive components.
+    // result.height is the exact bottom edge of this component's bounding box
+    // → exactly COMPONENT_GAP of clear space before the next component.
     currentY += result.height + COMPONENT_GAP;
   }
 
@@ -565,7 +706,9 @@ function toLayoutNode(node: DiagramNode, x: number, y: number): LayoutNode {
 
 /**
  * Shifts all positions so the bounding box starts at (0, 0), rounds to 2
- * decimals (stable output despite trig floats) and computes overall size.
+ * decimals (stable output despite trig floats) and computes overall size from
+ * each node's ACTUAL visual box (a bottom row of 60px rectangles is not padded
+ * by a 128px diamond that sits three ranks higher).
  */
 function normalizePositions(nodes: LayoutNode[]): LayoutResult {
   if (nodes.length === 0) {
@@ -580,16 +723,8 @@ function normalizePositions(nodes: LayoutNode[]): LayoutResult {
     node.position.y = Math.round((node.position.y - minY) * 100) / 100;
   }
 
-  const maxX = Math.max(...nodes.map((n) => n.position.x));
-  const maxY = Math.max(...nodes.map((n) => n.position.y));
-  const tallest = nodes.reduce(
-    (height, node) => Math.max(height, nodeVisualHeight(node.type)),
-    NODE_HEIGHT
-  );
+  const width = Math.max(...nodes.map((n) => n.position.x + nodeVisualWidth(n.type)));
+  const height = Math.max(...nodes.map((n) => n.position.y + nodeVisualHeight(n.type)));
 
-  return {
-    nodes,
-    width: maxX + NODE_WIDTH,
-    height: maxY + tallest,
-  };
+  return { nodes, width, height };
 }
