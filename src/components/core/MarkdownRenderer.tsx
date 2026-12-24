@@ -276,12 +276,22 @@ export function MarkdownRenderer({
         if (segment.type === 'widget') {
           const RegisteredComponent = widgetRegistry.resolve(segment.widget);
           if (RegisteredComponent) {
-            // Pass onExplainThisDiagram callback to context-diagram widgets
-            const extraProps = segment.widget.type === 'context-diagram' && onExplainThisDiagram
-              ? { onExplainThisDiagram }
-              : {};
+            // Pass onExplainThisDiagram to context-diagram widgets, and give each
+            // sandbox its widget id so localStorage persistence is scoped per widget
+            // (without it storageKey is null and the feature is silently disabled).
+            const extraProps: Record<string, unknown> =
+              segment.widget.type === 'context-diagram' && onExplainThisDiagram
+                ? { onExplainThisDiagram }
+                : {};
+            if (segment.widget.type === 'sandbox') {
+              extraProps.widgetId = segment.widget.id;
+            }
             return (
-              <div key={index} className="my-5">
+              // Key by widget id, NOT segment index. Lesson and CustomCourse do not
+              // remount on navigation, so an index key lets React reuse the previous
+              // lesson's widget instance at the same position — leaking its stale
+              // state (e.g. the last sandbox's input) into the new lesson.
+              <div key={segment.widget.id} className="my-5">
                 {/* A single broken widget must not take the lesson — and with it
                     the learner's whole page — down. */}
                 <ErrorBoundary

@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
+import { useState } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MarkdownRenderer } from './MarkdownRenderer';
+import { widgetRegistry } from '@/engine/registry';
 import type { WidgetConfig } from '@/curriculum/schema';
 
 // Mock the widget registry
@@ -386,5 +388,50 @@ describe('MarkdownRenderer', () => {
 
     const wrapper = container.firstChild;
     expect(wrapper).toHaveClass('custom-class');
+  });
+
+  /**
+   * Regression: navigating between lessons must not leak a widget's stale state.
+   * Lesson/CustomCourse stay mounted across navigation, so if widgets were keyed
+   * by segment index React would reuse the previous lesson's widget instance and
+   * its useState(initialState) would never re-run — the Semver sandbox showed the
+   * Git sandbox's input. Keying by widget id forces a remount. This test uses a
+   * stateful stand-in that seeds local state from initialState exactly once, so it
+   * fails under an index key and passes under an id key.
+   */
+  it('remounts a widget when the widget id changes so stale input cannot leak', () => {
+    function StatefulSandbox({ initialState }: { initialState?: string }) {
+      const [value] = useState(initialState ?? '');
+      return <div data-testid="stateful-sandbox">{value}</div>;
+    }
+    const resolveMock = vi.mocked(widgetRegistry.resolve);
+    const original = resolveMock.getMockImplementation();
+    resolveMock.mockImplementation((widget: WidgetConfig) =>
+      widget.type === 'sandbox'
+        ? (StatefulSandbox as unknown as ReturnType<typeof widgetRegistry.resolve>)
+        : null
+    );
+
+    try {
+      const widgetsA = [
+        { id: 'lesson-a-widget-1', type: 'sandbox', props: { initialState: 'GIT COMMANDS' } },
+      ] as unknown as WidgetConfig[];
+      const widgetsB = [
+        { id: 'lesson-b-widget-1', type: 'sandbox', props: { initialState: 'SEMVER CONFIG' } },
+      ] as unknown as WidgetConfig[];
+
+      const { rerender } = render(
+        <MarkdownRenderer markdown={'{{widget:lesson-a-widget-1}}'} widgets={widgetsA} />
+      );
+      expect(screen.getByTestId('stateful-sandbox')).toHaveTextContent('GIT COMMANDS');
+
+      // Navigate to another lesson: same segment position, different widget id.
+      rerender(
+        <MarkdownRenderer markdown={'{{widget:lesson-b-widget-1}}'} widgets={widgetsB} />
+      );
+      expect(screen.getByTestId('stateful-sandbox')).toHaveTextContent('SEMVER CONFIG');
+    } finally {
+      if (original) resolveMock.mockImplementation(original);
+    }
   });
 });
