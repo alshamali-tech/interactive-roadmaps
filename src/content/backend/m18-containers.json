@@ -1,0 +1,286 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m18-containers",
+    "title": "Containers & Deployment",
+    "description": "Package the service as an immutable image and run it without drama: what containers really are, why layer order decides build time, config that lives outside the artifact, and rollouts that never kill an in-flight request.",
+    "order": 18
+  },
+  "lessons": [
+    {
+      "id": "be-containers",
+      "title": "Containers: LXC & Docker",
+      "description": "What a container actually is at the kernel level, how images are built in layers, why layer order decides your build time, and the runtime details - PID 1, signals, ephemeral disk - that cause real incidents.",
+      "prerequisites": [
+        "be-cicd"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "containers",
+          "docker",
+          "lxc",
+          "images",
+          "layers"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A container is a normal Linux process that the kernel has been told a convincing lie to: it sees its own filesystem, its own network, its own process list, and a ceiling on how much memory it may use. Nothing is emulated and there is no second operating system underneath it. That single trick is why a service that took eight minutes to boot on a virtual machine starts in under a second here, and why the artifact your pipeline tested can be the exact artifact production runs. The CI/CD lesson insisted on building one immutable image and promoting that same digest everywhere; this lesson opens the box and shows what an image actually is, why it is built in layers, and where the sharp edges are.\n\n## What a container really is\n\nThree Linux features, combined, produce the effect. **Namespaces** hide things: a process in its own PID namespace sees itself as process 1 and cannot see the host's processes; a mount namespace gives it a different filesystem tree; a network namespace gives it its own interfaces and ports. **Control groups** (cgroups) limit things: this group may use at most 512 MB of memory and half a CPU. **A union filesystem** stacks read-only directory layers into one view, with a thin writable layer on top for the running container.\n\nTwo consequences follow immediately, and both surprise people. First, a container **shares the host kernel** - it is not a virtual machine. A Linux container needs a Linux kernel, which is why Docker on Windows and macOS quietly runs a small Linux VM underneath, and why a kernel exploit is not contained the way a hypervisor escape would be. Second, a container is **one process tree, not a machine**: when its main process exits, the container exits. There is no init system quietly restarting your app inside it unless you put one there.\n\n## Images, containers, registries - the vocabulary\n\nAn **image** is a read-only template: an ordered stack of filesystem layers plus metadata saying which command to run, which user to run as, and which environment variables to set. A **container** is a running (or stopped) instance of an image with a writable layer added. A **registry** is a server that stores images and serves them by name and by content hash. You build an image once, push it to a registry, and many hosts pull and run it.\n\nThat is the whole model, and it explains the CI/CD rule. Because an image is addressed by a **digest** - a SHA-256 hash of its content - two hosts pulling the same digest provably have identical bytes. A **tag** like latest or v1 is a mutable pointer that can be moved to a different digest at any time. Deploying by tag means deploying whatever that name happens to point at right now; deploying by digest means deploying the thing you tested.\n\n## LXC versus application containers\n\nThe roadmap names LXC, and the distinction is worth getting straight because the two tools solve different problems. **LXC/LXD system containers** run a full operating-system userland with an init system, ssh daemon, cron and package manager - they feel like a lightweight machine you log into and maintain. **Docker/OCI application containers** run one application process as PID 1, from an immutable image, with no ssh and no in-place patching; to change anything you build a new image and replace the container.\n\nNeither is universally better. System containers are excellent for consolidating legacy machines and for long-lived pets you administer. Application containers are what you want for a service you deploy forty times a day, because immutability is what makes rollback a pointer change instead of an archaeology project. Pick with the trade-off below and justify your choice in a sentence before reading the explanation.\n\n{{widget:be-containers-widget-3}}\n\n## Images are layers, and layers are a cache\n\nEach instruction in a Dockerfile produces a layer. Layers are content-addressed, shared between images, and cached by the builder. The rule that governs build speed is simple and unforgiving: **when a layer changes, every layer after it is rebuilt.** Ordering your Dockerfile is therefore a performance decision, not a style preference.\n\nHere is the mistake almost everyone makes once. Copy the whole project first, then install dependencies:\n\n```dockerfile\nFROM node:22-slim\nWORKDIR /app\nCOPY . .\nRUN npm ci --omit=dev\nCMD [\"node\", \"server.js\"]\n```\n\nnpm ci installs exactly the versions pinned in the lockfile - a file listing the precise dependency versions - so the install is reproducible. But because COPY . . sits above the install, editing one line of application code changes that layer, which invalidates the install layer beneath it. Every build re-downloads every dependency. Now order it by how often each thing changes:\n\n```dockerfile\nFROM node:22-slim\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci --omit=dev\nCOPY . .\nUSER node\nCMD [\"node\", \"server.js\"]\n```\n\nThe dependency manifests change rarely, so the expensive install layer stays cached while you edit code. The lab below puts numbers on both orderings, and on how much a fleet actually downloads when only a small layer changed. Try changed=deps and changed=base to see when the optimisation stops helping.\n\n{{widget:be-containers-widget-2}}\n\nWith the lab's defaults - a 180 MB base, a 240 MB dependency layer, a 6 MB application layer, a 95-second install and a 3-second copy - a source-only change costs 98 seconds in the bad ordering and 3 seconds in the good one. Across 40 builds a day that is 3,800 seconds, about 63 minutes, returned to your team. Note what does not change: the final image is 426 MB either way. Ordering buys time, not size. Size comes from a smaller base, omitting development dependencies, and multi-stage builds that compile in one image and copy only the output into the final one.\n\nThe second half of the lab is the part people miss when they estimate deploy cost. Registries transfer **only the layers a host does not already have**. A 6 MB application change does not push 426 MB to twenty hosts; it pushes 6 MB to each, 120 MB in total instead of 8,520 MB. That is why frequent small deploys are cheap and why a base-image bump is the expensive one - it invalidates everything above it and every host re-pulls the whole stack.\n\n## From Dockerfile to a running process\n\nFollow the build and run path below. The decision node is the layer cache: it is the fork that decides whether your build takes seconds or minutes, and both branches converge on the same pushed digest.\n\n{{widget:be-containers-widget-1}}\n\n## Running it well: PID 1, signals, and the writable layer\n\nThree runtime details cause real incidents. **Signals:** the orchestrator stops a container by sending SIGTERM to PID 1, then SIGKILL after a grace period. If your Dockerfile uses the shell form of CMD - CMD node server.js - the command runs under /bin/sh, the shell becomes PID 1, and it does not forward the signal to your app. Your process never hears the request to stop and is killed mid-request ten seconds later. The exec form, CMD [\"node\", \"server.js\"], makes your program PID 1 so it receives the signal directly.\n\n**Filesystem:** the container's writable layer is ephemeral. Anything written there disappears when the container is replaced, so uploads, caches and databases belong on a mounted volume or an external service. **Privilege:** the default user in many base images is root, so a compromise inside the container starts as root inside the container. Set USER to an unprivileged account, and prefer a read-only root filesystem where your app allows it. These are cheap lines in a Dockerfile that remove whole categories of incident.\n\n## Failure modes\n\n**Symptom:** every CI build takes two minutes even for a one-line change, and the pipeline's build stage dominates lead time. **Diagnosis:** a COPY of the whole source tree sits above the dependency-install layer, so every edit invalidates the cache. **Fix:** copy manifests first, install, then copy source; order layers from least to most frequently changed, and verify with the build log's cache-hit lines.\n\n**Symptom:** staging and production behave differently although both deployed v1. **Diagnosis:** v1 is a mutable tag that was repushed; the two environments pulled different digests. **Fix:** deploy by digest, record the digest in the release, and never rebuild per environment - the artifact you tested is the artifact you ship.\n\n**Symptom:** the service runs locally but crashes in the cluster with a missing shared library, or works until a redeploy silently loses uploaded files. **Diagnosis:** the image was built from a machine-specific state, or the app writes to the container's writable layer. **Fix:** declare every dependency in the Dockerfile so the image is self-contained, and move all persistent writes to a volume or managed store.\n\n## What belongs in the image, and what does not\n\nAn image should contain your code and its dependencies, and nothing that varies between environments. Database URLs, API keys, feature flags and log levels are **configuration**, and baking them into a layer is a mistake with two faces. Operationally, it breaks the build-once rule: you end up building a staging image and a production image, so the thing you tested is not the thing you ship. Security-wise, it is worse - anyone who can pull the image can read every layer, including a secret you added and then deleted in a later instruction, because the earlier layer still carries it. Deleting a file in a Dockerfile does not erase it from history.\n\nTwo small habits keep images clean. A **.dockerignore** file excludes the local node_modules directory, the .git directory, build output and any local .env file from the build context, so they cannot be copied in by accident and the context upload stays small. And a **multi-stage build** compiles or installs build-time tooling in a first stage, then copies only the runtime artefacts into a slim final stage - the compiler never ships. The next lesson in this module covers where configuration should live instead, and how to inject it at runtime.\n\n## Check yourself\n\n1. Why does putting COPY . . before the dependency install make every build slow, and what is the fix? (A changed layer invalidates all later layers; copy the rarely-changing manifests first, install, then copy source.)\n2. Two hosts both deployed tag v1 but run different code. How is that possible, and what addressing prevents it? (Tags are mutable pointers; deploy by content digest.)\n3. Your app never shuts down gracefully in a container. Name one Dockerfile-level cause. (Shell-form CMD makes /bin/sh PID 1, which does not forward SIGTERM to your app; use the exec form.)\n\n## What this lesson does not cover\n\nOrchestration - scheduling, service discovery, autoscaling and the Kubernetes object model - comes later in this track, as does the twelve-factor formalism. Also out of scope: building images for multiple CPU architectures, supply-chain signing and provenance, and container-network internals. The build and transfer figures in the lab are a model with stated inputs, not a measurement of your project; time your own builds before quoting them.",
+        "widgets": [
+          {
+            "id": "be-containers-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "From Dockerfile to running container",
+                "nodes": [
+                  {
+                    "id": "ctx",
+                    "label": "Build context",
+                    "type": "input",
+                    "description": "The Dockerfile plus the files sent to the builder. A .dockerignore keeps node_modules, .git and local .env files out of it."
+                  },
+                  {
+                    "id": "layers",
+                    "label": "Build image layers",
+                    "type": "process",
+                    "description": "Each instruction produces a content-addressed layer. Order them from least to most frequently changed so the expensive ones stay cached."
+                  },
+                  {
+                    "id": "hit",
+                    "label": "Layer cached?",
+                    "type": "decision",
+                    "description": "The builder compares each instruction and its inputs against the cache. The first changed layer invalidates every layer above it."
+                  },
+                  {
+                    "id": "reuse",
+                    "label": "Reuse layer",
+                    "type": "process",
+                    "description": "Unchanged layers are reused byte for byte, so a source-only edit skips the dependency install entirely."
+                  },
+                  {
+                    "id": "rebuild",
+                    "label": "Rebuild layer",
+                    "type": "process",
+                    "description": "The changed instruction and everything after it runs again. This is where a badly ordered Dockerfile spends its minutes."
+                  },
+                  {
+                    "id": "image",
+                    "label": "Push image digest",
+                    "type": "process",
+                    "description": "The finished image is pushed to a registry and addressed by a SHA-256 digest. Tags are mutable pointers; digests are the identity."
+                  },
+                  {
+                    "id": "run",
+                    "label": "Container running",
+                    "type": "output",
+                    "description": "A host pulls the digest, adds a writable layer, and starts the image command as PID 1 under namespaces and cgroup limits."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "ctx",
+                    "to": "layers"
+                  },
+                  {
+                    "from": "layers",
+                    "to": "hit"
+                  },
+                  {
+                    "from": "hit",
+                    "to": "reuse",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "hit",
+                    "to": "rebuild",
+                    "label": "no"
+                  },
+                  {
+                    "from": "reuse",
+                    "to": "image"
+                  },
+                  {
+                    "from": "rebuild",
+                    "to": "image"
+                  },
+                  {
+                    "from": "image",
+                    "to": "run"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-containers-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Image layer & build-cache lab",
+              "placeholder": "Try changed=deps, changed=base, or install=200 hosts=50 - any order, commas fine",
+              "initialState": "base=180 deps=240 app=6 install=95 copy=3 builds=40 hosts=20 changed=app",
+              "processFunction": "function process(input) {\n  var defaults = { base: 180, deps: 240, app: 6, install: 95, copy: 3, builds: 40, hosts: 20, changed: 'app' };\n  var cfg = {}, seen = {};\n  var tokens = input.toLowerCase().replace(/[^a-z0-9.=:+-]+/g, ' ').split(' ');\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (!t) continue;\n    var p = t.indexOf('=');\n    if (p < 0) p = t.indexOf(':');\n    if (p < 1) continue;\n    var k = t.slice(0, p), v = t.slice(p + 1);\n    if (!(k in defaults)) continue;\n    if (k === 'changed') { cfg[k] = v; seen[k] = 1; continue; }\n    var n = Number(v);\n    if (isFinite(n)) { cfg[k] = n; seen[k] = 1; }\n  }\n  var missing = [];\n  for (var key in defaults) { if (!seen[key]) { cfg[key] = defaults[key]; missing.push(key); } }\n  var order = ['base', 'deps', 'app'];\n  var idx = order.indexOf(cfg.changed);\n  if (idx < 0) return 'changed must be base, deps or app (the layer you edited).';\n  var nums = ['base', 'deps', 'app', 'install', 'copy', 'builds', 'hosts'];\n  for (var j = 0; j < nums.length; j++) {\n    var q = cfg[nums[j]];\n    if (q < 0 || !isFinite(q)) return nums[j] + ' must be a number, 0 or more.';\n  }\n  if (cfg.builds !== Math.floor(cfg.builds)) return 'builds must be a whole number of builds per day.';\n  if (cfg.hosts !== Math.floor(cfg.hosts)) return 'hosts must be a whole number of hosts.';\n  function one(x) { return Math.round(x * 10) / 10; }\n  var size = cfg.base + cfg.deps + cfg.app;\n  var copyFirst = cfg.install + cfg.copy;\n  var depsFirst = (idx <= 1) ? cfg.install + cfg.copy : cfg.copy;\n  var saved = copyFirst - depsFirst;\n  var transfer = 0;\n  for (var m = idx; m < order.length; m++) transfer += cfg[order[m]];\n  var lines = [];\n  lines.push('MODEL: layer sizes and timings are inputs, not measurements of your project.');\n  lines.push('layers (bottom to top): base ' + cfg.base + ' MB | deps ' + cfg.deps + ' MB | app ' + cfg.app + ' MB');\n  lines.push('final image size: ' + size + ' MB (ordering does not change size)');\n  lines.push('changed layer: ' + cfg.changed + ' -> it and every layer above it are rebuilt');\n  lines.push('BAD ORDER  (COPY . . then install): ' + copyFirst + ' s per build');\n  lines.push('GOOD ORDER (manifests, install, then COPY . .): ' + depsFirst + ' s per build');\n  lines.push('saving per build: ' + saved + ' s | across ' + cfg.builds + ' builds/day: ' + (saved * cfg.builds) + ' s (' + one(saved * cfg.builds / 60) + ' min/day)');\n  lines.push('registry transfer for this change: ' + transfer + ' MB per host (only missing layers move)');\n  lines.push('fleet of ' + cfg.hosts + ' hosts: ' + (transfer * cfg.hosts) + ' MB instead of ' + (size * cfg.hosts) + ' MB if every host pulled the whole image');\n  if (idx === 0) lines.push('verdict: BASE IMAGE BUMP - every layer is invalidated, so ordering cannot save you here.');\n  else if (idx === 1) lines.push('verdict: DEPENDENCY CHANGE - the install layer must rerun in both orderings; that is correct, not a regression.');\n  else lines.push('verdict: SOURCE-ONLY CHANGE - the install layer stays cached in the good ordering.');\n  if (cfg.app > cfg.deps) lines.push('warning: your app layer is larger than your dependencies - check .dockerignore and multi-stage output.');\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "be-containers-widget-3",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your team must package a Node API that deploys many times a day. Which isolation model do you choose for production?",
+              "options": [
+                {
+                  "id": "vm",
+                  "name": "A virtual machine per service",
+                  "description": "Each service gets its own guest operating system on a hypervisor.",
+                  "pros": [
+                    "Strongest isolation boundary - a separate kernel per workload",
+                    "Runs any OS, including non-Linux guests",
+                    "Familiar to teams with existing VM operations"
+                  ],
+                  "cons": [
+                    "Boot and image sizes measured in minutes and gigabytes",
+                    "Patching a guest OS per service is ongoing work",
+                    "Idle capacity is expensive at small service sizes"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 5,
+                    "complexity": 6,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "appcontainer",
+                  "name": "Application containers (Docker/OCI)",
+                  "description": "One process per container, built from an immutable image and replaced on every deploy.",
+                  "pros": [
+                    "Starts in under a second and shares base layers across services",
+                    "Immutable digest makes rollback a pointer change",
+                    "The artifact you tested is the artifact you ship"
+                  ],
+                  "cons": [
+                    "Shares the host kernel, so the isolation boundary is weaker than a VM",
+                    "Ephemeral writable layer - persistence must be external",
+                    "Requires discipline about signals, non-root users and image hygiene"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 4,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "lxc",
+                  "name": "System containers (LXC/LXD)",
+                  "description": "A full OS userland with init, ssh and cron, sharing the host kernel.",
+                  "pros": [
+                    "Lighter than a VM while feeling like a machine you administer",
+                    "Good for consolidating legacy, long-lived servers",
+                    "No hypervisor overhead"
+                  ],
+                  "cons": [
+                    "In-place patching drifts - instances become unique snowflakes",
+                    "No immutable artifact, so rollback is manual archaeology",
+                    "Linux guests only, and still shares the host kernel"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "bare",
+                  "name": "Bare processes under a supervisor",
+                  "description": "Run the service directly on hosts, restarted by systemd or a process manager.",
+                  "pros": [
+                    "No container layer to learn or debug",
+                    "Lowest overhead and simplest local development",
+                    "Direct access to host resources"
+                  ],
+                  "cons": [
+                    "Dependency conflicts between services on one host",
+                    "Environment drift between machines is the default outcome",
+                    "No portable artifact - every host is configured by hand"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 10,
+                    "complexity": 3,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "For a service you deploy many times a day, application containers win on the thing that actually costs you money: the deploy loop. An immutable, content-addressed image makes build-once promotion and instant rollback possible, and shared layers make a fleet update cheap. Virtual machines remain the right answer when you need a hard multi-tenant security boundary or a non-Linux guest - the shared kernel is a real limitation, not a detail. LXC system containers are excellent for consolidating legacy servers you administer by hand, but in-place patching destroys the reproducibility that fast deployment depends on. Bare processes are fine for one service on one box and become environment drift the moment you have three."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-deploy",
+      "title": "Deploying & Configuring Services",
+      "description": "Twelve-factor configuration that lives outside the artifact, the string-coercion bugs that turn DEBUG=false into debug mode, secrets with a blast radius, and the rollout arithmetic that decides whether every deploy kills requests.",
+      "prerequisites": [
+        "be-containers"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "deployment",
+          "config",
+          "twelve-factor",
+          "secrets",
+          "graceful-shutdown"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The image is settled: one immutable artifact, addressed by digest, identical on every host. What is not settled is everything that differs between your laptop, staging and production - the database URL, the API keys, the log level, the number of replicas, and what happens to in-flight requests when a container is replaced. That gap is where most deploy incidents live. A service can be perfectly tested and still drop five hundred requests on every rollout because nobody thought about shutdown, or leak its production database password because someone baked it into a layer. This lesson covers the two halves of running a service well: configuration that lives outside the artifact, and a rollout that never asks a request to die for your convenience.\n\n## Configuration is everything that varies between deploys\n\nThe twelve-factor approach gives a usable definition: **config is everything likely to change between environments**, and it belongs in the environment, not in the code. Database URLs, credentials, third-party endpoints, feature flags and log levels are config. Internal constants - the number of milliseconds in a second, your pagination default - are not; putting those in environment variables just makes the program harder to read.\n\nThere is a sharp litmus test: could you publish this repository right now without leaking anything? If the answer is no, config is in the wrong place. The containers lesson showed why baking it into an image is doubly bad - it breaks build-once promotion, and every layer is readable by anyone who can pull the image, including a secret you added and deleted in a later instruction.\n\n## Environment variables are strings, and that is the whole bug class\n\nAn environment variable is a name-value pair the operating system hands to a process at startup. Every value is a **string**. Not a number, not a boolean - always text. This produces two bugs so common they deserve names.\n\nThe port bug: PORT arrives as the text 8080, and code that passes it straight to a listener may work by accident in one runtime and fail in another, or concatenate it into a URL as a string. Parse it to an integer and validate the range at the boundary. The boolean bug is worse because it is silent: the text false is a **truthy** value in JavaScript, and so is the text 0. A flag written as DEBUG=false in your deployment manifest therefore turns debug mode **on**. Compare against the literal string true, case-insensitively, and nothing else.\n\nThe third rule is fail-fast. If a required setting is missing, crash at startup with a message naming the variable. Do not fall back to a development default. A service that boots happily with no DATABASE_URL and quietly points at localhost turns a configuration mistake into a data-integrity incident hours later; a service that refuses to start turns it into a failed deploy that rolls back in seconds. The mutator below is exactly this function. Three of its four tests fail on the broken version - and notice which one passes, because that is the case everybody tests.\n\n{{widget:be-deploy-widget-2}}\n\n## Where config comes from, and in what order\n\nMost services read settings from several places at once: a committed default file, a local .env file for development, real environment variables injected by the platform, and command-line flags. Precedence must be explicit and documented, because an undocumented order is how a staging override silently wins in production. The sane order is defaults, then a file, then the process environment, then flags - each layer overriding the one before, with the environment beating any file that shipped inside the image.\n\nTwo practical rules follow. Keep .env out of the image and out of version control; the containers lesson's .dockerignore is what enforces the first half. And log the **resolved** configuration at startup with secrets redacted, so the first line of every incident investigation is a factual statement of what the process actually loaded rather than an argument about what someone intended it to load. A one-line startup summary - port, log level, database host without credentials, feature flags - has ended more debates than any dashboard.\n\n## Secrets are config with a blast radius\n\nSecrets - passwords, signing keys, API tokens - follow the same rule with stricter handling. Never commit them, never bake them into an image, and never print them in logs or error responses. Inject them at runtime from a secret store or the orchestrator's secret mechanism, mount them as files or environment variables, and give each service only the secrets it needs.\n\nBe honest about the limits. Environment variables are convenient but they leak: they are visible to anyone who can inspect the container, they are inherited by child processes, and they often end up in crash dumps and diagnostic endpoints. Mounted files with tight permissions are usually the better choice for long-lived credentials, and short-lived, automatically rotated credentials are better still. Whatever you choose, rotation must be possible without rebuilding the image - otherwise a leaked key means a full redeploy of every service.\n\n## Starting up: readiness is not liveness\n\nTwo health signals, two different questions, and confusing them causes outages. **Readiness** asks: should this instance receive traffic right now? It should be false while the process warms up, while it cannot reach its database, and while it is draining. **Liveness** asks: is this process wedged and in need of a restart? It should reflect only the process itself.\n\nThe classic incident: a team wires the liveness probe to a database query. The database has a thirty-second blip, every instance fails liveness, the orchestrator restarts all of them at once, and now the service is down even after the database recovers - because nothing is left to serve traffic and every restarting instance hammers the recovering database with new connections. A dependency outage should make instances **not ready**, never **not alive**. The nginx lesson covered the same distinction from the load balancer's side; the rule is identical wherever the check runs.\n\n## Shutting down: the drain window\n\nReplacement is normal, so shutdown is a first-class code path. The sequence is: receive SIGTERM, immediately fail the readiness check so the load balancer stops sending new work, keep serving the requests already in flight, then close database pools and exit. The containers lesson explained why the exec form of CMD matters here - if a shell is PID 1, your process never receives the signal at all.\n\nThe orchestrator waits a **grace period** and then sends SIGKILL, which cannot be caught. So the arithmetic is unavoidable: if your drain window is shorter than your slowest request, some requests are killed mid-flight on every single rollout. Not on unlucky days - every time. The lab below models that, along with the capacity you lose while instances are being replaced.\n\n{{widget:be-deploy-widget-1}}\n\n## Worked example: a six-replica rollout\n\nTake the lab's defaults: six replicas, at most one unavailable, one extra allowed during the update, twenty-five seconds to start and become ready, an eight-second drain window, a slowest request of twelve seconds, and 120 requests per second overall.\n\nCapacity never drops below five instances, which is 83.3 percent of normal, and each surviving instance therefore takes 24 requests per second instead of 20 - a twenty percent load increase you must have headroom for. With one unavailable plus one surge, two instances are replaced per wave, so six replicas take three waves, and at 25 plus 8 seconds per wave the rollout lasts about 99 seconds.\n\nNow the failure. The drain window is eight seconds but the slowest request takes twelve. Each instance handles 20 requests per second, so up to 20 times 4, or 80 requests per instance, may still be running when SIGKILL lands - an upper bound of 480 across the fleet, on every deploy. Raise the drain to fifteen seconds and that number becomes zero. The rollout grows from 99 to 120 seconds. Twenty-one seconds buys you every one of those requests. That is the cheapest reliability purchase in this entire course.\n\n## Choosing a rollout strategy\n\n**Rolling** replaces instances gradually within the same fleet; it is the default, needs no extra capacity beyond the surge, and mixes old and new versions for the duration - which is why schema changes must be expand-and-contract, as the migrations lesson taught, so both versions work simultaneously. **Blue/green** runs a full second fleet and switches traffic at once; rollback is a switch flip, but you pay for double capacity and the database still has to serve both versions. **Canary** sends a small slice of real traffic to the new version and watches error rate and latency before widening, which is what the CI/CD lesson's pipeline gate assumed. They compose: canary first, then a rolling promotion, with the previous digest kept ready for instant rollback.\n\n## Failure modes\n\n**Symptom:** a brief database blip turns into a full outage that outlives the blip. **Diagnosis:** the liveness probe queries the database, so every instance was restarted simultaneously. **Fix:** liveness checks only the process; readiness checks dependencies; add backoff so restarts never synchronise.\n\n**Symptom:** a handful of 502s appear at the exact moment of every deploy, then vanish. **Diagnosis:** the drain window is shorter than the slowest request, or the app exits on SIGTERM without finishing in-flight work. **Fix:** handle SIGTERM, fail readiness first, drain longer than your slowest request, and keep the grace period above that drain.\n\n**Symptom:** a security scan finds a production API key inside a published image. **Diagnosis:** the key was copied into a layer during build; deleting it later did not remove the earlier layer. **Fix:** rotate the key immediately, inject secrets at runtime instead, and add a build-stage scan so the pipeline blocks the next attempt.\n\n## Check yourself\n\n1. DEBUG=false is set in the manifest and debug logging is still on. Why? (Environment values are strings; the text false is truthy. Compare against the literal string true.)\n2. Your drain window is eight seconds and your slowest endpoint takes twelve. What happens on every rollout, and what is the fix? (Requests longer than the window are SIGKILLed mid-flight; drain longer than the slowest request and keep the grace period above it.)\n3. Why must a missing DATABASE_URL crash the process at boot rather than fall back to a default? (A silent development fallback turns a config error into a data-integrity incident; failing fast turns it into a failed deploy that rolls back.)\n\n## What this lesson does not cover\n\nKubernetes object syntax, Helm and GitOps tooling, service meshes, and autoscaling policy - the architecture module later in this track picks those up. Also out of scope: secret-store products and their rotation APIs, and multi-region rollout ordering. The rollout model here assumes uniform waves and a fixed request duration; real traffic has a tail, so measure your own slowest request rather than trusting an average.",
+        "widgets": [
+          {
+            "id": "be-deploy-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Rolling update & drain lab",
+              "placeholder": "Try drain=15, unavail=2, or replicas=12 rps=240 - any order, commas fine",
+              "initialState": "replicas=6 unavail=1 surge=1 start=25 drain=8 req=12 rps=120",
+              "processFunction": "function process(input) {\n  var defaults = { replicas: 6, unavail: 1, surge: 1, start: 25, drain: 8, req: 12, rps: 120 };\n  var cfg = {}, seen = {};\n  var tokens = input.toLowerCase().replace(/[^a-z0-9.=:+-]+/g, ' ').split(' ');\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (!t) continue;\n    var p = t.indexOf('=');\n    if (p < 0) p = t.indexOf(':');\n    if (p < 1) continue;\n    var k = t.slice(0, p), v = t.slice(p + 1);\n    if (!(k in defaults)) continue;\n    var n = Number(v);\n    if (isFinite(n)) { cfg[k] = n; seen[k] = 1; }\n  }\n  var missing = [];\n  for (var key in defaults) { if (!seen[key]) { cfg[key] = defaults[key]; missing.push(key); } }\n  var keys = ['replicas', 'unavail', 'surge', 'start', 'drain', 'req', 'rps'];\n  for (var j = 0; j < keys.length; j++) {\n    var q = cfg[keys[j]];\n    if (q < 0 || !isFinite(q)) return keys[j] + ' must be a number, 0 or more.';\n  }\n  if (cfg.replicas < 1 || cfg.replicas !== Math.floor(cfg.replicas)) return 'replicas must be a whole number, 1 or more.';\n  if (cfg.unavail !== Math.floor(cfg.unavail) || cfg.surge !== Math.floor(cfg.surge)) return 'unavail and surge must be whole numbers of instances.';\n  if (cfg.unavail + cfg.surge < 1) return 'unavail + surge must be at least 1, or the rollout can never make progress.';\n  if (cfg.unavail >= cfg.replicas) return 'unavail must be smaller than replicas, otherwise every instance is removed at once - a full outage.';\n  function one(x) { return Math.round(x * 10) / 10; }\n  var minAvail = cfg.replicas - cfg.unavail;\n  var wave = cfg.unavail + cfg.surge;\n  var waves = Math.ceil(cfg.replicas / wave);\n  var rollout = waves * (cfg.start + cfg.drain);\n  var perPod = cfg.rps / cfg.replicas;\n  var during = cfg.rps / minAvail;\n  var gap = Math.max(0, cfg.req - cfg.drain);\n  var atRisk = perPod * gap;\n  var lines = [];\n  lines.push('MODEL: uniform waves and a fixed slowest-request duration. Real traffic has a tail - measure yours.');\n  lines.push('replicas ' + cfg.replicas + ' | maxUnavailable ' + cfg.unavail + ' | maxSurge ' + cfg.surge);\n  lines.push('minimum available during rollout: ' + minAvail + ' of ' + cfg.replicas + ' (' + one(100 * minAvail / cfg.replicas) + '% of normal capacity)');\n  lines.push('peak instances (replicas + surge): ' + (cfg.replicas + cfg.surge));\n  lines.push('replaced per wave: ' + wave + ' -> waves: ' + waves);\n  lines.push('rollout duration: ' + waves + ' x (' + cfg.start + ' start + ' + cfg.drain + ' drain) = ' + rollout + ' s');\n  lines.push('load per instance: ' + one(perPod) + ' rps normally, ' + one(during) + ' rps during the rollout (+' + one(100 * (during - perPod) / (perPod || 1)) + '%)');\n  lines.push('slowest request ' + cfg.req + ' s vs drain window ' + cfg.drain + ' s');\n  if (gap > 0) {\n    lines.push('verdict: REQUESTS KILLED - SIGKILL lands ' + one(gap) + ' s too early.');\n    lines.push('upper bound at risk: ' + one(atRisk) + ' requests per instance, ' + one(atRisk * cfg.replicas) + ' across the fleet, on EVERY deploy.');\n    lines.push('fix: set drain to at least ' + cfg.req + ' s (rollout would become ' + (waves * (cfg.start + cfg.req)) + ' s).');\n  } else {\n    lines.push('verdict: CLEAN DRAIN - every in-flight request finishes before SIGKILL.');\n  }\n  if (cfg.start < 1) lines.push('warning: a start time under 1 s means traffic arrives before the instance is ready - use a readiness probe.');\n  if (minAvail * 1.0 / cfg.replicas < 0.5) lines.push('warning: you drop below half capacity during the rollout - the survivors may not absorb the load.');\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "be-deploy-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the environment-config loader",
+              "brokenCode": "function loadConfig(env) {\n  return {\n    port: env.PORT || 3000,\n    debug: env.DEBUG || false,\n    dbUrl: env.DATABASE_URL || 'postgres://localhost/app'\n  };\n}",
+              "hint": "Every environment value arrives as text. What does the text false evaluate to in a boolean position - and what should a port number actually be before you hand it to a listener?",
+              "testCases": [
+                "loadConfig({ PORT: '8080', DEBUG: 'false', DATABASE_URL: 'postgres://prod/db' }) => { port: 8080, debug: false, dbUrl: 'postgres://prod/db' }",
+                "loadConfig({ DEBUG: 'TRUE', DATABASE_URL: 'postgres://prod/db' }) => { port: 3000, debug: true, dbUrl: 'postgres://prod/db' }",
+                "loadConfig({ PORT: '8080', DEBUG: '0', DATABASE_URL: 'postgres://prod/db' }) => { port: 8080, debug: false, dbUrl: 'postgres://prod/db' }",
+                "loadConfig({ DATABASE_URL: 'postgres://prod/db' }) => { port: 3000, debug: false, dbUrl: 'postgres://prod/db' }"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
