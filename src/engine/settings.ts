@@ -1,8 +1,13 @@
 ﻿/**
  * Settings Store — Zustand + localStorage persistence
  *
- * Manages AI provider configuration (OpenAI, Groq, Ollama, in-browser WebLLM)
- * with secure API key storage in browser localStorage.
+ * Manages AI provider configuration (OpenAI, Groq, Ollama, in-browser WebLLM).
+ *
+ * The API key lives in localStorage in plain text. That is a deliberate trade-off
+ * for a zero-backend app, not "secure storage": anything executing on this origin
+ * can read it, and the Sandbox widget runs learner-authored JavaScript here via
+ * `new Function`. The settings UI says so and recommends a spending-limited key or
+ * a local model. Do not describe this as encrypted or secure.
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';

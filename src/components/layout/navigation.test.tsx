@@ -18,10 +18,26 @@ vi.mock('@/engine/settings', () => ({
   useSettingsStore: vi.fn(),
 }));
 
+/**
+ * The header mounts SettingsModal unconditionally (it renders null while closed), so
+ * the mock must carry the whole shape the dialog reads, not just isAIConnected.
+ */
 function mockConnected(isConnected: boolean): void {
+  const state = {
+    isAIConnected: isConnected,
+    aiSettings: {
+      provider: isConnected ? 'ollama' : 'none',
+      apiKey: '',
+      baseUrl: 'http://localhost:11434/v1',
+      model: isConnected ? 'llama3.2' : '',
+      generationMode: 'focused',
+      modelTierOverride: 'auto',
+      useStagedGeneration: false,
+    },
+    updateSettings: vi.fn(),
+  };
   vi.mocked(useSettingsStore).mockImplementation(
-    ((selector: (state: { isAIConnected: boolean }) => unknown) =>
-      selector ? selector({ isAIConnected: isConnected }) : { isAIConnected: isConnected }) as never
+    ((selector: (s: typeof state) => unknown) => (selector ? selector(state) : state)) as never
   );
 }
 

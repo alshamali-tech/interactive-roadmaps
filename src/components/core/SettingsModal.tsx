@@ -130,34 +130,45 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     (newTab: Tab) => {
       setTab(newTab);
       setErrors([]); // Clear errors when switching tabs
+      setTestStatus('idle');
+      setTestError('');
+      // Each tab owns a provider. The old `else` caught 'browser' too and silently
+      // set Ollama, so opening In-Browser and saving switched the learner to a
+      // provider they never chose.
       if (newTab === 'cloud') {
-        // Switching to cloud: if current provider is ollama or none, default to openai
-        if (draft.provider === 'ollama' || draft.provider === 'none') {
+        if (draft.provider !== 'openai' && draft.provider !== 'groq') {
           updateDraft({ provider: 'openai' });
         }
-      } else {
-        // Switching to ollama tab
+      } else if (newTab === 'ollama') {
         updateDraft({ provider: 'ollama' });
+      } else if (webgpuSupported) {
+        updateDraft({ provider: 'webllm' });
       }
     },
-    [draft.provider, updateDraft]
+    [draft.provider, updateDraft, webgpuSupported]
   );
 
   const isValid = useCallback((d: Draft): boolean => {
-    if (d.provider === 'none') return false;
+    // "No provider" is saveable only when it is a change — that is how a learner
+    // disconnects. On a fresh install there is nothing to save, so Save stays off.
+    if (d.provider === 'none') return aiSettings.provider !== 'none';
     if (d.provider === 'openai' || d.provider === 'groq') {
       return d.apiKey.trim() !== '' && d.model.trim() !== '';
     }
     if (d.provider === 'ollama') {
       return d.baseUrl.trim() !== '' && d.model.trim() !== '';
     }
+    if (d.provider === 'webllm') {
+      // Needs no key or URL, but it must be able to run here — same rule the store
+      // uses for isAIConnected, so Save cannot persist a provider that is a lie.
+      return !!d.webllmModel?.trim() && isWebLLMSupported();
+    }
     return false;
-  }, []);
+  }, [aiSettings.provider]);
 
   const handleSave = () => {
     if (!isValid(draft)) {
       const errs: string[] = [];
-      if (draft.provider === 'none') errs.push('Please select a provider.');
       if (
         (draft.provider === 'openai' || draft.provider === 'groq') &&
         draft.apiKey.trim() === ''
@@ -167,7 +178,15 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       if (draft.provider === 'ollama' && draft.baseUrl.trim() === '') {
         errs.push('Base URL is required.');
       }
-      if (draft.model.trim() === '') errs.push('Model name is required.');
+      if (draft.provider === 'webllm') {
+        errs.push(
+          isWebLLMSupported()
+            ? 'Choose a browser model.'
+            : 'This browser has no WebGPU, so an in-browser model cannot run. Use Ollama or a cloud provider.'
+        );
+      } else if (draft.provider !== 'none' && draft.model.trim() === '') {
+        errs.push('Model name is required.');
+      }
       setErrors(errs);
       return;
     }
@@ -180,12 +199,23 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     if (draft.baseUrl.trim() === '') return;
     setTestStatus('testing');
     setTestError('');
+
+    // Without a bound, an unreachable host left the button spinning and disabled
+    // indefinitely — the same trap the extractor had.
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 10000);
+
     try {
       // Test the OpenAI-compatible /models endpoint (matches what chat uses)
       const url = draft.baseUrl.replace(/\/+$/, '') + '/models';
       const res = await fetch(url, {
         method: 'GET',
         headers: { Accept: 'application/json' },
+        signal: controller.signal,
       });
       if (res.ok) {
         setTestStatus('success');
@@ -198,11 +228,15 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     } catch {
       setTestStatus('error');
       setTestError(
-        'Cannot reach Ollama at ' +
-          draft.baseUrl +
-          '. Make sure Ollama is running and CORS is enabled. ' +
-          'Try running in PowerShell: $env:OLLAMA_ORIGINS="*"; ollama serve'
+        timedOut
+          ? `Ollama did not answer within 10s at ${draft.baseUrl}. Check that it is running and that the URL is right.`
+          : 'Cannot reach Ollama at ' +
+            draft.baseUrl +
+            '. Make sure Ollama is running and CORS is enabled. ' +
+            'Try running in PowerShell: $env:OLLAMA_ORIGINS="*"; ollama serve'
       );
+    } finally {
+      clearTimeout(timer);
     }
   };
 
@@ -295,6 +329,35 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
           {/* Content - Scrollable area */}
           <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+            {/* What is actually in effect, and the only obvious way to turn it off.
+                Disconnecting used to be reachable solely through the In-Browser
+                toggle, and Save rejected provider 'none' anyway. */}
+            {aiSettings.provider !== 'none' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
+                <p className="text-xs text-muted-foreground">
+                  In use:{' '}
+                  <span className="font-medium text-foreground capitalize">
+                    {aiSettings.provider}
+                  </span>
+                  {aiSettings.provider === 'webllm'
+                    ? ` · ${aiSettings.webllmModel ?? WEBLLM_MODELS[0].id}`
+                    : aiSettings.model
+                      ? ` · ${aiSettings.model}`
+                      : ''}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => {
+                    updateDraft({ provider: 'none' });
+                    setErrors([]);
+                  }}
+                >
+                  Turn off AI
+                </Button>
+              </div>
+            )}
             {/* Cloud Providers Tab */}
             {tab === 'cloud' && (
               <div id="panel-cloud" role="tabpanel" className="space-y-5">
@@ -364,8 +427,11 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     </button>
                   </div>
                   <p className="mt-1.5 text-xs text-muted-foreground">
-                    Your API key is stored securely in your browser's local
-                    storage. We never send it to our servers.
+                    The key is kept in this browser's <span className="font-mono">localStorage</span> and
+                    sent only to the provider you choose — there is no server of ours to send it to.
+                    It is <strong className="text-foreground">not encrypted</strong>: any script running
+                    on this page can read it, including the JavaScript a code widget executes. Use a
+                    key with a spending limit, or run Ollama and keep no key at all.
                   </p>
                 </div>
 
