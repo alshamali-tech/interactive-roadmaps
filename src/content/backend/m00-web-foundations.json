@@ -1,0 +1,559 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m00-web-foundations",
+    "title": "How the Web Works",
+    "description": "Packets, DNS, hosting and the browser's request journey — the mental map you will debug against for the rest of your career.",
+    "order": 0
+  },
+  "lessons": [
+    {
+      "id": "be-internet",
+      "title": "Packets, Protocols & the Internet",
+      "description": "The mental map every backend engineer debugs against: packets, IP addresses, ports, TCP vs UDP, and why latency and bandwidth are two different problems.",
+      "prerequisites": [],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": ["internet", "packets", "tcp", "udp", "fundamentals"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Sending a photo to a friend feels like one smooth action, but the network does not move your photo as one piece. It chops it into hundreds of small chunks called packets, ships each one independently across the world, and reassembles them on the other side. Every timeout, every slow page load, every 'connection refused' you will ever debug as a backend engineer is a story about those packets and the rules that govern them. This lesson builds the map you will use for the rest of your career: what the internet actually is, how data crosses it, and why 'slow' has two completely different causes that need completely different fixes.\n\n## What the internet actually is\n\nThe internet is a network of networks — millions of separate networks (your home Wi-Fi, your phone carrier, your internet service provider, big companies, universities) that agree to forward traffic for each other. No single company owns it and no single computer runs it. A router is a device that reads the destination on each packet and passes it to the next network, like a postal sorting office that only looks at the address, never the letter inside. Your ISP (internet service provider) is the company whose network you pay to join; it connects your home to the rest of the world.\n\nEvery device reachable on the internet has an IP address — a number that identifies where it lives. The common form, IPv4, looks like 203.0.113.7: four numbers from 0 to 255, which is a 32-bit number with about 4.3 billion possible values (2^32 = 4,294,967,296). That turned out to be too few for a planet of phones, so IPv6 uses 128-bit addresses written in hexadecimal, like 2001:db8::1. You will meet both in logs and configuration.\n\nNot every address is public. Ranges like 10.x.x.x, 172.16.x.x through 172.31.x.x, and 192.168.x.x are reserved for private networks — your laptop at home almost certainly has one of these. Your home router performs NAT (network address translation): it rewrites your private source address to the one public address your ISP gave you, so replies find their way back. This is why a server running on your laptop is not reachable from the internet by default, and why 'it works on my machine' is not the same as 'it is deployed'. Hosting — putting your code on a machine that is actually reachable — gets its own lesson later in this module.\n\n## Why packets instead of one big stream\n\nThe old telephone model reserved one dedicated circuit for the whole call: a private pipe, held open even during silence. The internet chose packets instead, and that one decision solves three problems at once.\n\nFirst, sharing. Many conversations interleave their packets on the same cable, so your video call does not block someone else's download; the link is never idle just because one sender paused. Second, resilience. If a link dies mid-transfer, routers send later packets along a different path — the whole message does not start over. Third, repair. If one chunk is lost or corrupted, only that chunk is resent, not the entire photo. A 10 MB upload that loses one packet resends roughly 1.5 KB, not 10 MB.\n\nThe price of this design is that the network itself promises very little. Packets can arrive out of order, duplicated, or not at all. Reliability is not a property of the internet; it is something the endpoints build on top. That is the single most important idea in this lesson.\n\n## The layer stack\n\nThe rules are stacked in layers, each doing one job and trusting the layer below. The link layer (Wi-Fi, Ethernet) moves frames across one physical hop. IP (Internet Protocol) addresses packets and routes them across many hops, but it is best-effort: it may drop, duplicate or reorder them and promises nothing about delivery. The transport layer — TCP or UDP, covered next — decides what reliability your application gets. The application layer (HTTP, DNS, SSH) is the actual conversation your programs have.\n\nEach layer wraps the one above: your HTTP message rides inside a TCP segment, which rides inside an IP packet, which rides inside an Ethernet frame. This is called encapsulation, and it is why a single 'request' shows up differently in different tools.\n\nA port number tells the receiving machine which program should get the data. One server has one IP but can run many services: SSH on port 22, DNS on 53, HTTP on 80, HTTPS on 443. Ports run from 0 to 65535; the low ones are conventions, and your operating system picks a high ephemeral port for each outgoing connection. A connection is identified by the pair of endpoints — source IP:port and destination IP:port — which is how one server can talk to thousands of clients at once without mixing them up.\n\nFollow one packet's journey below — click each node to see what happens at that hop.\n\n{{widget:be-internet-widget-1}}\n\n## TCP: reliability built from loss\n\nTCP (Transmission Control Protocol) is the transport that makes an unreliable network look like a reliable pipe. Before any data moves, the two sides perform a three-way handshake: the client sends SYN ('I want to talk, here is my starting sequence number'), the server replies SYN-ACK ('agreed, here is mine'), the client sends ACK. That costs one full round trip before your first byte of real data — a cost you will feel on every new connection.\n\nThen TCP numbers every byte. The receiver acknowledges what arrived; the sender retransmits what was not acknowledged, reorders pieces that arrive out of sequence, and uses a receive window so a fast sender does not drown a slow receiver. Applications see a clean, ordered stream of bytes and never see the loss underneath.\n\nThere is a catch worth naming early: because TCP delivers bytes in order, one lost segment holds up everything behind it until it is retransmitted. This is head-of-line blocking, and it is why a lossy connection feels slow rather than broken — and why some applications deliberately avoid TCP.\n\n## UDP: when late is worse than lost\n\nUDP (User Datagram Protocol) is the alternative transport with no such promises. No handshake, no acknowledgements, no retransmission, no ordering — just an 8-byte header (versus TCP's 20) and your datagram, fired at the destination. If it is lost, it is lost.\n\nThat sounds strictly worse, but for some applications a late packet is worse than a lost one. In a live voice call, audio that arrives 400 ms late is useless — the moment has passed — and waiting for it would freeze every later frame behind it. DNS, the naming system you will meet in the next lesson, sends its small queries over UDP port 53 precisely because a single cheap datagram beats a handshake for a one-question, one-answer exchange. Online games, live video and voice all make the same bet.\n\nWeigh the decision yourself below. Commit to a choice and justify it before reading the explanation — deciding under trade-offs is the actual job.\n\n{{widget:be-internet-widget-3}}\n\n## Packet math you can feel\n\nEvery link has a maximum frame size. On typical Ethernet the MTU (maximum transmission unit) is 1500 bytes, and a TCP packet spends 20 bytes on the IP header plus 20 on the TCP header, leaving 1460 bytes for your actual data. That arithmetic has real consequences: a 1460-byte message fits in one packet, while 1461 bytes needs two.\n\nWork a real example. A 1,000,000-byte response at 1460 bytes of payload per packet needs ceil(1,000,000 / 1460) = 685 packets; the last one carries 1360 bytes. Headers add 685 × 40 = 27,400 bytes, so 1,027,400 bytes cross the wire and about 97% of that is your message. Now shrink the payload to 10 bytes per packet: the lab's default 49-byte message becomes 5 packets with 200 header bytes, and only 20% of what crosses the wire is your message. Small payloads are mostly overhead — which is one reason batching many tiny writes into fewer, larger ones is a recurring backend optimisation.\n\nTry the numbers yourself below: change the message or the payload size and watch efficiency collapse or recover.\n\n{{widget:be-internet-widget-2}}\n\n## Latency vs bandwidth: two different problems\n\nBandwidth is how many bytes per second a link can carry. Latency is how long one trip takes. They are independent, and confusing them is the most common beginner performance mistake.\n\nA worked example: sending 1 MB over a 10 Mbps link takes 8,000,000 bits / 10,000,000 bits per second = 0.8 seconds of pure serialization — that is a bandwidth problem, and a fatter pipe fixes it. But latency has a physical floor set by distance. Light in fibre travels roughly 200,000 kilometres per second. Amman to Frankfurt is about 3,000 kilometres as the crow flies, so even a perfectly straight fibre gives about 15 ms each way — a 30 ms round-trip floor before any router queues a packet or any software runs. Real round trips are higher because fibre paths are not straight lines and every hop adds delay. No hardware upgrade removes that floor; only moving the data closer to the user does.\n\nWhen a user says the app is slow, your first question should be which of these two you are fighting. A faster CPU fixes neither.\n\n## Failure mode: slow but not broken\n\nSymptom: on a café Wi-Fi, your app's requests occasionally take 3 seconds instead of 200 ms, but they always eventually succeed. Nothing is 'down'.\n\nDiagnosis: the wireless link is losing packets. TCP is doing its job — retransmitting the lost segments — but each retransmission waits for a timeout or duplicate acknowledgements, adding hundreds of milliseconds. The connection is reliable and slow, which is exactly what TCP promises under loss. Bandwidth is fine; the problem is loss plus round trips.\n\nFix: you cannot make the café's radio better, so reduce your exposure to round trips. Reuse connections instead of opening a new one per request (each new TCP connection pays the handshake again), batch small requests, and put static content on servers closer to users. Measure first — a network tab or a ping shows loss and RTT; guessing does not.\n\n## Check yourself\n\nAnswer before scrolling on: (1) Why does a live voice call prefer UDP even though UDP loses packets? (2) What does a port number identify that an IP address does not? (3) A user 8,000 km away complains the app is slow; your server's CPU is idle. Is this a bandwidth problem or a latency problem, and which fix could actually help?\n\n## What this lesson does not cover\n\nEncryption (TLS/HTTPS) is named but not explained here — it gets a full lesson in the caching and web servers module. HTTP itself — methods, status codes, headers — is the next phase's first module. How routers actually agree on paths (BGP) and TCP's congestion-control algorithms are real topics but out of scope for a foundations pass; you now have the vocabulary to look them up when a production problem demands it.\n\n## Key takeaways\n\n- The internet moves data as packets: small, independently routed chunks with source and destination IP addresses; reliability is built by the endpoints, not the network.\n- IP is best-effort; TCP adds ordering, acknowledgements and retransmission at the cost of head-of-line blocking; UDP skips them for freshness.\n- Bandwidth and latency are different problems; distance sets a latency floor no hardware upgrade can remove.",
+        "widgets": [
+          {
+            "id": "be-internet-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One packet's journey across the internet",
+                "nodes": [
+                  {
+                    "id": "your-device",
+                    "label": "Your device",
+                    "type": "input",
+                    "description": "Your app hands data to the OS. TCP splits it into numbered segments; IP wraps each in a packet with source and destination addresses."
+                  },
+                  {
+                    "id": "home-router",
+                    "label": "Home router",
+                    "type": "process",
+                    "description": "Reads the destination IP and forwards the packet to your provider. It also rewrites your private address to your public one (NAT)."
+                  },
+                  {
+                    "id": "isp",
+                    "label": "ISP network",
+                    "type": "process",
+                    "description": "Your provider's routers pick the next hop toward the destination using routing tables built from agreements with other networks."
+                  },
+                  {
+                    "id": "backbone",
+                    "label": "Backbone routers",
+                    "type": "process",
+                    "description": "High-capacity routers cross continents and oceans. Each hop is a chance for delay or loss — congestion drops packets here."
+                  },
+                  {
+                    "id": "server",
+                    "label": "Destination server",
+                    "type": "service",
+                    "description": "The server's TCP stack acknowledges bytes, reassembles segments in order, and delivers them to the program listening on the port."
+                  },
+                  {
+                    "id": "response",
+                    "label": "Response returns",
+                    "type": "output",
+                    "description": "Acknowledgements and the server's reply travel back the same way. Lost pieces are retransmitted — reliability is built from loss."
+                  }
+                ],
+                "edges": [
+                  { "from": "your-device", "to": "home-router" },
+                  { "from": "home-router", "to": "isp" },
+                  { "from": "isp", "to": "backbone" },
+                  { "from": "backbone", "to": "server" },
+                  { "from": "server", "to": "response", "label": "ACK + reply" }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-internet-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Packet math lab",
+              "placeholder": "Edit message or payloadBytesPerPacket, then run",
+              "initialState": "// Edit and watch the packet math update.\nconst message = \"Backend engineering starts with one small packet.\";\nconst payloadBytesPerPacket = 10;\nreturn { message, payloadBytesPerPacket };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn an object like { message, payloadBytesPerPacket }.'; }\n  if (!cfg || typeof cfg.message !== 'string') return 'Return { message: \"text\", payloadBytesPerPacket: 10 }.';\n  var payload = cfg.payloadBytesPerPacket;\n  if (!Number.isInteger(payload) || payload < 1 || payload > 1460) return 'payloadBytesPerPacket must be a whole number from 1 to 1460 (typical TCP payload on Ethernet).';\n  var bytes = new TextEncoder().encode(cfg.message).length;\n  if (bytes === 0) return 'The message is empty - 0 packets. Type something to send.';\n  var packets = Math.ceil(bytes / payload);\n  var headerBytes = packets * 40;\n  var total = bytes + headerBytes;\n  var efficiency = Math.round((100 * bytes) / total);\n  var lastBytes = bytes - (packets - 1) * payload;\n  return 'Message bytes (UTF-8): ' + bytes + '\\nPayload per packet: ' + payload + ' bytes\\nPackets needed: ' + packets + ' (last packet carries ' + lastBytes + ' bytes)\\nHeader overhead: ' + packets + ' x 40 = ' + headerBytes + ' bytes\\nTotal on the wire: ' + total + ' bytes\\nEfficiency: ' + efficiency + '% of transmitted bytes are your message\\n\\nAssumes 20-byte IP + 20-byte TCP headers, no options.\\nTry payload 1460 vs 10 - small packets drown in headers.';\n}"
+            }
+          },
+          {
+            "id": "be-internet-widget-3",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You are building a live voice-call app. Audio frames are produced 50 times per second and must reach the listener while they are still fresh. Which transport do you choose for the audio stream?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "tcp-audio",
+                  "name": "TCP for the audio",
+                  "description": "Send the audio over TCP, the same reliable stream you would use for a file download.",
+                  "pros": [
+                    "Every frame arrives, in order, with no loss",
+                    "Simple mental model — the OS handles reliability",
+                    "Works through almost every firewall and proxy"
+                  ],
+                  "cons": [
+                    "One lost frame stalls every later frame until it is retransmitted (head-of-line blocking)",
+                    "Retransmitted audio arrives too late to play — the listener hears freezes, not gaps",
+                    "Latency spikes under loss turn a conversation into walkie-talkie"
+                  ],
+                  "metrics": { "cost": 3, "performance": 4, "complexity": 2, "scalability": 5 }
+                },
+                {
+                  "id": "udp-audio",
+                  "name": "UDP for the audio",
+                  "description": "Send each audio frame as a UDP datagram; tolerate occasional loss with a small jitter buffer; keep call setup and control messages on a reliable channel.",
+                  "pros": [
+                    "No head-of-line blocking — a lost frame is skipped, not waited for",
+                    "Steady low latency; freshness matters more than completeness for live audio",
+                    "No handshake cost per frame"
+                  ],
+                  "cons": [
+                    "You must handle loss, ordering and jitter yourself",
+                    "Some restrictive networks throttle or block UDP",
+                    "Quality degrades gracefully but visibly under heavy loss"
+                  ],
+                  "metrics": { "cost": 3, "performance": 9, "complexity": 6, "scalability": 7 }
+                },
+                {
+                  "id": "udp-retransmit-all",
+                  "name": "UDP + retransmit everything",
+                  "description": "Use UDP but rebuild full reliability on top: acknowledge every frame and retransmit every loss before playing anything.",
+                  "pros": [
+                    "You control the reliability logic and can tune it",
+                    "In theory you can match TCP's guarantees"
+                  ],
+                  "cons": [
+                    "You have rebuilt TCP's head-of-line blocking — the exact problem you were avoiding",
+                    "Months of engineering to match a mature, decades-tested stack",
+                    "Stale frames still stall playback; the complexity buys nothing for live audio"
+                  ],
+                  "metrics": { "cost": 8, "performance": 4, "complexity": 9, "scalability": 5 }
+                }
+              ],
+              "explanation": "Live audio cares about freshness, not completeness. A frame that arrives 400 ms late is useless, and TCP's in-order delivery makes every later frame wait for it — so reliability actively hurts the experience. UDP lets the listener skip a lost frame and keep talking; a small jitter buffer smooths arrival times, and the important control messages (join, leave, mute) can ride a reliable channel separately. Rebuilding full reliability on UDP just recreates TCP's stall with extra bugs. Match the transport to what the application actually needs: for live media, late is worse than lost."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-dns-domains",
+      "title": "DNS & Domains",
+      "description": "How names become addresses, the records you will actually set, why the name and the machine are separate purchases, and the TTL trap that breaks migrations.",
+      "prerequisites": ["be-internet"],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 32,
+        "tags": ["dns", "domains", "ttl", "records", "migration"],
+        "version": "1.3.0"
+      },
+      "content": {
+        "markdown": "Humans remember names; machines route to numbers. DNS — the Domain Name System — is the internet's naming service, translating a name like example.com into the IP address your browser actually connects to. Every single request you will ever serve starts with this translation, which is why DNS problems masquerade as everything else: 'the site is down', 'the API is unreachable', 'email stopped working'. There is a saying among operators — it is always DNS — and it is funny because it is so often true. This lesson teaches you the hierarchy, the records you will actually configure, and the caching behaviour that turns a simple server migration into an outage if you get it wrong.\n\n## What DNS actually is\n\nDNS is a hierarchy, not one giant table. At the top sit the root servers, which know where to find each top-level domain like .com or .org. Each top-level domain knows which authoritative name server is responsible for a specific domain — the server the domain's owner controls. That authoritative server holds the records, the actual name-to-value mappings.\n\nFour roles are worth separating because beginners blend them. A registrar is the company you pay to rent a name. A registry operates a top-level domain itself (the organisation behind .com). An authoritative name server holds your domain's records and answers definitively. A recursive resolver — usually run by your ISP or a public service — does the legwork of walking the hierarchy on behalf of clients and caching the answers. You rent the name from a registrar, point it at name servers (often your hosting or DNS provider's), and those name servers serve your records to every resolver in the world.\n\n## How a lookup really happens\n\nWhen you type a domain name, your browser first checks its own cache, then the operating system's. If both miss, the question goes to a recursive resolver, which asks a root server, gets pointed at the .com servers, asks them, gets pointed at the domain's authoritative server, and finally fetches the real answer. The resolver caches every answer for its TTL (time to live, in seconds), which is why most lookups never leave your provider's network.\n\nThere are thirteen root server identities, lettered A through M, but each is replicated across hundreds of physical machines worldwide using anycast — the same address announced from many locations, with routing delivering your query to the nearest one. The system has no single fragile centre.\n\nDNS queries usually ride UDP port 53 — the fire-and-forget transport from the previous lesson — because a one-question, one-answer exchange does not need a handshake. When an answer is too large for a single datagram, the server marks it truncated and the client retries over TCP. Same name system, both transports, chosen by size.\n\nTrace the full resolution path below — notice the cache hit exits early, which is why DNS is usually invisible.\n\n{{widget:be-dns-domains-widget-1}}\n\n## A worked lookup\n\nFollow api.example.com from a cold cache. These are illustrative timings, not measurements — your numbers will differ — but the shape is real. The resolver asks a root server and gets a referral to the .com servers (~20 ms). It asks a .com server and gets a referral to ns1.example-dns.com, the domain's authoritative server (~30 ms). It asks that server and receives the A record with the IP (~40 ms). It returns the answer to your browser (~10 ms). Total: roughly 100 ms before a connection can even begin. A warm cache returns the same answer in under 5 ms without leaving the resolver. That 20× difference is why DNS caching matters, and why the next sections treat TTLs with respect.\n\n## Records you will actually set\n\nA record maps a name to an IPv4 address; AAAA maps to IPv6. CNAME makes one name an alias of another. MX directs email. TXT holds arbitrary text, used for verification and email policy. NS declares which name servers are authoritative for the zone. A small zone looks like this:\n\n```\nexample.com.      300  IN  A      203.0.113.7\nwww.example.com.  300  IN  CNAME  example.com.\nexample.com.      300  IN  MX     10 mail.example.com.\nexample.com.      300  IN  TXT    \"v=spf1 include:_spf.example.net ~all\"\n```\n\nThe number after each name is the TTL in seconds. One rule surprises everyone once: you cannot put a CNAME at the zone apex (example.com itself), because the apex must also carry NS and SOA records and a CNAME is not allowed to coexist with other records. Providers work around this with ALIAS or ANAME records that behave like a CNAME in your dashboard but are resolved to A answers at query time. Pointing a domain at a load balancer whose IP can change is a real decision with real traps — weigh it below.\n\n{{widget:be-dns-domains-widget-3}}\n\n## Domains versus hosting\n\nA domain is a name you rent from a registrar, usually by the year; hosting is a machine you rent from a provider, usually by the month. They are independent purchases: DNS records point the name at the machine, and you can move either without losing the other. When people say their site is down after a migration, the cause is often not the new server at all — it is a DNS record still pointing at the old one, or a cache somewhere that has not expired yet. The next lesson, Hosting & Deployment Basics, covers the machine side: bind addresses, ports, and where your data actually lives.\n\n## TTL: the migration trap\n\nHere is the failure mode every backend engineer eventually meets. You change an A record to point at a new server. The authoritative answer updates instantly — but every resolver that cached the old answer keeps serving it until that cache entry's TTL runs out. A resolver that cached the record one second before your change, with a TTL of 300 seconds, will serve the old address for another 299 seconds. Users split between old and new servers, writes land in two places, and support tickets multiply.\n\nThe professional move is a drain: lower the TTL well before a planned migration (say to 60 seconds, a full day ahead), wait for the old TTL to drain out of every cache, migrate, then raise the TTL again. The simulator below uses minutes so you can watch the window. With its defaults — TTL 60, change at minute 10 — a resolver that cached at minute 9 serves the OLD address until minute 68, and every lookup from minute 69 onward is guaranteed NEW. Change the TTL to 5 and watch the stale window shrink; that is the entire migration playbook in one knob.\n\n{{widget:be-dns-domains-widget-2}}\n\nOne more caching subtlety: negative answers are cached too. If a resolver asks for a name that does not exist yet, the NXDOMAIN ('no such name') response carries its own TTL, and clients may remember 'does not exist' even after you create the record. Creating a record and immediately testing it from the same network can therefore mislead you in both directions.\n\n## Failure mode: 'the site is down' but the server is fine\n\nSymptom: after a migration, some users reach the new server and others still reach the old one; a few report the domain does not resolve at all.\n\nDiagnosis: compare answers from different vantage points. Query your authoritative server directly and a public resolver separately (dig and nslookup are the standard tools; on Windows, Resolve-DnsName). If the authoritative answer is correct but a public resolver still returns the old IP, you are inside the TTL window — not a server problem. If the domain does not resolve at all, check the registrar's NS delegation: pointing your zone at new name servers without updating the registrar leaves the rest of the world asking the old ones.\n\nFix: for the TTL window, wait it out or keep the old server serving until it drains (which is why the drain playbook exists). For delegation, update the registrar's name servers and allow for the TLD's own TTL. Verify from a network outside your own — your local resolver may be the only one still correct, or the only one still wrong.\n\n## Check yourself\n\nAnswer before scrolling on: (1) Which server holds the definitive answer for your domain — the root, the TLD, the authoritative, or the recursive resolver? (2) Why can you not put a CNAME at example.com itself? (3) You must move a service to a new IP tomorrow. What do you do to the TTL today, and why does doing it during the migration fail?\n\n## What this lesson does not cover\n\nDNSSEC (signing records), encrypted DNS (DoH/DoT), split-horizon DNS and CDN-based routing are real production topics but beyond a foundations pass. Hosting itself — what kinds of machines you can rent, how your process listens on a port, and how a request reaches it — gets a dedicated lesson next in this module; here you only needed the name-to-machine separation.\n\n## Key takeaways\n\n- DNS is a hierarchy: root, top-level domain, then the domain's own authoritative server; recursive resolvers walk it and cache the answers.\n- A domain is a rented name; hosting is a rented machine; DNS records connect the two, and they move independently.\n- TTLs decide how long old answers survive; lower them before migrations, not during — and remember that 'does not exist' is cached too.",
+        "widgets": [
+          {
+            "id": "be-dns-domains-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "DNS resolution: from name to IP",
+                "nodes": [
+                  {
+                    "id": "browser",
+                    "label": "Browser",
+                    "type": "input",
+                    "description": "You type a domain. The browser checks its own cache, then the OS cache. Only a double miss sends the question out to a resolver."
+                  },
+                  {
+                    "id": "resolver",
+                    "label": "Recursive resolver",
+                    "type": "process",
+                    "description": "Usually your ISP or a public resolver. It does the full walk on your behalf and caches every answer for its TTL."
+                  },
+                  {
+                    "id": "cached",
+                    "label": "Cached?",
+                    "type": "decision",
+                    "description": "If a fresh cached answer exists (within its TTL), the resolver returns it immediately. Otherwise it walks the hierarchy."
+                  },
+                  {
+                    "id": "cached-answer",
+                    "label": "IP from cache",
+                    "type": "output",
+                    "description": "Cache hit: the resolver returns the stored IP immediately and never walks the hierarchy. This early exit is why most lookups never leave your provider's network."
+                  },
+                  {
+                    "id": "root",
+                    "label": "Root server",
+                    "type": "process",
+                    "description": "One of 13 lettered identities (A-M), each replicated worldwide via anycast. It does not know your domain - it refers you to the TLD."
+                  },
+                  {
+                    "id": "tld",
+                    "label": "TLD server (.com)",
+                    "type": "process",
+                    "description": "The .com servers know which authoritative name servers are registered for your domain and refer the resolver to them."
+                  },
+                  {
+                    "id": "auth",
+                    "label": "Authoritative NS",
+                    "type": "process",
+                    "description": "The domain owner's name server. It holds the actual records (A, AAAA, CNAME, MX, TXT) and gives the definitive answer."
+                  },
+                  {
+                    "id": "answer",
+                    "label": "IP answer",
+                    "type": "output",
+                    "description": "The resolver returns the IP to your browser and caches it for the record's TTL. Your browser can now open a connection."
+                  }
+                ],
+                "edges": [
+                  { "from": "browser", "to": "resolver" },
+                  { "from": "resolver", "to": "cached" },
+                  { "from": "cached", "to": "cached-answer", "label": "hit" },
+                  { "from": "cached", "to": "root", "label": "miss" },
+                  { "from": "root", "to": "tld", "label": ".com referral" },
+                  { "from": "tld", "to": "auth", "label": "NS referral" },
+                  { "from": "auth", "to": "answer", "label": "A record" }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-dns-domains-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "TTL cache simulator",
+              "placeholder": "Change ttlMinutes, changeAtMinute or the lookup times",
+              "initialState": "// The A record changes at minute 10. TTL is in minutes.\nconst ttlMinutes = 60;\nconst changeAtMinute = 10;\nconst lookups = [0, 5, 10, 15, 30, 60, 69, 70, 75, 130];\nreturn { ttlMinutes, changeAtMinute, lookups };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn { ttlMinutes, changeAtMinute, lookups }.'; }\n  if (!cfg) return 'Return { ttlMinutes, changeAtMinute, lookups }.';\n  var ttl = cfg.ttlMinutes, change = cfg.changeAtMinute, lookups = cfg.lookups;\n  if (!Number.isInteger(ttl) || ttl < 1) return 'ttlMinutes must be a whole number >= 1.';\n  if (!Number.isInteger(change) || change < 0) return 'changeAtMinute must be a whole number >= 0.';\n  if (!Array.isArray(lookups) || lookups.length === 0) return 'lookups must be a non-empty array of minutes.';\n  for (var i = 0; i < lookups.length; i++) { if (!Number.isInteger(lookups[i]) || lookups[i] < 0) return 'Every lookup must be a whole minute >= 0.'; }\n  var times = lookups.slice().sort(function (a, b) { return a - b; });\n  var cachedAt = null, cachedValue = null;\n  var lines = ['minute | result | answer | note'];\n  for (var j = 0; j < times.length; j++) {\n    var t = times[j];\n    var truth = t < change ? 'OLD' : 'NEW';\n    var hit = cachedAt !== null && t < cachedAt + ttl;\n    if (!hit) { cachedAt = t; cachedValue = truth; }\n    var stale = hit && cachedValue !== truth;\n    lines.push(t + ' | ' + (hit ? 'HIT ' : 'MISS') + ' | ' + cachedValue + ' | ' + (stale ? 'STALE: user still reaches the OLD server' : (hit ? 'fresh cache' : 'resolver refetches')));\n  }\n  lines.push('');\n  if (change === 0) {\n    lines.push('The record was NEW from minute 0 - no stale window.');\n  } else {\n    lines.push('Worst case: a resolver that cached at minute ' + (change - 1) + ' serves OLD until minute ' + (change + ttl - 2) + '.');\n    lines.push('Guaranteed: every lookup from minute ' + (change + ttl - 1) + ' onward sees NEW (change + TTL - 1).');\n  }\n  lines.push('Migration rule: lower the TTL ahead of time, wait for it to drain, then switch.');\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-dns-domains-widget-3",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You must point both example.com (the apex) and www.example.com at a cloud load balancer whose IP address can change without notice. How do you configure the records?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "a-everywhere",
+                  "name": "A records everywhere",
+                  "description": "Hard-code the load balancer's current IP in A records for both the apex and www.",
+                  "pros": [
+                    "Works at the apex with no provider-specific features",
+                    "Simple and portable across any DNS host",
+                    "One direct lookup, no alias chain"
+                  ],
+                  "cons": [
+                    "When the provider changes the IP, you must edit records manually — under pressure, during an outage",
+                    "Every change pays the TTL drain window",
+                    "Easy to update www and forget the apex, or vice versa"
+                  ],
+                  "metrics": { "cost": 2, "performance": 8, "complexity": 2, "scalability": 3 }
+                },
+                {
+                  "id": "cname-everywhere",
+                  "name": "CNAME everywhere",
+                  "description": "CNAME both the apex and www to the provider's hostname so IP changes are invisible to you.",
+                  "pros": [
+                    "Provider IP changes are handled automatically",
+                    "One hostname to maintain instead of two IPs"
+                  ],
+                  "cons": [
+                    "A CNAME at the apex violates the DNS spec — it cannot coexist with the NS and SOA records the apex must carry",
+                    "Some resolvers and mail servers break for the whole domain, not just the website",
+                    "Looks like it works in a browser while quietly breaking email"
+                  ],
+                  "metrics": { "cost": 2, "performance": 6, "complexity": 4, "scalability": 4 }
+                },
+                {
+                  "id": "alias-apex",
+                  "name": "CNAME www + ALIAS at apex",
+                  "description": "www is a normal CNAME; the apex uses your DNS provider's ALIAS/ANAME record, which resolves the provider hostname to A answers at query time.",
+                  "pros": [
+                    "Provider IP changes are handled automatically for both names",
+                    "The apex stays spec-compliant; MX and NS records are unaffected",
+                    "The standard production pattern for load-balanced sites"
+                  ],
+                  "cons": [
+                    "Requires a DNS provider that supports ALIAS/ANAME",
+                    "Slightly more setup than two A records",
+                    "One extra resolution happens behind the scenes at the provider"
+                  ],
+                  "metrics": { "cost": 3, "performance": 8, "complexity": 4, "scalability": 8 }
+                }
+              ],
+              "explanation": "The apex is the trap. A CNAME there is not a style preference — it conflicts with the NS and SOA records every zone apex must carry, and the damage can extend to email for the whole domain. Hard-coded A records are legal everywhere but turn every provider IP change into a manual, TTL-delayed edit during an incident. The production pattern is CNAME for www plus ALIAS/ANAME (or a flattened CNAME) at the apex: you get automatic IP tracking without breaking the zone. If your DNS host lacks ALIAS support, that is a reason to choose a different DNS host, not to put a CNAME at the apex."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-browsers",
+      "title": "Browsers & the Request Journey",
+      "description": "The full path from URL to pixels — URL anatomy, a real request/response, TTFB and round-trip arithmetic, the DevTools waterfall, and the measurement habit that beats guessing.",
+      "prerequisites": ["be-internet", "be-dns-domains"],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": ["browser", "http", "latency", "devtools", "ttfb", "waterfall"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Type a URL, press Enter, and a page appears in what feels like an instant. In that instant your browser ran a small distributed-systems routine: it parsed the address, looked up a name, opened a connection, negotiated encryption, sent a request, waited for a server to think, and then fired off a cascade of follow-up requests before a single pixel appeared. As a backend engineer you will spend years debugging this journey, because most reports of \"the server is slow\" are really about the shape of the trip, not the speed of your code. This lesson turns that blur into a map you can measure, and gives you the arithmetic to predict where the time goes before you ever open a profiler.\n\n## What a URL actually contains\n\nA URL is not just a name; it is a structured instruction. Take https://shop.example.com:8443/products/42?sort=price#reviews. The scheme (https) tells the browser which protocol to speak and whether to encrypt. The host (shop.example.com) is the name DNS will resolve to an IP address. The port (8443) is optional — when omitted, the browser uses 443 for https and 80 for http. The path (/products/42) is the resource your server routes on. The query (?sort=price) carries parameters, and the fragment (#reviews) never leaves the browser at all — it is a client-side bookmark into the page. Knowing which part goes where matters: a wrong scheme means no encryption, a wrong port means connection refused, and a fragment is invisible to your logs, so you cannot debug what the server never received.\n\n## The journey, step by step\n\nFirst the browser parses the URL. Then comes the DNS lookup: name to IP, via the browser cache, the operating-system cache, and finally a recursive resolver. Next the browser opens a TCP connection with a three-way handshake, and for HTTPS a TLS handshake agrees on encryption keys. Together these cost round trips before any page data moves. A round trip (RTT) is the time for a message to reach the server and its reply to return. Only then does the HTTP request go out. The server does its work — routing, authentication, database queries, rendering — and the time from sending the request to receiving the first response byte is TTFB, time to first byte. The browser parses the HTML as it streams in, discovers it needs CSS, JavaScript and images, and requests those too. Layout and paint finally put pixels on screen.\n\nThe diagram below is the whole journey on one screen — click any step to see what happens there.\n\n{{widget:be-browsers-widget-1}}\n\n## A real request and response\n\nHere is the actual conversation, stripped to the essentials. The browser sends:\n\n```\nGET /products/42 HTTP/1.1\nHost: shop.example.com\nAccept: text/html\nAccept-Encoding: gzip\n```\n\nThe server replies:\n\n```\nHTTP/1.1 200 OK\nContent-Type: text/html; charset=utf-8\nContent-Length: 18432\nCache-Control: max-age=60\n\n<!doctype html>...\n```\n\nThe first line of the request is the method, path and protocol version. The headers are key/value metadata. The blank line separates headers from the body. The response mirrors this: a status line, headers, a blank line, then the body. Notice Cache-Control — it tells the browser it may reuse this response for 60 seconds without asking again, which is how repeat visits skip the network entirely. You will meet every one of these headers in depth in the HTTP and caching modules; here you only need to recognise the shape.\n\n## The arithmetic of waiting\n\nRound trips are the currency of page speed, and you can add them up. Suppose a user is 100 ms away from your server (one RTT = 100 ms), your server spends 80 ms doing its work, and this is a brand-new HTTPS connection using TLS 1.3. The TCP handshake costs one RTT (100 ms); TLS 1.3 adds one more (100 ms); the request itself needs one RTT for the request to arrive and the first byte to come back (100 ms); plus the server's 80 ms of work. Time to first byte is therefore 100 + 100 + 100 + 80 = 380 ms — and not one of those milliseconds is your application code being slow. Three quarters of the wait is physics and protocol setup.\n\nNow the page discovers a render-blocking stylesheet in the HTML head. The browser cannot paint until it arrives, so add another round trip over the now-open connection: roughly 100 ms more. First paint lands near 480 ms. Reuse the connection on the next request and the two setup round trips vanish, saving 200 ms instantly. This is why connection reuse, fewer sequential dependencies, and shorter distances beat a faster CPU for distant users.\n\nTry the numbers yourself below. Change the distance, the server work, or whether the connection is reused, and watch the budget move. The lab is a simplified round-trip model — it ignores transfer time for large bodies and parallel asset fetches — but it captures the dominant cost.\n\n{{widget:be-browsers-widget-3}}\n\n## Why backend engineers must care\n\nDistance sets a floor you cannot code away. Light in fibre travels roughly 200,000 kilometres per second, so a user 10,000 kilometres from your data centre waits about 50 ms each way — around 100 ms per round trip — before any software runs. Multiply that by the handshakes and sequential requests above and a distant user can wait half a second on physics alone. Other classic culprits are server-side: a blocking script that stalls rendering, dozens of tiny requests instead of a few bundled ones, images far larger than they need to be, and a database query that runs once per item instead of once per page. The skill is telling these apart, because the fix for each is completely different.\n\n## How to see it yourself\n\nOpen your browser's developer tools and pick the Network tab, then reload any site. Every row is one request: its status, size, and a waterfall bar showing when it started and what it waited for. Click a row and the Timing panel breaks the bar into queueing, DNS, initial connection, TLS, request sent, waiting (TTFB), and content download. Enable throttling to simulate a slow mobile network and watch the journey stretch. This is the habit that separates professionals from guessers: measure the waterfall first, find the longest bar, and fix that — not the part you assumed was slow. If the longest bar is \"waiting\", the problem is server work or distance; if it is \"initial connection\", reuse connections; if it is \"content download\", the body is too big.\n\n## Failure mode: the blank white page\n\nSymptom: users on a slow mobile connection stare at a blank white screen for four seconds, then the whole page appears at once. Your server logs show every request returning in 60 ms. The server is not slow.\n\nDiagnosis: open the waterfall. The HTML arrives quickly, but a large JavaScript file in the head is marked neither async nor defer, so the browser stops parsing HTML to download and execute it. Parsing is blocked, nothing paints, and the user sees white until the script finishes. The bottleneck is a render-blocking resource on a high-latency link, not your backend.\n\nFix: move non-critical scripts to the end of the body or mark them defer, inline the small amount of CSS needed for the first paint, and let the rest load after. Re-measure: first paint should drop from seconds to hundreds of milliseconds. The lesson generalises — a fast server cannot rescue a page whose critical path is serialised behind one blocking asset.\n\n## A decision you will actually face\n\nImagine your image-heavy site feels slow for users on another continent, while your server's CPU sits mostly idle. Three fixes are on the table: buy a bigger server, put your static files behind a CDN, or deploy the whole stack in a second region. Only one attacks the actual bottleneck. Weigh them below and commit to a choice before reading the explanation — deciding under trade-offs is the job.\n\n{{widget:be-browsers-widget-2}}\n\n## Check yourself\n\nAnswer before scrolling on: (1) Which part of a URL never reaches your server, and why does that matter when debugging? (2) A new HTTPS connection to a server 100 ms away with TLS 1.3 spends how many round trips before the first byte of your page, and what fraction of a 380 ms TTFB is your code if the server works for 80 ms? (3) The waterfall shows the longest bar is \"waiting (TTFB)\" and CPU is idle. Name two distinct causes and the different fix for each.\n\n## What this lesson does not cover\n\nThe internals of TLS (certificates, cipher suites, the handshake messages) live in the caching and web servers module. HTTP methods, status codes and headers in depth are the HTTP and APIs module. CDN cache behaviour and invalidation are the caching module. This lesson covered the shape of the journey and the round-trip arithmetic; the later modules fill in each segment.\n\n## Key takeaways\n\n- A page load is a chain: parse URL, DNS, TCP and TLS, the request, server work, then parsing and subresources — and round trips dominate for distant users.\n- TTFB is your backend's report card, but setup round trips often dwarf server work; reuse connections and cut sequential dependencies.\n- Measure the Network waterfall before optimising; idle CPU plus distant users points at the network, not the server.",
+        "widgets": [
+          {
+            "id": "be-browsers-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "From URL to pixels",
+                "nodes": [
+                  {
+                    "id": "url",
+                    "label": "URL parsed",
+                    "type": "input",
+                    "description": "The browser splits the URL into scheme, host, path and port. This decides everything that follows - including whether TLS is needed."
+                  },
+                  {
+                    "id": "dns",
+                    "label": "DNS lookup",
+                    "type": "process",
+                    "description": "Name to IP, via browser cache, OS cache, then the recursive resolver. A cold lookup can cost a round trip or more before connecting."
+                  },
+                  {
+                    "id": "tls",
+                    "label": "TCP + TLS",
+                    "type": "process",
+                    "description": "TCP's three-way handshake costs one RTT; TLS 1.3 adds one more (TLS 1.2 adds two). No page data has moved yet - this is pure setup cost."
+                  },
+                  {
+                    "id": "req",
+                    "label": "HTTP request",
+                    "type": "process",
+                    "description": "Method, path and headers finally cross the wire. Keep-alive lets later requests reuse this connection and skip the handshakes."
+                  },
+                  {
+                    "id": "server",
+                    "label": "Server work",
+                    "type": "service",
+                    "description": "Routing, auth, database queries, rendering. The time from request sent to first response byte received is TTFB - your backend's report card."
+                  },
+                  {
+                    "id": "html",
+                    "label": "Parse HTML",
+                    "type": "process",
+                    "description": "The browser builds the DOM as bytes stream in. Blocking scripts can stall this step - a classic cause of a blank white page."
+                  },
+                  {
+                    "id": "assets",
+                    "label": "Fetch assets",
+                    "type": "process",
+                    "description": "CSS, JavaScript and images are discovered and requested. Each sequential dependency adds another round trip to the waterfall."
+                  },
+                  {
+                    "id": "pixels",
+                    "label": "Rendered page",
+                    "type": "output",
+                    "description": "Layout and paint put pixels on screen. The Network tab's waterfall shows exactly which step above ate the user's time."
+                  }
+                ],
+                "edges": [
+                  { "from": "url", "to": "dns" },
+                  { "from": "dns", "to": "tls" },
+                  { "from": "tls", "to": "req", "label": "2-3 RTTs spent" },
+                  { "from": "req", "to": "server" },
+                  { "from": "server", "to": "html", "label": "first bytes" },
+                  { "from": "html", "to": "assets" },
+                  { "from": "assets", "to": "pixels" }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-browsers-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your image-heavy site feels slow for users on another continent. Your server's CPU is mostly idle. Which fix do you ship first?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "bigger-server",
+                  "name": "Bigger server",
+                  "description": "Upgrade to a machine with more CPU and RAM in the same data centre.",
+                  "pros": [
+                    "Simple: no architecture change",
+                    "Helps if server work were the bottleneck",
+                    "Instant to provision"
+                  ],
+                  "cons": [
+                    "CPU is idle - it fixes a problem you do not have",
+                    "Does nothing about distance or request count",
+                    "Costs more every month for no user-visible gain"
+                  ],
+                  "metrics": { "cost": 7, "performance": 3, "complexity": 2, "scalability": 4 }
+                },
+                {
+                  "id": "cdn-static",
+                  "name": "CDN for static files",
+                  "description": "Serve images, CSS and JS from a content delivery network with edge caches near your users; the API stays where it is.",
+                  "pros": [
+                    "Attacks the real bottleneck: distance for static bytes",
+                    "Edge caches absorb most requests before they reach you",
+                    "Cheap, incremental, reversible"
+                  ],
+                  "cons": [
+                    "Dynamic API calls still cross the ocean",
+                    "Cache invalidation needs a plan",
+                    "One more system to configure and monitor"
+                  ],
+                  "metrics": { "cost": 3, "performance": 8, "complexity": 3, "scalability": 8 }
+                },
+                {
+                  "id": "multi-region",
+                  "name": "Full multi-region deploy",
+                  "description": "Run the whole stack - API and database - in a second region close to those users, with data replication between regions.",
+                  "pros": [
+                    "Fixes distance for dynamic requests too",
+                    "Foundation for disaster recovery",
+                    "Best possible latency for both hemispheres"
+                  ],
+                  "cons": [
+                    "Data replication and consistency become your problem",
+                    "Roughly doubles infrastructure and operational cost",
+                    "Massive complexity for an idle-CPU site"
+                  ],
+                  "metrics": { "cost": 9, "performance": 9, "complexity": 9, "scalability": 9 }
+                }
+              ],
+              "explanation": "Measure first: idle CPU means server work is not the bottleneck, so a bigger machine buys nothing. Distance dominates for static bytes, and a CDN puts those bytes kilometres - not continents - from users, cheaply and reversibly. Multi-region is the right tool only when dynamic API latency is proven to hurt and you can afford the replication and consistency work it drags in. Match the fix to the measured bottleneck, not to the most impressive architecture."
+            }
+          },
+          {
+            "id": "be-browsers-widget-3",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "TTFB & waterfall lab",
+              "placeholder": "rtt = 100, serverMs = 80, reused = no, tls = 1.3",
+              "initialState": "rtt = 100\nserverMs = 80\nreused = no\ntls = 1.3",
+              "processFunction": "function process(input) {\n  var text = String(input);\n  function grab(key, def) {\n    var m = text.match(new RegExp(key + '\\\\s*[=:]\\\\s*([A-Za-z0-9._-]+)', 'i'));\n    return m ? m[1] : def;\n  }\n  var rtt = Number(grab('rtt', '100'));\n  var serverMs = Number(grab('serverMs', '80'));\n  var reusedRaw = grab('reused', 'no').toLowerCase();\n  var tls = grab('tls', '1.3');\n  if (!isFinite(rtt) || rtt < 0 || rtt > 5000) return 'rtt must be a number of milliseconds from 0 to 5000.';\n  if (!isFinite(serverMs) || serverMs < 0 || serverMs > 60000) return 'serverMs must be a number of milliseconds from 0 to 60000.';\n  var reused = reusedRaw === 'yes' || reusedRaw === 'true' || reusedRaw === '1';\n  var tlsRtts = tls === '1.2' ? 2 : tls === '1.3' ? 1 : tls === 'none' ? 0 : null;\n  if (tlsRtts === null) return 'tls must be 1.3, 1.2 or none.';\n  var setup = reused ? 0 : (1 + tlsRtts) * rtt;\n  var ttfb = setup + rtt + serverMs;\n  var blockingCss = rtt;\n  var firstPaint = ttfb + blockingCss;\n  var lines = [];\n  lines.push('RTT: ' + rtt + ' ms   server work: ' + serverMs + ' ms   reused: ' + (reused ? 'yes' : 'no') + '   TLS: ' + tls);\n  lines.push('Connection setup: ' + setup + ' ms' + (reused ? ' (reused - no handshake)' : ' (TCP 1 RTT' + (tlsRtts ? ' + TLS ' + tlsRtts + ' RTT' : '') + ')'));\n  lines.push('Time to first byte (TTFB): ' + ttfb + ' ms');\n  lines.push('Render-blocking stylesheet adds ~' + blockingCss + ' ms (1 RTT, connection already open)');\n  lines.push('First paint (simplified): ' + firstPaint + ' ms');\n  lines.push('');\n  lines.push('Server work is ' + serverMs + ' of ' + ttfb + ' ms TTFB; the rest is round trips.');\n  if (!reused) lines.push('Reuse the connection and you save ' + setup + ' ms on every later request.');\n  lines.push('Model: round trips only; ignores body transfer time and parallel assets.');\n  return lines.join('\\n');\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-hosting",
+      "title": "Hosting & Deployment Basics",
+      "description": "Bridge 'works on my machine' to reachable: the bind address, ports and process supervision, static vs dynamic, VPS/PaaS/serverless, a deploy checklist, and the ephemeral-disk data-loss trap.",
+      "prerequisites": ["be-internet", "be-dns-domains"],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 28,
+        "tags": ["hosting", "deployment", "bind", "ports", "paas", "serverless", "ephemeral"],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Your server runs perfectly on your laptop. You send a friend the link, they click it, and nothing loads. Nothing is broken — your code is fine — but \"running on my machine\" and \"reachable from the internet\" are two completely different states, and the gap between them is what hosting bridges. Hosting means putting your program on a machine that other people can actually reach, and keeping it running there. This lesson teaches the bind address that decides who can connect, the ports and processes that keep a service alive, the difference between serving files and running code, and the three ways to rent a machine — plus the failure that wipes out beginners who deploy without understanding where their data lives.\n\n## What hosting actually is\n\nA server is just a program that listens for requests and answers them. For anyone to reach it, three things must line up: the program must be running, it must be listening on an address and port that the requester can route to, and nothing in between (a firewall, a router, a cloud security rule) may block the path. On your laptop the program runs, but your machine sits behind a router performing NAT — the network address translation you met in the internet lesson — so the public internet has no route to your private address. Hosting solves this by running your program on a machine with a public address, or behind a provider's load balancer that does have one. The domain you rent then points at that machine via DNS, which is why the name and the machine are separate purchases you can move independently.\n\n## Localhost versus 0.0.0.0: the bind address\n\nWhen your program starts listening, it binds to an address. This single choice decides who can connect, and it is the most common reason a deployed service is unreachable. Binding to 127.0.0.1 (localhost) means \"accept connections only from this same machine\" — the loopback interface never leaves the computer. Binding to 0.0.0.0 means \"accept connections on every network interface this machine has\", including the one facing the internet. A server bound to localhost works when you curl it from the same box and refuses everyone else, which is exactly the \"works locally, unreachable in production\" trap. Inside a container the same rule bites harder: a process bound to 127.0.0.1 inside the container is unreachable from outside the container even on the same host, because the container has its own loopback. The fix is almost always to bind 0.0.0.0 in production and keep localhost only for local development.\n\n## Ports and processes\n\nA port is the number that tells the machine which program should receive a connection — one machine, one IP, many services. Ports below 1024 (like 80 and 443) are privileged on most systems and need elevated rights to bind; that is why development servers use 3000, 8000 or 8080 and a reverse proxy forwards public 80/443 to them. Two processes cannot bind the same port on the same address at once; the second fails with EADDRINUSE, which usually means an old copy of your server is still running. And a process you started in a terminal dies when that terminal closes. Production services run under a process manager or service supervisor that restarts them on crash and on reboot, so a single exception does not take the site down until someone notices.\n\n## Static versus dynamic\n\nNot every site needs your code running per request. A static site is a folder of files — HTML, CSS, JavaScript, images — that are the same for every visitor, so a web server or CDN can hand them out directly with no application process at all. A dynamic site runs code per request: it reads a database, checks a session, renders a personalised response. Most real products are both — a static frontend served from a CDN, talking to a dynamic API. Knowing which parts are static matters because static bytes are cheap to cache and serve close to users, while dynamic work is where your server's capacity and your database's health actually get spent.\n\n## Three ways to rent a machine\n\nYou can rent a virtual private server (VPS) — a raw virtual machine where you install the runtime, configure the web server, manage updates and restarts yourself. You can use a platform as a service (PaaS) — you push code and the provider builds, runs, scales and patches it, at the cost of less control and a higher bill per unit of compute. Or you can go serverless — you upload functions that the provider runs on demand, scaling to zero when idle, but with cold-start latency, execution time limits, and a stateless model that pushes persistence out to external services. None is universally best; the right choice depends on how much operational control you need, how spiky your traffic is, and how much of the undifferentiated heavy lifting you want to own. Weigh them below and commit before reading the explanation.\n\n{{widget:be-hosting-widget-2}}\n\n## A deploy checklist\n\nBefore you call a service deployed, walk this list. Bind 0.0.0.0, not localhost. Read the port from an environment variable so the provider can assign it. Run under a supervisor that restarts on crash and reboot. Put secrets in environment variables or a secrets manager, never in the code or the repository. Serve over HTTPS with a valid certificate. Point the domain's DNS at the machine and allow for the TTL drain you learned in the DNS lesson. Add a health endpoint the platform can probe. And decide explicitly where persistent data lives — which is the failure below.\n\n## Failure mode: the ephemeral disk\n\nSymptom: you deploy your CRUD service to a PaaS or a container platform. It works, users add data, everyone is happy. A day later the platform redeploys or restarts your instance, and every record is gone.\n\nDiagnosis: your service wrote its data to the local filesystem — the items.json file from the capstone. On many platforms the container's filesystem is ephemeral: it is rebuilt from the image on every deploy, restart or scale event, so anything written to it vanishes. The disk was never persistent; you assumed it was.\n\nFix: move persistent state out of the instance — into a managed database, an object store, or a mounted persistent volume that survives restarts. Keep the instance itself stateless so any copy can serve any request and the platform can replace it freely. Test the fix the way the platform will: restart the instance and confirm the data survives. This is the single most common data-loss mistake in first deployments, and it is entirely preventable once you know the disk is not yours to keep.\n\nTry the reachability rules yourself below. Change the bind address, the port, or the firewall, and see which clients can connect.\n\n{{widget:be-hosting-widget-1}}\n\n## Check yourself\n\nAnswer before scrolling on: (1) Your server answers curl on the same machine but refuses every external client, and the firewall is open. What is the most likely cause and the fix? (2) Why does a process bound to 127.0.0.1 inside a container stay unreachable from the host even with no firewall? (3) You deploy to a platform that rebuilds the container on every deploy. Where must user data live, and how do you prove your fix works?\n\n## What this lesson does not cover\n\nContainers and images in depth are the containers and deployment module; reverse proxies, TLS certificates and HTTPS termination are the caching and web servers module; managed databases and persistence are the relational-data modules. Here you learned the bind address, ports, process supervision, static versus dynamic, the hosting models, and the ephemeral-disk trap — enough to deploy your first service without losing data.\n\n## Key takeaways\n\n- Hosting bridges \"runs on my machine\" to \"reachable from the internet\": a public route, a listening process, and nothing blocking the path.\n- Bind 0.0.0.0 in production, localhost only for development; read the port from the environment and run under a supervisor.\n- Static files are served directly; dynamic code runs per request. Keep instances stateless and put persistent data in a database or volume, because the local disk is often ephemeral.",
+        "widgets": [
+          {
+            "id": "be-hosting-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Bind & reachability lab",
+              "placeholder": "bind = 0.0.0.0, port = 3000, firewall = open, cloud = open",
+              "initialState": "bind = 0.0.0.0\nport = 3000\nfirewall = open\ncloud = open",
+              "processFunction": "function process(input) {\n  var text = String(input);\n  function grab(key, def) {\n    var m = text.match(new RegExp(key + '\\\\s*[=:]\\\\s*([A-Za-z0-9._-]+)', 'i'));\n    return m ? m[1] : def;\n  }\n  var bind = grab('bind', '0.0.0.0');\n  var port = Number(grab('port', '3000'));\n  var fw = grab('firewall', 'open').toLowerCase();\n  var cloud = grab('cloud', 'open').toLowerCase();\n  if (!isFinite(port) || port < 1 || port > 65535 || Math.floor(port) !== port) return 'port must be a whole number from 1 to 65535.';\n  var fwClosed = fw === 'closed' || fw === 'block' || fw === 'blocked';\n  var cloudClosed = cloud === 'closed' || cloud === 'block' || cloud === 'blocked';\n  var bindKind;\n  if (bind === '127.0.0.1' || bind.toLowerCase() === 'localhost') bindKind = 'loopback';\n  else if (bind === '0.0.0.0') bindKind = 'all';\n  else if (/^(\\d{1,3}\\.){3}\\d{1,3}$/.test(bind)) bindKind = 'specific';\n  else return 'bind must be 127.0.0.1, localhost, 0.0.0.0, or a specific IPv4 address.';\n  function verdict(vantage) {\n    var boundHere = bindKind === 'all' || (bindKind === 'loopback' && vantage === 'same') || (bindKind === 'specific' && vantage !== 'same');\n    if (!boundHere) return 'NO - not listening on this interface';\n    if (vantage !== 'same' && fwClosed) return 'NO - host firewall blocks the port';\n    if (vantage === 'internet' && cloudClosed) return 'NO - cloud security group blocks the port';\n    return 'YES - reachable';\n  }\n  var lines = [];\n  lines.push('bind: ' + bind + ' (' + bindKind + ')   port: ' + port + '   firewall: ' + (fwClosed ? 'closed' : 'open') + '   cloud SG: ' + (cloudClosed ? 'closed' : 'open'));\n  lines.push('Same machine (curl localhost): ' + verdict('same'));\n  lines.push('Another device on the LAN:     ' + verdict('lan'));\n  lines.push('A client on the internet:      ' + verdict('internet'));\n  lines.push('');\n  if (bindKind === 'loopback') lines.push('Loopback only reaches this same machine. Bind 0.0.0.0 to accept LAN/internet clients.');\n  if (port < 1024) lines.push('Port ' + port + ' is privileged (<1024): binding it usually needs elevated rights.');\n  lines.push('Assumes the machine has a public route (or port-forward); NAT/firewall/SG can still block.');\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-hosting-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You are deploying the small CRUD API you built. Traffic is modest but spiky, you are one developer, and you want to spend your time on features, not servers. Which hosting model do you choose first?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "vps",
+                  "name": "VPS (raw virtual machine)",
+                  "description": "Rent a virtual machine; install the runtime, web server and supervisor yourself and keep them patched.",
+                  "pros": [
+                    "Full control over every layer",
+                    "Cheapest per unit of compute at steady load",
+                    "No platform lock-in; portable to any provider"
+                  ],
+                  "cons": [
+                    "You own updates, security patches and restarts",
+                    "Scaling and failover are your job",
+                    "One misconfigured firewall or full disk becomes an outage"
+                  ],
+                  "metrics": { "cost": 3, "performance": 7, "complexity": 7, "scalability": 4 }
+                },
+                {
+                  "id": "paas",
+                  "name": "PaaS (managed platform)",
+                  "description": "Push code; the provider builds, runs, scales, patches and restarts it for you.",
+                  "pros": [
+                    "No server maintenance; deploy in minutes",
+                    "Built-in scaling, TLS and health checks",
+                    "Free tier or cheap entry for a small service"
+                  ],
+                  "cons": [
+                    "Less control over the runtime and network",
+                    "Higher cost per compute unit as you grow",
+                    "Ephemeral disk and platform conventions to learn"
+                  ],
+                  "metrics": { "cost": 5, "performance": 7, "complexity": 3, "scalability": 7 }
+                },
+                {
+                  "id": "serverless",
+                  "name": "Serverless functions",
+                  "description": "Upload functions the provider runs on demand, scaling to zero when idle.",
+                  "pros": [
+                    "Pay only for actual invocations",
+                    "Scales to zero and to huge spikes automatically",
+                    "No idle cost for spiky traffic"
+                  ],
+                  "cons": [
+                    "Cold-start latency on the first request",
+                    "Execution time limits and stateless model",
+                    "Local disk is ephemeral; persistence must be external"
+                  ],
+                  "metrics": { "cost": 4, "performance": 6, "complexity": 5, "scalability": 9 }
+                }
+              ],
+              "explanation": "For one developer with a small, spiky service who wants to ship features, a PaaS is the strongest first choice: it removes server maintenance, gives you TLS and scaling for free, and lets you deploy in minutes. A VPS is cheaper at steady load and gives full control, but you become the operations team — patches, restarts and failover are yours. Serverless shines for very spiky or event-driven work and scales to zero, but cold starts, time limits and the stateless model add friction for an always-on CRUD API. Whatever you pick, keep the instance stateless and put data in a managed database or volume — the ephemeral-disk failure applies to PaaS and serverless alike."
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
