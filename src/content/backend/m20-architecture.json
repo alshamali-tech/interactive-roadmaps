@@ -1,0 +1,337 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m20-architecture",
+    "title": "Architectural Patterns",
+    "description": "Decide what to split and what to keep together: monolith versus microservices with real latency and availability arithmetic, service meshes and the twelve-factor contract, and serverless execution with its cold starts, concurrency limits and event-driven patterns.",
+    "order": 20
+  },
+  "lessons": [
+    {
+      "id": "be-monolith-microservices",
+      "title": "Monolith vs Microservices",
+      "description": "What actually changes when a function call becomes a network call, why a modular monolith is the right default, and how to extract a service reversibly.",
+      "prerequisites": ["be-capstone-production"],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": ["monolith", "microservices", "modular-monolith", "strangler", "saga", "availability", "fan-out"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Your checkout code lives in one repository, runs in one process, and deploys on Friday afternoon in about four minutes. Someone watches a conference talk and proposes splitting it into twelve services. Before you agree or refuse, you need to know exactly what changes when a function call becomes a network call, because that single change is where most of the cost and most of the benefit live. A **monolith** is one deployable unit. **Microservices** are several deployable units that talk to each other over a network. Almost everything else in this debate is a consequence of that one difference.\n\n## What a deployment unit actually is\n\nThree things get confused in this conversation, so separate them. A **codebase** is where the source lives. A **process** is a running instance of compiled or interpreted code. A **deployable unit** is the thing you can ship on its own, without coordinating a release with anything else.\n\nA monolith has one deployable unit. It may still have many codebases stitched at build time, and it certainly runs many processes behind a load balancer. Scaling a monolith horizontally is normal and does not make it microservices. What makes it a monolith is that a change to the pricing rule and a change to the receipt email ship together, in the same artifact, at the same moment.\n\nA **modular monolith** keeps that single deployment but enforces internal boundaries: the orders module calls the payments module through an explicit interface, never by reaching into its tables. **Microservices** turn those modules into separate deployables with their own data stores. A **distributed monolith** is the failure state in between: many deployables that still cannot be released independently, usually because they share a database or a release train.\n\nThe honest test for a service is not its size. It is whether one team can change it, deploy it, and be on call for it without asking another team for permission.\n\n## The trade is organisational before it is technical\n\nThe strongest argument for microservices is rarely raw performance. It is **independent deployability**. Twelve teams shipping twelve services can each release on their own schedule; twelve teams shipping one artifact must queue behind a shared release, a shared test suite, and a shared rollback. If your deploys are already fast and your team is five people, that argument buys you nothing yet.\n\nThe second real argument is **blast radius**. In one process, an infinite loop in the reporting code starves the checkout code of CPU, and a memory leak in one feature kills all of them. Separate processes contain that damage. The third is **heterogeneous scaling**: if image resizing needs forty machines and the API needs three, separate units let you buy exactly that.\n\nNow the other side of the ledger. Every boundary you draw becomes a network call that can be slow, fail, or succeed while you believe it failed. Every shared transaction becomes a coordination problem. Every join across a boundary becomes an API call or a duplicated copy of data. You are trading compile-time certainty for runtime uncertainty, and you pay for it in tooling, on-call load, and debugging time.\n\n## Worked example: one order, two architectures\n\nTake a request that touches twenty internal operations: validate the cart, price it, check stock, charge, write the order, update loyalty, and so on.\n\nInside one process, a function call costs roughly a microsecond. Twenty of them cost 20 microseconds, which is 0.02 milliseconds. That is noise next to a 40 millisecond database write.\n\nSplit those twenty operations across services and each one becomes a network round trip. At 1 millisecond per hop within the same data centre, twenty calls cost 20 milliseconds. You added 19.98 milliseconds of pure architecture to a request whose useful work did not change. That is not automatically bad, but it must be a decision, not a surprise.\n\nAvailability multiplies along a serial chain. Five services at 99.9% each give 0.999 to the power 5, which is 99.5010%. Over a day that is 7.19 minutes of expected failure, against 1.44 minutes for a single 99.9% unit. The chain is five times worse than its weakest member, and every member is the weakest member somewhere.\n\nTail latency behaves the same way. If each service is slow on 1% of its calls, a request that fans out to eight of them hits at least one slow call with probability 1 minus 0.99 to the power 8, which is 7.73%. Your p99 stopped being a rare event and became a normal Tuesday.\n\nChange the numbers below and watch the three costs move together. Try chain=10, then fanout=20, then hopms=3:\n\n{{widget:be-monolith-microservices-widget-4}}\n\n## What the network takes away\n\nThe classic list of things engineers wrongly assume about networks is worth remembering here: the network is not reliable, latency is not zero, bandwidth is not infinite, the topology changes, and there is not one administrator. In a monolith you can ignore all of them. Across services you cannot ignore any.\n\n**Partial failure** is the hard one. When a function throws, you know nothing happened. When an HTTP call times out, the other side may have committed the charge. You now need timeouts, retries, and idempotency keys on every write path, which is exactly the machinery the queues module built for consumers, applied to synchronous calls as well.\n\n**Transactions stop spanning boundaries.** You cannot wrap two services in one database transaction. The replacement is a saga: a sequence of local transactions with a compensating action for each step, so a failed reservation releases the stock it held. Sagas are correct and they are more code, more states, and more tests than the transaction they replaced.\n\n**Data ownership replaces joins.** If orders and customers live in different databases, you cannot join them. You either call the customer service per order, which is the N+1 pattern from the ORM lesson wearing a network costume, or you keep a local copy of the fields you need and accept that it is stale by some amount you must now measure and defend.\n\n**Testing gets harder.** A unit test still runs in milliseconds, but the interesting bugs now live between services. Contract tests and a staging environment that resembles production stop being optional.\n\n## The modular monolith is a discipline, not an excuse\n\nChoosing a monolith is not permission to write a ball of mud. The boundaries have to be real, or extraction later is impossible.\n\nGive each module an explicit public interface and forbid everything else. Enforce it mechanically: a dependency test that fails the build when the orders package imports the payments internals, or a lint rule with an allow-list. A boundary that lives only in a wiki page erodes within a quarter.\n\nGive each module its own tables and deny cross-module reads at the database user level if you can. The moment two modules read the same table, they are one module with extra latency, and splitting them later means a data migration instead of a code move.\n\nKeep the seams visible: one interface per boundary, one place where a call crosses it. When you eventually extract, that interface is the exact line where you cut, and the implementation behind it can become an HTTP client without the callers changing.\n\nMake the decision explicitly, with the trade-offs on the table:\n\n{{widget:be-monolith-microservices-widget-1}}\n\n## Extracting a service without a big bang\n\nThe safe extraction is incremental and reversible at every step, and it reuses the expand-and-contract shape from the migrations lesson.\n\nStart with a **strangler route** at the edge: a proxy that sends a small, chosen slice of traffic to the new service and everything else to the monolith. Begin with a read-only endpoint, because a wrong read is embarrassing while a wrong write is expensive.\n\nThen handle the data. During the transition both implementations write, using the expand phase: the new store is added alongside the old one, never instead of it. Backfill history in bounded batches so the migration does not lock the table or saturate the replica. Writes that must not be lost go through the transactional outbox, so a crash between the database commit and the publish cannot make the two stores disagree permanently.\n\nBefore moving reads, run **shadow reads**: serve the request from the old path, call the new path too, and compare the answers offline. Log every mismatch with its inputs. Only when the mismatch rate is zero for a representative period do you cut reads over, and you keep the reverse route ready for a rollback.\n\nFinally contract: stop writing the old shape, delete the dead code, and drop the old columns in a separate, later deploy. Each arrow in this flow is a place you can stop and go back:\n\n{{widget:be-monolith-microservices-widget-3}}\n\n## The distributed monolith\n\nWatch for these three symptoms, because together they mean you paid the cost and got nothing.\n\nA change to one service requires a simultaneous deploy of two others. That is a shared contract that nobody versioned. Two services write the same tables. That is one module with a network in the middle. A single request synchronously chains through six services before answering. That is one call stack with six failure points and six timeouts to tune.\n\nThe fix is never more services. It is fewer boundaries in the places where the coupling is real, asynchronous events where the coupling is only informational, and versioned contracts everywhere else.\n\n## When splitting is genuinely right\n\nSplit when you can point at a measurement, not a feeling. Deploy frequency is capped by merge conflicts between unrelated teams. One component needs an order of magnitude more capacity than the rest. A failure in a non-critical feature repeatedly takes down a critical one. A workload needs a runtime or a compliance boundary the main app cannot have.\n\nEach of those is a specific, testable claim. Extract the one component that the measurement names, run it in production for a month, and let the operational cost teach you what the next extraction will cost. Teams that extract twelve services at once learn nothing until they are drowning.\n\n## Failure modes\n\n**Symptom:** p99 latency triples the week after a split, while every service reports healthy CPU. **Diagnosis:** a serial chain of network calls replaced in-process calls, and the fan-out multiplies each service's slow tail. **Fix:** collapse the chatty chain into one coarse-grained call, batch the per-item lookups, run independent calls in parallel, and cache what is genuinely reusable.\n\n**Symptom:** a customer is charged but has no order, and the logs show a timeout in the middle of checkout. **Diagnosis:** a cross-service write was treated as one atomic operation; the timeout left the first service committed and the second unaware. **Fix:** an outbox plus a saga with an explicit compensating action, and an idempotency key so the retry cannot charge twice.\n\n**Symptom:** every release needs three teams in a call, and rollbacks are negotiated. **Diagnosis:** a distributed monolith, usually a shared database or an unversioned contract. **Fix:** give each service its own data, version the contract additively, and restore independent deployability before adding any new service.\n\n## Check yourself\n\n1. Twenty internal calls at one microsecond each versus one millisecond each: what is the added latency, and what fraction of a 40 millisecond database write is it?\n2. Why does a chain of five 99.9% services give worse availability than any single one of them?\n3. What exactly does a shadow read prove, and what can it never prove about writes?\n4. Name the three symptoms of a distributed monolith without looking back.\n\n## What this lesson does not cover\n\nService meshes, sidecars and the twelve-factor checklist are the next lesson; serverless execution and event-driven design follow it. Concrete saga implementations, distributed tracing setup, and the organisational work of drawing team boundaries are real subjects that need their own treatment. The numbers here are a model with stated assumptions, not a benchmark of your system: measure your own hop latency before you quote these figures in a design review.\n\nDefend your choice out loud. The interview below asks the question the way a hiring panel asks it:\n\n{{widget:be-monolith-microservices-widget-2}}\n\n## Key takeaways\n\n- The unit that matters is the deployable, not the repository or the process; a monolith scales horizontally without becoming microservices.\n- Splitting converts function calls into network calls: latency adds, availability multiplies, and tail probability compounds across fan-out.\n- A modular monolith with mechanically enforced boundaries is the right default for a small team and the prerequisite for a safe extraction.\n- Extract with a strangler route, expand-and-contract data, an outbox, and shadow reads; every step must be reversible.",
+        "widgets": [
+          {
+            "id": "be-monolith-microservices-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A five-person startup is building its first product. Which architecture should it start with?",
+              "options": [
+                {
+                  "id": "monolith",
+                  "name": "Modular monolith",
+                  "description": "One deployable unit with clear internal module boundaries.",
+                  "pros": [
+                    "Fast to build and ship",
+                    "Simple in-process calls and transactions",
+                    "Easy to debug and refactor"
+                  ],
+                  "cons": [
+                    "Scales as one unit",
+                    "A bad deploy takes everything down",
+                    "Boundaries erode without discipline"
+                  ],
+                  "metrics": { "cost": 2, "performance": 6, "complexity": 2, "scalability": 5 }
+                },
+                {
+                  "id": "micro",
+                  "name": "Microservices",
+                  "description": "Independently deployed services communicating over the network.",
+                  "pros": [
+                    "Independent deploy and scale",
+                    "Fault isolation per service",
+                    "Teams own services end to end"
+                  ],
+                  "cons": [
+                    "Network calls replace function calls",
+                    "Distributed transactions and eventual consistency",
+                    "Heavy DevOps for a small team"
+                  ],
+                  "metrics": { "cost": 8, "performance": 7, "complexity": 9, "scalability": 9 }
+                },
+                {
+                  "id": "serverless",
+                  "name": "Serverless functions",
+                  "description": "Small on-demand functions managed by a cloud provider.",
+                  "pros": [
+                    "No servers to manage",
+                    "Pay per use, auto-scales",
+                    "Fast for event-driven glue"
+                  ],
+                  "cons": [
+                    "Cold starts add latency",
+                    "Vendor lock-in",
+                    "Hard to run stateful or long work"
+                  ],
+                  "metrics": { "cost": 5, "performance": 6, "complexity": 6, "scalability": 8 }
+                }
+              ],
+              "explanation": "For a five-person startup, a modular monolith is almost always right: it ships fastest and keeps calls and transactions simple. Microservices solve scaling and team-autonomy problems the startup does not yet have, while adding distributed-systems complexity it cannot absorb. Enforce module boundaries now; extract a service later only when a measured need demands it.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "be-monolith-microservices-widget-4",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Split cost calculator",
+              "placeholder": "Try chain=10, then fanout=20, then hopms=3. Any order, commas or newlines are fine.",
+              "initialState": "calls=20 hopms=1 localus=1 chain=5 avail=99.9 fanout=8 slow=1",
+              "processFunction": "function process(input) {\n  var text = String(input).toLowerCase();\n  var norm = '';\n  for (var i = 0; i < text.length; i++) {\n    var ch = text.charAt(i);\n    var ok = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch === '.';\n    norm += ok ? ch : ' ';\n  }\n  var parts = norm.split(' ');\n  var keys = ['calls', 'hopms', 'localus', 'chain', 'avail', 'fanout', 'slow'];\n  var def = { calls: 20, hopms: 1, localus: 1, chain: 5, avail: 99.9, fanout: 8, slow: 1 };\n  var lo = { calls: 1, hopms: 0.05, localus: 0.1, chain: 1, avail: 90, fanout: 1, slow: 0 };\n  var hi = { calls: 1000, hopms: 100, localus: 1000, chain: 20, avail: 99.999, fanout: 100, slow: 50 };\n  var vals = {}; var seen = {}; var bad = [];\n  for (var a = 0; a < keys.length; a++) { vals[keys[a]] = def[keys[a]]; }\n  var pending = null;\n  for (var p = 0; p < parts.length; p++) {\n    var t = parts[p];\n    if (!t) { continue; }\n    if (keys.indexOf(t) >= 0) { pending = t; continue; }\n    if (!pending) { continue; }\n    var num = Number(t);\n    if (!isFinite(num) || num < lo[pending] || num > hi[pending]) { bad.push(pending + '=' + t); pending = null; continue; }\n    vals[pending] = num; seen[pending] = true; pending = null;\n  }\n  var localMs = vals.calls * vals.localus / 1000;\n  var netMs = vals.calls * vals.hopms;\n  var added = netMs - localMs;\n  var chainOk = Math.pow(vals.avail / 100, vals.chain);\n  var chainDown = (1 - chainOk) * 1440;\n  var oneDown = (1 - vals.avail / 100) * 1440;\n  var tail = (1 - Math.pow(1 - vals.slow / 100, vals.fanout)) * 100;\n  var lines = [];\n  lines.push('in-process: ' + vals.calls + ' calls x ' + vals.localus + ' us = ' + localMs.toFixed(2) + ' ms');\n  lines.push('split:      ' + vals.calls + ' calls x ' + vals.hopms + ' ms = ' + netMs.toFixed(2) + ' ms');\n  lines.push('added by the network: ' + added.toFixed(2) + ' ms');\n  lines.push('serial chain of ' + vals.chain + ' at ' + vals.avail + '% each: ' + (chainOk * 100).toFixed(4) + '% (' + chainDown.toFixed(2) + ' min/day of expected failure)');\n  lines.push('one unit at ' + vals.avail + '%: ' + oneDown.toFixed(2) + ' min/day');\n  lines.push('fan-out ' + vals.fanout + ' with ' + vals.slow + '% slow each: ' + tail.toFixed(2) + '% of requests touch a slow call');\n  var warn = [];\n  if (added > 50) { warn.push('LATENCY: over 50 ms added before any useful work.'); }\n  if (chainDown > 5) { warn.push('AVAILABILITY: over 5 minutes a day lost to the chain.'); }\n  if (tail > 5) { warn.push('TAIL: the slow case is common, not rare.'); }\n  lines.push(warn.length ? warn.join(' ') : 'All three costs are small at these numbers.');\n  var missing = [];\n  for (var b = 0; b < keys.length; b++) { if (!seen[keys[b]]) { missing.push(keys[b]); } }\n  if (missing.length) { lines.push('Using defaults for: ' + missing.join(', ')); }\n  if (bad.length) { lines.push('Ignored out-of-range: ' + bad.join(', ')); }\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-monolith-microservices-widget-3",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Extracting a service, reversibly",
+                "nodes": [
+                  { "id": "module", "label": "Monolith module", "type": "input", "description": "A module with an enforced public interface and its own tables. The boundary is the line you will cut along later." },
+                  { "id": "need", "label": "Measured need?", "type": "decision", "description": "Split only for a measurement: deploy contention, a 10x capacity gap, blast radius, or a runtime the monolith cannot host." },
+                  { "id": "stay", "label": "Stay modular", "type": "output", "description": "No measured need yet. Keep one deployable, keep the boundary enforced by tests, and revisit when a number changes." },
+                  { "id": "route", "label": "Strangler route", "type": "process", "description": "A proxy sends a small slice of traffic to the new service. Start with a read-only endpoint so a mistake is cheap." },
+                  { "id": "dual", "label": "Dual-write + copy", "type": "process", "description": "Expand phase: write both stores, backfill history in bounded batches, and use a transactional outbox so a crash cannot lose the second write." },
+                  { "id": "match", "label": "Reads match?", "type": "decision", "description": "Shadow reads call both paths and compare offline. Every mismatch is logged with its inputs." },
+                  { "id": "back", "label": "Roll back route", "type": "output", "description": "Mismatches found. Send traffic back to the monolith, fix the new path, and repeat. Nothing was destroyed." },
+                  { "id": "done", "label": "Service extracted", "type": "output", "description": "Reads cut over, reverse route kept ready. Contract later: stop the old writes, then drop the old columns in a separate deploy." }
+                ],
+                "edges": [
+                  { "from": "module", "to": "need" },
+                  { "from": "need", "to": "stay", "label": "no" },
+                  { "from": "need", "to": "route", "label": "yes" },
+                  { "from": "route", "to": "dual" },
+                  { "from": "dual", "to": "match" },
+                  { "from": "match", "to": "back", "label": "drift" },
+                  { "from": "match", "to": "done", "label": "match" }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-monolith-microservices-widget-2",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "interview",
+              "topic": "Backend Engineering: HTTP & APIs, databases, security, caching, queues, and architecture",
+              "difficulty": "mid",
+              "timeLimit": 20,
+              "maxQuestions": 6
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-soa-mesh",
+      "title": "SOA, Service Mesh & 12-Factor",
+      "description": "What a mesh moves out of your code, what it charges per hop and per replica, why retries multiply, and the twelve-factor contract a platform relies on.",
+      "prerequisites": ["be-monolith-microservices"],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": ["soa", "service-mesh", "sidecar", "mtls", "retries", "twelve-factor", "canary"],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Twelve services in three languages all need the same four things: encrypted traffic between them, a timeout on every call, a retry that does not stampede, and a trace that shows where the time went. You can write that four times in three languages, or you can push it down into the platform. A **service mesh** is the second choice: a layer of proxies that handles service-to-service traffic so application code does not have to. This lesson covers what that layer actually does, what it charges you for it, and the twelve-factor checklist that makes any of it deployable.\n\n## SOA and microservices are not synonyms\n\n**Service-oriented architecture** came first. Its usual shape was an enterprise service bus: a smart central pipe that routed, transformed and orchestrated messages between coarse-grained services, often sharing one canonical data model across the organisation. The intelligence lived in the middle.\n\nMicroservices invert that. The slogan is smart endpoints and dumb pipes: the pipe is a plain transport such as HTTP or a queue, and the intelligence lives in the services. Each service owns its data and its own model, and no central bus decides what a customer means to everybody.\n\nThe practical difference is coupling. A shared canonical model means a change to the customer schema is a meeting with six teams. A shared bus means the bus is a single point of failure and a single release bottleneck. Microservices are not a newer name for SOA; they are a deliberate rejection of those two shared things.\n\nA mesh is sometimes described as a return of the bus, and the comparison is fair but incomplete. The mesh is decentralised: a proxy runs beside every instance rather than in one central cluster, and it moves bytes and applies policy without transforming your domain model. It is infrastructure, not orchestration.\n\n## What a service mesh actually is\n\nTwo planes. The **data plane** is the set of proxies that actually touch your traffic. In the sidecar model each application instance gets its own proxy, sharing the same pod or host, and traffic is redirected through it transparently. The **control plane** is the service that distributes configuration and certificates to those proxies and collects their telemetry.\n\nBecause the sidecar is on the same host, the app-to-proxy hop is loopback, not a network round trip. The proxy then opens the real connection to the peer proxy, which forwards to its local application. Your code calls a plain service name and knows nothing about any of this.\n\nThat transparency is the whole selling point. A Python service, a Go service and a Java service get identical mutual TLS, identical retry semantics and identical metrics without three teams writing three libraries and keeping them in sync forever.\n\n## The path one call takes\n\nTrace a single request before you evaluate the cost. Click each node: the two proxies are separate hops with their own policy checks, and the denial path never reaches the network at all.\n\n{{widget:be-soa-mesh-widget-1}}\n\nWorked example: price the hop. Assume each proxy adds 0.5 milliseconds of processing. Two extra proxy hops per call means about 1 millisecond added per call. A request that makes twenty service calls gains roughly 20 milliseconds. That is the same order of magnitude as the network cost of splitting in the previous lesson, and it stacks on top of it.\n\nMemory is not free either. Twelve services with three replicas each is thirty-six sidecars. At an assumed 60 megabytes per proxy that is 2,160 megabytes, a little over two gigabytes of RAM that runs no business logic. Change those assumptions to your own measurements before you present them; the point is that the overhead is per instance, not per service, so it scales with your replica count.\n\n## What the mesh buys\n\n**Identity and encryption.** Mutual TLS means both ends present certificates, so the connection is encrypted and both workloads are authenticated. Certificates are issued and rotated by the control plane, typically on a short lifetime, so a leaked certificate expires quickly instead of living for a year. This is the concrete mechanism behind zero-trust networking: the network location stops being proof of identity.\n\n**Traffic policy in one place.** Timeouts, retries, circuit breaking and connection limits become configuration attached to a destination rather than code scattered across repositories. Changing a timeout no longer requires a deploy of every caller.\n\n**Progressive delivery.** Because the proxy chooses the upstream, it can send 1% of traffic to a new version, then 5%, then 25%, with an automatic rollback when the error rate crosses a threshold. At 10,000 requests per second, a 1% canary exposes 100 requests per second to the new version. That is a real blast radius, so pair the percentage with an error budget, not with optimism.\n\n**Uniform telemetry.** Every hop emits spans and metrics with the same request identity, so you get a dependency map and per-edge latency without instrumenting each application by hand.\n\n## What the mesh costs\n\nLatency and memory, as above. Then three costs that are harder to put in a table.\n\n**A new failure surface.** When a call fails you must now ask whether the application failed, the local proxy failed, the policy denied it, or the peer proxy failed. Debugging requires reading proxy logs and configuration, which is a skill your on-call engineers do not have on day one.\n\n**Configuration sprawl.** Policy is code. Dozens of virtual services, destination rules and authorization policies interact, and a permissive default in one of them silently undoes a strict rule elsewhere. Version them, review them, and test them like application code.\n\n**An upgrade treadmill.** The proxies are infrastructure software with their own releases and their own security advisories. Thirty-six sidecars means thirty-six things to roll, and the roll restarts or hot-swaps production traffic paths.\n\nThe honest summary: a mesh trades duplicated application code for centralised operational complexity. With three services and one language it is usually a bad trade. With twelve services, three languages and a compliance requirement for encrypted internal traffic, it is often the cheapest way to satisfy all three.\n\n## Retry amplification and budgets\n\nHere is the failure that a mesh makes easier to cause. Your application retries three times. The mesh also retries three times. Each application attempt becomes three proxy attempts, so one user request becomes nine downstream calls. Add a third layer, such as a gateway that also retries, and you get twenty-seven.\n\nDuring a partial outage that multiplier is exactly wrong: the struggling service receives nine times the load precisely when it has the least capacity, and it never recovers. This is a retry storm, and it is self-inflicted.\n\nTwo rules prevent it. Retry at **one layer only**, and make that layer explicit in your architecture notes. Then cap retries with a **budget**: allow retries to be at most 10% of normal request volume. At 1,000 requests per second that is at most 100 retry requests per second; when the budget is exhausted, fail fast instead of retrying. A budget turns a storm into a controlled shed.\n\nCombine that with a circuit breaker, which stops sending to a destination that is already failing, and with the idempotency keys from the queues module, because a retry of a non-idempotent write is a duplicate charge waiting to happen.\n\n## The twelve factors in backend terms\n\nThe twelve-factor app is a checklist for services that deploy cleanly on any modern platform. The deployment lesson covered configuration in depth; here is the full list with what each factor means for a backend engineer.\n\n| Factor | What it means in practice |\n|---|---|\n| Codebase | One repository per deployable, many deploys from it |\n| Dependencies | Declared and pinned; never rely on a system-wide package |\n| Config | In the environment, never in the artifact; differs per deploy |\n| Backing services | Databases and brokers are attached resources addressed by URL |\n| Build, release, run | Three separate stages; a release is immutable and numbered |\n| Processes | Stateless; anything durable lives in a backing service |\n| Port binding | The app serves itself on a port; no external app server |\n| Concurrency | Scale by adding processes, not by growing one process |\n| Disposability | Fast start, graceful shutdown on SIGTERM |\n| Dev/prod parity | Same backing services and versions in every environment |\n| Logs | Event streams written to stdout; the platform routes them |\n| Admin processes | Migrations and one-off tasks run as separate processes |\n\nTwo of these do most of the work in production. Stateless processes are what make horizontal scaling and rolling deploys possible at all. Disposability is what makes a deploy invisible: the process stops accepting new work, finishes what it has, and exits before the platform kills it. A service that ignores SIGTERM turns every deploy into a handful of dropped requests.\n\nNotice that a mesh assumes several of these. It expects your app to bind a port, to be stateless, and to log to stdout. The checklist is not decoration; it is the contract the platform relies on.\n\nChoose the approach for the situation, and be ready to defend it:\n\n{{widget:be-soa-mesh-widget-2}}\n\n## What a mesh cannot do for you\n\nA mesh authenticates **workloads**, not **users**. It can prove that the orders service is calling the payments service; it cannot decide whether this particular customer is allowed to refund this particular invoice. That authorization lives in your application, against your data, and no proxy configuration replaces it.\n\nIt cannot fix a chatty interface. Twenty sequential calls are still twenty sequential calls with a proxy on each end; the cure is a coarser API or batching, not a faster pipe.\n\nIt cannot make an unsafe retry safe. If the destination charges a card on every POST, the mesh will faithfully charge it three times. Idempotency keys are the caller's and the callee's job.\n\nAnd it cannot give you a service boundary you did not design. If two services share a database and must deploy together, the mesh encrypts and traces the coupling instead of removing it.\n\n## Failure modes\n\n**Symptom:** requests fail for the first few seconds after every pod start, then recover. **Diagnosis:** the application started and dialled out before its sidecar was ready, so early calls had no proxy to route them. **Fix:** order startup so the proxy is ready first, and add a readiness gate plus a bounded retry on the very first outbound call.\n\n**Symptom:** a small downstream slowdown turns into a full outage, and the downstream service sees nine times its normal traffic. **Diagnosis:** retries configured at both the application and the mesh multiply. **Fix:** retry at one layer, add a retry budget of about 10% of normal volume, and put a circuit breaker in front of the failing destination.\n\n**Symptom:** an audit claims all internal traffic is encrypted, but a packet capture shows plaintext between two services. **Diagnosis:** mutual TLS was left in permissive mode, which accepts plaintext during migration and was never switched off. **Fix:** enforce strict mode per namespace, verify with an actual connection test rather than the configuration file, and alert on any plaintext peer.\n\n## Check yourself\n\n1. Where does the intelligence live in SOA versus microservices, and why does that change who you must coordinate with?\n2. Two proxy hops at 0.5 milliseconds each, twenty calls per request: what did the mesh add, and what else scales with replica count?\n3. Application retries three times and the mesh retries three times. How many downstream calls does one user request produce, and why is that dangerous during a partial outage?\n4. Which two twelve-factor items make rolling deploys invisible, and what breaks without them?\n\n## What this lesson does not cover\n\nSpecific products, their configuration syntax and their installation are deliberately absent; they change faster than the concepts. Ambient and proxyless mesh variants exist and change the hop arithmetic, so measure your own deployment rather than quoting the numbers here. Distributed tracing internals, certificate authority design and multi-cluster topology are their own subjects, and observability gets its own module later in this phase.\n\n## Key takeaways\n\n- SOA centralised intelligence in a bus and a canonical model; microservices push intelligence to endpoints that own their data.\n- A mesh moves cross-cutting network concerns into per-instance proxies, buying uniform mTLS, policy, canaries and telemetry.\n- It charges latency per hop, memory per replica, a wider debugging surface and an upgrade treadmill; measure before adopting.\n- Retry at exactly one layer with a budget, and treat the twelve factors as the platform contract your service must honour.",
+        "widgets": [
+          {
+            "id": "be-soa-mesh-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One call through two sidecars",
+                "nodes": [
+                  { "id": "a", "label": "Service A", "type": "input", "description": "Your application code makes an ordinary HTTP call to a service name. It does not implement TLS, retries or tracing itself." },
+                  { "id": "sa", "label": "Sidecar A", "type": "process", "description": "A proxy running beside the app intercepts the outbound call. Same pod, same host, so this hop is loopback, not a network round trip." },
+                  { "id": "policy", "label": "Policy allows?", "type": "decision", "description": "The mesh checks identity and authorization policy for this destination before any bytes leave the machine." },
+                  { "id": "deny", "label": "Denied by policy", "type": "output", "description": "The call fails locally with a clear reason. Nothing reached the network, which is the point of enforcing policy at the edge." },
+                  { "id": "mtls", "label": "mTLS to peer", "type": "process", "description": "Mutual TLS: both sides present certificates issued by the mesh, so the connection is encrypted and both identities are verified." },
+                  { "id": "sb", "label": "Sidecar B", "type": "process", "description": "The receiving proxy terminates TLS, applies its own policy, records telemetry, and forwards to the local application." },
+                  { "id": "b", "label": "Service B", "type": "process", "description": "The destination application sees a plain local request. It never had to know a mesh existed." },
+                  { "id": "resp", "label": "Response + trace", "type": "output", "description": "Both proxies emit spans and metrics for the same request id, so the hop count and latency are visible without app changes." }
+                ],
+                "edges": [
+                  { "from": "a", "to": "sa" },
+                  { "from": "sa", "to": "policy" },
+                  { "from": "policy", "to": "deny", "label": "no" },
+                  { "from": "policy", "to": "mtls", "label": "yes" },
+                  { "from": "mtls", "to": "sb" },
+                  { "from": "sb", "to": "b" },
+                  { "from": "b", "to": "resp" }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-soa-mesh-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Twelve services in three languages all need mutual TLS, timeouts, retries and traces. Compliance requires encrypted internal traffic. How do you deliver it?",
+              "options": [
+                {
+                  "id": "mesh",
+                  "name": "Service mesh (sidecars)",
+                  "description": "A proxy beside every instance handles encryption, policy and telemetry; the control plane distributes config and certificates.",
+                  "pros": [
+                    "Identical behaviour across all three languages",
+                    "Policy and certificate rotation without app deploys",
+                    "Uniform traces and per-edge metrics for free"
+                  ],
+                  "cons": [
+                    "About 1 ms added per call at two proxy hops",
+                    "Memory per replica, not per service",
+                    "A new failure surface and an upgrade treadmill"
+                  ],
+                  "metrics": { "cost": 7, "performance": 6, "complexity": 8, "scalability": 9 }
+                },
+                {
+                  "id": "sdk",
+                  "name": "In-app libraries per language",
+                  "description": "Each service uses a resilience and TLS library; teams keep three implementations aligned by hand.",
+                  "pros": [
+                    "No extra hop and no sidecar memory",
+                    "Full control over retry and timeout semantics",
+                    "Nothing new to operate centrally"
+                  ],
+                  "cons": [
+                    "Three implementations drift apart over time",
+                    "Every policy change needs a deploy of every caller",
+                    "Certificate rotation becomes each team's problem"
+                  ],
+                  "metrics": { "cost": 5, "performance": 9, "complexity": 6, "scalability": 4 }
+                },
+                {
+                  "id": "gateway",
+                  "name": "Gateway only",
+                  "description": "Terminate TLS and apply policy at a central gateway; east-west traffic stays as it is.",
+                  "pros": [
+                    "Simplest to operate and reason about",
+                    "One place to audit north-south traffic",
+                    "No per-instance overhead"
+                  ],
+                  "cons": [
+                    "Service-to-service traffic stays unencrypted",
+                    "Does not satisfy the internal-encryption requirement",
+                    "Central choke point for anything routed through it"
+                  ],
+                  "metrics": { "cost": 3, "performance": 7, "complexity": 3, "scalability": 5 }
+                }
+              ],
+              "explanation": "With twelve services, three languages and a hard requirement for encrypted internal traffic, a mesh is usually the cheapest way to satisfy all three at once: the alternative is three libraries kept in sync forever. The gateway option fails the requirement outright because east-west traffic stays plaintext. The library option is genuinely better on latency and is the right answer at three services in one language, so the decision turns on service count, language count and the compliance rule, not on fashion.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-serverless",
+      "title": "Serverless & Event-Driven",
+      "description": "Cold starts and the tail, concurrency that exhausts a database, GB-second pricing, and the event-driven patterns that survive at-least-once delivery.",
+      "prerequisites": ["be-soa-mesh"],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": ["serverless", "faas", "cold-start", "concurrency", "event-driven", "idempotency", "cost"],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A webhook arrives forty times a day, runs for two hundred milliseconds, and does nothing in between. Paying for a server that idles for twenty-three hours and fifty-nine minutes to serve those forty calls is a strange bargain. **Serverless** is the deal where the platform runs your code only while a request exists and bills you for that time. The trade is that you give up control of the process, and every interesting serverless failure comes from that surrender.\n\n## What serverless actually means\n\nTwo things get sold under one word. **Function as a service** runs your code on demand: you upload a handler, the platform starts an execution environment when an event arrives, and tears it down when idle. **Backend as a service** is a managed capability you consume over an API, such as a hosted database or authentication product. This lesson is about the first, with the second appearing as the backing services your functions call.\n\nThe execution model matters more than the marketing. An **instance** is a sandbox that runs your handler. On a **cold start** the platform allocates the sandbox, loads your code, and runs initialisation before the first request. On a **warm invocation** an existing instance is reused and skips all of that. Most platforms route one concurrent request to one instance, so ten simultaneous requests need ten instances, not ten threads inside one.\n\nInstances are ephemeral. Anything written to local disk can vanish at any moment, in-memory caches are per instance and never shared, and background work started after the response may be frozen or killed. The platform also caps execution duration and payload size; those limits change, so read your provider's current numbers rather than memorising anyone's blog post.\n\n## Cold starts and the tail\n\nAssume warm work takes 200 milliseconds and initialisation takes 300. If 1% of invocations are cold, the average is 200 plus 0.01 times 300, which is 203 milliseconds. The average barely moved. The tail moved enormously: one request in a hundred now takes 500 milliseconds, two and a half times the warm path.\n\nThat is the whole cold-start story in one line. Averages hide it; percentiles expose it. If your service-level objective is written on p99, a 1% cold rate puts the cold path exactly at that boundary, and a 2% cold rate puts it comfortably inside your objective.\n\nThree levers reduce it. Shrink the deployment package and the initialisation work, because parsing and connecting are what you are paying for. Move expensive setup that is not needed per request into initialisation, so warm invocations reuse it. And if the tail is unacceptable, provisioned concurrency keeps a floor of warm instances, which converts a latency problem into a fixed cost, honestly priced.\n\nYou cannot tune what you do not count, and the platform will not hand you a cold-start percentage. Emit it yourself: set a flag during initialisation, log it with the first request that instance serves, and count flagged requests over total requests. Log a generated instance identifier too, so you can see reuse and spot a deploy that reset every warm instance at once.\n\n## Concurrency is not threads\n\nHere is the failure that takes down a database. Each instance opens its own connection, because instances share nothing. Concurrency follows Little's Law: arrival rate multiplied by time in the system. At 100 requests per second and 0.203 seconds each, that is 20.3 concurrent executions, so about 21 instances and 21 connections. Comfortable against a database that allows 100.\n\nNow let traffic rise tenfold to 1,000 requests per second. Concurrency becomes 203, so 203 instances want 203 connections against a limit of 100. The database refuses connections, your functions retry, and the retry storm from the previous lesson finishes the job. Nothing in your code changed; the platform did exactly what you asked.\n\nTwo fixes, and you usually want both. Put a **connection pooler** between functions and the database so a thousand clients share a small pool of real server connections. And cap **reserved concurrency** for the function so the platform cannot scale past what the downstream can absorb; excess events queue or throttle instead of taking the database down.\n\nRun the numbers yourself. Set peakrps=1000 and watch the verdict flip, then set dbmax=20 to see that even modest traffic can exhaust a small database:\n\n{{widget:be-serverless-widget-2}}\n\n## The cost model, honestly\n\nBilling is usually two meters: a per-request charge and a charge for **GB-seconds**, which is memory size multiplied by execution time. Ten million invocations a month at 203 milliseconds and 512 megabytes is 10,000,000 times 0.203 times 0.5, which is 1,015,000 GB-seconds.\n\nThe lab prices that with example rates, and the output says so: about $16.95 of compute plus $2.00 of request charges, roughly $18.95 a month. Those are illustrative inputs, not a vendor quote, and you should replace them with the prices you actually pay before showing anyone a slide.\n\nThe instructive part is the shape of the formula, not the total. Doubling memory to 1,024 megabytes doubles the compute charge to about $33.90, unless the extra CPU also halves your duration, in which case it can be free or cheaper. Memory is a performance dial that is also a price dial, and the only way to choose it is to measure duration at each setting.\n\nCompare that with an always-on container sized for peak. For steady traffic the container usually wins; for spiky or rare traffic the function usually wins by a wide margin, because you stop paying for the idle hours.\n\n## Event-driven design, and the patterns that survive it\n\nServerless is rarely just HTTP. Functions are triggered by queues, schedules, object storage uploads and change-data-capture streams. That makes the delivery guarantees from the queues module the foundation of everything here: events are delivered **at least once**, so a duplicate is normal, and your handler must be idempotent.\n\nThree patterns are worth naming. **Event notification** sends a small message saying something happened, and the consumer calls back for details; it is simple and keeps the source of truth in one place. **Event-carried state transfer** puts the needed fields in the event so consumers keep a local copy and never call back; it is faster and more available, and it makes staleness a thing you must measure. **Event sourcing** stores the sequence of events as the record itself and derives state by replay; it is powerful, and it commits you to versioning every event shape forever.\n\nProducers have the same dual-write trap as before. Writing a row and publishing an event are two operations, so use the transactional outbox and a relay rather than hoping the process never dies between them.\n\nLong work does not fit inside a function's duration cap. Split it: the function accepts the request, enqueues it, and a worker or an orchestrated workflow performs the steps, each with its own retry and its own idempotency key.\n\n## Worked example: a thumbnail pipeline\n\nAn image lands in object storage. The upload emits an event; a function reads the key, resizes the image, writes the thumbnail beside the original, and records the result. Nobody waits on an HTTP response, which is exactly the shape serverless suits: rare, bursty, short, and triggered by something that already happened.\n\nWalk the failure paths before writing code. The event arrives twice, so the handler must overwrite the same thumbnail key rather than create a second one, and the database write must be keyed by the source object so a replay is a no-op. The image is corrupt, which is a permanent failure: retrying it a thousand times will not decode it, so classify it and send it to a dead-letter destination for a human. The resize exceeds the duration cap for a huge file, so bound the input size at upload time and route oversized originals to a worker that has no cap.\n\nNotice what the design did: it made the happy path trivial and spent all its effort on duplicates, poison messages and the size boundary. That ratio is the job.\n\n## Versions, aliases and least privilege\n\nA function deploy should be as boring as any other deploy. Publish an **immutable version** of the code, then point an **alias** at it. Traffic follows the alias, so shifting a small percentage to the new version is the same canary you saw in the mesh lesson, with the same error-rate guard and the same rollback: move the alias back. Deploying by overwriting the live code gives you no version to return to and no way to send 1% anywhere.\n\nPermissions are the other half of the blast radius. Give each function its own role with only the actions it needs: the thumbnail function reads one bucket prefix and writes another, and it cannot touch the payments table. One shared role for every function means one compromised handler can reach everything you own.\n\nKeep non-secret configuration in environment variables, as the deployment lesson described, and keep secrets in a secret store fetched at initialisation and cached for the life of the instance. That is also a cold-start cost, so measure it rather than fetching five secrets on every invocation.\n\n## What serverless is bad at\n\nLong-lived connections are the first problem. WebSockets and server-sent events assume a process that stays alive; a function that exits after the response cannot hold one. Use a managed realtime service or a long-running process for that path.\n\nStateful work is the second. In-memory session state, local caches and sticky routing do not exist. Anything durable goes to a backing service, which adds a network hop to every request.\n\nLocal development and testing is the third, and teams underestimate it. Emulators approximate the platform; triggers, permissions and concurrency limits behave differently in the real thing. Keep handlers thin and put logic in plain functions you can unit test without any cloud at all.\n\nObservability is the fourth. You cannot attach a debugger to a sandbox that lived for two hundred milliseconds. Structured logs, traces and metrics are not optional here; they are the only way to see anything.\n\nMake the platform choice deliberately:\n\n{{widget:be-serverless-widget-1}}\n\n## Failure modes\n\n**Symptom:** the database hits its connection limit during every traffic spike, and the functions log connection refused. **Diagnosis:** one connection per instance, and instance count scales with concurrency without any cap. **Fix:** a connection pooler in front of the database plus reserved concurrency on the function, so the platform throttles instead of the database collapsing.\n\n**Symptom:** a customer is charged twice after a provider retry, and the logs show the same event id twice. **Diagnosis:** at-least-once delivery with a handler that is not idempotent. **Fix:** record the event id with a unique constraint in the same transaction as the charge, and acknowledge duplicates instead of processing them.\n\n**Symptom:** p99 latency breaches the objective every morning while the average looks perfect. **Diagnosis:** the first invocations after an idle period are cold, and the average hides them. **Fix:** measure the cold share, shrink initialisation, and if the tail still fails the objective, pay for provisioned concurrency and say what it costs.\n\n## Check yourself\n\n1. Warm work is 200 milliseconds, initialisation is 300, and 1% of calls are cold. What are the average and the cold-path latency, and which one does your objective use?\n2. Why does raising traffic tenfold exhaust a database when your handler code never changed?\n3. What exactly is a GB-second, and why can doubling memory sometimes cost nothing?\n4. Name the two things a function cannot do that a long-running process can, and what you use instead.\n\n## What this lesson does not cover\n\nProvider-specific configuration, permission models, deployment tooling and the current numeric limits are deliberately excluded because they change. Workflow orchestration, stream processing and cold-start internals deserve their own treatment. The prices in the lab are inputs you supply, not quotes, and the concurrency model assumes one request per instance, which some platforms now relax; check yours.\n\n## Key takeaways\n\n- Serverless bills for execution time and removes the idle server, in exchange for giving up the long-lived process.\n- Cold starts barely move the average and dominate the tail; measure the cold share against your percentile objective.\n- Concurrency follows arrival rate times duration, and one connection per instance is how a spike kills a database.\n- Events arrive at least once, so idempotency and an outbox are prerequisites, not refinements.",
+        "widgets": [
+          {
+            "id": "be-serverless-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Cold start, concurrency and cost lab",
+              "placeholder": "Try peakrps=1000, then dbmax=20, then memmb=1024. Any order; commas or newlines are fine.",
+              "initialState": "coldpct=1 initms=300 durms=200 peakrps=100 memmb=512 dbmax=100 reqm=10 pricegb=0.0000167 pricereq=0.2",
+              "processFunction": "function process(input) {\n  var text = String(input).toLowerCase();\n  var norm = '';\n  for (var i = 0; i < text.length; i++) {\n    var ch = text.charAt(i);\n    var ok = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch === '.';\n    norm += ok ? ch : ' ';\n  }\n  var parts = norm.split(' ');\n  var keys = ['coldpct', 'initms', 'durms', 'peakrps', 'memmb', 'dbmax', 'reqm', 'pricegb', 'pricereq'];\n  var def = { coldpct: 1, initms: 300, durms: 200, peakrps: 100, memmb: 512, dbmax: 100, reqm: 10, pricegb: 0.0000167, pricereq: 0.2 };\n  var lo = { coldpct: 0, initms: 0, durms: 1, peakrps: 1, memmb: 128, dbmax: 1, reqm: 0.1, pricegb: 0, pricereq: 0 };\n  var hi = { coldpct: 100, initms: 5000, durms: 900000, peakrps: 100000, memmb: 10240, dbmax: 10000, reqm: 10000, pricegb: 1, pricereq: 100 };\n  var vals = {}; var seen = {}; var bad = [];\n  for (var a = 0; a < keys.length; a++) { vals[keys[a]] = def[keys[a]]; }\n  var pending = null;\n  for (var p = 0; p < parts.length; p++) {\n    var t = parts[p];\n    if (!t) { continue; }\n    if (keys.indexOf(t) >= 0) { pending = t; continue; }\n    if (!pending) { continue; }\n    var num = Number(t);\n    if (!isFinite(num) || num < lo[pending] || num > hi[pending]) { bad.push(pending + '=' + t); pending = null; continue; }\n    vals[pending] = num; seen[pending] = true; pending = null;\n  }\n  var avgMs = vals.durms + (vals.coldpct / 100) * vals.initms;\n  var coldMs = vals.durms + vals.initms;\n  var conc = vals.peakrps * avgMs / 1000;\n  var inst = Math.ceil(conc);\n  var gbs = vals.reqm * 1000000 * (avgMs / 1000) * (vals.memmb / 1024);\n  var compute = gbs * vals.pricegb;\n  var requests = vals.reqm * vals.pricereq;\n  var lines = [];\n  lines.push('avg latency: ' + avgMs.toFixed(1) + ' ms (warm ' + vals.durms + ' ms, cold ' + coldMs + ' ms)');\n  if (vals.coldpct > 0) {\n    lines.push('cold share ' + vals.coldpct + '%: about 1 in ' + Math.round(100 / vals.coldpct) + ' requests pays ' + coldMs + ' ms');\n    lines.push(vals.coldpct >= 1 ? 'p99 lands on the cold path: ' + coldMs + ' ms' : 'p99 is still warm: ' + vals.durms + ' ms');\n  } else {\n    lines.push('cold share 0%: no cold starts at this setting');\n  }\n  lines.push('peak concurrency: ' + vals.peakrps + ' rps x ' + (avgMs / 1000).toFixed(3) + ' s = ' + conc.toFixed(1) + ' -> ' + inst + ' instances');\n  lines.push('database connections at peak: ' + inst + ' of ' + vals.dbmax + ' allowed');\n  lines.push(inst > vals.dbmax ? 'EXHAUSTED: one connection per instance overruns the database. Cap concurrency or put a connection pooler in front.' : 'OK: one connection per instance still fits, with no headroom for other clients.');\n  lines.push('monthly compute: ' + Math.round(gbs) + ' GB-seconds at ' + vals.memmb + ' MB');\n  lines.push('cost: compute $' + compute.toFixed(2) + ' + requests $' + requests.toFixed(2) + ' = $' + (compute + requests).toFixed(2) + ' (example prices, not a quote)');\n  var missing = [];\n  for (var b = 0; b < keys.length; b++) { if (!seen[keys[b]]) { missing.push(keys[b]); } }\n  if (missing.length) { lines.push('Using defaults for: ' + missing.join(', ')); }\n  if (bad.length) { lines.push('Ignored out-of-range: ' + bad.join(', ')); }\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-serverless-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A partner sends webhooks in bursts: about forty a day, each running for 200 ms, with occasional spikes of a few hundred. Where should the handler run?",
+              "options": [
+                {
+                  "id": "faas",
+                  "name": "Function as a service",
+                  "description": "Upload the handler; the platform runs it per event and bills for execution time.",
+                  "pros": [
+                    "Nothing is paid for during the idle hours",
+                    "Scales with the burst without any capacity planning",
+                    "Triggers and retries are provided by the platform"
+                  ],
+                  "cons": [
+                    "Cold starts dominate the tail after idle periods",
+                    "One connection per instance can exhaust the database",
+                    "Duration caps and provider-specific behaviour"
+                  ],
+                  "metrics": { "cost": 2, "performance": 6, "complexity": 4, "scalability": 9 }
+                },
+                {
+                  "id": "container",
+                  "name": "Always-on container",
+                  "description": "A small long-running service behind a load balancer, sized for the burst.",
+                  "pros": [
+                    "No cold starts; connections are pooled and reused",
+                    "Same runtime locally and in production",
+                    "No duration cap on a slow partner call"
+                  ],
+                  "cons": [
+                    "Paid for 24 hours to serve forty requests",
+                    "You own scaling, patching and deploys",
+                    "Idle capacity still needs monitoring and on-call"
+                  ],
+                  "metrics": { "cost": 6, "performance": 9, "complexity": 6, "scalability": 6 }
+                },
+                {
+                  "id": "queue",
+                  "name": "Queue plus a small worker",
+                  "description": "Accept the webhook, enqueue it, and let a modest always-on worker drain the queue.",
+                  "pros": [
+                    "Bursts are absorbed without over-provisioning",
+                    "Retries, dead-letter and idempotency are explicit",
+                    "Worker keeps warm pooled connections"
+                  ],
+                  "cons": [
+                    "Two components to run instead of one",
+                    "Processing is asynchronous, so the response only accepts",
+                    "Backlog age must be monitored"
+                  ],
+                  "metrics": { "cost": 4, "performance": 7, "complexity": 5, "scalability": 8 }
+                }
+              ],
+              "explanation": "For forty short invocations a day, a function is the cheapest by a wide margin because you stop paying for idle hours, and the cold-start tail usually does not matter for a webhook the partner retries anyway. The queue-plus-worker option is the strongest answer once the handler must talk to a connection-limited database or the work can outgrow a duration cap. The always-on container is the right choice when the tail is user-facing and must be predictable, and you accept paying for the idle time.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
