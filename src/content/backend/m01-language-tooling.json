@@ -1,0 +1,315 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m01-language-tooling",
+    "title": "Pick a Language & Tooling",
+    "description": "Choose your first language without paralysis, drive Git with confidence, tame npm and semver, and ship a zero-dependency CRUD API capstone.",
+    "order": 1
+  },
+  "lessons": [
+    {
+      "id": "be-pick-language",
+      "title": "Choosing a Backend Language",
+      "description": "Pick one language with a defensible reason, understand what actually differs between them, and stop losing weeks to comparison articles.",
+      "prerequisites": ["be-browsers"],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 18,
+        "tags": ["languages", "node", "python", "career", "decision-making"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Open any job board and the backend listings read like alphabet soup: Node, Python, Java, Go, Rust, PHP, C#. Beginners freeze here, spend three weeks reading comparison articles, and write zero server code. This lesson ends that paralysis. You will pick one language with a defensible reason, understand what actually differs between them, and see why the choice matters far less than the commitment that follows it. The goal is not to find the \"best\" language — there is no such thing in the abstract — but to find the best language for your goal, your market, and your next six months, and then stop shopping.\n\n## What a backend language actually is\n\nWhen people say \"learn a backend language\", they are really choosing three things at once, and conflating them is the source of most confusion. The **language** is the syntax you write — the grammar of your instructions. The **runtime** is the engine that executes them: Node.js runs JavaScript, CPython runs Python, the JVM runs Java bytecode, the Go compiler produces a native binary. The **ecosystem** is everything built around it — the package manager (npm, pip, Maven, go modules), the web frameworks (Express, FastAPI, Spring, Gin), the database drivers, and the community answering questions at 2am. These three layers move at different speeds. A language with a slow runtime but a rich ecosystem can out-ship a fast language with a thin one, because most backend work is gluing well-tested pieces together — parsing a request, querying a database, serialising JSON — not writing algorithms from scratch.\n\nTwo runtime properties genuinely shape how you write code. The first is the **concurrency model**. Node.js runs your JavaScript on a single thread with an event loop: I/O (network, disk) is handed to the operating system and reports back later, so one thread can juggle thousands of open connections without waiting — but a CPU-heavy synchronous loop blocks every request. Go gives you cheap goroutines and a scheduler across cores. Java gives you threads and a mature pool ecosystem. Python's standard interpreter holds a global lock, so CPU-bound threads do not run in parallel, which is why Python web servers scale by running multiple processes. The second is the **type system**: Java, C#, Go and Rust check types before the program runs and catch whole classes of bugs at compile time; Python and JavaScript check at runtime, and TypeScript adds optional static checking on top of JavaScript. Neither is \"correct\" — static types trade some iteration speed for earlier error detection, which pays off more as teams and codebases grow.\n\n## Why the choice matters less than it feels\n\nHere is the part nobody tells beginners: the hard skills transfer almost completely. HTTP, SQL, data modelling, authentication, caching, testing, Git — everything this course teaches — works the same in every language. Only the syntax changes, and syntax is the cheap part. Instagram served hundreds of millions of users from a Python codebase; Discord's engineering team publicly documented moving one hot service from Go to Rust to tame garbage-collection pauses. Both are evidence of the same rule: fundamentals first, language second. What genuinely differs is narrower than the internet wars suggest — the job market in your region, the libraries you get for free, and what your future teammates already know. A useful reframe: you are not marrying a language, you are choosing the vehicle for learning transferable fundamentals. After six months of building real services in one language, picking up a second takes weeks, not months, because the concepts are already in your head.\n\n## How to choose in one afternoon — a worked example\n\nDo not decide from vibes. Decide from data, in three steps.\n\n**Step one: count the jobs.** Open a job board, filter to \"backend\" plus your region (or \"remote\"), and tally the language named in the first 40 listings. Suppose you get: Java 16, Node.js 11, Python 8, Go 4, PHP 1. That is a real signal — your local market is enterprise-heavy with a solid Node startup scene. Hiring demand is data, not opinion, and it beats any global popularity chart because you will interview in your market, not on the internet.\n\n**Step two: test-drive the top two.** Build a hello-world HTTP server in your two leaders and notice how the tooling feels. In Node, with zero dependencies:\n\n```js\n// server.js - run: node server.js\nconst http = require('node:http');\nhttp.createServer((req, res) => res.end('hello')).listen(3000);\n```\n\nIn Python, with the standard library only:\n\n```python\n# server.py - run: python server.py\nfrom http.server import BaseHTTPRequestHandler, HTTPServer\nclass H(BaseHTTPRequestHandler):\n    def do_GET(self): self.send_response(200); self.end_headers(); self.wfile.write(b'hello')\nHTTPServer(('', 3000), H).serve_forever()\n```\n\nBoth are a handful of lines. The point is not which is shorter — it is which installing, running, and debugging feels smoother to you, because you will do those thousands of times. If JavaScript is already familiar from any frontend tinkering, Node converts that knowledge into backend progress immediately.\n\n**Step three: commit for six months and ship three projects.** Write the decision down with its reason (\"Node, because my market has 11 Node listings and I already know JS; revisit in six months\"). Then build. At beginner level the cost of switching exceeds the benefit of any \"better\" language, because you keep restarting instead of climbing.\n\nWeigh the four most common first choices below. There is no universal winner — commit to a choice and justify it before reading the explanation.\n\n{{widget:be-pick-language-widget-1}}\n\n## Failure modes — symptom, diagnosis, fix\n\n**The rewrite trap.** Symptom: a teammate says \"Rust is faster, let's rewrite the API.\" Diagnosis: a typical CRUD API spends its time waiting on the database and network, not on CPU. Profile it: if a request spends 40ms waiting on the database and 2ms in your code (42ms total), a language ten times faster shrinks the 2ms to 0.2ms — total 40.2ms, a 4.3% gain for months of rewrite risk. Fix: ask for a profile, not a benchmark tweet. Optimise the bottleneck (the query, an index, a cache) before blaming the language.\n\n**Version drift.** Symptom: code runs on your machine and crashes on a colleague's with a syntax or API error. Diagnosis: you are on a newer runtime than they are; every language has several versions in the wild. Fix: pin the runtime version in the project (a `.nvmrc` for Node, a `pyproject.toml` requires-python for Python) so everyone runs the same engine — the same discipline you will apply to dependencies with a lockfile in the packages lesson ahead.\n\n**Language wars.** Symptom: you defend a language like a sports team and dismiss alternatives on identity. Diagnosis: that is ego, not engineering, and it will cost you in interviews where reasoning matters more than loyalty. Fix: argue from measured constraints — team knowledge, ecosystem fit, hiring, performance under your load.\n\nBefore moving on, prove the reasoning to yourself — three quick challenges, answered in your own words first.\n\n{{widget:be-pick-language-widget-2}}\n\n## Check yourself\n\nAnswer these before scrolling back; the effort of retrieval is what makes it stick.\n\n1. A friend says \"Python is slow so it can't power a big website.\" Using the Instagram example and the idea of I/O-bound work, what is the flaw in that claim?\n2. Your region's job tally is Java 20, Node 5, Go 2, and you know no JavaScript. Which do you pick and what is the one-sentence reason?\n3. Why does a CPU-heavy synchronous loop stall every request in Node, but the same work in Go does not stall the whole server?\n\n## What this lesson does not cover\n\nIt does not teach any language's syntax — that is what the next six months of building are for, and the rest of this course uses JavaScript/Node for its examples while the concepts stay language-agnostic. It does not cover benchmarking methodology in depth (the profiling and latency modules ahead do), nor hiring negotiation. It gives you a decision procedure and the runtime concepts that make the decision intelligible, nothing more.\n\n## Key takeaways\n\n- Choosing a language means choosing a runtime and an ecosystem; the fundamentals you learn transfer to all of them.\n- Decide from your goal and regional job data, test-drive two candidates, then commit for six months and ship three projects.\n- Concurrency model and type system are the differences that actually shape your code; raw speed rarely decides a CRUD API's fate.\n- Beware language wars, unmeasured rewrite proposals, and unpinned runtime versions.",
+        "widgets": [
+          {
+            "id": "be-pick-language-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You know a little JavaScript from building web pages. You want your first backend job within a year, in a market with a mix of startups and enterprises. Which language do you commit to for the next six months?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "node",
+                  "name": "Node.js (JavaScript/TypeScript)",
+                  "description": "Reuse the JavaScript you already know; one language across frontend and backend.",
+                  "pros": [
+                    "Zero new syntax if you know JS — fastest start",
+                    "Huge npm ecosystem and startup adoption",
+                    "Same language as the browser simplifies full-stack work"
+                  ],
+                  "cons": [
+                    "Single-threaded event loop punishes CPU-heavy code",
+                    "Ecosystem quality varies; dependency churn is real",
+                    "Type safety needs TypeScript discipline"
+                  ],
+                  "metrics": { "cost": 2, "performance": 6, "complexity": 3, "scalability": 7 }
+                },
+                {
+                  "id": "python",
+                  "name": "Python",
+                  "description": "The most readable syntax; dominant in data, AI and scripting-adjacent backends.",
+                  "pros": [
+                    "Gentlest learning curve of the four",
+                    "Django/FastAPI are productive, batteries-included",
+                    "Direct bridge into data and AI work"
+                  ],
+                  "cons": [
+                    "Slower raw execution (usually irrelevant for I/O-bound APIs)",
+                    "New syntax if your background is JavaScript",
+                    "Packaging and environment tooling can confuse beginners"
+                  ],
+                  "metrics": { "cost": 2, "performance": 4, "complexity": 2, "scalability": 6 }
+                },
+                {
+                  "id": "java",
+                  "name": "Java",
+                  "description": "The enterprise workhorse: strict types, mature frameworks, deep hiring markets.",
+                  "pros": [
+                    "Strong demand in banks, insurers and large enterprises",
+                    "Spring Boot is battle-tested at enormous scale",
+                    "Static types catch whole classes of bugs early"
+                  ],
+                  "cons": [
+                    "More ceremony and concepts before your first server",
+                    "JVM tuning and build tools add learning overhead",
+                    "Slower iteration for tiny projects"
+                  ],
+                  "metrics": { "cost": 4, "performance": 8, "complexity": 6, "scalability": 9 }
+                },
+                {
+                  "id": "go",
+                  "name": "Go",
+                  "description": "Small language, fast compiler, built for cloud services and concurrency.",
+                  "pros": [
+                    "Tiny language surface — learnable in weeks",
+                    "Excellent standard library for HTTP servers",
+                    "Cheap concurrency and fast startup for services"
+                  ],
+                  "cons": [
+                    "Smaller junior hiring market than Java/Node",
+                    "Fewer batteries-included frameworks; more wiring yourself",
+                    "Error-handling style is verbose"
+                  ],
+                  "metrics": { "cost": 3, "performance": 9, "complexity": 3, "scalability": 9 }
+                }
+              ],
+              "explanation": "For THIS learner — some JavaScript, one year to first job — Node.js is the strongest default: it converts existing knowledge into backend progress immediately, and startup hiring is broad. Python wins if the goal tilts toward data/AI; Java wins if the local market is enterprise-heavy (check the listings, not the vibes); Go is a superb second language once fundamentals are solid. The wrong answer is spending another month comparing: any of the four, committed to for six months with three shipped projects, beats the 'perfect' choice abandoned in week three."
+            }
+          },
+          {
+            "id": "be-pick-language-widget-2",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "challenge",
+              "difficulty": "junior",
+              "challengeQuestions": [
+                {
+                  "question": "Your team maintains a Python (Django) codebase and you personally prefer JavaScript. Which language should a new internal service use, and why?",
+                  "modelAnswer": "Python, matching the team. Team knowledge, shared libraries, hiring and on-call maintainability outweigh personal preference — a service nobody else can maintain is a liability. Preference is a weak reason; operability is a strong one."
+                },
+                {
+                  "question": "A colleague says 'Rust is faster, so we should rewrite our CRUD API in Rust.' Give two concrete counter-arguments.",
+                  "modelAnswer": "1) A CRUD API is usually bottlenecked on database and network I/O, not CPU — a faster language speeds up the part that was never slow; profile before proposing. 2) A rewrite costs months, freezes features, and discards battle-tested edge-case handling, while the team loses its existing expertise and ecosystem."
+                },
+                {
+                  "question": "What does it mean that Node.js is 'single-threaded but non-blocking'?",
+                  "modelAnswer": "One thread executes your JavaScript via an event loop, but I/O operations (network, disk) are delegated to the OS/runtime and report back later via callbacks. The thread never waits on I/O — yet CPU-heavy synchronous work blocks the whole loop and stalls every request."
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-git-github",
+      "title": "Git, GitHub & Collaboration",
+      "description": "Drive Git's four areas with confidence, collaborate through branches and pull requests, and survive the three mistakes that panic every beginner.",
+      "prerequisites": ["be-pick-language"],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 20,
+        "tags": ["git", "github", "version-control", "collaboration"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "You will break working code. Every engineer does, weekly. The difference between a professional and a panicking beginner is Git — a time machine for your project that lets you undo any mistake, experiment safely on a side branch, and prove what changed, when, and why. It is also the first thing employers check: your commit history is public evidence of how you work, and a clean history of small, well-named commits reads like a story of careful thinking.\n\n## What Git actually is\n\nGit is a **version control system**: it records snapshots of your project, called **commits**. Each commit stores the full state of your tracked files (not just a diff), plus a message, an author, a timestamp, and a pointer to its parent commit. Those parent pointers form a chain — a history you can walk backwards to any earlier state. Git is **distributed**: every developer's machine holds the entire history, not just the latest files, so committing, branching, and comparing are instant and work offline. GitHub (or GitLab, or Bitbucket) is a separate thing: a hosting service that stores a copy of your repository online and adds collaboration features — pull requests, code review, issue tracking. Git works without GitHub; GitHub is where teamwork happens. Confusing the two is like confusing a word processor with a shared drive.\n\n## The four areas — the model that explains everything\n\nMost Git confusion comes from not knowing where your changes live at a given moment. There are four areas, and three commands move changes between them. The **working directory** is the files you edit — your actual project folder. The **staging area** (or index) is a draft of your next commit; you choose what goes in with `git add`. The **local repository** is your committed history on your machine; `git commit` takes a snapshot of exactly what is staged. The **remote** is the shared copy on GitHub; `git push` uploads your commits and `git pull` downloads others'. The two sentences that prevent most beginner panic: **`add` does not save, it stages; `commit` does not share, it records locally.** Only `push` shares.\n\nRun the daily loop yourself below — including the classic mistake of editing a file after staging it, then committing without re-adding.\n\n{{widget:be-git-github-widget-1}}\n\n## A worked example — the forgot-add trap\n\nHere is a real terminal session. Watch how the second edit silently fails to land in the commit:\n\n```\n$ git init\n$ echo \"v1\" > app.js\n$ git add app.js\n$ git commit -m \"first version\"\n$ echo \"v2\" > app.js        # edit the file again\n$ git commit -m \"second version\"\nOn branch main\nChanges not staged for commit:\n        modified:   app.js\nno changes added to commit\n$ git status\n        modified:   app.js   # the v2 edit is still only in the working directory\n$ git add app.js\n$ git commit -m \"second version\"\n$ git log --oneline\na1b2c3d second version\n9f8e7d6 first version\n```\n\nThe lesson: `commit` snapshots the **staging area**, not the working directory. The v2 edit existed on disk but was never staged, so the first attempt committed nothing. `git status` is your dashboard — it tells you, in plain words, which area each change is in. Read it before every commit until the model is automatic.\n\nTwo inspection commands complete the picture: `git diff` shows what changed in the working directory but is not yet staged, and `git diff --staged` shows what is staged and about to be committed. Running both before a commit is how professionals catch the forgot-add mistake before it happens, not after.\n\n## How teams actually work\n\nThe professional loop is: create a **branch** (an independent line of development, just a movable pointer to a commit) for each change, commit small atomic steps with honest messages, push the branch, and open a **pull request** — a proposal to merge your branch that teammates review before it lands in `main`. A branch costs almost nothing in Git, so the habit is one branch per logical change: `git switch -c fix/login-timeout`.\n\nA common message convention is **Conventional Commits**: `type(scope): subject`, like `feat(api): add login` or `fix(auth): handle expired tokens`. The type tells a reader (and a changelog tool) what kind of change it was. The formatter below has two bugs that break this convention — fix them and make the tests pass.\n\n{{widget:be-git-github-widget-2}}\n\nKeep secrets and generated folders out with a **`.gitignore`** file listing patterns to skip. From day one it should contain `.env` (your secrets), `node_modules/` (the dependency folder you will meet in the next lesson — it is rebuilt from the lockfile, never committed), and build output like `dist/`. A `.gitignore` prevents accidents; it does not remove files already tracked.\n\n## Failure modes — symptom, diagnosis, fix\n\n**You committed a secret.** Symptom: an API key or password is in a commit you just pushed. Diagnosis: deleting the file in a new commit is not enough — the secret lives in history, and anyone with the repo can read it; bots scrape public repos for keys within minutes. Fix: treat the key as stolen and **rotate it immediately** (revoke and reissue), then scrub history with `git filter-repo` if the repo is public, and add the file to `.gitignore`. Rotation is the only step that actually removes the risk.\n\n**You hit a merge conflict.** Symptom: `git pull` or a merge stops with a CONFLICT message naming a file. Diagnosis: two branches edited the same lines and Git cannot decide which is correct — it is asking a human, not reporting a crash. Fix: open the file, find the conflict markers (the lines of less-than, equals, and greater-than signs), keep the correct combination of both sides, delete the markers, then `git add` and commit the resolution. Conflicts are normal teamwork, not failure.\n\n**You are tempted to force-push.** Symptom: you rewrote local history and `git push` is rejected. Diagnosis: `git push --force` overwrites the remote history and can erase teammates' commits. Fix: use `--force-with-lease`, which refuses if someone else has pushed since you last looked; never force-push a shared branch like `main`.\n\n## Check yourself\n\n1. You edit a file, run `git commit` without `git add`, and Git says no changes added to commit. Which area is your edit in, and which command moves it?\n2. What is the difference between Git and GitHub, in one sentence each?\n3. A teammate's API key was committed and pushed to a public repo an hour ago. What is the FIRST thing to do, and why is deleting the file insufficient?\n\n## What this lesson does not cover\n\nThis is the working subset you need every day: the four areas, branching, pull requests, and the three common failures. It does not cover `rebase`, `cherry-pick`, `bisect`, the `reflog`, or Git's internal object model — those are powerful but beyond a beginner's first weeks, and the free official Pro Git book covers them well. You will use Git constantly throughout this course; depth with the advanced commands comes with practice, not from this page.\n\n## Key takeaways\n\n- Git snapshots history locally; GitHub hosts a shared copy and adds review workflows.\n- Four areas: working directory → staging (add) → local history (commit) → remote (push). add stages, commit records, push shares.\n- Branch + pull request is the unit of teamwork; read git status before every commit.\n- Rotate leaked secrets, resolve conflicts calmly, never force-push a shared branch blindly.",
+        "widgets": [
+          {
+            "id": "be-git-github-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Git areas simulator",
+              "placeholder": "Commands: touch <file>, add <file|.>, commit <message>, status, log",
+              "initialState": "// Watch what happens when you commit WITHOUT re-adding an edited file.\nconst commands = [\n  \"touch app.js\",\n  \"add app.js\",\n  \"commit first version\",\n  \"touch app.js\",\n  \"commit oops forgot add\",\n  \"status\",\n  \"add .\",\n  \"commit second version\",\n  \"log\"\n];\nreturn { commands };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn { commands: [...] }.'; }\n  if (!cfg || !Array.isArray(cfg.commands) || cfg.commands.length === 0) return 'Return { commands: [\"touch app.js\", \"add app.js\", \"commit first\", \"status\"] }.';\n  if (cfg.commands.length > 20) return 'Keep it to 20 commands or fewer.';\n  var work = {}, staged = {}, head = {};\n  var log = [];\n  var out = [];\n  function snapshot() {\n    var names = Object.keys(work).sort();\n    if (names.length === 0) return '  (no files yet)';\n    var rows = [];\n    for (var i = 0; i < names.length; i++) {\n      var f = names[i];\n      if (!head[f] && !staged[f]) { rows.push('  ' + f + ': untracked'); continue; }\n      var parts = [];\n      if (staged[f] && staged[f] !== head[f]) parts.push('staged');\n      if (work[f] !== staged[f]) parts.push('modified');\n      rows.push('  ' + f + ': ' + (parts.length ? parts.join(' + ') : 'clean (committed)'));\n    }\n    return rows.join('\\n');\n  }\n  for (var c = 0; c < cfg.commands.length; c++) {\n    var cmd = cfg.commands[c];\n    if (typeof cmd !== 'string') return 'Every command must be a string.';\n    var parts2 = cmd.trim().split(/\\s+/);\n    var op = parts2[0];\n    var arg = parts2.slice(1).join(' ');\n    if (op === 'touch') {\n      if (!arg) { out.push('> ' + cmd + '  -> touch needs a file name'); continue; }\n      work[arg] = (work[arg] || 0) + 1;\n      if (!staged[arg]) staged[arg] = 0;\n      if (!head[arg]) head[arg] = 0;\n      out.push('> ' + cmd + '  (create/edit ' + arg + ' in the working directory)');\n    } else if (op === 'add') {\n      if (arg === '.') {\n        var names2 = Object.keys(work);\n        for (var k = 0; k < names2.length; k++) staged[names2[k]] = work[names2[k]];\n        out.push('> ' + cmd + '  (stage every change)');\n      } else if (work[arg]) {\n        staged[arg] = work[arg];\n        out.push('> ' + cmd + '  (copy ' + arg + ' into staging)');\n      } else {\n        out.push('> ' + cmd + '  -> no such file in the working directory');\n      }\n    } else if (op === 'commit') {\n      if (!arg) { out.push('> ' + cmd + '  -> commit needs a message'); continue; }\n      var changed = [];\n      var names3 = Object.keys(staged);\n      for (var j = 0; j < names3.length; j++) {\n        var f2 = names3[j];\n        if (staged[f2] && staged[f2] !== head[f2]) { head[f2] = staged[f2]; changed.push(f2); }\n      }\n      if (changed.length === 0) {\n        out.push('> ' + cmd + '  -> nothing to commit (stage changes first with add)');\n      } else {\n        changed.sort();\n        log.push(arg + ' [' + changed.join(', ') + ']');\n        out.push('> ' + cmd + '  (snapshot ' + changed.join(', ') + ' into history)');\n      }\n    } else if (op === 'status') {\n      out.push('> status\\n' + snapshot());\n    } else if (op === 'log') {\n      var lines = [];\n      for (var l = log.length - 1; l >= 0; l--) lines.push('  ' + (l + 1) + '. ' + log[l]);\n      out.push('> log\\n' + (lines.length ? lines.join('\\n') : '  (no commits yet)'));\n    } else {\n      out.push('> ' + cmd + '  -> unknown command (touch/add/commit/status/log)');\n    }\n  }\n  out.push('', 'Final state:', snapshot(), '', 'add copies work into staging; commit snapshots ONLY staging into history.', 'Editing after add leaves the new edit unstaged - add again before committing.');\n  return out.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-git-github-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the Commit Message Formatter",
+              "brokenCode": "function formatCommit(type, scope, subject) {\n  var head = type;\n  if (scope) head += '(' + scope + ')';\n  return head + ' ' + subject;\n}",
+              "hint": "Conventional commits read type(scope): subject — compare the separator this code emits with the tests. Also: should stray spaces around the subject survive?",
+              "testCases": [
+                "formatCommit(\"feat\", \"api\", \"add login\") => \"feat(api): add login\"",
+                "formatCommit(\"fix\", null, \"handle null user\") => \"fix: handle null user\"",
+                "formatCommit(\"docs\", \"\", \"tidy readme\") => \"docs: tidy readme\"",
+                "formatCommit(\"chore\", \"ci\", \"bump node\") => \"chore(ci): bump node\"",
+                "formatCommit(\"feat\", \"api\", \"  add login  \") => \"feat(api): add login\""
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-packages-server",
+      "title": "Packages & Your First Server",
+      "description": "Run the dependency supply chain safely — manifests, semver, lockfiles — and finish with a real HTTP server you can call.",
+      "prerequisites": ["be-git-github"],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 20,
+        "tags": ["npm", "semver", "node", "http-server", "supply-chain"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Your first server will be assembled mostly from other people's code. That is normal — but it means a stranger's mistake can become your outage. The package manager is your supply chain, and this lesson teaches you to run it deliberately rather than hoping. By the end you will have a real HTTP server running on your machine, answering requests you send yourself, and you will understand every file that made it possible.\n\n## What the package system is\n\nFour pieces, and naming them precisely removes most of the mystery. A **registry** (npm for Node, PyPI for Python) is a public warehouse of published packages — millions of them, each a bundle of code someone uploaded. A **manifest** — `package.json` in Node — declares your project's name, its scripts, and which packages it depends on, usually as version *ranges* rather than exact pins. **Semantic versioning (semver)** is the contract behind those ranges: every release is labelled `MAJOR.MINOR.PATCH`. MAJOR increments mean breaking changes that can break your code; MINOR means new features that keep old code working; PATCH means bug fixes. A **lockfile** (`package-lock.json`) records the exact versions actually installed, including dependencies of dependencies, so every machine gets byte-identical code.\n\nA subtle point: dependencies have their own dependencies. Installing one package can pull in fifty others — the transitive tree — and `node_modules` holds all of them. You never edit that folder; it is rebuilt from the manifest plus lockfile at any time, which is exactly why it is gitignored. The lockfile's real job is pinning that entire tree, not just the handful of packages you named.\n\n## How semver ranges really behave — worked examples\n\nThe manifest asks for a range; the resolver picks the newest version that satisfies it. The two common operators: `^1.2.0` (caret) means compatible with 1.2.0 — it keeps the left-most non-zero digit fixed, so it accepts anything from `1.2.0` up to but not including `2.0.0`. `1.9.9` is allowed; `2.0.0` is not. `~1.2.0` (tilde) means patch updates only: from `1.2.0` up to but not including `1.3.0`. `1.2.7` is allowed; `1.3.0` is not.\n\nThe gotcha that burns everyone once: **on 0.x versions the caret behaves like the tilde**, because 0.x is treated as unstable. `^0.2.3` accepts `0.2.9` but NOT `0.3.0` — the left-most non-zero digit is the 2, so that is what stays fixed. And `^0.0.3` accepts only `0.0.3` itself. Test your intuition in the checker below before trusting it.\n\n{{widget:be-packages-server-widget-1}}\n\n## Why lockfiles decide whether you sleep\n\nA manifest asks for ranges, so two machines installing on different days can resolve different versions. Imagine your project depends on `^1.2.0` of a library; on Monday you install `1.2.0`, on Tuesday a teammate installs `1.2.1` which shipped a subtle behaviour change overnight. Same manifest, different code — the classic works-on-my-machine outage, and it is nobody's fault and everybody's problem.\n\nThe professional habits are two. **Commit the lockfile to Git** (the Git lesson covered staging and committing — the lockfile is a tracked file like any other). And in CI use **`npm ci`**, which installs exactly what the lockfile records and refuses to improvise; it even fails if the manifest and lockfile disagree. `npm install` is for changing dependencies on purpose and updates the lockfile; `npm ci` is for reproducing them faithfully and never touches it. Trace the whole path from manifest to listening socket below.\n\n{{widget:be-packages-server-widget-2}}\n\n## How to run your first server\n\nCreate a folder, run `npm init -y` to generate the manifest, and add a file. You do not need a framework — Node ships an HTTP module:\n\n```js\n// server.js - zero dependencies, built into Node\nconst http = require('node:http');\nconst server = http.createServer((req, res) => {\n  res.writeHead(200, { 'Content-Type': 'application/json' });\n  res.end(JSON.stringify({ ok: true, path: req.url }));\n});\nserver.listen(3000, () => console.log('listening on :3000'));\n```\n\nRun `node server.js`, then in a second terminal:\n\n```\n$ curl http://localhost:3000/hello\n{\"ok\":true,\"path\":\"/hello\"}\n```\n\nThat JSON came from your code, over a real socket, on your machine. The `req` object is the incoming request (its URL, method, headers); `res` is the response you build. The function you pass to `createServer` runs once per request — Node's event loop calls it whenever a connection arrives, the same non-blocking model from the language lesson. Add `\"start\": \"node server.js\"` to the manifest's `scripts` so teammates run `npm start` instead of memorising the command. Pin the runtime itself with a `.nvmrc` file naming your Node version — the same discipline as the lockfile, one level up, so nobody runs a different engine.\n\nTwo manifest habits keep the supply chain lean. Put test tools and linters in **`devDependencies`**, not `dependencies`, so a production install (`npm ci --omit=dev`) skips them — less code, less risk. And be deliberate about adding packages at all: every dependency is code you did not write and must trust. Typosquatting (a malicious `expres` beside the real `express`) and install-time `postinstall` scripts are real attack vectors; read a package's name carefully and prefer well-maintained ones.\n\nOne practical habit: run `npm audit` occasionally. It checks your installed tree against a database of known vulnerabilities and tells you which packages to update. It is not a guarantee — a clean audit only means no *known* issues — but it is a cheap, regular check that catches the common cases before they catch you.\n\n## Failure modes — symptom, diagnosis, fix\n\n**EADDRINUSE.** Symptom: the server crashes on startup with an EADDRINUSE error naming port 3000. Diagnosis: another process already holds that port — usually a previous copy of your server you forgot to stop. Fix: stop the old process (Ctrl+C in its terminal, or find and kill it), or change the port. One process per port.\n\n**Works locally, unreachable elsewhere.** Symptom: the server answers on your machine but a container or another device cannot connect. Diagnosis: you bound to `localhost` (127.0.0.1), which accepts connections only from the same machine. Fix: bind `0.0.0.0` to accept external connections — `server.listen(3000, '0.0.0.0')`. This is the single most common why-can-nothing-reach-my-server cause.\n\n**Lockfile drift.** Symptom: CI passes locally but fails on a fresh checkout, or a bug appears only on a colleague's machine. Diagnosis: the lockfile was not committed, or someone ran `npm install` and changed it without review. Fix: commit the lockfile, use `npm ci` in CI, and review lockfile changes in pull requests like any other code change.\n\n## Check yourself\n\n1. Your manifest says `^0.2.3`. Will the resolver accept `0.3.0`? Why or why not, in terms of the left-most non-zero digit?\n2. What is the difference between `npm install` and `npm ci`, and which belongs in CI?\n3. Your server runs but a teammate on the same network cannot reach it. What bind address is the likely cause, and what is the fix?\n\n## What this lesson does not cover\n\nIt covers the supply-chain mechanics and a zero-dependency server, not web frameworks (Express, FastAPI), not routing or middleware design, and not publishing your own packages. The HTTP & APIs module ahead builds real routes and status codes on top of this foundation; the security module covers supply-chain hardening in depth. Here you get the mental model and one running server — enough to build the capstone that follows.\n\n## Key takeaways\n\n- Manifest declares ranges; lockfile pins reality — commit it, and use npm ci to reproduce installs exactly.\n- Caret keeps the left-most non-zero digit fixed; on 0.x it behaves like tilde, which surprises everyone once.\n- A server is a few lines of node:http; EADDRINUSE, host binding and dev/prod split are the first failures to recognise.\n- Every dependency is trust: keep production lean, watch for typosquats and install scripts.",
+        "widgets": [
+          {
+            "id": "be-packages-server-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Semver range checker",
+              "placeholder": "Try ^1.2.0 vs 1.9.9, ~1.2.0 vs 1.3.0, ^0.2.3 vs 0.3.0",
+              "initialState": "// Would npm accept this version for this range?\nconst version = \"1.4.2\";\nconst range = \"^1.2.0\";\nreturn { version, range };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn { version, range }.'; }\n  if (!cfg || typeof cfg.version !== 'string' || typeof cfg.range !== 'string') return 'Return { version: \"1.4.2\", range: \"^1.2.0\" }.';\n  function parse(v) {\n    var m = v.trim().match(/^(\\d+)\\.(\\d+)\\.(\\d+)$/);\n    if (!m) return null;\n    return [parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10)];\n  }\n  var ver = parse(cfg.version);\n  if (!ver) return 'version must be plain x.y.z (no pre-release tags in this lab).';\n  var r = cfg.range.trim();\n  var op = 'exact';\n  if (r.charAt(0) === '^') { op = 'caret'; r = r.slice(1); }\n  else if (r.charAt(0) === '~') { op = 'tilde'; r = r.slice(1); }\n  var base = parse(r);\n  if (!base) return 'range must be x.y.z, ^x.y.z or ~x.y.z.';\n  function cmp(a, b) { for (var i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; } return 0; }\n  var upper = null;\n  if (op === 'tilde') upper = [base[0], base[1] + 1, 0];\n  else if (op === 'caret') {\n    if (base[0] > 0) upper = [base[0] + 1, 0, 0];\n    else if (base[1] > 0) upper = [0, base[1] + 1, 0];\n    else upper = [0, 0, base[2] + 1];\n  }\n  var ok = op === 'exact' ? cmp(ver, base) === 0 : (cmp(ver, base) >= 0 && cmp(ver, upper) < 0);\n  var window = op === 'exact' ? 'exactly ' + base.join('.') : '>=' + base.join('.') + ' and <' + upper.join('.');\n  var rule = op === 'caret' ? 'caret ^ keeps the left-most non-zero digit fixed' : op === 'tilde' ? 'tilde ~ allows patch updates only' : 'exact pins one version';\n  var lines = [];\n  lines.push('version: ' + ver.join('.') + '   range: ' + cfg.range.trim());\n  lines.push('rule: ' + rule);\n  lines.push('window: ' + window);\n  lines.push(ok ? 'ALLOWED - npm install would accept this version.' : 'BLOCKED - npm install would keep looking for another version.');\n  if (op === 'caret' && base[0] === 0) lines.push('Gotcha: with 0.x, ^ behaves like ~ (0.x is treated as unstable).');\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-packages-server-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "From install to listening",
+                "nodes": [
+                  {
+                    "id": "src",
+                    "label": "Code + manifest",
+                    "type": "input",
+                    "description": "Your server.js plus package.json declaring dependencies and scripts. The lockfile may or may not exist yet."
+                  },
+                  {
+                    "id": "lock",
+                    "label": "Lockfile present?",
+                    "type": "decision",
+                    "description": "A committed package-lock.json means versions are already pinned. CI should take the npm ci path; a fresh project takes npm install."
+                  },
+                  {
+                    "id": "ci",
+                    "label": "npm ci",
+                    "type": "process",
+                    "description": "Installs EXACTLY what the lockfile records and fails if manifest and lockfile disagree. Reproducible, byte-identical across machines."
+                  },
+                  {
+                    "id": "install",
+                    "label": "npm install",
+                    "type": "process",
+                    "description": "Resolves semver ranges to the newest acceptable versions and writes/updates the lockfile. Use when changing dependencies on purpose."
+                  },
+                  {
+                    "id": "modules",
+                    "label": "node_modules",
+                    "type": "process",
+                    "description": "The installed dependency tree on disk. Never committed to Git - it is rebuilt from the manifest plus lockfile at any time."
+                  },
+                  {
+                    "id": "run",
+                    "label": "Node runtime",
+                    "type": "service",
+                    "description": "node server.js loads your code, requires modules from node_modules, and executes the event loop. Version pinned by .nvmrc."
+                  },
+                  {
+                    "id": "listen",
+                    "label": "Server listening",
+                    "type": "output",
+                    "description": "The process binds a port (e.g. 3000) and accepts connections. curl http://localhost:3000 now returns your JSON response."
+                  }
+                ],
+                "edges": [
+                  { "from": "src", "to": "lock" },
+                  { "from": "lock", "to": "ci", "label": "yes" },
+                  { "from": "lock", "to": "install", "label": "no" },
+                  { "from": "ci", "to": "modules" },
+                  { "from": "install", "to": "modules" },
+                  { "from": "modules", "to": "run" },
+                  { "from": "run", "to": "listen", "label": "port 3000" }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-capstone-crud-api",
+      "title": "Capstone: A CRUD API",
+      "description": "Convert everything so far into one running artifact: a zero-dependency CRUD API with honest status codes, persistence and a failure-first acceptance checklist.",
+      "prerequisites": ["be-packages-server"],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 35,
+        "tags": ["capstone", "crud", "rest", "project", "failure-first"],
+        "version": "1.2.0"
+      },
+      "content": {
+        "markdown": "Reading about APIs and building one are different skills. This capstone converts what you have built so far — a language, Git, npm and a first node:http server — into one running artifact you can show an employer: a CRUD API for a small collection, built with zero dependencies, tested with curl, and committed with a clean history. You have not formally studied HTTP yet (that is the HTTP & APIs module ahead), so this brief teaches the exact minimum you need inline, and you will revisit every idea here in more depth later. The build itself is a weekend of work, not the minutes this lesson's timer suggests; treat this page as the brief you build against.\n\n## What you are building\n\nA bookmarks service. One collection, `/items`, where each item has a server-assigned `id`, a `title` and a `url`. **CRUD** — Create, Read, Update, Delete — is the four-operation shape most APIs have, and it maps onto four HTTP methods: POST creates, GET reads, PUT replaces, DELETE removes. Data persists to a single `items.json` file so it survives restarts. No framework, no database yet — `node:http` plus the filesystem is enough, and keeping it small means every line is yours to explain in an interview.\n\n## The HTTP minimum you need here\n\nYou do not need the whole protocol to build this — you need five ideas, and the HTTP & APIs module ahead expands each one. A request carries a **method** (the verb: GET, POST, PUT, DELETE) and a **path** (the resource: `/items` for the collection, `/items/3` for one item). The server answers with a three-digit **status code** whose first digit is the category: 2xx success, 4xx the client sent something wrong, 5xx the server failed. For this service you need exactly these:\n\n| Situation | Status | Why |\n|---|---|---|\n| Read succeeded | 200 OK | The normal success. |\n| Create succeeded | 201 Created | A new resource exists; send a `Location` header pointing at it. |\n| Delete succeeded | 204 No Content | Success with nothing to return — no body. |\n| Body missing title/url, or not JSON | 400 Bad Request | The client sent malformed input. |\n| No such item or route | 404 Not Found | The thing asked for does not exist. |\n\nA **header** is a key/value line of metadata (`Content-Type: application/json`, `Location: /items/3`); the **body** is the payload, here JSON. That is the entire vocabulary this capstone uses. When you later meet 401, 403, 409 and 422, they slot into the same categories — you are not learning a throwaway subset, you are learning the core of the real thing.\n\nHere is the conversation you are building, as a curl transcript you can paste into your README (each `-d` body is JSON with a title and url):\n\n- `curl -i -X POST localhost:3000/items -H 'Content-Type: application/json' -d '{\"title\":\"MDN\",\"url\":\"https://developer.mozilla.org\"}'` → 201 Created, `Location: /items/1`\n- `curl -i localhost:3000/items/1` → 200 OK + the item\n- `curl -i -X PUT localhost:3000/items/1 -d '{\"title\":\"MDN Web Docs\",\"url\":\"https://developer.mozilla.org\"}'` → 200 OK\n- `curl -i -X DELETE localhost:3000/items/1` → 204 No Content\n- `curl -i localhost:3000/items/1` → 404 Not Found\n- `curl -i -X POST localhost:3000/items -d '{\"title\":\"no url\"}'` → 400 Bad Request\n- `curl -i -X POST localhost:3000/items -d 'not json'` → 400 Bad Request, server stays up\n\nRead that transcript top to bottom and you have the whole contract: create, read, replace, delete, then prove the failure paths. Every line is a test you will run for real.\n\n## Why this exact project\n\nSmall enough to finish, complete enough to prove competence. Finishing matters: a tiny deployed API with honest error handling beats an ambitious abandoned one, because employers evaluate completed, explainable work. It also forces integration — routing, validation, persistence and status codes only make sense together, and the seams between them are where real understanding forms. Later projects in this course grow this same service: auth, a real database, caching, observability.\n\n## The milestones — build in this order\n\n1. **Scaffold**: folder, `npm init -y`, `git init`, `.gitignore`, `server.js` with a health route. Commit.\n2. **Read**: `GET /items` returns `200` and the collection (empty array at first). Commit.\n3. **Create**: `POST /items` validates the body — missing title or url means `400` with a JSON error, never a crash. Success means `201` with a `Location: /items/<id>` header. Commit.\n4. **Single item**: `GET`, `PUT`, `DELETE /items/:id` — missing id means `404`; successful delete means `204` with no body. Commit.\n5. **Persist**: load `items.json` on boot (missing file means start empty, not crash), write on every mutation. Restart and verify data survives. Commit.\n6. **Present**: a README with curl examples for every route, including the failure cases. Clean history, honest commit messages.\n\n## Persistence: build for the failure paths, not the happy one\n\nWriting `items.json` on every mutation is the right starting point, and it is also where naive implementations break. Three failures to design for now, not later. **Partial writes:** if the process crashes mid-write, the file can be left half-written and unparseable, and the next boot loads garbage. The fix is atomic replace — write to `items.json.tmp`, then rename it over `items.json`; rename is atomic on one filesystem, so readers see either the old file or the new one, never a half. **Concurrent writes:** two requests reading the file, both appending, both writing back means one write is lost — the same lost-update race you will study in the concurrency module. For a single-process toy, keep one in-memory array as the source of truth while running and persist from it; for anything multi-process, this is exactly why you will move to a real database with transactions. **Missing or corrupt file on boot:** a missing file means start empty (not crash); a corrupt file means fail loudly with a clear message rather than silently serving an empty collection and pretending the data was never there. Decide each behaviour explicitly and write it into the acceptance checklist below.\n\n## Acceptance checklist — build for failure, not the happy path\n\nThe project is done only when every one of these passes: malformed JSON body returns `400` and the server stays up; unknown route returns `404`; a missing item returns `404` on all three single-item methods; duplicate ids are impossible because the server assigns them; a restart preserves data; every status code matches what actually happened. Run each check with curl and paste the commands into your README — that transcript is your evidence. If one fails, the project is not done. That is the rubric, and it is the same standard a production review would apply.\n\nThe router below has four status-code bugs — exactly the kind this checklist catches. Fix it first.\n\n{{widget:be-capstone-crud-api-widget-1}}\n\n## Defend your design\n\nBuilding it is half the proof; explaining it is the other half. The mock interview below asks the questions a junior backend interview actually asks about a CRUD service — why 201 instead of 200, where validation lives, what happens when two requests write at once. Answer out loud before you peek at your code.\n\n{{widget:be-capstone-crud-api-widget-2}}\n\n## Check yourself\n\nBefore you call the project done, answer these without looking at your code:\n\n1. A client POSTs a body with a title but no url. What status do you return, and why is crashing the wrong answer?\n2. Why does DELETE return 204 rather than 200, and what must the response body contain?\n3. Two requests append an item at the same instant. With a single in-memory array as the source of truth, why is no write lost — and why would reading-and-writing the file per request lose one?\n\n## What this lesson does not cover\n\nThis capstone deliberately stops at a single-process, file-backed service. It does not cover authentication (the auth module ahead), a real database with transactions (the relational modules), input sanitisation against injection (the security module), or deployment (the containers module). Those omissions are the point: each later module upgrades this same service, so you feel exactly why each capability exists. The concurrency and persistence failures named here are previews, not full treatments — you will build the real fixes later.\n\n## Key takeaways\n\n- A finished, explainable, failure-tested small API is stronger evidence than an ambitious unfinished one.\n- Honest statuses are the contract: 201 on create, 204 on delete, 400 on bad input, 404 on missing.\n- The acceptance checklist is the definition of done — build for the failure paths first.",
+        "widgets": [
+          {
+            "id": "be-capstone-crud-api-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the CRUD Router's Status Codes",
+              "brokenCode": "function route(method, path, exists) {\n  if (path === '/items') {\n    if (method === 'GET') return 200;\n    if (method === 'POST') return 200;\n  }\n  if (path === '/items/1') {\n    if (method === 'GET') return exists ? 200 : 200;\n    if (method === 'DELETE') return 200;\n  }\n  return 404;\n}",
+              "hint": "Four lies: creation is not 200, a missing item is not a successful lookup, deletion returns no body, and deleting something that does not exist cannot succeed. Check each against the acceptance checklist.",
+              "testCases": [
+                "route(\"GET\", \"/items\", false) => 200",
+                "route(\"POST\", \"/items\", false) => 201",
+                "route(\"GET\", \"/items/1\", true) => 200",
+                "route(\"GET\", \"/items/1\", false) => 404",
+                "route(\"DELETE\", \"/items/1\", true) => 204",
+                "route(\"DELETE\", \"/items/1\", false) => 404",
+                "route(\"GET\", \"/nope\", false) => 404"
+              ]
+            }
+          },
+          {
+            "id": "be-capstone-crud-api-widget-2",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "interview",
+              "topic": "Designing and building a small CRUD REST API: resources and methods, honest status codes, input validation, JSON-file persistence, and failure handling",
+              "difficulty": "junior",
+              "timeLimit": 15,
+              "maxQuestions": 5
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
