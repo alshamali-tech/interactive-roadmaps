@@ -25,7 +25,13 @@ import {
   getModelTierConfig,
   type ModelTierSelection,
 } from '@/engine/modelCapability';
-import { isWebLLMSupported, WEBLLM_MODELS } from '@/engine/webllm';
+import {
+  isWebLLMSupported,
+  isModelLoaded,
+  preloadModel,
+  unloadModel,
+  WEBLLM_MODELS,
+} from '@/engine/webllm';
 
 interface SettingsModalProps {
   open: boolean;
@@ -59,6 +65,13 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     'idle' | 'testing' | 'success' | 'error'
   >('idle');
   const [testError, setTestError] = useState('');
+
+  // P5: the browser model downloads gigabytes on first use. Doing that silently
+  // inside a chat call is indistinguishable from a broken provider, so the download
+  // is started here where its progress and failures are visible.
+  const [browserStatus, setBrowserStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [browserProgress, setBrowserProgress] = useState('');
+  const [browserError, setBrowserError] = useState('');
 
   // Focus stays inside the dialog while it is open; `aria-modal` alone does not
   // stop Tab from walking the page behind the overlay. Inputs opt into being the
@@ -264,6 +277,29 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     } finally {
       clearTimeout(timer);
     }
+  };
+
+  const handleLoadBrowserModel = async () => {
+    const modelId = draft.webllmModel ?? WEBLLM_MODELS[0].id;
+    setBrowserStatus('loading');
+    setBrowserError('');
+    setBrowserProgress('Starting…');
+    try {
+      await preloadModel(modelId, setBrowserProgress);
+      setBrowserStatus('ready');
+      setBrowserProgress('');
+    } catch (error) {
+      setBrowserStatus('error');
+      setBrowserProgress('');
+      setBrowserError(error instanceof Error ? error.message : 'The browser model could not start.');
+    }
+  };
+
+  const handleReleaseBrowserModel = async () => {
+    await unloadModel().catch(() => undefined);
+    setBrowserStatus('idle');
+    setBrowserProgress('');
+    setBrowserError('');
   };
 
   if (!open) return null;
@@ -636,7 +672,14 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                       <select
                         id="webllm-model"
                         value={draft.webllmModel ?? WEBLLM_MODELS[0].id}
-                        onChange={(event) => updateDraft({ webllmModel: event.target.value })}
+                        onChange={(event) => {
+                          updateDraft({ webllmModel: event.target.value });
+                          // A different model is a different download; the previous
+                          // status says nothing about this one.
+                          setBrowserStatus('idle');
+                          setBrowserProgress('');
+                          setBrowserError('');
+                        }}
                         className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
                       >
                         {WEBLLM_MODELS.map((model) => (
@@ -658,6 +701,66 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                       reduced widget set. If generation stalls, switch to Ollama or a cloud
                       provider.
                     </p>
+
+                    {/* Download and prove it works here, where progress is visible,
+                        rather than inside a chat call that looks hung. */}
+                    <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void handleLoadBrowserModel()}
+                          disabled={browserStatus === 'loading'}
+                          className="gap-1.5"
+                        >
+                          {browserStatus === 'loading' ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <CheckCircle className="size-3.5" />
+                          )}
+                          {browserStatus === 'loading'
+                            ? 'Downloading…'
+                            : browserStatus === 'ready'
+                              ? 'Download again'
+                              : 'Download & test'}
+                        </Button>
+                        {(browserStatus === 'ready' ||
+                          isModelLoaded(draft.webllmModel ?? WEBLLM_MODELS[0].id)) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void handleReleaseBrowserModel()}
+                          >
+                            Release memory
+                          </Button>
+                        )}
+                      </div>
+
+                      <div role="status" aria-live="polite">
+                        {browserStatus === 'loading' && (
+                          <p className="text-xs text-muted-foreground break-words">
+                            {browserProgress || 'Working…'} — keep this tab open; the weights are
+                            cached for next time.
+                          </p>
+                        )}
+                        {browserStatus === 'ready' && (
+                          <p className="text-xs text-green-600 dark:text-green-400">
+                            Model loaded and running on your GPU. Chat and generation will use it
+                            without downloading again this session.
+                          </p>
+                        )}
+                        {browserStatus === 'error' && (
+                          <p className="text-xs text-destructive break-words">{browserError}</p>
+                        )}
+                        {browserStatus === 'idle' && (
+                          <p className="text-xs text-muted-foreground">
+                            Nothing downloaded yet. Test it here before relying on it in a lesson.
+                          </p>
+                        )}
+                      </div>
+                    </div>
 
                     <Button
                       type="button"

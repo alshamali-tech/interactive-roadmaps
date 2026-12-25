@@ -123,6 +123,26 @@ async function loadEngine(modelId: string, onProgress?: (text: string) => void):
   return enginePromise;
 }
 
+/**
+ * Loads (and so downloads) a model without running a completion.
+ *
+ * The first use of a browser model pulls 0.9-4.9 GB. Doing that inside a chat call
+ * gave the learner a silent hang that looked exactly like a broken provider, because
+ * nothing plumbed `onProgress` out of the AI service. Settings can call this instead,
+ * show the real progress, and leave the engine warm for the session.
+ */
+export async function preloadModel(
+  modelId: string,
+  onProgress?: (text: string) => void
+): Promise<void> {
+  await loadEngine(parseModelId(modelId), onProgress);
+}
+
+/** True when an engine for this model is already loaded in this page session. */
+export function isModelLoaded(modelId: string): boolean {
+  return enginePromise !== null && engineModelId === modelId;
+}
+
 export async function unloadModel(): Promise<void> {
   const engine = enginePromise;
   enginePromise = null;

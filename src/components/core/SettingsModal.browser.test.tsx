@@ -15,7 +15,13 @@ import { WEBLLM_MODELS } from '@/engine/webllm';
 
 vi.mock('@/engine/webllm', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/engine/webllm')>();
-  return { ...actual, isWebLLMSupported: vi.fn(() => true) };
+  return {
+    ...actual,
+    isWebLLMSupported: vi.fn(() => true),
+    isModelLoaded: vi.fn(() => false),
+    preloadModel: vi.fn().mockResolvedValue(undefined),
+    unloadModel: vi.fn().mockResolvedValue(undefined),
+  };
 });
 
 beforeEach(async () => {
@@ -146,5 +152,58 @@ describe('SettingsModal — disconnecting', () => {
 
     expect(useSettingsStore.getState().aiSettings.provider).toBe('none');
     expect(useSettingsStore.getState().isAIConnected).toBe(false);
+  });
+});
+
+/**
+ * A browser model pulls gigabytes on first use. Doing that inside a chat call gave a
+ * silent hang indistinguishable from a broken provider, so the download is started
+ * here with its progress and failures on screen.
+ */
+describe('SettingsModal — browser model download', () => {
+  async function openBrowserTab(): Promise<void> {
+    render(<SettingsModal open onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('tab', { name: /In-Browser/i }));
+  }
+
+  it('reports live progress and then that the model is running', async () => {
+    const { preloadModel } = await import('@/engine/webllm');
+    vi.mocked(preloadModel).mockImplementation(async (_id, onProgress) => {
+      onProgress?.('Fetching weights (42%)');
+    });
+
+    await openBrowserTab();
+    expect(screen.getByText(/Nothing downloaded yet/i)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Download & test/i }));
+
+    expect(await screen.findByText(/Model loaded and running on your GPU/i)).toBeInTheDocument();
+    expect(preloadModel).toHaveBeenCalledWith(WEBLLM_MODELS[0].id, expect.any(Function));
+  });
+
+  it('shows the real failure message instead of a silent stall', async () => {
+    const { preloadModel } = await import('@/engine/webllm');
+    vi.mocked(preloadModel).mockRejectedValueOnce(
+      new Error('Could not download the WebLLM runtime.')
+    );
+
+    await openBrowserTab();
+    await userEvent.click(screen.getByRole('button', { name: /Download & test/i }));
+
+    expect(await screen.findByText(/Could not download the WebLLM runtime/i)).toBeInTheDocument();
+  });
+
+  it('releases the model and returns to the not-downloaded state', async () => {
+    const { preloadModel, unloadModel } = await import('@/engine/webllm');
+    vi.mocked(preloadModel).mockResolvedValueOnce(undefined);
+
+    await openBrowserTab();
+    await userEvent.click(screen.getByRole('button', { name: /Download & test/i }));
+    await screen.findByText(/Model loaded and running/i);
+
+    await userEvent.click(screen.getByRole('button', { name: /Release memory/i }));
+
+    expect(unloadModel).toHaveBeenCalled();
+    expect(await screen.findByText(/Nothing downloaded yet/i)).toBeInTheDocument();
   });
 });
