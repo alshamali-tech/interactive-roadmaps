@@ -1,0 +1,285 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m13-api-styles",
+    "title": "API Styles & Contracts",
+    "description": "Compare REST, GraphQL, gRPC and SOAP honestly, design contract-first with OpenAPI, and federate identity with OAuth 2.0, OIDC and SAML.",
+    "order": 13
+  },
+  "lessons": [
+    {
+      "id": "be-graphql-grpc",
+      "title": "REST vs GraphQL vs gRPC vs SOAP",
+      "description": "Compare the four dominant API styles by their real trade-offs, not hype, and pick the right one for the job.",
+      "prerequisites": ["be-rest-design"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["api", "rest", "graphql", "grpc", "soap"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "A dashboard needs a user, their last ten orders, and an unread-notification count. With REST that is three endpoints and three round trips; with GraphQL it is one query. Neither style is better in the abstract - they make different promises about who controls the shape of data. Choosing an API style is one of the most consequential decisions you will make, because the choice quietly taxes every client and every service for years. This lesson compares the four styles you will actually meet - REST, GraphQL, gRPC and SOAP - by the constraint each one optimizes, so you can decide from the problem instead of from fashion.\n\n## Four styles, four contracts\n\n**REST** models everything as a resource addressed by a URL, manipulated with the HTTP verbs you met in the REST design lesson: `GET /users/42` returns a representation, related data lives at other URLs, and plain HTTP caching works for free. **GraphQL** exposes a single endpoint and a typed schema; the client sends a query naming exactly the fields it wants, and the response mirrors that shape. **gRPC** is a remote-procedure-call framework: you define services and messages in a `.proto` file, tooling generates client and server stubs, and calls travel as compact binary Protocol Buffers over HTTP/2, with streaming built in. **SOAP** is an older, strict XML protocol with a formal contract (WSDL) and built-in standards for security and transactions. They are not ranked best to worst. REST optimizes for simplicity and the web, GraphQL for client flexibility, gRPC for efficient service-to-service calls, SOAP for formal enterprise contracts.\n\n## Why the choice is expensive to reverse\n\nThe style decides three things: who controls the shape of data, how many round trips a screen needs, and how tightly clients and servers are coupled. A mobile app on a slow network hates chattiness. A public API consumed by strangers needs cacheability and simplicity. Two internal services exchanging millions of messages need throughput and a strict typed contract. Pick REST for a public resource API and you get HTTP caching and broad tooling; pick it for a complex dashboard and you may force the client to call ten endpoints to fill one screen. The cost of a wrong choice is paid in latency, bandwidth, and maintenance - not in a single bad day. Many real systems mix styles: a REST or GraphQL edge for clients, gRPC between services. Decide from the constraint that hurts most, write the decision down with its trade-offs, and revisit it when the constraint changes.\n\nCaching is the trade people forget. A REST `GET /users/42` is cacheable by URL with ordinary HTTP caching, so a CDN or browser can serve it without touching your server. A GraphQL query is usually a `POST` to one endpoint, which default HTTP caches will not store; you recover cacheability with persisted queries sent as `GET`, a client-side normalized cache, or server-side caching. The caching module later in this track covers the HTTP mechanics in depth - for now, know that choosing GraphQL means choosing to solve caching deliberately rather than getting it for free.\n\n{{widget:be-graphql-grpc-widget-1}}\n\n## GraphQL up close\n\nA GraphQL server publishes a schema written in SDL. A small one looks like this:\n\n```\ntype User { id: ID!  name: String!  posts: [Post!]! }\ntype Post { id: ID!  title: String! }\ntype Query { user(id: ID!): User }\n```\n\nThe client then sends a query to one endpoint, usually `POST /graphql`:\n\n```\n{ user(id: 42) { name posts { title } } }\n```\n\nThe response has exactly that shape - a `data` object with `user.name` and `user.posts[].title`, nothing extra. That is the fix for both over-fetching (getting fields you never asked for) and under-fetching (needing several endpoints for one screen). Under the hood a **resolver** function runs per field. Trace the request in the diagram below: the endpoint receives every query; the server parses and validates it against the schema and checks depth and cost limits; authorization runs *before* any resolver touches data, and a failure returns an error without leaking whether the record exists; resolvers fetch the fields; the server merges them into the requested shape. Notice where the complexity moved: the client got simpler, but the server now owns query validation, field-level authorization, and efficient data fetching.\n\n{{widget:be-graphql-grpc-widget-2}}\n\n## gRPC up close\n\nWith gRPC the contract is a `.proto` file, and both sides generate code from it:\n\n```\nmessage User { int32 id = 1; string name = 2; }\nservice Users { rpc GetUser (UserRequest) returns (User); }\n```\n\nA call looks like `client.GetUser(req)` and travels as binary frames over HTTP/2. The numbers are real: the JSON object with id 42 and name Ada is 22 bytes on the wire; the equivalent protobuf message is 7 bytes - a tag byte and the value 42 for field 1, then a tag byte, a length of 3, and the three letters Ada for field 2. Field names are not transmitted at all; the schema knows that field 1 is id. That compactness, plus HTTP/2 multiplexing and four streaming modes (unary, server-streaming, client-streaming, bidirectional), is why gRPC wins for internal service-to-service traffic. Deadlines and cancellation are first-class, so a slow callee does not hang a caller forever. The honest cost: binary payloads are hard to read in a browser, and browsers cannot speak raw gRPC because `fetch` does not expose HTTP/2 trailers - you need grpc-web plus a proxy, or a REST/GraphQL edge for browser clients.\n\n## SOAP, honestly\n\nSOAP wraps an XML envelope with a header and a body, validated against a WSDL contract, and leans on WS-* standards such as WS-Security and WS-AtomicTransaction for enterprise features. The contract is extremely formal and the tooling is heavy; XML is verbose and slow to evolve. You will rarely choose SOAP for a new product, but you will meet it when integrating with banks, insurers, and government systems that already speak it. Knowing what it is - and that its strictness is a feature for those environments, not a bug - saves you from dismissing a legacy integration as merely old.\n\n## Worked example: one screen, two budgets\n\nTake the dashboard from the opening. With REST the client calls `GET /users/42`, then `GET /users/42/orders?limit=10`, then `GET /notifications/unread-count`. If the client waits for each response before issuing the next (a common waterfall when one id comes from the previous response), three sequential round trips at an 80 ms RTT cost 240 ms before rendering can even start. With GraphQL the client sends one query naming all three slices and pays one 80 ms round trip plus server resolve time. But be honest about what changed: the server still does the same database work. GraphQL removed client-side chattiness, not server-side cost - and if the resolvers are naive it can make the server side worse, as the first failure mode below shows. Measure both sides before declaring a win.\n\n## Failure modes\n\n**Symptom:** a GraphQL list endpoint is fast for 5 users and crawls for 100; the database log shows one query for the users and then one posts query per user. **Diagnosis:** the N+1 problem - a resolver runs per item, so 100 users trigger 1 + 100 = 101 queries. **Fix:** batch and cache per-request with a loader (DataLoader is the common one): collect the 100 user ids during one tick, fetch all posts in a single `WHERE user_id IN (...)` query, and hand each resolver its slice. That is 2 queries instead of 101. The ORMs lesson later in this track covers the same trap in depth.\n\n**Symptom:** a public GraphQL endpoint melts under a single request; CPU spikes and the database connection pool exhausts. **Diagnosis:** an unbounded nested query such as friends of friends of friends. With a branching factor of 10 and depth 4 that is 10^4 = 10,000 nodes to resolve from one HTTP request. **Fix:** enforce a depth limit and a cost/complexity budget at parse time (the diagram's parse step), prefer persisted/allow-listed queries for first-party clients, and put a timeout on resolution. Flexibility for clients must be bounded by the server.\n\n**Symptom:** a gRPC service works from `grpcurl` and from other services but fails from the browser with an opaque network error. **Diagnosis:** browsers cannot read HTTP/2 trailers, which gRPC uses for status; raw gRPC is not a browser protocol. **Fix:** put grpc-web behind a translating proxy (Envoy is common) for browser calls, or expose a REST/GraphQL edge and keep gRPC internal. Do not debug this as a CORS problem; it is a protocol mismatch.\n\n## Key takeaways\n\n- REST, GraphQL, gRPC and SOAP optimize for different constraints: simplicity and caching, client flexibility, efficient typed RPC, and formal enterprise contracts.\n- GraphQL fixes over- and under-fetching but moves complexity to the server: query-cost guards, field-level auth, and batching are mandatory, not optional.\n- gRPC is compact and streaming-first but is not a browser protocol; plan a proxy or an edge.\n- Match the style to the constraint that hurts most; mixing styles is normal and healthy. Record the decision and revisit it when the constraint changes.\n\n## Check yourself\n\n1. A public, cacheable, resource-shaped API for strangers - which style is the safe default, and what do you give up by choosing GraphQL instead?\n2. Why does authorization run before resolvers in the diagram, and what does a 401 branch prevent?\n3. Your GraphQL list page issues 101 queries for 100 items. Name the trap and the concrete fix, and say how many queries the fix issues.\n\n## What this lesson does not cover\n\nGraphQL federation and schema stitching across teams; the protobuf wire format beyond the worked example; streaming backpressure and flow control; SOAP WS-* specifications in detail; and the full query-cost algorithms production servers use. Those are specializations you can add once the core trade-off is clear. The point here is to choose deliberately and to know the failure modes each style brings with it.",
+        "widgets": [
+          {
+            "id": "be-graphql-grpc-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You are designing the API for a new product with a public web app, a mobile app, and several internal services. Which style should lead?",
+              "options": [
+                {
+                  "id": "rest",
+                  "name": "REST",
+                  "description": "Resources at URLs, HTTP verbs, JSON representations.",
+                  "pros": [
+                    "HTTP caching and tooling work out of the box",
+                    "Simple for strangers to consume",
+                    "Stateless and easy to scale"
+                  ],
+                  "cons": [
+                    "Over- and under-fetching on complex screens",
+                    "Many endpoints to version and document",
+                    "Client may need several round trips"
+                  ],
+                  "metrics": { "cost": 3, "performance": 6, "complexity": 3, "scalability": 8 }
+                },
+                {
+                  "id": "graphql",
+                  "name": "GraphQL",
+                  "description": "One endpoint; the client queries exactly the fields it needs.",
+                  "pros": [
+                    "No over- or under-fetching",
+                    "One request fills a complex screen",
+                    "Strong typed schema as a contract"
+                  ],
+                  "cons": [
+                    "HTTP caching is harder",
+                    "Query-cost/depth attacks need guarding",
+                    "More server-side complexity"
+                  ],
+                  "metrics": { "cost": 6, "performance": 7, "complexity": 7, "scalability": 7 }
+                },
+                {
+                  "id": "grpc",
+                  "name": "gRPC",
+                  "description": "Typed RPC over HTTP/2 with binary Protocol Buffers and streaming.",
+                  "pros": [
+                    "Fast, compact service-to-service calls",
+                    "Strict contract and code generation",
+                    "First-class streaming"
+                  ],
+                  "cons": [
+                    "Awkward from browsers without a proxy",
+                    "Binary payloads are harder to debug",
+                    "Overkill for a simple public API"
+                  ],
+                  "metrics": { "cost": 6, "performance": 9, "complexity": 6, "scalability": 9 }
+                },
+                {
+                  "id": "soap",
+                  "name": "SOAP",
+                  "description": "Strict XML protocol with WSDL contracts and WS-* standards.",
+                  "pros": [
+                    "Formal contracts and enterprise standards",
+                    "Built-in security/transaction specs",
+                    "Integrates with legacy enterprise systems"
+                  ],
+                  "cons": [
+                    "Verbose XML and heavy tooling",
+                    "Slow to evolve",
+                    "Rarely the right pick for new products"
+                  ],
+                  "metrics": { "cost": 8, "performance": 4, "complexity": 8, "scalability": 5 }
+                }
+              ],
+              "explanation": "There is no universal winner. REST is the safe default for a public, cacheable resource API; GraphQL shines when diverse clients need flexible slices of a rich graph and you can guard query cost; gRPC wins for high-throughput internal services; SOAP is mainly for legacy enterprise integration. A common healthy shape is a REST or GraphQL edge for clients with gRPC between services.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "be-graphql-grpc-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One GraphQL Request, Client-Shaped Response",
+                "nodes": [
+                  { "id": "client", "label": "Client", "type": "input", "description": "The client sends one query naming exactly the fields it wants, e.g. user name plus post titles." },
+                  { "id": "endpoint", "label": "GraphQL endpoint", "type": "service", "description": "A single HTTP endpoint receives every query, unlike REST's many resource URLs." },
+                  { "id": "parse", "label": "Parse query", "type": "process", "description": "The server parses and validates the query against its typed schema and checks depth/cost limits." },
+                  { "id": "auth", "label": "Authorized?", "type": "decision", "description": "Authentication and field-level authorization run before any resolver touches data." },
+                  { "id": "resolvers", "label": "Run resolvers", "type": "process", "description": "A resolver per field fetches its data; batching (e.g. DataLoader) avoids N+1 calls to the database." },
+                  { "id": "merge", "label": "Merge fields", "type": "process", "description": "The server assembles the results into exactly the shape the query asked for — nothing extra." },
+                  { "id": "response", "label": "Shaped JSON", "type": "output", "description": "One response carries precisely the requested fields, fixing over- and under-fetching in a single round trip." },
+                  { "id": "denied", "label": "401 error", "type": "output", "description": "If authorization fails, the request is rejected before resolvers run." }
+                ],
+                "edges": [
+                  { "from": "client", "to": "endpoint" },
+                  { "from": "endpoint", "to": "parse" },
+                  { "from": "parse", "to": "auth" },
+                  { "from": "auth", "to": "resolvers", "label": "yes" },
+                  { "from": "auth", "to": "denied", "label": "no" },
+                  { "from": "resolvers", "to": "merge" },
+                  { "from": "merge", "to": "response" }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-openapi",
+      "title": "OpenAPI & Contract-First Design",
+      "description": "Treat your API as a written contract, design it before code, and let the contract drive validation, docs and tests.",
+      "prerequisites": ["be-graphql-grpc"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["openapi", "contracts", "api-design", "versioning"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "An API is a promise: callers depend on the shapes you return and the rules you enforce. When that promise lives only in someone's head or in scattered handler code, every change is a gamble and every integration is an archaeology project. A **contract** writes the promise down in a machine-readable form, and **OpenAPI** is the standard way to do it for HTTP APIs. Designing the contract first turns API work from guesswork into engineering: you agree the shape, write it down, and let tools generate the docs, clients, validation and tests from one source. This lesson shows you what a contract contains, how to read and write a real spec fragment, and how to keep code and contract from drifting apart.\n\n## What a contract contains\n\nA contract specifies the endpoints and their paths, the request and response shapes, which fields are required and which are optional, the types and constraints on each field, the status codes for success and failure, and the error format. **OpenAPI** (formerly Swagger) describes all of this in a YAML or JSON document: `paths` hold operations, `parameters` describe inputs, and reusable **schemas** under `components` define your data shapes once and are referenced with `$ref`. Because the document is machine-readable, the same artifact drives interactive documentation, typed client SDKs, server-side validation, mock servers, and contract tests. The contract becomes the single source of truth that frontend, backend, and QA agree on before a line of handler code exists.\n\n## A real spec fragment\n\nHere is a small OpenAPI 3.1 fragment for a user endpoint. Read it as the promise, not as code:\n\n```yaml\nopenapi: 3.1.0\ninfo: { title: Users API, version: 1.0.0 }\npaths:\n  /users/{id}:\n    get:\n      parameters:\n        - name: id\n          in: path\n          required: true\n          schema: { type: integer }\n      responses:\n        '200':\n          description: OK\n          content:\n            application/json:\n              schema: { $ref: '#/components/schemas/User' }\n        '404':\n          description: Not found\ncomponents:\n  schemas:\n    User:\n      type: object\n      additionalProperties: false\n      required: [name, email]\n      properties:\n        name: { type: string, minLength: 1 }\n        email: { type: string, format: email }\n        age: { type: integer, minimum: 0 }\n```\n\nThree details carry most of the weight. `required: [name, email]` says those keys must be present; `age` is optional. `additionalProperties: false` rejects unknown keys instead of silently ignoring them. And `minimum: 0` on age is a constraint, not a comment - a validator can enforce it. This is exactly the contract the sandbox below enforces: name is a required non-empty string, email is a required string containing @, age is an optional integer of at least zero, and unknown fields are rejected.\n\n## Worked example: validate at the boundary\n\nThe point of a machine-readable contract is that you can enforce it automatically at the edge of your service, before your handler runs. Try the widget's default body - name Ada, email ada@example.com, age 36 - and it returns ACCEPT 200. Remove age and it still accepts, because age is optional. Now break it three ways at once: an email without @, a negative age, and an extra role key. The validator returns REJECT 400 with three distinct errors, one per violated rule, rather than a vague bad request. That is the difference between a contract and a hope: the client gets a precise, machine-readable list of what to fix, and your handler never sees malformed data. Framework middleware or a JSON Schema validator derived from the spec (Ajv is common) does this in production; the widget is a tiny hand-rolled version of the same idea.\n\n{{widget:be-openapi-widget-1}}\n\n## Contract-first workflow\n\nCode-first APIs drift: the implementation changes, the docs rot, and a client discovers a breaking change in production. Contract-first flips the order. You agree the shape with consumers, write the spec, then implement to it. Frontend can mock against the spec and build in parallel; backend validates requests and responses against the same schemas; QA generates test cases from it. When someone proposes a change, the diff to the spec makes the impact visible: adding an optional field is safe, removing a field or changing a type is breaking. Keep the spec in version control next to the code, review changes to it like code, and fail CI when implementation and contract disagree. The contract turns invisible coupling into a reviewable artifact, and it lets three teams work at once without waiting on each other.\n\nYou can automate the judgement too. A spec-diff tool (openapi-diff or oasdiff are common) compares the proposed spec against the released one and classifies each change as additive or breaking, so CI can block a breaking change on a stable version and require a version bump instead. That turns 'is this safe to ship?' from a senior engineer's intuition into a check every pull request runs, and it produces a changelog consumers can actually read.\n\n## Versioning and breaking changes\n\nThe hard part of contracts is change. A **breaking change** removes or renames a field, changes a type, tightens validation, or alters semantics - anything that can break an existing caller. An **additive change** (a new optional field, a new endpoint) is safe. Rules that keep you safe: never remove or retype a field in place; add new optional fields instead; if you must break, publish a new version such as `/v2` and run both for a deprecation window, signalling the end with a `Sunset` header and a changelog entry. Consumer-driven contract tests go further: consumers publish their expectations, and the provider's CI fails if a change would break them. The same expand-then-contract discipline you will use for database migrations later in this track applies to APIs - widen first, migrate callers, then narrow. The contract is how you make change safe instead of scary.\n\n## The DTO boundary\n\nYour database row is not your API response. A row may carry `password_hash`, internal flags, or soft-delete timestamps that must never leave the service. A **DTO** (data transfer object) is the explicit, whitelisted shape you return, mapped field by field from the row. The mutator below is exactly this boundary: the contract says `id` is a number and `email` is a required string, but the broken mapper stringifies the id and drops email entirely, so every response violates the contract. The fix returns the numeric id and includes email. Notice the discipline: you map *to* the contract, you do not spread the whole row and hope. A test that asserts the exact set of response keys is what stops a future column from leaking through a careless `...row`.\n\n{{widget:be-openapi-widget-2}}\n\n## Design the error contract too\n\nA contract is not only the happy path. Specify the error shape every endpoint returns and the status codes that go with it: 400 for validation, 401 for missing identity, 403 for forbidden, 404 for absent, 409 for conflicts. A widely used shape is RFC 9457 problem details - a JSON object with `type` (a URI identifying the problem), `title`, `status`, `detail`, and optionally `instance` and field-level errors. Clients should branch on a stable machine-readable code, not parse prose. And document which fields are nullable versus optional, because null, a missing key, and an empty string are three different things that break consumers who guessed wrong. A well-specified error contract is what lets a client fail gracefully instead of crashing on an unexpected shape.\n\n## Failure modes\n\n**Symptom:** a generated client starts throwing at runtime after a backend deploy, even though the backend's own tests pass. **Diagnosis:** spec drift - a handler added a required field or changed a type, but the OpenAPI document was not updated, so the generated client and the real response disagree. **Fix:** make the spec the single source (generate server validation and clients from it, or generate the spec from typed code in CI), and add a contract test that replays real requests against the spec and fails on any mismatch. Drift is a process failure, not a typing failure.\n\n**Symptom:** a security review finds `password_hash` in a user API response. **Diagnosis:** the handler returned the database row directly instead of a whitelisted DTO, so a sensitive column leaked. **Fix:** map explicitly to the contract shape, set `additionalProperties: false`, and add a test asserting the exact response keys. Treat any new column as guilty until proven safe to expose.\n\n**Symptom:** clients get intermittent 400s on a field the docs call optional. **Diagnosis:** optional and nullable were conflated - a client sends `null` for the optional age, but the schema says integer, and null is not an integer. **Fix:** decide and document whether the field accepts null (`nullable: true` in 3.0, a null type in 3.1) or must simply be omitted, and validate accordingly. Missing, null, and empty are three states; specify all three.\n\n## Key takeaways\n\n- An API contract is a machine-readable promise; OpenAPI is the standard for HTTP APIs and the single source of truth for docs, clients, validation and tests.\n- Contract-first lets frontend, backend and QA work in parallel and makes the impact of every change reviewable.\n- Additive changes are safe; removing or retyping fields is breaking - version and deprecate instead of breaking in place.\n- Map rows to whitelisted DTOs, specify the error shape and the nullable/optional distinction, and fail CI when code and contract drift.\n\n## Check yourself\n\n1. In the spec fragment, which fields are required, which is optional, and what does `additionalProperties: false` do to an unknown key?\n2. The broken DTO mapper violates the contract in two ways. Name both, and say what the fix returns.\n3. A client sends null for an optional integer field and gets a 400. What was conflated, and what are the two honest ways to specify it?\n\n## What this lesson does not cover\n\nAsyncAPI for event-driven messages; the full JSON Schema draft semantics behind OpenAPI 3.1; a walkthrough of any specific codegen or mock-server tool; and the mechanics of consumer-driven contract tooling such as Pact. Those are tooling specializations you can add once the contract discipline is clear. The point here is to treat the API as a written, enforced, versioned promise - and to know the three ways teams quietly break it.",
+        "widgets": [
+          {
+            "id": "be-openapi-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "{ \"name\": \"Ada\", \"email\": \"ada@example.com\", \"age\": 36 }",
+              "label": "Validate a body against a contract",
+              "placeholder": "Paste a JSON request body",
+              "processFunction": "function process(input) {\n  var contract = 'Contract: name (string, required), email (string with @, required), age (integer >= 0, optional).';\n  var obj;\n  try { obj = JSON.parse(input); } catch (e) {\n    return contract + '\\n\\nREJECT 400: body is not valid JSON (' + e.message + ').';\n  }\n  if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {\n    return contract + '\\n\\nREJECT 400: body must be a JSON object.';\n  }\n  var errors = [];\n  if (typeof obj.name !== 'string' || obj.name.length === 0) errors.push('name: required non-empty string');\n  if (typeof obj.email !== 'string' || obj.email.indexOf('@') < 1) errors.push('email: required string containing @');\n  if (obj.age !== undefined && (!Number.isInteger(obj.age) || obj.age < 0)) errors.push('age: optional integer >= 0');\n  var unknown = Object.keys(obj).filter(function (k) { return ['name','email','age'].indexOf(k) < 0; });\n  if (unknown.length) errors.push('unknown fields not in contract: ' + unknown.join(', '));\n  if (errors.length) return contract + '\\n\\nREJECT 400:\\n- ' + errors.join('\\n- ');\n  return contract + '\\n\\nACCEPT 200: body conforms to the contract.\\nname=' + obj.name + ', email=' + obj.email + (obj.age !== undefined ? ', age=' + obj.age : '');\n}"
+            }
+          },
+          {
+            "id": "be-openapi-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the Contract-Breaking DTO",
+              "brokenCode": "function toUserDto(row) {\n  return { id: String(row.id), name: row.name };\n}",
+              "hint": "The contract says id is a number and email is a required string. What is mistyped, and what is missing?",
+              "testCases": [
+                "toUserDto({\"id\": 1, \"name\": \"Ada\", \"email\": \"ada@x.io\"}) => {\"id\": 1, \"name\": \"Ada\", \"email\": \"ada@x.io\"}",
+                "toUserDto({\"id\": 7, \"name\": \"Bo\", \"email\": \"bo@y.io\"}) => {\"id\": 7, \"name\": \"Bo\", \"email\": \"bo@y.io\"}"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-oauth-oidc",
+      "title": "OAuth 2.0, OIDC & SAML",
+      "description": "Federate identity and delegated access with the authorization code flow, and know when OIDC, SAML or plain passwords fit.",
+      "prerequisites": ["be-openapi"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["oauth", "oidc", "saml", "sso", "security"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "When you click 'Sign in with Google' and your app learns who you are without ever seeing your Google password, three protocols are doing the work. **OAuth 2.0**, **OpenID Connect (OIDC)** and **SAML** let users authenticate with an identity provider and let apps get limited access on their behalf. Understanding them - and their sharp edges - is essential for any app that has users, because the failures are subtle and security-critical: a missing check here is an account-takeover bug, not a cosmetic one. This lesson separates what each protocol is for, walks the secure default flow step by step, and shows the three mistakes that turn a correct-looking integration into a hole.\n\n## Authorization, authentication, federation\n\nThese words get blurred, so pin them down. **OAuth 2.0** is an *authorization* framework: it lets a user grant an app limited access to their resources (say, read their calendar) via an **access token**, without sharing their password. It answers 'what may this app do?', not 'who is this user?'. **OpenID Connect** is a thin identity layer on top of OAuth 2.0 that adds *authentication*: an **ID token** (a JWT) that tells the app who the user is. **SAML** is an older XML-based protocol for enterprise single sign-on, exchanging signed assertions between an identity provider and a service. A simple way to remember it: OAuth is about access, OIDC adds identity, SAML is the enterprise-SSO ancestor. Four roles recur in every flow: the resource owner (the user), the client (your app), the authorization server (the provider), and the resource server (the API holding the data).\n\n## Why federation matters\n\nBuilding your own password login means owning password storage, reset flows, MFA, breach response, and every compliance burden that comes with holding credentials. Federation delegates that to a provider whose whole job is doing it well, and users get one login across many apps plus the protection of the provider's MFA. For B2B products, enterprise customers will often *require* SAML or OIDC so their employees sign in with the company identity provider and access is revoked centrally when someone leaves. The trade-off is complexity and a dependency on the provider's availability - but for most apps it is far safer than rolling your own. The authentication module in this track covers doing passwords properly if you genuinely must; this lesson is about not having to.\n\n## The authorization code flow with PKCE\n\nThe secure default for web and mobile is the **authorization code flow with PKCE**. Trace it in the diagram below. The user clicks sign in; your app builds an authorization request carrying a random `state` value and a PKCE **code challenge**, then redirects the browser to the provider. The provider authenticates the user directly - your app never sees the password - and asks for consent to the requested scopes. On consent it redirects back with a short-lived **authorization code**, not a token; on denial it returns an error and no token is issued. Your app then exchanges that code, plus the PKCE **verifier**, at the token endpoint server-to-server, and receives an access token and, with OIDC, an ID token. The code travels through the browser, but the tokens never do - which is why this flow replaced older implicit flows that leaked tokens in URLs.\n\nTwo random values do the security work. `state` binds the response to the session that started it: your app generates it, stores it, and rejects any callback whose state does not match, which stops an attacker from tricking your browser into completing a flow with the attacker's code (a CSRF attack on the redirect). **PKCE** (RFC 7636) protects public clients that cannot keep a secret: the app generates a random `code_verifier` of 43 to 128 characters, sends its SHA-256 hash base64url-encoded as the challenge (a 43-character string), and later proves possession by sending the original verifier. An intercepted code is useless without the verifier, because the provider checks that the verifier hashes to the challenge it saw.\n\n{{widget:be-oauth-oidc-widget-1}}\n\n## Validating the ID token\n\nWith OIDC you receive an ID token, which is a JWT: three base64url parts - header, payload, signature - separated by dots. The payload carries claims such as `iss` (issuer), `sub` (the user's stable id), `aud` (audience, your client id), `exp` (expiry), and `nonce` (a value you sent to bind the token to this login). You must validate it, not just decode it: verify the signature against the provider's published keys (its JWKS endpoint), check that `iss` is the provider you trust, that `aud` is your client, that `exp` is in the future, and that the nonce matches. Accepting a token minted for another app, or with an unexpected algorithm, is a classic break - pin the allowed algorithms rather than trusting the token's own header. The sessions-and-JWTs lesson in the authentication module covers the algorithm footguns in depth; the rule here is simple: a JWT is a claim, and a claim is only as good as the checks you run on it.\n\n## SAML, honestly\n\nSAML exchanges XML assertions between an identity provider (IdP) and a service provider (SP), usually via browser redirects, with metadata documents describing each side and XML signatures protecting the assertions. It is mature, ubiquitous in legacy corporate environments, and exactly what many enterprise customers will hand you when they ask for SSO. It is also verbose, fiddly to debug, and awkward for native mobile or pure API clients. You do not choose SAML because it is elegant; you support it because a customer's IdP speaks it and the deal depends on it. Knowing that distinction keeps you from over-engineering a modern app around an enterprise protocol it does not need.\n\n## Choosing for your product\n\nUse **OIDC** for modern web and mobile sign-in and social login: it is JSON/JWT-based, mobile-friendly, and works with both social and corporate providers. Use **SAML** when an enterprise customer's identity provider only speaks it - supporting both OIDC and SAML is common in B2B. Use **plain passwords** only when you genuinely need no federation and can commit to doing storage, MFA and reset correctly. Crucially, do not confuse OAuth with login: a bare access token says 'this app may access something', not 'this user is who they claim'. For authentication you need OIDC's ID token and the validation above. The trade-off below is the exact decision a B2B SaaS faces; weigh it against the enterprise requirement, not against convenience.\n\n{{widget:be-oauth-oidc-widget-2}}\n\n## Scopes, lifetimes, storage\n\nRequest the smallest **scopes** that do the job - least privilege applies to tokens as it does to database users. Keep access tokens short-lived (minutes, not days) so a leaked one expires quickly, and use refresh tokens to get new ones without re-prompting the user; rotate refresh tokens and detect reuse, as the authentication module describes. On the web, store tokens in HttpOnly cookies so JavaScript cannot read them, and never put a client secret in a public client (a SPA or mobile app) - it cannot keep one, which is precisely why PKCE exists. Plan for the provider being down: cache what you safely can, fail closed for authorization, and give users a clear error rather than a silent logout. Federation removes the password burden, but it adds protocol details you must get exactly right.\n\n## Failure modes\n\n**Symptom:** an attacker can log a victim into the attacker's account, or link the victim's session to attacker-controlled data. **Diagnosis:** the callback does not validate `state`, so a forged redirect carrying the attacker's code is accepted (login CSRF). **Fix:** generate a cryptographically random state per login, store it server-side or in a signed cookie, require an exact match on the callback, and make it single-use. PKCE does not replace state; they defend different steps.\n\n**Symptom:** authorization codes are being redeemed from an unexpected domain. **Diagnosis:** the provider's `redirect_uri` matching is loose - a wildcard or prefix match lets an attacker register a look-alike path and receive the code. **Fix:** register exact, fully-qualified redirect URIs and require an exact match; never allow open redirects or wildcard subdomains on the authorization endpoint.\n\n**Symptom:** a user can access another user's data by presenting a token that was issued for a different client. **Diagnosis:** the API treated a bare access token as identity and never checked audience or issuer (token substitution). **Fix:** for login, use OIDC and validate the ID token's signature, iss, aud and exp; for API access, validate the access token's audience and scopes. A token is not a user until you have checked who minted it and who it was minted for.\n\n## Key takeaways\n\n- OAuth 2.0 grants delegated access; OIDC adds authentication via an ID token; SAML is enterprise XML-based SSO. OAuth alone is not login.\n- The authorization code flow with PKCE keeps tokens off the browser URL; state defends the redirect, PKCE defends the code exchange.\n- Validate the ID token's signature, issuer, audience, expiry and nonce - a JWT is a claim, not a fact, until checked.\n- Pick OIDC for modern web/mobile, SAML when a customer's IdP requires it, passwords only if you can do them properly; request least-privilege scopes and keep secrets out of public clients.\n\n## Check yourself\n\n1. What does `state` defend, and what does PKCE defend? Why does one not replace the other?\n2. Your app receives an ID token. List the five checks you must run before trusting who the user is.\n3. A B2B customer's legacy IdP only speaks SAML, but your mobile app needs OIDC. What do you support, and why is passwords-only the wrong answer here?\n\n## What this lesson does not cover\n\nThe full JWT cryptography and key-rotation mechanics; dynamic client registration; financial-grade API (FAPI) hardening; SAML XML-signature wrapping attacks in detail; and device-flow or token-exchange specifics. Those are specializations you add when a concrete requirement appears. The point here is to understand the secure default flow, to validate tokens rather than trust them, and to recognize the three mistakes that turn federation into an account-takeover vector.",
+        "widgets": [
+          {
+            "id": "be-oauth-oidc-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Authorization Code Flow (with PKCE)",
+                "nodes": [
+                  { "id": "user", "label": "User", "type": "input", "description": "The user clicks 'Sign in' in your app and is redirected to the identity provider." },
+                  { "id": "app", "label": "Client app", "type": "service", "description": "Your app builds the authorization request with state and a PKCE challenge, then redirects the browser." },
+                  { "id": "authz", "label": "Auth server", "type": "service", "description": "The provider authenticates the user directly — your app never sees the password." },
+                  { "id": "consent", "label": "Consent?", "type": "decision", "description": "The user approves the requested scopes, or denies the request." },
+                  { "id": "code", "label": "Auth code", "type": "process", "description": "On consent the provider redirects back with a short-lived authorization code (not a token)." },
+                  { "id": "token", "label": "Exchange code", "type": "process", "description": "The app exchanges the code plus the PKCE verifier at the token endpoint, server-to-server." },
+                  { "id": "tokens", "label": "Access token", "type": "output", "description": "The provider returns an access token and, with OIDC, an ID token — never exposed in the browser URL." },
+                  { "id": "deny", "label": "Access denied", "type": "output", "description": "If the user declines, the provider returns an error and no token is issued." }
+                ],
+                "edges": [
+                  { "from": "user", "to": "app" },
+                  { "from": "app", "to": "authz", "label": "redirect" },
+                  { "from": "authz", "to": "consent" },
+                  { "from": "consent", "to": "code", "label": "yes" },
+                  { "from": "consent", "to": "deny", "label": "no" },
+                  { "from": "code", "to": "token" },
+                  { "from": "token", "to": "tokens" }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-oauth-oidc-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your B2B SaaS needs user sign-in. Enterprise customers want their employees to use the company identity provider. How should users authenticate?",
+              "options": [
+                {
+                  "id": "oidc",
+                  "name": "OpenID Connect",
+                  "description": "Modern JSON/JWT identity layer on OAuth 2.0; supports social and enterprise IdPs.",
+                  "pros": [
+                    "Mobile and SPA friendly",
+                    "Works with social and corporate providers",
+                    "ID token carries verified identity"
+                  ],
+                  "cons": [
+                    "Protocol details (state, PKCE, validation) must be exact",
+                    "Dependency on the provider's availability",
+                    "Token handling has sharp edges"
+                  ],
+                  "metrics": { "cost": 5, "performance": 8, "complexity": 6, "scalability": 9 }
+                },
+                {
+                  "id": "saml",
+                  "name": "SAML SSO",
+                  "description": "XML-based enterprise single sign-on exchanging signed assertions.",
+                  "pros": [
+                    "Required by many legacy corporate IdPs",
+                    "Mature enterprise SSO standard",
+                    "Central provisioning and revocation"
+                  ],
+                  "cons": [
+                    "Verbose XML and fiddly metadata",
+                    "Awkward for native mobile and APIs",
+                    "Heavier to implement and debug"
+                  ],
+                  "metrics": { "cost": 7, "performance": 6, "complexity": 8, "scalability": 7 }
+                },
+                {
+                  "id": "passwords",
+                  "name": "Passwords only",
+                  "description": "You store credentials and run login, MFA and reset yourself.",
+                  "pros": [
+                    "No external dependency",
+                    "Full control of the flow",
+                    "Simple for a small closed user base"
+                  ],
+                  "cons": [
+                    "You own storage, MFA, reset and breach response",
+                    "No enterprise SSO — a B2B deal-breaker",
+                    "High security and compliance burden"
+                  ],
+                  "metrics": { "cost": 6, "performance": 7, "complexity": 5, "scalability": 5 }
+                }
+              ],
+              "explanation": "For a B2B SaaS, federation is usually mandatory: OIDC is the modern default for web/mobile and many corporate IdPs, while SAML is needed when a customer's legacy identity provider only speaks it — supporting both is common. Passwords-only avoids the dependency but loads you with the entire credential-security burden and fails the enterprise SSO requirement, so it fits only a small closed app where you can do passwords properly.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
