@@ -7,7 +7,7 @@
  * in SettingsModal.test.tsx all cover cloud and Ollama, so neither was visible.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SettingsModal } from './SettingsModal';
 import { useSettingsStore } from '@/engine/settings';
@@ -152,6 +152,58 @@ describe('SettingsModal — disconnecting', () => {
 
     expect(useSettingsStore.getState().aiSettings.provider).toBe('none');
     expect(useSettingsStore.getState().isAIConnected).toBe(false);
+  });
+});
+
+describe('SettingsModal — draft syncing', () => {
+  it('opens on the tab matching the saved provider, including the browser one', () => {
+    useSettingsStore.setState({
+      aiSettings: {
+        provider: 'webllm',
+        apiKey: '',
+        baseUrl: '',
+        model: '',
+        generationMode: 'focused',
+        webllmModel: WEBLLM_MODELS[0].id,
+      },
+      isAIConnected: true,
+    });
+
+    render(<SettingsModal open onClose={() => {}} />);
+    // WebLLM used to fall through to 'cloud', so a browser-model user opened on the
+    // wrong tab with nothing selected.
+    expect(screen.getByRole('tab', { name: /In-Browser/i })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+  });
+
+  it('re-syncs when settings change while the dialog is open, as an import does', () => {
+    render(<SettingsModal open onClose={() => {}} />);
+    expect(screen.getByRole('tab', { name: /Cloud Providers/i })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+
+    // DataBackupPanel imports inside this dialog and rehydrates the store.
+    act(() => {
+      useSettingsStore.setState({
+        aiSettings: {
+          provider: 'ollama',
+          apiKey: '',
+          baseUrl: 'http://localhost:11434/v1',
+          model: 'qwen2.5:7b',
+          generationMode: 'focused',
+        },
+        isAIConnected: true,
+      });
+    });
+
+    expect(screen.getByRole('tab', { name: /Local Ollama/i })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(screen.getByLabelText('Model')).toHaveValue('qwen2.5:7b');
   });
 });
 

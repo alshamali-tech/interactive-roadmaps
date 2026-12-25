@@ -137,19 +137,38 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     setProgressNotice('Progress cleared — every lesson is available again.');
   };
 
-  // Reset draft state when modal opens
-  useEffect(() => {
-    if (open) {
-      setDraft({ modelTierOverride: 'auto', ...aiSettings });
-      setErrors([]);
-      setTestStatus('idle');
-      setTestError('');
-      setShowApiKey(false);
-      // Auto-select tab based on current provider
-      const initialTab = aiSettings.provider === 'ollama' ? 'ollama' : 'cloud';
-      setTab(initialTab);
-    }
-  }, [open, aiSettings]);
+  /**
+   * Sync the draft from the store when the dialog opens, and again if the store
+   * changes while it is open — which happens when DataBackupPanel imports settings
+   * inside this same dialog.
+   *
+   * Done during render rather than in an effect: this is React's "adjust state when a
+   * prop changes" pattern, so the correction lands before the browser paints instead
+   * of causing a second render pass. The identity check is what keeps it from looping.
+   */
+  const [syncedFrom, setSyncedFrom] = useState<{ open: boolean; settings: typeof aiSettings } | null>(
+    null
+  );
+  if (open && (syncedFrom === null || !syncedFrom.open || syncedFrom.settings !== aiSettings)) {
+    setSyncedFrom({ open, settings: aiSettings });
+    setDraft({ modelTierOverride: 'auto', ...aiSettings });
+    setErrors([]);
+    setTestStatus('idle');
+    setTestError('');
+    setShowApiKey(false);
+    // Land on the tab that matches the saved provider. WebLLM used to fall through to
+    // 'cloud', so a browser-model user opened Settings on the wrong tab.
+    setTab(
+      aiSettings.provider === 'ollama'
+        ? 'ollama'
+        : aiSettings.provider === 'webllm'
+          ? 'browser'
+          : 'cloud'
+    );
+  }
+  if (!open && syncedFrom?.open) {
+    setSyncedFrom({ open: false, settings: aiSettings });
+  }
 
   // Handle Escape key to close modal
   useEffect(() => {
