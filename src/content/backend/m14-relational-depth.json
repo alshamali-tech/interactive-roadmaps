@@ -1,0 +1,414 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m14-relational-depth",
+    "title": "Relational Depth & ORMs",
+    "description": "Design schemas where each fact lives once, defeat the N+1 trap, ship migrations without downtime, and read query plans like a profiler.",
+    "order": 14
+  },
+  "lessons": [
+    {
+      "id": "be-normalization",
+      "title": "Normalization & Schema Design",
+      "description": "Decompose tables by functional dependency so update, insertion and deletion anomalies cannot corrupt your data silently.",
+      "prerequisites": [
+        "be-transactions"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "database",
+          "schema",
+          "normalization",
+          "sql"
+        ],
+        "version": "1.1.1"
+      },
+      "content": {
+        "markdown": "Your orders table stores the customer's city on every single row. It felt convenient - no joins, one fast read. Then a customer moves from Amman to Irbid, your UPDATE touches one row, and now the database holds two different truths about where that customer lives. Which one is right? Nobody knows. **Normalization** is the discipline of designing tables so that each fact lives in exactly one place. It is the cheapest data-integrity insurance you will ever buy, because it makes whole categories of corruption impossible by construction instead of relying on every future developer to remember the rules.\n\n## What is a functional dependency?\n\nThe whole theory rests on one idea. A **functional dependency** exists when one set of columns determines another: given a `customer_id`, there is exactly one current city for that customer. We write `customer_id -> city`. The order id does NOT determine the city - two orders from the same customer share it, and the customer can move without any order changing. So the city depends on the customer, not on the order, and storing it on the order row is storing a fact in the wrong place. Spotting these dependencies is the entire skill: for each column, ask *what does this column actually describe?* If the answer is not the table's key, the column probably belongs somewhere else.\n\n## Why it matters: the three anomalies\n\nA denormalized table does not just waste disk - it actively corrupts itself through three failure modes, none of which throw an error. The **update anomaly**: the same fact exists in many copies, and a writer that misses one copy creates drift, like the city above. The **insertion anomaly**: you cannot record a new customer until they place an order, because customer facts only exist inside order rows - your catalog of people is held hostage by their purchases. The **deletion anomaly**: deleting a customer's last order silently erases the customer themselves, and deleting the last order line for a product erases the only record that the product exists. These show up weeks later as a report that disagrees with itself, a support ticket you cannot reproduce, an invoice mailed to the wrong city. Try the anomaly lab: change how many rows the UPDATE reaches and watch stale copies appear.\n\n{{widget:be-normalization-widget-1}}\n\n## How to normalize: 1NF, 2NF, 3NF\n\nThe first three normal forms are a checklist you apply in order. **1NF - atomic cells.** Every cell holds one value, not a list. A `phones` column containing `'079...,078...'` forces you to parse strings in SQL, cannot be indexed per number, and breaks the moment a number contains a comma. Move phones to a `customer_phones(customer_id, phone)` table. **2NF - the whole key.** With a composite primary key, every non-key column must depend on the entire key, not part of it. In `order_items(order_id, product_id, quantity, product_name)`, the quantity depends on the pair (this product in this order), but `product_name` depends only on `product_id` - a *partial dependency*. Move the name to `products`. **3NF - nothing but the key.** No non-key column may depend on another non-key column. `customer_city` depends on `customer_id`, which is itself a non-key column of `orders` - a *transitive dependency*. Move city to `customers`. The slogan worth memorising: every fact depends on the key, the whole key, and nothing but the key. You may also hear about **BCNF** (Boyce-Codd normal form), a stricter variant that additionally constrains overlapping candidate keys; for everyday application schemas, 3NF plus common sense covers the vast majority of cases, and chasing higher forms without a concrete anomaly to fix is wasted ceremony.\n\n## Worked example: decomposing the universal table\n\nStart from one bloated `order_rows` table and split by dependency into four: `customers(customer_id PK, name, city)`, `products(product_id PK, name, price)`, `orders(order_id PK, customer_id FK, ordered_at, status)`, and `order_items(order_id FK, product_id FK, quantity)` with a composite primary key `(order_id, product_id)`. Each fact now has one home: the city in `customers`, the price in `products`, the quantity in `order_items`. The `customer_id` on `orders` is a **foreign key**, so the database itself rejects an order pointing at a customer that does not exist - the integrity rule is enforced by the engine, not by your memory. Verify the decomposition is a **lossless join**: joining the pieces back on their keys reproduces the original rows exactly, with no spurious combinations. A decomposition that loses rows or invents phantom rows when rejoined is wrong, and the join is how you check. Then enforce one writer per fact - only the customer profile endpoint updates `customers.city`, and every reader joins to get the current value. One place to write, one place to be wrong, one place to fix.\n\n```sql\nSELECT o.order_id, c.name, c.city, o.status\nFROM orders o\nJOIN customers c ON c.customer_id = o.customer_id\nWHERE o.order_id = 42;\n```\n\nThe city comes from the single row in `customers`. When the customer moves, one UPDATE fixes every order's view of the city instantly, because no order ever stored its own copy.\n\n## Enforce the shape with constraints\n\nNormalization is a design; constraints are what make the database enforce it when a tired developer forgets. A **candidate key** is any minimal set of columns that uniquely identifies a row - `customer_id` is one, and so is a government id if you store it; you pick one as the primary key and mark the others UNIQUE. Declare `customers.email UNIQUE` so two accounts cannot share an address, `orders.customer_id NOT NULL REFERENCES customers` so an order cannot exist without a customer, and `order_items.quantity CHECK (quantity > 0)` so a negative line is rejected at the door. These constraints turn the anomalies from 'bugs we hope nobody writes' into 'writes the engine refuses'. They are also documentation: a reader of the schema can see the rules without reading the application. The foreign key is the load-bearing one - it is what guarantees the lossless join stays lossless as rows come and go, because every child row is guaranteed a parent.\n\n## The update anomaly in code\n\nThe mutator below is the update anomaly as a function. `updateCity(rows, customerId, city)` receives an array of order rows that each carry a copied city. The broken version uses `find()`, which reaches only the FIRST matching row - so a customer with three orders gets one row updated and two left stale, exactly the drift from the opening story. The tests feed three rows for customer 7 and expect all of them to read Irbid; the broken code fails that first test while passing the single-row and empty cases, which is why a careless test suite misses it. The fix is to update every matching row (a loop or `filter`), not just the first. But notice the deeper lesson: the function only needs to exist because the city was copied onto orders at all. In a normalized schema there is no `updateCity(rows, ...)` - there is one `UPDATE customers SET city = ... WHERE customer_id = ...`, and the anomaly cannot occur. Fixing the loop is the local repair; removing the copies is the real cure.\n\n{{widget:be-normalization-widget-2}}\n\n## The snapshot exception - and deliberate denormalization\n\nHere is the nuance that separates juniors from seniors: an order's *shipping address* should NOT be a live join to the customer's current address. 'Where this order shipped in March' is a different, immutable fact from 'where the customer lives now' - it is a **snapshot**, and copying it onto the order is correct, not a violation. Name it honestly (`shipping_city`) so the intent is explicit, and never let a profile edit rewrite history. Beyond snapshots, you may denormalize for measured performance: a read-heavy feed that cannot afford a join, a cached aggregate like `order_count` on a customer. Do it deliberately - after profiling shows the join is actually the bottleneck, with a single maintenance path (a trigger, a materialized view, or one service that owns both copies), and write the decision down where the next engineer will find it. Accidental duplication is a bug; documented duplication with a sync strategy is a design. The test is simple: can you name the one piece of code responsible for keeping the copies consistent? If nobody owns it, you have an anomaly waiting to happen.\n\n## Failure modes\n\n**Symptom:** two reports disagree about a customer's city, and a support agent cannot reproduce the bug. **Diagnosis:** the city is stored on every order row, and a writer updated some copies but not others - the update anomaly. **Fix:** move the city to a single `customers` row, backfill it, drop the copied columns, and point every reader at the join; the drift becomes structurally impossible.\n\n**Symptom:** after a nightly job purges old orders, a customer vanishes from the CRM and a product disappears from the catalog. **Diagnosis:** the only record of that customer or product lived inside order rows - the deletion anomaly. **Fix:** give customers and products their own tables with foreign keys from orders, so deleting an order can never delete the entities it references.\n\n**Symptom:** the team cannot add a newly signed supplier to the system because the supplier has not placed an order yet. **Diagnosis:** supplier facts only exist inside order rows - the insertion anomaly. **Fix:** a standalone `suppliers` table lets you record the entity before any transaction references it.\n\n## Check yourself\n\n- What is a functional dependency, and how do you decide which table a column belongs to?\n- Why does 2NF only matter for composite keys, while 3NF matters for every table?\n- Why is a shipping address stored on an order a legitimate snapshot rather than a normalization violation?\n- Before denormalizing for speed, what two things must you have in place?\n\n## What this lesson does not cover\n\nThis is the practical core, not the full theory: 4NF, 5NF and multi-valued dependencies, formal lossless-join proofs, and physical design (partitioning, storage engines) are out of scope. Nor does it cover engine-specific DDL syntax beyond the illustrative SQL, or the design of denormalized reporting schemas - those come with the distributed-data and analytics modules later in the track.",
+        "widgets": [
+          {
+            "id": "be-normalization-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "orders=12 fixed=1",
+              "label": "Anomaly lab: how many copies did your UPDATE miss?",
+              "processFunction": "function process(input) {\n  var vals = {};\n  var re = /([a-z]+)\\s*[:=]\\s*(\\d+)/gi;\n  var m;\n  while ((m = re.exec(input)) !== null) vals[m[1].toLowerCase()] = parseInt(m[2], 10);\n  var missing = [];\n  function num(key, def) {\n    if (key in vals) return vals[key];\n    missing.push(key);\n    return def;\n  }\n  var orders = num('orders', 12);\n  var fixed = num('fixed', 1);\n  if (orders < 1) return 'Need at least 1 order row to show the anomaly.';\n  const touched = Math.min(fixed, orders);\n  const stale = orders - touched;\n  const lines = [];\n  lines.push('DENORMALIZED (city copied onto every order row)');\n  lines.push('  copies of the fact: ' + orders);\n  lines.push('  rows your UPDATE fixed: ' + touched);\n  lines.push('  stale copies still wrong: ' + stale);\n  lines.push('  verdict: ' + (stale > 0 ? 'DRIFT - two truths in one table' : 'consistent this time - but every writer must remember all copies'));\n  lines.push('');\n  lines.push('NORMALIZED (city lives once, in customers)');\n  lines.push('  copies of the fact: 1');\n  lines.push('  rows your UPDATE fixed: 1');\n  lines.push('  stale copies still wrong: 0');\n  lines.push('  verdict: consistent by construction');\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-normalization-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the Update Anomaly",
+              "brokenCode": "function updateCity(rows, customerId, city) {\n  const row = rows.find(r => r.customerId === customerId);\n  if (row) row.city = city;\n  return rows;\n}",
+              "hint": "One fact, many copies: find() reaches only the FIRST matching row. Every copy must be updated - or better, the fact should live in one place.",
+              "testCases": [
+                "updateCity([{\"id\":1,\"customerId\":7,\"city\":\"Amman\"},{\"id\":2,\"customerId\":7,\"city\":\"Amman\"},{\"id\":3,\"customerId\":9,\"city\":\"Zarqa\"}], 7, \"Irbid\") => [{\"id\":1,\"customerId\":7,\"city\":\"Irbid\"},{\"id\":2,\"customerId\":7,\"city\":\"Irbid\"},{\"id\":3,\"customerId\":9,\"city\":\"Zarqa\"}]",
+                "updateCity([{\"id\":1,\"customerId\":7,\"city\":\"Amman\"}], 9, \"Irbid\") => [{\"id\":1,\"customerId\":7,\"city\":\"Amman\"}]",
+                "updateCity([], 7, \"Irbid\") => []"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-orms-n1",
+      "title": "ORMs & the N+1 Problem",
+      "description": "See the queries your ORM hides, count them, and replace per-item round trips with eager loading or batched fetches.",
+      "prerequisites": [
+        "be-normalization"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "orm",
+          "n-plus-one",
+          "performance",
+          "database"
+        ],
+        "version": "1.1.1"
+      },
+      "content": {
+        "markdown": "An **ORM** (object-relational mapper) lets you write `post.author.name` in your language instead of SQL joins, by quietly turning property access into database queries. That convenience is real - and so is the trap: a harmless-looking loop can fire one query per item, turning a 4-millisecond page into a 200-millisecond page that gets slower with every new row. This is the **N+1 problem**, the single most common ORM performance bug in production, and it ships to prod precisely because it is invisible in code review.\n\n## What an ORM actually does\n\nAn ORM maps rows to objects and back, so you manipulate `Post` instances instead of writing INSERT and SELECT by hand. Under the hood it does three jobs worth naming. **Identity mapping**: within one unit of work it keeps a single object per row, so loading the same post twice returns the same instance and your edits do not fork. **Unit of work**: it tracks which objects changed and flushes them as a batch of statements when you commit, which is why an ORM can feel like it 'just knows' what to save. **Lazy loading**: associations are fetched only when you first touch them - `post.author` triggers a SELECT the moment you read it, not when the post loaded. Lazy loading is the feature that makes ORMs pleasant and the feature that creates N+1. The mapper is not doing anything wrong; it is doing exactly what you asked, one property at a time.\n\n## What is the N+1 problem?\n\nYou run one query to fetch a list - say, 100 posts. Then, for each post, accessing a lazy-loaded association fires one more query to fetch that post's author. Total: 1 + 100 = 101 queries, where 2 would do. The name is the query count: one for the list, N for the items. It hides anywhere a loop touches an association: serializers, JSON builders, template rendering, even a `toString` that reads a related field. The code looks clean; the query log tells the truth. In the feed below, four posts by three distinct authors cost five queries in the broken version - one for the posts, then one per post for its author - even though only three authors exist.\n\n## Why it hurts more than it looks\n\nEach query is a network round trip plus parse, plan and execute. At a 2 ms round trip, 101 sequential queries cost about 202 ms of pure waiting - versus 4 ms for two queries - and the database does 101 times the work it needed to. Worse, the damage scales with your data: the dev seed with 5 posts feels instant, the production table with 500 posts times out. Load tests on small fixtures never catch it. Under concurrency it compounds: twenty simultaneous requests each holding a connection through 101 queries will exhaust a connection pool and take down unrelated endpoints. Do the pool math: if each request holds one connection for about 202 ms, a pool of 10 connections caps you near 50 requests per second; with two queries and 4 ms of holding time, the same pool serves about 2,500. The N+1 version does not just slow one page - it divides your whole service's throughput by about fifty. The fix is not a faster database; it is asking fewer questions. The mutator below makes the cost visible: `run()` counts every query, and the broken feed pays five where two suffice.\n\n{{widget:be-orms-n1-widget-1}}\n\n## Worked example: batching the feed\n\nThe fix collects the unique author ids first, fetches them in ONE call, then maps the names back onto the posts. Notice the deduplication: posts 1 and 3 share author 1, so the batch asks for three ids, not four - that is the difference between batching and a slightly-tidier loop.\n\n```javascript\nfunction feed(db) {\n  const posts = db.posts();                 // 1 query\n  const ids = [...new Set(posts.map(p => p.authorId))];\n  const names = db.usersByIds(ids);         // 1 query, deduplicated\n  const byId = {};\n  ids.forEach((id, i) => { byId[id] = names[i]; });\n  return posts.map(p => ({ title: p.title, author: byId[p.authorId] }));\n}\n```\n\n`run(feed)` now reports `queries: 2` and the same author list `[Ada, Bo, Ada, Cy]` in the same order. The broken version fails the first test (it reports five queries) while still returning the right names - which is exactly why a test that only checks the output, not the query count, lets N+1 ship.\n\n## How to fix it: eager loading and batching\n\nThree tools, in order of preference. **Eager loading** tells the ORM to fetch the association up front - one JOIN, or a second query with `WHERE author_id IN (...)`. Every major ORM has it: `include` / `select_related` / `joinedload` / `with`. **Batching** (the DataLoader pattern) collects all the ids touched in one tick, deduplicates them, and fetches them in a single call - ideal for GraphQL resolvers where you cannot predict the shape of access. **Pagination caps** bound the damage: never expose an unbounded list endpoint. Then make it regression-proof: log every query in development, and write a test that asserts the *query count* of your list endpoints, so the next lazy access fails CI instead of production. Use the calculator to feel the difference between loop, eager and batch strategies at your own scale: at 100 posts and 2 ms per query, the loop pays 101 queries / 202 ms, eager pays 2 / 4 ms, and batching 25 per call pays 5 / 10 ms.\n\n{{widget:be-orms-n1-widget-2}}\n\n## The neighbouring failure modes\n\nN+1 has cousins you should recognize. **Lazy load outside a session**: the ORM throws when a detached object touches an unfetched association - the classic `LazyInitializationError` - which means your serialization must happen inside the unit of work, or everything it needs must be eagerly loaded. **Join explosion**: eagerly loading two one-to-many associations in one query multiplies rows (10 posts x 5 comments x 3 tags = 150 rows of duplicated post data); prefer separate IN-queries per association. **Over-fetching**: ORMs default to `SELECT *`, dragging large text columns through the network for a list view that shows titles - project only the columns you render. The unifying habit: treat the query log as a first-class observable, in dev and in tests, not something you consult after the incident.\n\n## Detecting N+1 before your users do\n\nYou cannot fix what you cannot see, and N+1 is invisible in the source. Three instruments make it visible. **Query logging** in development: print every statement with its parameters and a per-request counter, so a single page load that emits 101 lines is impossible to miss. **APM spans**: production tracing shows one HTTP span fanning out into a hundred database spans, which is the N+1 signature in a flame graph. **A query-count budget in tests**: assert that the list endpoint issues at most a fixed number of queries regardless of fixture size, so adding a lazy access breaks the build. In Postgres, `pg_stat_statements` aggregates the same truth server-side. The common thread is counting queries per request, not timing the request - latency hides the problem on small data, but the count does not.\n\n## When to reach for raw SQL\n\nAn ORM is a default, not a religion. For complex reporting queries, window functions, bulk upserts, or anything where you need to see and control the exact SQL, drop to raw queries or a query builder - most ORMs expose an escape hatch precisely for this. Updating a million rows through an ORM loads a million objects into memory and issues a million statements; one `UPDATE ... WHERE` does it in a single pass. The danger is the opposite extreme: scattering hand-written SQL everywhere loses the identity map, the parameterisation and the migration discipline the ORM gave you. The senior habit is to use the ORM for the ordinary CRUD majority, reach for raw SQL deliberately where it genuinely wins, and keep both paths covered by the same query-count and correctness tests. And remember the leaky-abstraction rule: an ORM does not remove the database, it hides it - so you still need to understand indexes, transactions and plans underneath, which is exactly what the surrounding lessons in this module teach.\n\n## Failure modes\n\n**Symptom:** a feed endpoint is instant in dev but times out in prod, and gets slower every week. **Diagnosis:** N+1 - the query count grows with the row count, and the dev fixture is tiny. **Fix:** eager-load or batch the association, cap pagination, and add a query-count assertion to the endpoint's test so the regression fails CI.\n\n**Symptom:** under load, unrelated endpoints start failing with 'connection pool exhausted' while the feed looks merely slow. **Diagnosis:** each feed request holds a connection through 101 queries, starving the pool. **Fix:** cut the query count so connections are held for milliseconds, not hundreds of milliseconds; the pool math above shows the fifty-fold throughput difference.\n\n**Symptom:** after 'fixing' N+1 with a big eager JOIN, memory spikes and the response duplicates posts. **Diagnosis:** join explosion across two one-to-many associations multiplied the rows. **Fix:** load each association with its own IN-query (or the ORM's separate-select strategy) instead of one cartesian JOIN.\n\n## Check yourself\n\n- Why does N+1 hide from small-fixture tests but surface in production?\n- Why does batching deduplicate ids, and where does that matter most?\n- Why is asserting query count in a test stronger than eyeballing latency?\n- When is a sequential scan of related rows actually cheaper than a JOIN?\n\n## What this lesson does not cover\n\nThis is ORM performance literacy, not a tutorial for any one ORM's API - Prisma, TypeORM, SQLAlchemy, Hibernate and ActiveRecord are named only as examples. Nor does it cover caching layers (the caching module comes next), database-side query tuning (the profiling lesson below), or the internals of how a specific mapper builds SQL.",
+        "widgets": [
+          {
+            "id": "be-orms-n1-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Defeat the N+1 Feed",
+              "brokenCode": "function makeDb() {\n  const users = { 1: 'Ada', 2: 'Bo', 3: 'Cy' };\n  let calls = 0;\n  return {\n    calls: () => calls,\n    posts: () => { calls++; return [\n      { id: 1, authorId: 1, title: 'Indexes' },\n      { id: 2, authorId: 2, title: 'Locks' },\n      { id: 3, authorId: 1, title: 'Plans' },\n      { id: 4, authorId: 3, title: 'ACID' }\n    ]; },\n    user: (id) => { calls++; return users[id]; },\n    usersByIds: (ids) => { calls++; return ids.map(id => users[id]); }\n  };\n}\nfunction run(fn) {\n  const db = makeDb();\n  const rows = fn(db);\n  return { authors: rows.map(r => r.author), queries: db.calls() };\n}\nfunction feed(db) {\n  const posts = db.posts();\n  return posts.map(p => ({ title: p.title, author: db.user(p.authorId) }));\n}",
+              "hint": "run() counts every query. Collect the UNIQUE authorIds first, fetch them in ONE usersByIds call, then map the names back onto the posts.",
+              "testCases": [
+                "run(feed) => {\"authors\":[\"Ada\",\"Bo\",\"Ada\",\"Cy\"],\"queries\":2}",
+                "run(feed).authors => [\"Ada\",\"Bo\",\"Ada\",\"Cy\"]"
+              ]
+            }
+          },
+          {
+            "id": "be-orms-n1-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "posts=100 rtt=2 batch=25",
+              "label": "Query-count calculator: loop vs eager vs batch",
+              "processFunction": "function process(input) {\n  var vals = {};\n  var re = /([a-z]+)\\s*[:=]\\s*(\\d+)/gi;\n  var m;\n  while ((m = re.exec(input)) !== null) vals[m[1].toLowerCase()] = parseInt(m[2], 10);\n  var missing = [];\n  function num(key, def) {\n    if (key in vals) return vals[key];\n    missing.push(key);\n    return def;\n  }\n  var posts = num('posts', 100);\n  var rtt = num('rtt', 2);\n  var batch = Math.max(1, num('batch', 25));\n  const loop = posts === 0 ? 1 : 1 + posts;\n  const eager = posts === 0 ? 1 : 2;\n  const batched = posts === 0 ? 1 : 1 + Math.ceil(posts / batch);\n  const row = (name, q) => name.padEnd(22) + String(q).padStart(6) + ' queries' + String(q * rtt).padStart(8) + ' ms';\n  var lines = [\n    'strategy                queries  latency @ ' + rtt + ' ms/query',\n    row('N+1 loop', loop),\n    row('eager (JOIN / IN)', eager),\n    row('batch (' + batch + '/call)', batched),\n    '',\n    'The loop pays one round trip per post. Eager loading pays two total.',\n    'Batching pays one extra query per ' + batch + ' posts, with deduplicated ids.'\n  ];\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join('\\n');\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-migrations",
+      "title": "Migrations & Safe Schema Changes",
+      "description": "Ship breaking schema changes with expand-contract: additive deploys, batched backfills, verified read switches, and a provably-safe drop.",
+      "prerequisites": [
+        "be-orms-n1"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "migrations",
+          "schema",
+          "deployment",
+          "postgres"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "A migration is a versioned, ordered change to your database schema - add a column, split a table, drop an index - shipped alongside the code that needs it. On an empty dev database every migration is instant and harmless. On a live 50-million-row table, the same `ALTER TABLE` can take an exclusive lock, queue every query behind it, and turn a routine deploy into a nine-minute checkout outage. Safe schema change is a discipline, and the core pattern is called **expand-contract**.\n\n## What a migration tool actually tracks\n\nA migration runner (Flyway, Liquibase, Alembic, Prisma Migrate, Rails migrations) keeps a ledger table in your database recording which migrations have already run, usually with a checksum of each file. On deploy it applies the pending ones in order, inside a transaction where the engine allows it. That ledger is what makes migrations a replayable history rather than a pile of manual ALTERs: a fresh database and a long-lived one converge to the same shape by applying the same sequence. It also explains two hard rules. Never edit a migration that has already run anywhere - the checksum drifts and environments silently diverge; write a new migration instead. And treat the 'down' migration with suspicion: rolling back a drop cannot resurrect the deleted data, so a down script is often a lie. Real safety comes from additive steps and roll-forward code, not from trusting a down script.\n\n## What makes live schema changes dangerous?\n\nThree forces collide. **Locks**: many engines take a strong lock for DDL; while it waits behind one long-running query, every new query queues behind *it*, and the site stalls. **Mixed-version code**: during a rolling deploy, old and new application versions run simultaneously against the same schema - a rename or drop breaks whichever version still expects the old shape. **Rewrites and backfills**: adding a column with a default can rewrite the whole table on older engines, and a naive one-transaction backfill saturates I/O and bloats the transaction log. None of these show up on your laptop. They are properties of volume, concurrency and deploy mechanics.\n\n## How expand-contract works\n\nSplit every breaking change into additive steps, deployed separately. **Expand**: add the new column as nullable, with no default rewrite - old code ignores it, new code can start using it. **Dual-write and backfill**: new writes populate both shapes; a background job copies historical rows in small batches (thousands, not millions, per transaction) with pauses, so replication and I/O keep up. **Verify**: compare counts and spot-check values until the new shape is provably complete. **Switch reads** to the new column behind a flag. **Contract**: only after every running version has stopped reading the old shape, drop it - in its own deploy, days later. Trace the flow below; notice that the 'not verified' path stays in the safe expanded state instead of marching forward.\n\n{{widget:be-migrations-widget-1}}\n\n## Worked example: renaming a column on a live table\n\nSay you must rename `name` to `full_name` on the 50-million-row orders table. Deploy 1 adds `full_name` as nullable and starts dual-writing both columns on every insert and update. A background backfill copies history: 50,000,000 rows at 5,000 per batch is 10,000 batches; at roughly 100 ms per batch including a pause, that is about 17 minutes of calm background work - versus one 50-million-row transaction that bloats the write-ahead log and stalls replicas for its whole duration. Verify counts match and spot-check values. Deploy 2 flips reads to `full_name` behind a flag; reverting the code is still safe because `name` is intact. Days later, once no running version reads `name`, Deploy 3 drops it - backup first. Three deploys, zero downtime, and every step reversible until the last.\n\n## What 'verified' actually means\n\nThe diagram's decision node is not a vibe; it is a checklist you can run. Compare row counts between the old and new shapes, run a reconciliation query that flags any row where the two disagree, and spot-check a random sample by hand. For a rename, assert that `full_name` equals `name` for every backfilled row and is non-null wherever `name` was non-null. Only when the mismatch count is zero do you flip reads. If it is not zero, you stay expanded, fix the backfill, and re-run - the safe state costs nothing to remain in, which is exactly why the 'no' branch loops back instead of advancing.\n\n## Which operations are safe, and which rewrite\n\nNot all DDL is equally dangerous, and knowing the difference is most of the skill. Adding a **nullable column with no default** is metadata-only on modern engines - instant, no rewrite. Adding a column with a **constant default** is fast on Postgres 11+ (the default is stored in the catalog, not written into every row) but rewrote the whole table on older versions; a **volatile default** like `now()` or a random value still forces a rewrite everywhere. Adding a **NOT NULL** constraint directly scans and locks the table; the safe route is a `CHECK ... NOT VALID` constraint (instant, enforced for new writes) followed by `VALIDATE CONSTRAINT` in a separate, weaker-lock step. Creating an index the ordinary way blocks writes; `CONCURRENTLY` does not, at the cost of taking longer and running outside a transaction. Dropping a column is the contract step - cheap in itself, but only safe once nothing reads it. The pattern: prefer the additive, metadata-only variant, and split anything that scans or rewrites into its own deliberate step.\n\n## Ordering schema and code deploys\n\nSchema and code never deploy atomically, so you must choose an order that is safe at every instant. The rule: **expand before code, contract after code**. Add the new shape first, so the old code keeps working and the new code finds what it expects when it rolls out. Only remove the old shape once every running version has stopped using it. During a rolling deploy there is a window where both versions run, so each version must tolerate both schemas - that is what dual-writing and nullable columns buy you. Feature flags let you switch reads independently of the deploy, so you can flip a small percentage, watch errors, and roll back the flag without redeploying. If you remember one sentence: a migration should be safe to run while yesterday's code is still serving traffic.\n\n## Test migrations against real volume\n\nA migration that is instant on your laptop can lock for minutes on production, and the only honest way to know is to rehearse. Restore a production-scale snapshot (anonymised if it holds personal data), run the migration, and time it - including how long the strong lock is held, not just total runtime. Watch replication lag and WAL growth during the backfill. Rehearse the rollback too: revert the code against the new schema and confirm it still serves. This rehearsal is what turns 'it should be fine' into a measured number you can put in the deploy plan, and it is the difference between a calm rollout and an incident.\n\n## The operational details that save you\n\nCreate indexes with the concurrent option (`CREATE INDEX CONCURRENTLY` in Postgres) so writes are not blocked - it is slower and cannot run inside a transaction, and that is the right trade. Set a short `lock_timeout` and retry, so a stuck DDL statement fails fast instead of building a query convoy behind it. Watch replication lag as you backfill, and slow the job down when replicas fall behind. Keep every migration small and single-purpose; a migration that adds, backfills and drops in one file cannot be rolled out safely. Never edit a migration that has already run anywhere - checksums drift between environments and your teammates' databases silently diverge; write a new migration instead. And remember that **rollback means roll-forward**: additive steps are safe to leave in place while you revert code, but a destructive drop cannot be undone by redeploying yesterday's image. That is why the contract step waits, and why you take a backup before it.\n\n## Choosing your strategy\n\nSometimes a maintenance window genuinely is the honest answer - a small internal tool with a known quiet hour can take ten minutes of downtime and a one-shot rename, and that is simpler than three deploys. The trade-off widget below forces the comparison for a high-stakes table: direct rename, expand-contract, or a window. Judge by blast radius, traffic pattern and how many application versions touch the table - not by which option sounds more sophisticated. Test whichever you choose against a copy of production-scale data, because a migration that is instant on 1,000 rows can lock for minutes on 50 million, and the only way to know is to measure.\n\n{{widget:be-migrations-widget-2}}\n\n## Failure modes\n\n**Symptom:** a deploy 500s for half the fleet while the other half is fine. **Diagnosis:** new code reads a column the migration has not added yet, or old code reads a column a too-early contract step dropped - mixed-version code against a non-additive change. **Fix:** make every step additive and deploy schema before code; only drop after all versions stop reading the old shape.\n\n**Symptom:** checkout latency spikes to seconds during a 'routine' ALTER, then recovers. **Diagnosis:** the DDL waited behind a long query and every checkout query queued behind its lock - a lock convoy. **Fix:** short lock_timeout with retry, run DDL off-peak, and prefer concurrent/online variants so writes are not blocked.\n\n**Symptom:** replication lag climbs and the WAL balloons during a backfill. **Diagnosis:** one giant transaction updated millions of rows at once. **Fix:** batch the backfill into small committed transactions with pauses, and throttle on replica lag.\n\n## Check yourself\n\n- Why is a 'down' migration often a lie, and what actually makes a change reversible?\n- Why must expand-contract steps be separate deploys rather than one migration file?\n- Why does a backfill need small batches with pauses instead of one big UPDATE?\n- Why must you never edit a migration that has already run?\n\n## What this lesson does not cover\n\nThis is the deploy-safety pattern, not engine-specific DDL internals: the exact lock levels of each ALTER in each engine, online-schema-change tools like gh-ost or pt-online-schema-change, and multi-region migration coordination are out of scope. Nor does it cover writing the backfill job itself - that is ordinary application code, governed by the batching and idempotency habits from the transactions lesson.",
+        "widgets": [
+          {
+            "id": "be-migrations-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Expand-contract migration",
+                "nodes": [
+                  {
+                    "id": "old",
+                    "label": "Old schema",
+                    "type": "input",
+                    "description": "The live table and the code that reads it. Every running app version expects this shape."
+                  },
+                  {
+                    "id": "expand",
+                    "label": "Add nullable col",
+                    "type": "process",
+                    "description": "Deploy 1: add the new column as nullable with no default rewrite. Old code ignores it; nothing breaks."
+                  },
+                  {
+                    "id": "backfill",
+                    "label": "Backfill batches",
+                    "type": "process",
+                    "description": "New writes fill both shapes (dual-write). A background job copies history in small batched transactions with pauses."
+                  },
+                  {
+                    "id": "verified",
+                    "label": "Verified?",
+                    "type": "decision",
+                    "description": "Counts match and spot-checks pass? Only proof lets you move reads. Otherwise stay in the safe expanded state."
+                  },
+                  {
+                    "id": "switch",
+                    "label": "Switch reads",
+                    "type": "process",
+                    "description": "Deploy 2: flip reads to the new column behind a flag. Reverting code is still safe - the old column is intact."
+                  },
+                  {
+                    "id": "drop",
+                    "label": "Drop old column",
+                    "type": "process",
+                    "description": "Deploy 3, days later: every version has stopped reading the old shape. Backup first, then contract."
+                  },
+                  {
+                    "id": "live",
+                    "label": "New schema live",
+                    "type": "output",
+                    "description": "The change is complete with zero downtime: each step was additive until the very last, provably-safe drop."
+                  },
+                  {
+                    "id": "stay",
+                    "label": "Stay expanded",
+                    "type": "output",
+                    "description": "Not verified yet: keep dual-writing and backfilling. Both shapes coexist safely; nothing destructive has happened."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "old",
+                    "to": "expand"
+                  },
+                  {
+                    "from": "expand",
+                    "to": "backfill"
+                  },
+                  {
+                    "from": "backfill",
+                    "to": "verified"
+                  },
+                  {
+                    "from": "verified",
+                    "to": "switch",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "verified",
+                    "to": "stay",
+                    "label": "no"
+                  },
+                  {
+                    "from": "switch",
+                    "to": "drop"
+                  },
+                  {
+                    "from": "drop",
+                    "to": "live"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-migrations-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You must rename a column on a 50-million-row orders table used by checkout, with several app versions running during rolling deploys. How do you ship it?",
+              "options": [
+                {
+                  "id": "direct",
+                  "name": "Direct rename, one deploy",
+                  "description": "ALTER TABLE ... RENAME in the same deploy as the code change.",
+                  "pros": [
+                    "One deploy, done in minutes",
+                    "No period of doubled writes or storage",
+                    "Simplest migration file"
+                  ],
+                  "cons": [
+                    "Old app versions break the instant the rename lands",
+                    "Strong lock can queue every checkout query behind it",
+                    "Rollback requires another risky rename"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "expand",
+                  "name": "Expand-contract",
+                  "description": "Add new column, dual-write, batch-backfill, verify, switch reads, drop old - across separate deploys.",
+                  "pros": [
+                    "Zero downtime; old and new code coexist safely",
+                    "Every step additive until the final provably-safe drop",
+                    "Code rollback stays safe until the contract step"
+                  ],
+                  "cons": [
+                    "Three or more deploys and a backfill job to run",
+                    "Temporary double storage and dual-write complexity",
+                    "Takes days of elapsed time to finish"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 9,
+                    "complexity": 7,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "window",
+                  "name": "Maintenance window",
+                  "description": "Announce downtime, stop traffic, rename in one shot, restart on the new code.",
+                  "pros": [
+                    "No mixed-version problem - nothing runs during the change",
+                    "Much simpler than expand-contract",
+                    "Fine for small internal tools with a quiet hour"
+                  ],
+                  "cons": [
+                    "Real downtime for a checkout path is lost revenue",
+                    "Window can overrun on a 50M-row table",
+                    "Requires coordination and a tested rollback plan"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 4
+                  }
+                }
+              ],
+              "explanation": "For a revenue-critical table with rolling deploys, expand-contract is the honest default: it is more work, but every step is additive and reversible until the final drop. A direct rename breaks whichever app version still expects the old name and risks a lock convoy on checkout. A maintenance window is legitimate for small internal tools with a known quiet hour - judge by blast radius and traffic, not by sophistication.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-query-profiling",
+      "title": "Profiling & Query Plans",
+      "description": "Read EXPLAIN ANALYZE like a profiler: estimated vs actual rows, sargable predicates, composite index order, and the measure-first loop.",
+      "prerequisites": [
+        "be-migrations"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "performance",
+          "explain",
+          "indexes",
+          "profiling"
+        ],
+        "version": "1.1.1"
+      },
+      "content": {
+        "markdown": "A query that was fast last month now takes four seconds, and the instinct is to 'add an index.' Sometimes that works. Often it taxes every write to fix a query whose real problem was a stale statistic or a predicate the index could never serve. The senior move is to **read the query plan first**: the database will tell you exactly what it intends to do, and `EXPLAIN` is how you ask. Profiling is a loop - measure, form one hypothesis, change one thing, measure again - not a grab bag of tricks.\n\n## What is a query plan?\n\nSQL says *what* you want; the **planner** decides *how* to get it: which indexes to use, whether to scan the whole table, how to join, in what order. A **sequential scan** reads every row; an **index scan** descends a B-tree (a balanced search tree, roughly log2 of the row count levels deep) and fetches only matching rows. `EXPLAIN` shows the chosen plan with estimated costs and row counts; `EXPLAIN ANALYZE` actually runs the query and shows *actual* times and rows next to the estimates. In Postgres, add `BUFFERS` to see pages read from cache versus disk. The single most diagnostic signal in the whole output: **estimated rows versus actual rows**. When the planner thinks 10 rows match and 900,000 actually do, every downstream choice - join order, join method, scan type - is built on a lie.\n\n## Why plans go wrong\n\nFour usual suspects. **Stale statistics**: the planner's row estimates come from sampled stats; after a bulk load, they can be wildly off until `ANALYZE` re-samples. **Non-sargable predicates**: wrapping the column in a function - `WHERE lower(email) = 'a@x.io'` - defeats a plain index on `email`, because the index is ordered by the raw value, not the transformed one; store a normalized column or build an expression index. **Implicit casts**: comparing a text column to a number can silently disable index use. **Low selectivity**: if the query matches 30% of the table, a sequential scan really is cheaper than bouncing through the index for every third row - the planner choosing a scan is not a bug. The lab below models exactly this crossover with honest, labelled arithmetic.\n\n{{widget:be-query-profiling-widget-1}}\n\n## Worked example: reading the plan lab\n\nThe lab models a B-tree of depth `floor(log2(rows)) + 1`, a sequential cost of `rows` units, and an index cost of `depth + 4 x match` - the x4 standing in for the random-I/O penalty of fetching scattered rows. With a million rows and 50 matches, depth is 20, index cost is 220, sequential cost is 1,000,000: the planner picks the index, about 4,545x cheaper in this model. Push matches to 300,000 and index cost becomes 1,200,020 - more than the sequential 1,000,000 - so the planner correctly switches to a sequential scan. The crossover sits just under 250,000 matches, a quarter of the table: below it the index wins, above it the scan does. Set `index=no` and there is no choice at all. The x4 is a teaching stand-in for real page costs; the honest next step is always `EXPLAIN (ANALYZE, BUFFERS)` on your actual data.\n\n## How to run the profiling loop\n\nFirst, reproduce the slow query with representative parameters - plans are parameter-sensitive. Run `EXPLAIN (ANALYZE, BUFFERS)` and read it bottom-up: find the node where actual rows explode past the estimate, or where time concentrates. Fix the cause, not the symptom: re-`ANALYZE` the table for bad stats; rewrite the predicate to be sargable; add a **composite index** with equality columns first and the range column last (`(tenant_id, created_at)` for `WHERE tenant_id = ? AND created_at > ?`), because an index can only seek continuously through leading equality columns. Re-measure the same query, same parameters, and compare - and beware cache state: a second run reads warm pages and looks magically faster, so compare like with like. One change per iteration, or you will not know what worked. Save the before-and-after plans in the pull request: the diff is your evidence, and the next engineer learns what a real improvement looks like. Beware parameter-sensitive plans too - a plan cached for one value can be terrible for another, so test with the values production actually sends, not just the convenient ones.\n\n## Covering indexes and index-only scans\n\nSometimes the index can answer the query without touching the table at all. A **covering index** includes every column the query needs (in Postgres, `INCLUDE` adds non-key columns), so an **index-only scan** reads just the index. That skips the random table fetches entirely and is often the biggest single win for a hot read. The catch: index-only scans depend on the visibility map knowing which pages are all-visible, so heavy write churn can force table visits anyway, and a wider index costs more to maintain. Measure it with BUFFERS - if the plan still reads heap pages, the covering index is not paying off the way you hoped.\n\n## Choosing your first move\n\nWhen p95 latency spikes on one endpoint, three moves tempt you: add an index now, cache the result, or measure first. The trade-off below makes the costs explicit. Indexes are not free - every insert and update must maintain them, and an unused index is pure write tax plus planner noise. Caching can be right, but it hides the underlying problem and adds an invalidation contract you must keep forever. Measuring costs minutes and usually reveals that one of the other two is unnecessary - or that the real culprit is the N+1 pattern from the previous lesson, which no index can fix. Make the trade-off deliberately, and write down what the plan showed you.\n\n{{widget:be-query-profiling-widget-2}}\n\n## Reading a real EXPLAIN output\n\nHere is a trimmed Postgres plan for a lookup that should use an index but does not:\n\n```text\nSeq Scan on orders  (cost=0.00..18334.00 rows=990000 width=42)\n                  (actual time=0.4..210.5 rows=987000 loops=1)\n  Filter: (status = 'paid')\n  Rows Removed by Filter: 13000\n```\n\nRead it in three passes. The **estimate** (`rows=990000`) versus the **actual** (`rows=987000`) tells you the planner's model is close here - so a sequential scan is a legitimate choice, not a stats bug. The **Filter** line shows the predicate is applied after reading every row, which is what a sequential scan does. And **loops** matters when a node runs per outer row: an `actual time` of 0.1 ms with `loops=100000` is ten seconds, not a tenth of a millisecond - multiply before you judge. If instead the estimate said `rows=10` while actual was 987,000, you would suspect stale statistics and run `ANALYZE` before touching anything else.\n\n## Sargable rewrites, concretely\n\nA predicate is **sargable** when the engine can use an index to satisfy it - 'search argument able'. Three common rewrites: `WHERE lower(email) = 'a@x.io'` cannot use a plain index on `email`; either store a normalized `email_lower` column and index that, or build an expression index on `lower(email)`. `WHERE name LIKE '%ada'` cannot seek because the leading wildcard defeats the B-tree ordering; `LIKE 'ada%'` can, and for genuine substring search you reach for a trigram index instead. `WHERE DATE(created_at) = '2026-01-01'` wraps the column in a function; rewrite it as a range `created_at >= '2026-01-01' AND created_at < '2026-01-02'` so the index on `created_at` can seek. The unifying rule: keep the indexed column bare on one side of the comparison, and move any transformation to the other side or into the index definition.\n\n## Query time vs queue time vs lock time\n\nNot every slow query is slow at executing. Before you tune the plan, ask where the milliseconds actually go. **Execution time** is what EXPLAIN ANALYZE measures. **Queue time** is waiting for a free connection from the pool - the N+1 lesson showed how a chatty endpoint starves it. **Lock time** is waiting behind another transaction's row or table lock - the transactions lesson covered how a long transaction holds locks that block writers. A query that shows a fast plan but a slow end-to-end time is usually waiting, not computing, and no index will fix a lock or a saturated pool. Measure the wait separately (pool metrics, lock views, statement timeouts) so you tune the right layer.\n\n## Failure modes\n\n**Symptom:** an index exists on the filtered column, yet the plan still shows a sequential scan. **Diagnosis:** the predicate wraps the column in a function or compares it to a differently-typed value, or the query matches too large a fraction of the table. **Fix:** rewrite the predicate to be sargable (or build an expression index), fix the type mismatch, and accept that a low-selectivity query legitimately scans.\n\n**Symptom:** the query is fast on staging but slow in production with the same schema. **Diagnosis:** the plan is parameter- and data-sensitive; staging's tiny or differently-distributed data produces a different plan. **Fix:** reproduce with production-scale data and real parameters, and compare estimated versus actual rows to find where the planner's model diverges.\n\n**Symptom:** after adding several indexes, reads improve but write latency and storage climb. **Diagnosis:** every insert and update now maintains each index - the write tax. **Fix:** drop unused indexes (check usage stats), keep only those that serve real queries, and remember an index is a trade, not a free win.\n\n## Check yourself\n\n- What is the single most diagnostic signal in EXPLAIN ANALYZE output?\n- Why does wrapping a column in a function defeat its index, and what are two fixes?\n- Why does the planner sometimes correctly choose a sequential scan over an available index?\n- Why must you compare like with like on cache state when re-measuring?\n\n## What this lesson does not cover\n\nThis is plan-reading literacy, not engine-specific tuning: join algorithms in depth, parallel query, partition pruning, and the caching layer itself (the next module) are out of scope. Nor does it cover distributed query planning across shards - that arrives with the distributed-data module later in the track.",
+        "widgets": [
+          {
+            "id": "be-query-profiling-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "rows=1000000 match=50 index=yes",
+              "label": "Plan lab: when does the planner prefer a seq scan?",
+              "processFunction": "function process(input) {\n  var vals = {};\n  var re = /([a-z]+)\\s*[:=]\\s*(\\d+)/gi;\n  var m;\n  while ((m = re.exec(input)) !== null) vals[m[1].toLowerCase()] = parseInt(m[2], 10);\n  var missing = [];\n  function num(key, def) {\n    if (key in vals) return vals[key];\n    missing.push(key);\n    return def;\n  }\n  var rows = num('rows', 1000000);\n  var match = num('match', 50);\n  var im = input.match(/(^|[\\s,;])index\\s*[:=]\\s*([a-z]+)/i);\n  var hasIndex;\n  if (im) {\n    var iv = im[2].toLowerCase();\n    if (iv !== 'yes' && iv !== 'no') return 'index must be yes or no.';\n    hasIndex = iv === 'yes';\n  } else {\n    hasIndex = true;\n    missing.push('index');\n  }\n  if (rows < 1) return 'rows must be at least 1.';\n  if (match > rows) return 'match cannot exceed rows.';\n  const depth = Math.floor(Math.log2(rows)) + 1;\n  const seqCost = rows;\n  const idxCost = depth + match * 4;\n  const lines = [];\n  lines.push('B-tree depth: ' + depth + ' levels');\n  lines.push('seq scan cost: ' + seqCost + ' units (read every row, cheap per row)');\n  if (!hasIndex) {\n    lines.push('index scan: unavailable - no index on this column');\n    lines.push('planner picks: SEQ SCAN (no choice)');\n    if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n    return lines.join('\\n');\n  }\n  lines.push('index scan cost: ' + idxCost + ' units (' + depth + ' descent + ' + match + ' row fetches x4 random-I/O penalty)');\n  const pick = idxCost < seqCost ? 'INDEX SCAN' : 'SEQ SCAN';\n  lines.push('planner picks: ' + pick);\n  if (pick === 'SEQ SCAN') lines.push('Not a bug: when a query touches a large fraction of the table, sequential reads really are cheaper.');\n  else lines.push('Speedup vs seq scan: ~' + Math.round(seqCost / idxCost) + 'x in this model.');\n  lines.push('Teaching model: the x4 random-fetch penalty stands in for real page costs - measure with EXPLAIN (ANALYZE, BUFFERS).');\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-query-profiling-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "p95 latency on one listing endpoint jumped from 80 ms to 900 ms after a data import. What is your FIRST move?",
+              "options": [
+                {
+                  "id": "index",
+                  "name": "Add an index now",
+                  "description": "Create an index on the filtered column immediately and hope the plan improves.",
+                  "pros": [
+                    "Sometimes fixes the query in minutes",
+                    "No code change needed",
+                    "Easy to try on a staging copy"
+                  ],
+                  "cons": [
+                    "Guesses at the cause without evidence",
+                    "Every write now maintains a possibly useless index",
+                    "Does nothing if the real cause is stale stats or N+1"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "measure",
+                  "name": "EXPLAIN ANALYZE first",
+                  "description": "Reproduce with real parameters, read the plan, compare estimated vs actual rows, then fix the cause.",
+                  "pros": [
+                    "Identifies the actual cause (stats, predicate, N+1)",
+                    "One targeted change instead of speculative indexes",
+                    "Evidence is written down for the next incident"
+                  ],
+                  "cons": [
+                    "Costs minutes before any fix ships",
+                    "Requires access to a representative database",
+                    "Reading plans is a skill you must build"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 4,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "cache",
+                  "name": "Cache the result",
+                  "description": "Put the endpoint's response in Redis with a TTL so the slow query runs rarely.",
+                  "pros": [
+                    "Immediately cuts perceived latency for hot keys",
+                    "Shields the database from repeated load",
+                    "Useful later as a deliberate layer"
+                  ],
+                  "cons": [
+                    "Hides the root cause; it keeps growing underneath",
+                    "Adds an invalidation contract you must keep forever",
+                    "Cold keys and stampedes still hit the slow path"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "After a bulk import, stale statistics are a prime suspect - the planner may be choosing a scan built for 10 rows against 900,000. Measuring first costs minutes and tells you whether the fix is ANALYZE, a sargable rewrite, an index, or the N+1 pattern no index can fix. Indexing blind taxes every write; caching hides the problem and adds permanent invalidation complexity. Measure, change one thing, re-measure.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
