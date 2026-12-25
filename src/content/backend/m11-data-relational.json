@@ -1,0 +1,302 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m11-data-relational",
+    "title": "Relational Data & SQL",
+    "description": "Model data as related tables, query it without lying to users, make it fast with indexes, and keep multi-step changes all-or-nothing with transactions.",
+    "order": 11
+  },
+  "lessons": [
+    {
+      "id": "be-sql-basics",
+      "title": "Tables, Keys & SQL",
+      "description": "Model data as related tables and ask it questions with SELECT, JOIN and WHERE — without silently losing or corrupting rows.",
+      "prerequisites": ["be-rest-design"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["sql", "database", "relational", "join"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Every REST resource you designed in the previous lesson has to live somewhere. `GET /users/7` is a promise that a row for user 7 exists and can be fetched quickly and correctly. This lesson is about keeping that promise: how data is shaped into tables, how SQL asks questions of them, and how a single wrong clause silently lies to every user of your API.\n\n## The relational model: tables, keys, and a contract\n\nA relational database stores data in **tables**: columns are named, typed fields, and each row is one record. Here is a schema for the shop we will use throughout this lesson:\n\n```sql\nCREATE TABLE users (\n  id    INTEGER PRIMARY KEY,\n  name  TEXT NOT NULL,\n  email TEXT NOT NULL UNIQUE\n);\n\nCREATE TABLE orders (\n  id      INTEGER PRIMARY KEY,\n  user_id INTEGER NOT NULL REFERENCES users(id),\n  total_cents INTEGER NOT NULL CHECK (total_cents >= 0)\n);\n```\n\nThe **primary key** identifies each row uniquely. The **foreign key** `user_id` makes the database itself reject an order for a user that does not exist -- you cannot forget that rule in one code path, because it is not in your code. `UNIQUE`, `NOT NULL` and `CHECK` are the same idea: rules enforced at the door. Together they form the **schema**, a contract about what your data is allowed to look like. The diagram below is that contract drawn as relationships: one user has many orders, one order has many line items, one product appears in many line items.\n\n{{widget:be-sql-basics-widget-1}}\n\nWhy does this matter more than any other layer? Because the database is the source of truth. A buggy frontend renders wrong pixels for one visitor; a buggy query corrupts the record everyone else trusts, and it stays corrupted after the bug is fixed. One fact in one place, linked by keys, is what keeps a growing app from drowning in duplicated, contradictory copies of the same customer.\n\n## Choosing keys and types\n\nPrefer a **surrogate key** -- a meaningless, database-generated id -- as the primary key, and enforce business uniqueness with a UNIQUE constraint on the natural candidate (like email). Natural keys look appealing but they change: emails get corrected, phone numbers get recycled, and a primary key that changes must be updated in every table that references it. A stable id never changes, so foreign keys stay valid forever.\n\nChoose types that make illegal states unrepresentable. Money as integer cents or an exact NUMERIC, never a float. Timestamps with a timezone, not a bare string you parse by hand. An enum or CHECK for a fixed set of statuses, so a misspelled 'shiped' cannot sneak in. The schema is the cheapest place to reject bad data; every layer above it is more expensive and easier to bypass.\n\n## SELECT, and the order it really runs in\n\nThe sandbox below runs a WHERE clause against exactly this table:\n\n```text\nid | name | age\n 1 | Ada  | 36\n 2 | Bob  | 24\n 3 | Cleo | 41\n 4 | Dan  | 19\n```\n\n`SELECT name FROM users WHERE age > 30;` returns Ada and Cleo -- 2 of 4 rows. Try `name = Ada` (1 row), `age <= 24` (Bob and Dan), `id != 2` (3 rows). The lab prints how many rows matched and reminds you it scanned all four to find them; keep that scan in mind for the indexes lesson.\n\nA query is not executed in the order you write it. The logical pipeline is: **FROM** (pick the tables) then **WHERE** (filter rows) then **GROUP BY** (collapse rows into groups) then **HAVING** (filter groups) then **SELECT** (compute the output columns) then **ORDER BY** then **LIMIT**. This explains two surprises beginners hit: you cannot use a SELECT alias in WHERE (the alias does not exist yet when WHERE runs), and HAVING exists precisely because WHERE runs before grouping and cannot see aggregates.\n\n## JOIN: combining tables on their keys\n\nSay orders holds four rows: Ada (id 1) placed orders totalling 2500 and 4500 cents, Bob (id 2) placed 1200 and 3300, and Cleo (id 3) has never ordered.\n\n```sql\nSELECT u.name, o.total_cents\nFROM users u\nJOIN orders o ON u.id = o.user_id;\n```\n\nINNER JOIN keeps only rows that match on both sides: 4 rows, and Cleo disappears. LEFT JOIN keeps every row of the left table and fills the right side with NULL where nothing matched: 5 rows, Cleo once with NULL totals. Choosing INNER when you meant LEFT is the classic 'why did a third of my users vanish from the report' bug -- with our numbers, 1 of 3 users, silently.\n\nAggregates ride on top of grouping:\n\n```sql\nSELECT u.id, u.name, COUNT(o.id) AS n, SUM(o.total_cents) AS spent\nFROM users u\nLEFT JOIN orders o ON u.id = o.user_id\nGROUP BY u.id, u.name\nHAVING COUNT(o.id) >= 2;\n```\n\nPer user: Ada n=2 spent=7000, Bob n=2 spent=4500, Cleo n=0 spent=NULL (SUM over zero rows is NULL, not 0 -- wrap it in COALESCE(SUM(...), 0) if you want a number). HAVING keeps Ada and Bob. Notice COUNT(o.id) counts non-NULL values, so Cleo correctly gets 0, while COUNT(*) would count her NULL-extended row as 1. That one-character difference is a real reporting bug.\n\nOne more join trap: **fan-out**. If you join users to orders AND to a second one-to-many table (say, addresses) in one query, each user's rows multiply -- 2 orders times 3 addresses is 6 rows -- and a naive SUM(order total) now counts every order three times. Aggregating across two independent one-to-many joins in a single query is a classic double-counting bug. Aggregate each relationship in its own subquery first, then join the pre-aggregated results.\n\n## NULL is unknown, not a value\n\nNULL obeys three-valued logic: true, false, unknown. `NULL = NULL` is unknown, so `WHERE email = NULL` matches nothing; you must write `WHERE email IS NULL`. Any comparison with NULL yields unknown, and WHERE treats unknown as false -- so `WHERE status != 'shipped'` quietly drops rows whose status is NULL, even though 'not shipped' feels like it should include them. Decide deliberately which columns may be NULL, add NOT NULL where absence is meaningless, and your filters stop leaking rows.\n\n## Writes, and the missing-WHERE catastrophe\n\nINSERT adds rows, UPDATE changes matched rows, DELETE removes them -- and the match is the WHERE clause. A missing WHERE matches every row: `UPDATE users SET role = 'admin';` promotes your entire user base. The ritual that prevents this: first run the SELECT with the same WHERE and eyeball the rows; run the write inside a transaction so ROLLBACK is available; check the affected-row count before COMMIT. Many teams also enable safe-update modes that refuse a keyless UPDATE outright.\n\nNever build SQL by gluing user input into the string. Use parameters: `SELECT id FROM users WHERE email = $1` with the email passed separately, so the database treats it as data, never as code. String concatenation is how a login form becomes a way to read everyone's rows; the security lesson later in this track dissects that attack properly.\n\n{{widget:be-sql-basics-widget-2}}\n\n## Constraints are your last line of defense\n\nApplication code forgets; the database does not. NOT NULL, UNIQUE, CHECK and foreign keys reject bad data no matter which service, script or migration wrote it. Foreign keys also force you to choose a deletion policy: ON DELETE RESTRICT refuses to delete a user who still has orders, while ON DELETE CASCADE deletes the orders too -- pick consciously, because CASCADE is a data-loss decision disguised as a convenience. Store money as integer cents (this lesson's orders table does) or an exact decimal type, never a float: in binary floating point 0.1 + 0.2 is 0.30000000000000004, and money that drifts by fractions of a cent fails audits. When a bug slips past your validation, a constraint turns silent corruption into a loud, catchable error -- exactly what you want.\n\n## Failure modes\n\n**The report that lost its inactive users.** Symptom: an 'all users and their March orders' report omits every user who ordered nothing in March. Diagnosis: the query used LEFT JOIN but then filtered `WHERE o.month = 3` -- for non-matching users o.month is NULL, the comparison is unknown, and WHERE drops them, silently converting LEFT into INNER. Fix: move the condition into the join: `LEFT JOIN orders o ON o.user_id = u.id AND o.month = 3`. Rule of thumb: conditions on the right table belong in ON when you want to keep non-matches.\n\n**The promotion that promoted everyone.** Symptom: every user is suddenly an admin. Diagnosis: an UPDATE ran with no WHERE (or a WHERE that was always true, like `WHERE id = id`). Fix: ROLLBACK if you are still inside the transaction; otherwise restore from backup and replay the log. Prevention is the ritual above: SELECT first, transaction always, row count checked.\n\n## Check yourself\n\n1. Users Ada, Bob, Cleo; Cleo has no orders. How many rows do INNER and LEFT JOIN return, and what does Cleo's row look like in each?\n2. Why does `WHERE email = NULL` return nothing, and why does `COUNT(email)` differ from `COUNT(*)`?\n3. Name the three steps you take before running any UPDATE in production.\n\n## What this lesson does not cover\n\nNormalisation theory and safe schema migrations, reading query plans, and the N+1 trap come later in this track (the relational-depth module). Window functions, full-text search and distributed data are out of scope here. This lesson is the honest core: model, query, filter, combine, and write without lying.\n\n## Key takeaways\n\n- Tables plus keys plus constraints are an enforced contract; put rules in the schema, not only in code.\n- Prefer stable surrogate ids; enforce business uniqueness with UNIQUE, and pick types that reject bad data.\n- SELECT runs FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER, LIMIT -- which is why aliases fail in WHERE and HAVING exists.\n- INNER drops non-matches, LEFT keeps them with NULLs; right-table filters in WHERE silently undo a LEFT JOIN, and two one-to-many joins fan out and double-count.\n- NULL is unknown: IS NULL, COALESCE, and COUNT(col) vs COUNT(*) all follow from that.\n- SELECT first, transaction always, check the row count -- and parameterise every value.",
+        "widgets": [
+          {
+            "id": "be-sql-basics-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "relationship",
+                "title": "How Tables Relate",
+                "nodes": [
+                  {
+                    "id": "users",
+                    "label": "users",
+                    "type": "storage",
+                    "description": "One row per person. Primary key: id. Columns: name, email, age."
+                  },
+                  {
+                    "id": "orders",
+                    "label": "orders",
+                    "type": "storage",
+                    "description": "One row per order. Primary key: id. Foreign key: user_id points to users.id."
+                  },
+                  {
+                    "id": "order_items",
+                    "label": "order_items",
+                    "type": "storage",
+                    "description": "One row per line item. Foreign keys: order_id and product_id."
+                  },
+                  {
+                    "id": "products",
+                    "label": "products",
+                    "type": "storage",
+                    "description": "One row per product. Primary key: id. Columns: name, price."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "users",
+                    "to": "orders",
+                    "label": "1 : many"
+                  },
+                  {
+                    "from": "orders",
+                    "to": "order_items",
+                    "label": "1 : many"
+                  },
+                  {
+                    "from": "products",
+                    "to": "order_items",
+                    "label": "1 : many"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-sql-basics-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "age > 30",
+              "label": "Run a WHERE clause",
+              "placeholder": "Try: age > 30  or  name = Ada",
+              "processFunction": "function process(input) {\n  var users = [{id:1,name:'Ada',age:36},{id:2,name:'Bob',age:24},{id:3,name:'Cleo',age:41},{id:4,name:'Dan',age:19}];\n  var cond = input.trim();\n  var m = cond.match(/^(id|name|age)\\s*(>=|<=|!=|=|>|<)\\s*(.+)$/);\n  if (!m) return 'Type a condition like: age > 30\\nColumns: id, name, age';\n  var col=m[1], op=m[2], val=m[3].trim();\n  var num = Number(val);\n  var rows = users.filter(function(u){\n    var lhs = u[col];\n    var rhs = (col==='age'||col==='id') ? num : val.replace(/^['\\\"]|['\\\"]$/g,'');\n    if (op==='=') return lhs===rhs;\n    if (op==='!=') return lhs!==rhs;\n    if (op==='>') return lhs>rhs;\n    if (op==='<') return lhs<rhs;\n    if (op==='>=') return lhs>=rhs;\n    if (op==='<=') return lhs<=rhs;\n    return false;\n  });\n  var out = 'SELECT * FROM users WHERE ' + cond + ';\\n\\n' + rows.length + ' row(s) matched (scanned all ' + users.length + '):\\n';\n  rows.forEach(function(r){ out += '  ' + JSON.stringify(r) + '\\n'; });\n  return out;\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-indexes",
+      "title": "Indexes & Query Performance",
+      "description": "Turn million-row scans into ~20-step lookups — and learn why indexing everything backfires.",
+      "prerequisites": ["be-sql-basics"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["index", "performance", "b-tree", "explain"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "In the previous lesson the WHERE lab admitted it scanned all four rows to answer your filter. Four rows is nothing. Four million is a different story: without help, the database reads every one of them, every time, and your API's p95 latency climbs with your row count. An **index** is the help. It is the single biggest lever you have on query speed -- and the most common way teams accidentally slow their writes down.\n\n## What an index actually is\n\nAn index is a separate, sorted data structure that maps a column's values to the rows holding them. The usual structure is a **B-tree**: a balanced tree whose nodes hold sorted keys and pointers, kept shallow so any key is a handful of hops away. The pointers are typically the primary key or a physical row location, so an index lookup is really two steps: find the key in the tree, then fetch the row it points to. You create one with:\n\n```sql\nCREATE INDEX idx_users_email ON users(email);\n```\n\nThe table itself is unchanged. The index is an extra, maintained copy of just the email keys plus pointers back to the rows -- like the index at the back of a textbook, which lets you jump to a topic instead of reading every page. Because it is a separate structure, it costs disk and memory, and it must be kept in sync on every write. That cost is the whole reason indexing is a decision, not a default.\n\n## Why the gap is so large\n\nThe sandbox below models the read cost. Type a row count and compare a full scan against an index lookup:\n\n{{widget:be-indexes-widget-1}}\n\nAt the default 1,000,000 rows, a full scan reads all 1,000,000 rows. The lab models the index as repeated halving -- about ceil(log2(1,000,000)) = 20 levels, plus one match, so roughly 21 reads. That is about 47,619x fewer reads. Try 1,000 (about 11 reads, ~90.9x) and 100 (about 8 reads, ~12.5x): the bigger the table, the more brutal the scan and the more valuable the index.\n\nA honesty note on the model: real B-trees are even shallower than halving, because each node holds hundreds of keys, not two. With a fan-out of a few hundred, a million keys fit in about 3 levels and a hundred million in about 4. The lab's 20-step figure is a conservative binary-search model; the real tree is shorter. The point survives either way: logarithmic beats linear, and the gap widens as data grows.\n\n## Selectivity: when the planner says no\n\nAn index helps a **selective** query -- one that matches few rows. If your query matches most of the table, jumping around the index and then fetching rows scattered across disk costs more than reading straight through, so the planner rightly chooses a full scan. A boolean column that is 95% true is the classic case: an index on it is nearly useless for the common value. The threshold is not a fixed number: the planner weighs the fraction of rows matched against the cost of random row fetches, which is why the same index can be used at one data size and skipped at another. The database's **query planner** makes this choice from statistics about the data; `EXPLAIN` shows the plan it picked, and `EXPLAIN ANALYZE` actually runs the query and shows real timings and row counts. Read the plan instead of assuming your index is used -- the relational-depth module later in this track teaches you to read plans properly.\n\n## Composite indexes and the leftmost prefix\n\nAn index on `(last_name, first_name)` is sorted by last name first, then first name within each last name -- like a phone book. It serves `WHERE last_name = 'Smith'` and `WHERE last_name = 'Smith' AND first_name = 'Ada'`, but not `WHERE first_name = 'Ada'` alone, because the tree is not globally sorted by first name. This is the **leftmost-prefix rule**: a composite index serves queries that constrain a leading prefix of its columns. Order the columns to match your real queries; one well-chosen composite index often replaces several single-column ones.\n\nTwo refinements worth knowing. A **covering index** that includes every column a query needs can answer it from the index alone, without touching the table -- the plan shows an index-only scan. And a range condition ends the useful prefix: an index on `(a, b)` helps `a = ? AND b = ?` and `a = ? AND b > ?`, but once you range-scan on `a`, the `b` ordering within that range is what remains useful, not a global `b` lookup.\n\n## A composite index for a real query\n\nSay your busiest endpoint is a tenant's recent orders: `WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50`. The index that serves it is `(tenant_id, created_at)`: equality on the leading column narrows to one tenant, and the second column is already sorted, so the database reads the first 50 entries straight off the index -- no sort, no scan of the other tenants' rows. This is the pattern to internalise: equality columns first, then the range or sort column. And index your foreign keys: a join on `orders.user_id` with no index on that column scans orders for every user, which is the N+1 disaster the relational-depth module dissects.\n\n## Indexes beyond WHERE\n\nAn index is sorted, so it can satisfy `ORDER BY` without a separate sort step, and with `LIMIT` it can stop early -- the top-N pattern above reads 50 entries, not a million. A **unique index** doubles as a constraint: `CREATE UNIQUE INDEX idx ON users(email)` both speeds lookups and rejects duplicates at the door, the same guarantee as a UNIQUE constraint. And the primary key is usually special: in some engines it is the **clustered index**, meaning the table's rows are physically stored in primary-key order. That makes sequential ids append cheaply, while random UUIDs scatter inserts across the tree and cause page splits -- a real write-performance consideration when you choose your key.\n\n## The write tax, quantified\n\nEvery INSERT, UPDATE and DELETE must update the table and every index on it. A table with five secondary indexes turns one logical row write into roughly six physical structure updates, plus the storage for all five. Insert 10,000 rows and you have done on the order of 60,000 structure writes. On a write-heavy table that tax dominates, and it is why 'index every column' is a trap:\n\n{{widget:be-indexes-widget-2}}\n\nIndex the columns your real queries filter and join on -- including foreign keys, so joins do not scan -- and drop indexes nothing uses, because an unused index is pure cost with zero benefit. Most databases expose per-index usage statistics so you can find the dead ones. Measure before and after; do not guess.\n\n## When your index is silently ignored\n\nThree common reasons, all diagnosable from the plan. **Low selectivity**, covered above. **A function on the column**: `WHERE lower(email) = 'ada@x.com'` cannot use a plain email index, because the stored keys are not lower-cased; you need an expression index on `lower(email)`, or normalise the case on write. **Stale statistics**: after a big bulk load the planner's row estimates can be wrong until you refresh them (ANALYZE in PostgreSQL). A fourth, sneaky one: a leading-wildcard pattern `LIKE '%ada'` cannot use a B-tree prefix at all, while `LIKE 'ada%'` can.\n\n## Failure modes\n\n**Login got slower as you grew.** Symptom: the login lookup `WHERE lower(email) = $1` is fast at 10,000 users and crawls at 1,000,000; EXPLAIN shows a sequential scan. Diagnosis: the function on the column defeats the plain email index. Fix: `CREATE INDEX idx_users_lower_email ON users(lower(email));` and confirm the plan now uses it. The index you thought you had was never the index the query needed.\n\n**Writes drowned in indexes.** Symptom: insert throughput on an events table collapses after someone added an index 'just in case' on every column. Diagnosis: each insert now updates eight structures instead of one. Fix: drop the indexes no query uses (check the usage stats), keep the two or three the real queries need, and re-measure. More indexes is not more speed; it is more write tax.\n\n**The report that sorted a million rows.** Symptom: a 'latest 50 orders per tenant' endpoint is slow even though tenant_id is indexed. Diagnosis: the index is on tenant_id alone, so the database fetches all of that tenant's orders and then sorts them to find the newest 50. Fix: a composite `(tenant_id, created_at)` index lets it read the top 50 directly off the index, skipping the sort entirely.\n\n## Check yourself\n\n1. Why does a million-row scan lose to an index lookup, and why does the gap widen as the table grows?\n2. You have an index on (a, b). Which of these uses it: WHERE a = 1; WHERE b = 2; WHERE a = 1 AND b = 2?\n3. Name two reasons the planner might ignore an index that exists, and how you would confirm each.\n\n## What this lesson does not cover\n\nReading full query plans, the N+1 query trap, and safe migrations come in the relational-depth module later in this track. Sharding, replication and distributed data are further ahead. This lesson is the lever itself: what an index is, when it helps, when it is ignored, and what it costs.\n\n## Key takeaways\n\n- An index is a sorted B-tree mapping values to rows, turning linear scans into logarithmic lookups; the gap widens with table size.\n- Indexes help selective queries; the planner skips them for low selectivity, functions on columns, stale statistics, or leading-wildcard LIKE.\n- Composite indexes obey the leftmost-prefix rule -- equality columns first, then range/sort -- and a covering index can answer a query without touching the table.\n- Every index taxes every write and costs storage -- index what you query, drop what you do not, and verify with EXPLAIN.",
+        "widgets": [
+          {
+            "id": "be-indexes-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "1000000",
+              "label": "Full scan vs index lookup",
+              "placeholder": "Type a row count, e.g. 1000000",
+              "processFunction": "function process(input) {\n  var n = parseInt(input.trim(), 10);\n  if (isNaN(n) || n < 1) return 'Type a positive row count, e.g. 1000000';\n  var depth = Math.ceil(Math.log2(n));\n  var index = depth + 1;\n  var ratio = n / index;\n  return 'Rows in table:        ' + n + '\\n' +\n    'Full table scan:      ' + n + ' row reads\\n' +\n    'B-tree index lookup:  ~' + index + ' reads (' + depth + ' levels + 1 match)\\n' +\n    'Speedup:              ~' + ratio.toFixed(1) + 'x fewer reads\\n\\n' +\n    'Index wins for selective queries. A query returning most rows may still scan.';\n}"
+            }
+          },
+          {
+            "id": "be-indexes-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A write-heavy table is queried on a few known columns. How aggressively do you index it?",
+              "options": [
+                {
+                  "id": "all",
+                  "name": "Index every column",
+                  "description": "Add an index on each column so any query is fast.",
+                  "pros": [
+                    "Any single-column query is fast",
+                    "No need to predict access patterns"
+                  ],
+                  "cons": [
+                    "Every write updates many indexes",
+                    "Large disk and memory cost",
+                    "Write throughput drops sharply"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "selective",
+                  "name": "Index the queried columns",
+                  "description": "Index only the columns your real queries filter and join on.",
+                  "pros": [
+                    "Fast for the queries you actually run",
+                    "Writes stay cheap",
+                    "Small storage footprint"
+                  ],
+                  "cons": [
+                    "Must know your access patterns",
+                    "New query shapes may need new indexes"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "none",
+                  "name": "No indexes",
+                  "description": "Keep only the primary key; scan for everything else.",
+                  "pros": [
+                    "Fastest possible writes",
+                    "Zero extra storage",
+                    "Simplest schema"
+                  ],
+                  "cons": [
+                    "Every non-key query is a full scan",
+                    "Reads get slower as data grows"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 2,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "For a write-heavy table, index the columns your real queries use — no more. Indexing everything turns every INSERT into many index updates and quietly kills write throughput. No indexes is fine only while the table is tiny."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-transactions",
+      "title": "Transactions & ACID",
+      "description": "Make multi-step changes all-or-nothing so crashes and races cannot leave half-done, corrupt data.",
+      "prerequisites": ["be-indexes"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["transactions", "acid", "consistency", "race-condition"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "You transfer 100 dollars from account A to account B. Two steps: subtract from A, add to B. What if the server crashes between them? The money vanishes -- A is debited, B is never credited, and your database now lies about how much money exists. A **transaction** is the tool that makes the two steps happen together, or not at all. It is the difference between a database you can trust with money and one you cannot.\n\n## What a transaction is\n\nA transaction is a group of database operations treated as one indivisible unit. You `BEGIN`, do your reads and writes, then `COMMIT` to make them permanent -- or `ROLLBACK` to undo them all if anything fails. While the transaction is open, its changes are provisional. The guarantee is captured by **ACID**: Atomicity (all or nothing), Consistency (rules hold), Isolation (concurrent transactions do not corrupt each other), Durability (committed data survives a crash).\n\n## ACID, one failure story each\n\nEach letter answers a specific disaster. **Atomicity**: the server loses power after subtracting from A but before adding to B -- on restart the half-done transfer is rolled back, so no money disappeared. **Consistency**: every constraint (balance never negative, foreign keys valid) holds before and after; a transaction that would violate one is rejected. **Isolation**: two transfers run at the same instant and neither sees the other's half-finished work, so they cannot both spend the same balance. **Durability**: once COMMIT returns success, the data is on stable storage and survives the next crash -- you can tell the user 'done' and mean it.\n\n## Consistency is your job, not magic\n\nThe C in ACID is the one letter the database cannot give you by itself. Atomicity, isolation and durability are mechanisms the engine provides; consistency just means 'whatever rules you declared still hold'. If you never declare that a balance must be non-negative, the database will happily commit a transfer that drives it to -500, and it will be perfectly atomic and durable about it. The guarantee is only as strong as the constraints you write: `CHECK (balance >= 0)`, foreign keys, unique constraints. Declare the invariants your domain actually has, and the engine enforces them on every path -- including the buggy script someone runs at 2am.\n\n## How it works: the write-ahead log\n\nThe database writes your changes to a **write-ahead log** (WAL) before it touches the table pages, and it flushes that log to disk at COMMIT. After a crash it replays committed changes and undoes uncommitted ones. That single mechanism is what makes atomicity and durability real rather than aspirational: the log is the source of truth, and the table pages are a cache of it that can always be rebuilt.\n\nDurability has a knob worth knowing. Flushing the log to disk on every commit (fsync) is what survives a power loss, but it costs latency; some engines let you relax it for throughput, trading a small window of 'committed but possibly lost on crash' for speed. For money you keep the flush. And note the scope: durability here means 'survives this machine crashing', not 'survives this machine being destroyed' -- that stronger guarantee needs replication, which comes later in this track.\n\nThe mutator below is the heart of a transfer. The broken version moves money unconditionally; your job is to make it refuse when the source cannot cover the amount, leaving both balances untouched. Trace the four tests: a normal transfer succeeds, an overdraw fails with balances unchanged, a zero transfer is allowed, and draining an account to exactly zero is allowed.\n\n{{widget:be-transactions-widget-1}}\n\n## The lost update, and how to stop it\n\nIsolation is not free, and the default level does not stop every race. The classic is the **lost update**: two requests both read balance=100, each decides to withdraw 80, each writes 100-80=20. Both withdrawals 'succeed', 160 has been paid out, and the balance says 20 -- the second write silently erased the first. The root cause is a check-then-act gap: the application reads the balance, decides, and writes later, and another request slips into the gap between the read and the write. A transaction alone does not prevent this under the default isolation; you need one of three tools:\n\n- Do the change atomically in one statement: `UPDATE accounts SET balance = balance - 80 WHERE id = 1 AND balance >= 80`, then check the affected-row count. If it is 0, the balance was insufficient -- refuse. The read and write are one atomic step, so no race window exists.\n- Lock the row before deciding: `SELECT balance FROM accounts WHERE id = 1 FOR UPDATE`, then check, then write. The lock serialises the two requests.\n- Optimistic concurrency: read a version number, and `UPDATE ... WHERE id = 1 AND version = $old`; if 0 rows changed, someone else wrote first -- retry.\n\n## Isolation levels and the anomalies they allow\n\nPerfect isolation is expensive, so databases offer levels. **Read uncommitted** permits dirty reads (seeing another transaction's uncommitted data). **Read committed** -- the PostgreSQL default -- forbids dirty reads but allows a value to change between two reads in your transaction (non-repeatable read). **Repeatable read** pins what you read but can still allow phantoms (new rows appearing in a re-run range query). **Serializable** makes concurrent transactions behave as if run one at a time, at the cost of more aborts and retries. Two honesty notes: PostgreSQL's read uncommitted behaves as read committed, and its repeatable read, built on MVCC snapshots, also prevents phantoms -- so the textbook table is a simplification, and you should check your engine's actual behaviour. MVCC means readers see a snapshot and do not block writers, which is why reads stay fast under load.\n\n## Savepoints: partial rollback\n\nSometimes you want to undo part of a transaction without abandoning all of it. A `SAVEPOINT` marks a spot you can `ROLLBACK TO` while keeping the earlier work and the transaction open -- useful for 'try this optional step, and if it fails, skip it but keep the order'. Be aware that many ORMs advertise 'nested transactions' but implement them as savepoints, not independent commits: an inner 'commit' does not durably commit on its own, and a rollback of the outer transaction still undoes everything.\n\n## Deadlocks and short transactions\n\nTwo transactions can each hold a lock the other needs -- A locks row 1 then wants row 2, B locks row 2 then wants row 1 -- and neither can proceed. That is a **deadlock**; the database detects the cycle and kills one transaction, which your code must catch and retry. Reduce them by touching rows in a consistent order (always lock the lower id first) and keeping transactions short. Never make a network call or wait on a user inside an open transaction: every millisecond it stays open holds locks and blocks everyone else. Begin, do the database work, commit -- quickly.\n\nA transaction guards the database, not the outside world. If you send an email or charge a card inside one and then roll back, the database undoes its rows but the email is already sent and the card is already charged -- external side effects do not roll back. Do irreversible things after commit, or use an **outbox pattern**: write the order and an outbox row in the same transaction, then a worker reads the outbox after commit and sends the email, retrying until it succeeds. The diagram below traces the commit/rollback path:\n\n{{widget:be-transactions-widget-2}}\n\n## Failure modes\n\n**Checkout timeouts under load.** Symptom: checkout requests pile up and time out when traffic rises, and the database shows many transactions waiting on locks. Diagnosis: the handler opens a transaction, then calls an external payment API that takes 200ms (or hangs), holding row locks the whole time; concurrent checkouts queue behind those locks. Fix: move the external call out of the transaction -- do the database work in a short transaction, commit, then call the payment provider, reconciling with an outbox or a status field.\n\n**Two withdrawals, one balance.** Symptom: a user with 100 manages to withdraw 80 twice from two devices, and the balance ends at 20 instead of being refused the second time. Diagnosis: both requests read 100, both passed the 'enough balance' check in application code, and both wrote 20 -- a lost update under read committed. Fix: the atomic conditional UPDATE above, checking affected rows, so the second withdrawal sees 0 rows and is refused.\n\n## Check yourself\n\n1. Why does a crash between the two writes of a transfer not lose money, and what mechanism makes that true?\n2. Two requests read balance=100 and each withdraws 80. What goes wrong under read committed, and name one fix that prevents it.\n3. Why must you never call an external API inside an open transaction, and what pattern replaces it?\n\n## What this lesson does not cover\n\nDistributed transactions across services (two-phase commit, sagas), replication and its lag, and the deeper internals of MVCC come later in this track. This lesson is the single-database guarantee: all-or-nothing writes, the isolation races you must still handle, and keeping transactions short.\n\n## Key takeaways\n\n- A transaction makes several operations all-or-nothing via BEGIN / COMMIT / ROLLBACK; ACID names the four guarantees.\n- Consistency is only as strong as the constraints you declare; the engine enforces them, but you must write them.\n- A write-ahead log makes atomicity and durability real; readers see MVCC snapshots and do not block writers.\n- The default isolation does not stop lost updates -- use an atomic conditional UPDATE, SELECT FOR UPDATE, or an optimistic version check.\n- Deadlocks happen: retry the aborted transaction, lock rows in a consistent order, and keep transactions short with no network calls inside.\n- External side effects do not roll back -- do them after commit, or use an outbox.",
+        "widgets": [
+          {
+            "id": "be-transactions-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Stop the Overdraft",
+              "brokenCode": "function transfer(fromBalance, toBalance, amount) {\n  return { from: fromBalance - amount, to: toBalance + amount, ok: true };\n}",
+              "hint": "A transfer should fail when there is not enough money. What must you check before moving anything, and what should the balances be if it fails?",
+              "testCases": [
+                "transfer(100, 0, 30) => {\"from\": 70, \"to\": 30, \"ok\": true}",
+                "transfer(50, 0, 100) => {\"from\": 50, \"to\": 0, \"ok\": false}",
+                "transfer(0, 0, 0) => {\"from\": 0, \"to\": 0, \"ok\": true}",
+                "transfer(200, 50, 200) => {\"from\": 0, \"to\": 250, \"ok\": true}"
+              ]
+            }
+          },
+          {
+            "id": "be-transactions-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "BEGIN, Work, then COMMIT or ROLLBACK",
+                "nodes": [
+                  {
+                    "id": "begin",
+                    "label": "BEGIN",
+                    "type": "input",
+                    "description": "Open a transaction. Changes are now provisional and visible only to this transaction."
+                  },
+                  {
+                    "id": "wa",
+                    "label": "Write A",
+                    "type": "process",
+                    "description": "Subtract the amount from account A. Logged, not yet permanent."
+                  },
+                  {
+                    "id": "wb",
+                    "label": "Write B",
+                    "type": "process",
+                    "description": "Add the amount to account B. If this fails, the whole unit must be undone."
+                  },
+                  {
+                    "id": "check",
+                    "label": "All OK?",
+                    "type": "decision",
+                    "description": "Did every step succeed and all constraints hold?"
+                  },
+                  {
+                    "id": "commit",
+                    "label": "COMMIT",
+                    "type": "output",
+                    "description": "Make every change permanent and durable. The transfer is complete."
+                  },
+                  {
+                    "id": "rollback",
+                    "label": "ROLLBACK",
+                    "type": "output",
+                    "description": "Undo every change in the unit. Balances return to exactly where they started."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "begin",
+                    "to": "wa"
+                  },
+                  {
+                    "from": "wa",
+                    "to": "wb"
+                  },
+                  {
+                    "from": "wb",
+                    "to": "check"
+                  },
+                  {
+                    "from": "check",
+                    "to": "commit",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "check",
+                    "to": "rollback",
+                    "label": "no"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
