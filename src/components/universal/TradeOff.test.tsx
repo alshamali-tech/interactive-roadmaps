@@ -414,6 +414,38 @@ describe('TradeOff — results never depend on the AI', () => {
     expect(screen.getByTestId('counter-argument').textContent?.length).toBeGreaterThan(40);
   });
 
+  it('reveals the trade-offs without writing anything, via Skip', async () => {
+    render(
+      <TradeOff scenario={mockScenario} options={mockOptions} requireJustification />
+    );
+    selectOption('Cassandra');
+
+    // The gate is shown, and nothing is revealed yet.
+    expect(screen.getByTestId('justification-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('consequence-card')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Skip — show trade-offs/i }));
+
+    expect(screen.getAllByTestId('consequence-card').length).toBe(4);
+    expect(screen.getByTestId('comparison-table-wrapper')).toBeInTheDocument();
+    // The writing prompt is gone, and no assessment was invented for text never written.
+    expect(screen.queryByTestId('justification-panel')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('justification-feedback')).not.toBeInTheDocument();
+  });
+
+  it('counts two unpunctuated lines as a valid justification', () => {
+    render(
+      <TradeOff scenario={mockScenario} options={mockOptions} requireJustification />
+    );
+    selectOption('Cassandra');
+
+    fireEvent.change(screen.getByLabelText('Justification input'), {
+      target: { value: 'Cassandra scales writes linearly\nPostgres would need sharding' },
+    });
+
+    expect(screen.getByRole('button', { name: /Submit Justification/i })).toBeEnabled();
+  });
+
   it('keeps the local result when the model call fails outright', async () => {
     mockGenerate.mockRejectedValueOnce(new Error('provider unreachable'));
 

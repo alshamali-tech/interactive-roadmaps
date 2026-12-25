@@ -135,12 +135,25 @@ describe('tradeOffScenarios', () => {
   describe('countSentences / isJustificationValid', () => {
     it('counts complete sentences', () => {
       expect(countSentences('It is cheap. It is fast.')).toBe(2);
-      expect(countSentences('One! Two? Three.')).toBe(0); // fragments < 3 words
+      expect(countSentences('One! Two? Three.')).toBe(0); // single-word fragments
       expect(countSentences('This is one. This is two. This is three.')).toBe(3);
     });
 
-    it('counts a trailing sentence without punctuation if it has >= 3 words', () => {
+    it('counts a trailing sentence without punctuation', () => {
       expect(countSentences('It is cheap. It also scales well')).toBe(2);
+    });
+
+    it('counts line breaks as sentence boundaries', () => {
+      // How people actually type a justification. Without this, two unpunctuated
+      // lines counted as one and Submit stayed disabled however much was written.
+      expect(countSentences('Redis is faster\nMemcached is simpler')).toBe(2);
+      expect(isJustificationValid('Redis is faster\nMemcached is simpler')).toBe(true);
+      expect(countSentences('It is cheap.\nIt also scales well.')).toBe(2);
+    });
+
+    it('still rejects one-word fragments', () => {
+      expect(countSentences('cheap\nfast')).toBe(0);
+      expect(isJustificationValid('yes\nno')).toBe(false);
     });
 
     it('rejects empty and single-sentence justifications', () => {

@@ -120,6 +120,8 @@ export function TradeOff({
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [justification, setJustification] = useState('');
   const [justificationSubmitted, setJustificationSubmitted] = useState(false);
+  /** Writing a justification is a prompt to think, not a toll gate on the result. */
+  const [justificationSkipped, setJustificationSkipped] = useState(false);
   const [feedback, setFeedback] = useState<JustificationFeedback | null>(null);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
   const [activeWhatIf, setActiveWhatIf] = useState<string | null>(null);
@@ -134,6 +136,7 @@ export function TradeOff({
     setSelectedOptionId(id);
     setJustification('');
     setJustificationSubmitted(false);
+    setJustificationSkipped(false);
     setFeedback(null);
     setFeedbackLoading(false);
     setActiveWhatIf(null);
@@ -149,6 +152,7 @@ export function TradeOff({
         setSelectedOptionId(null);
         setJustification('');
         setJustificationSubmitted(false);
+        setJustificationSkipped(false);
         setFeedback(null);
         setActiveWhatIf(null);
         setCounter(null);
@@ -173,7 +177,8 @@ export function TradeOff({
   const sentenceCount = countSentences(justification);
   const justificationOk = isJustificationValid(justification);
   const showConsequences =
-    selectedOption !== undefined && (!requireJustification || justificationSubmitted);
+    selectedOption !== undefined &&
+    (!requireJustification || justificationSubmitted || justificationSkipped);
 
   const handleSubmitJustification = useCallback(async () => {
     if (!selectedOption || !isJustificationValid(justification)) return;
@@ -307,7 +312,7 @@ export function TradeOff({
       </div>
 
       {/* ─── Section C: Justification gate ──────────────────────────── */}
-      {selectedOption && requireJustification && !justificationSubmitted && (
+      {selectedOption && requireJustification && !justificationSubmitted && !justificationSkipped && (
         <div
           data-testid="justification-panel"
           className="rounded-lg border-2 border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20 p-4 space-y-2"
@@ -326,17 +331,28 @@ export function TradeOff({
           />
           <div className="flex items-center justify-between gap-2">
             <span data-testid="sentence-count" className="text-xs text-muted-foreground">
-              {sentenceCount}/{MIN_JUSTIFICATION_SENTENCES} sentences (minimum {MIN_JUSTIFICATION_SENTENCES})
+              {sentenceCount}/{MIN_JUSTIFICATION_SENTENCES} sentences — a new line counts as one
             </span>
-            <button
-              type="button"
-              onClick={handleSubmitJustification}
-              disabled={!justificationOk}
-              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2"
-            >
-              Submit Justification
-              <Send className="size-3" />
-            </button>
+            <div className="flex items-center gap-2">
+              {/* Writing is encouraged, never required: the trade-offs are the point
+                  of the widget and must not sit behind a word count. */}
+              <button
+                type="button"
+                onClick={() => setJustificationSkipped(true)}
+                className="px-3 py-2 rounded-lg text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+              >
+                Skip — show trade-offs
+              </button>
+              <button
+                type="button"
+                onClick={handleSubmitJustification}
+                disabled={!justificationOk}
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2"
+              >
+                Submit Justification
+                <Send className="size-3" />
+              </button>
+            </div>
           </div>
         </div>
       )}

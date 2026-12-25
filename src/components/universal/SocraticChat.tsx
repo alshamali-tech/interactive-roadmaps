@@ -650,6 +650,13 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
   const hasMultipleChallenges = (challengeQuestions?.length ?? 0) > 1;
   const isLastChallenge = challengeIndex === (challengeQuestions?.length ?? 1) - 1;
 
+  /**
+   * The system prompt is an instruction to the model, not a turn in the conversation.
+   * It used to render as a red bubble, so the learner was shown the whole anti-cheat
+   * prompt — including the rules meant to stop them getting answers.
+   */
+  const visibleMessages = messages.filter((msg) => msg.role !== 'system');
+
   const submitChallengeAnswer = async () => {
     if (!challengeInput.trim() || challengeEvaluating || !currentChallenge) return;
 
@@ -1071,7 +1078,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
           variant === 'card' ? 'h-[300px]' : 'flex-1'
         )}
       >
-        {messages.length === 0 ? (
+        {visibleMessages.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center text-center gap-2 text-muted-foreground">
             <span className="text-3xl">{persona.icon}</span>
             <p className="text-sm italic">
@@ -1083,7 +1090,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
             </p>
           </div>
         ) : (
-          messages.map((msg) => (
+          visibleMessages.map((msg) => (
             <div key={msg.id} className="flex flex-col gap-1">
               <div
                 className={cn(
@@ -1096,8 +1103,6 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
                     'rounded-lg p-3 max-w-[80%] text-sm leading-relaxed whitespace-pre-wrap',
                     msg.role === 'user'
                       ? 'bg-blue-500 text-white'
-                      : msg.role === 'system'
-                      ? 'bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
                       : persona.colorTheme.secondary + ' text-foreground'
                   )}
                 >

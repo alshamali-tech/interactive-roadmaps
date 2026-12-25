@@ -47,14 +47,28 @@ export function buildContextWindow(
   }
 
   const droppedCount = messages.length - kept.length;
-  if (droppedCount > 0) {
-    kept.unshift({
-      role: 'system',
-      content: `[Conversation trimmed: ${droppedCount} older message${
-        droppedCount > 1 ? 's were' : ' was'
-      } removed to fit the context window. Continue based on what remains below, and ask the user to restate important context if needed.]`,
-    });
-  }
 
-  return [systemMessage, ...kept];
+  // The trim note is folded into the single system message rather than unshifted as a
+  // second one. WebLLM validates that the system prompt is the FIRST message and
+  // rejects the request outright ("System prompt should always be the first message
+  // in `messages`") when another system role appears at index 1 — so a long chat with
+  // a browser model failed exactly when it got long enough to trim. Cloud providers
+  // tolerate it, which is why this only ever showed up on WebLLM.
+  const system: ChatMessage =
+    droppedCount > 0
+      ? {
+          ...systemMessage,
+          content:
+            `${systemMessage.content}\n\n[Conversation trimmed: ${droppedCount} older message${
+              droppedCount > 1 ? 's were' : ' was'
+            } removed to fit the context window. Continue based on what remains below, and ask the user to restate important context if needed.]`,
+        }
+      : systemMessage;
+
+  // A caller may still hand us history containing its own system message; keeping it
+  // would put a second one after the first. Drop those here so the invariant holds
+  // regardless of what the caller passed.
+  const conversation = kept.filter((msg) => msg.role !== 'system');
+
+  return [system, ...conversation];
 }

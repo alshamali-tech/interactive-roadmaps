@@ -104,6 +104,20 @@ describe('SocraticChat', () => {
     expect(textarea).toHaveValue('');
   });
 
+  it('never shows the system prompt to the learner', async () => {
+    const user = userEvent.setup();
+    render(<SocraticChat />);
+
+    await user.type(screen.getByLabelText('Chat message input'), 'Hello!');
+    await user.click(screen.getByLabelText('Send message'));
+
+    // The prompt is an instruction to the model, including the rules that stop the
+    // learner being handed answers. It used to render as a red chat bubble.
+    expect(screen.queryByText(/YOUR TEACHING PHILOSOPHY/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Never give direct answers/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Hello!')).toBeInTheDocument();
+  });
+
   it('shows appropriate UI when AI is disconnected', () => {
     // Override mock to return disconnected state
     vi.mocked(useSettingsStore).mockImplementation(createMockStore(false));

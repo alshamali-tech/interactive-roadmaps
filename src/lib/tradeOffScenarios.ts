@@ -214,15 +214,19 @@ export function getConsequence(
 export const MIN_JUSTIFICATION_SENTENCES = 2;
 
 /**
- * Count sentences: split on . ! ? and count non-empty segments with >= 3 words.
- * "It is cheap. It is fast." → 2. "cheap and fast" → 0 (no terminator needed,
- * but a bare fragment under 3 words never counts).
+ * Count sentences: split on terminal punctuation **or line breaks**, then count
+ * segments with at least two words.
+ *
+ * Line breaks matter because that is how people actually type a justification — two
+ * lines with no full stops used to count as one sentence, so the Submit button stayed
+ * disabled no matter how much was written. The two-word floor still rejects a bare
+ * fragment ("cheap", "ok") without demanding a length people do not naturally write.
  */
 export function countSentences(text: string): number {
   return text
-    .split(/[.!?]+/)
+    .split(/[.!?]+|\n+/)
     .map((s) => s.trim())
-    .filter((s) => s.split(/\s+/).filter(Boolean).length >= 3).length;
+    .filter((s) => s.split(/\s+/).filter(Boolean).length >= 2).length;
 }
 
 export function isJustificationValid(text: string): boolean {
