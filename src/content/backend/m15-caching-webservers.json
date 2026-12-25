@@ -1,0 +1,535 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m15-caching-webservers",
+    "title": "Caching & Web Servers",
+    "description": "Stop recomputing what you already know: browser and CDN freshness, Redis cache-aside without stampedes, and nginx as the TLS-terminating shield in front of your app.",
+    "order": 15
+  },
+  "lessons": [
+    {
+      "id": "be-caching",
+      "title": "Caching & Load Balancing",
+      "description": "Cut latency and load with layered caches, and add capacity and redundancy with a load balancer — then design for the day the cache dies.",
+      "prerequisites": [
+        "be-query-profiling"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "caching",
+          "load-balancing",
+          "redis",
+          "cdn",
+          "scale"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Your database survived the query-plan work of the last module: the hot query now rides an index instead of scanning a million rows. Then traffic grows tenfold, and a truth settles in — the fastest query is still too slow if you run it ten thousand times a second, and one machine cannot answer them all anyway. Two ideas carry you through this module: **caching** (stop recomputing what you already know) and **load balancing** (stop asking one machine to do everything). They are the first tools of scale, they multiply each other, and both fail in ways you must design for rather than discover at 3 a.m.\n\n## What caching and load balancing are\n\nA **cache** is a fast, temporary copy of data kept closer to the reader than the source of truth. Caches stack in layers, and each layer answers what it can so the next sees less work: the browser's HTTP cache (no network at all), a CDN at the network edge (a few milliseconds away), a shared in-memory store like Redis beside your app (sub-millisecond over the local network), and the database's own buffer pool (RAM inside the database). The HTTP-caching lesson later in this module opens the browser and CDN layers; this lesson owns the app-side layer and the balancer.\n\nA **load balancer** sits in front of several interchangeable app servers and spreads requests among them. A **layer-4** balancer forwards TCP connections without reading them — fast, cheap, protocol-agnostic. A **layer-7** balancer understands HTTP: it can route by path or header, terminate TLS, retry an idempotent GET on another server, and apply rate limits. You already know from the HTTP module which methods are idempotent; that knowledge is exactly what makes a balancer's retry safe.\n\n## Why the math is so convincing\n\nSuppose 90% of reads hit a cache that answers in 2 ms, and the 10% that miss pay 80 ms at the database. Average latency is 0.9 x 2 + 0.1 x 80 = 9.8 ms — about eight times faster than 80 ms for every read. Push the hit ratio to 99% and the average becomes 0.99 x 2 + 0.01 x 80 = 2.78 ms, nearly thirty times faster. The load side matters even more: at 10,000 reads per second, a 90% hit ratio sends 1,000 queries per second to the database; 99% sends 100. That last percentage point bought a tenfold reduction in database load — which is why teams obsess over hit ratios, and why a cache that silently stops being hit (a bad key design, a Vary mistake) is an incident even when nothing is 'down'.\n\nLoad balancing adds the second axis. Two servers behind a balancer carry roughly twice the traffic, and — more importantly — one can die while the other keeps serving. Capacity you add by plugging in a machine is **horizontal scaling**, and it has one non-negotiable precondition: any server must be able to answer any request. And be honest about order: scaling up one machine (more RAM, faster disk) is often the cheaper first move; scale out when you need redundancy or a ceiling you cannot buy your way past.\n\n## Cache-aside, and the TTL as a contract\n\nThe default pattern is **cache-aside**:\n\n```text\nvalue = cache.get(key)\nif value is None:            # miss\n    value = db.read(key)     # expensive\n    cache.set(key, value, ttl=300)\nreturn value\n```\n\nThe **TTL** (time to live) is not a tuning knob you set once and forget; it is an explicit **staleness contract**: for up to that many seconds, readers may see the old value. Choose it per data type — seconds for a leaderboard, minutes for a product page — and never cache what must be exactly right at decision time, like an account balance during payment. The trade-off below compares the three classic patterns; cache-aside wins most read-heavy workloads because it caches only what is actually read and degrades to the database (slower, not broken) when the cache dies.\n\n{{widget:be-caching-widget-1}}\n\nOn writes, the honest default is: update the database, then **delete** the cache key — do not try to update it in place, because two concurrent writers can store values in the opposite order from their commits. Deletion still has a race you should be able to draw on a whiteboard:\n\n1. Reader A misses, reads the DB: price = 100.\n2. Writer B commits price = 120 and deletes the key.\n3. Reader A, a beat slower, stores its stale 100 with a 300-second TTL.\n\nThe cache now serves 100 while the database says 120, for up to five minutes. There is no free fix: short TTLs bound the damage, a delayed second delete shrinks the window, and versioned keys or locks close it at real complexity cost. Pick your poison deliberately; 'we invalidate on write' is not, by itself, a correctness argument.\n\n## What belongs in a cache key\n\nA cache key must name **every input that changes the answer**. product:42 is wrong if the price depends on currency and locale — product:42:en:JOD is the honest key, or you will serve dinar prices to dollar shoppers. Forgetting the tenant id in a multi-tenant app is worse than a bug: it is a data leak, one customer reading another's cached rows. And version the key schema (v2:product:42) so a deploy that changes the value's shape cannot deserialize last week's format into this week's code. Key design is correctness work, not naming bikeshedding — review it like you review a schema migration.\n\n## Worked example: one product page under load\n\nTrace GET /products/42 through the architecture below. The CDN holds the HTML for 60 seconds, so most visitors never reach you. A miss arrives at the balancer, which picks app server 2 (least connections). App 2 asks Redis for product:42 — a miss on the first request after expiry — runs the indexed query you learned to verify in the profiling lesson, and stores the result with TTL 300 seconds plus jitter. If this product is read 50 times per second, that one database read serves the next 50 x 300 = 15,000 reads from memory. Meanwhile the balancer health-checks both app servers every few seconds; if app 1's process dies, passive checks eject it after a couple of failed requests and active checks keep it out until it recovers. No user sees a 502 from the dead server for more than a request or two.\n\n{{widget:be-caching-widget-2}}\n\n## How the balancer chooses, and how it notices death\n\nRound-robin rotates; least-connections sends to the least busy; **consistent hashing** maps a key (user id, cache key) to the same server so local caches stay warm. Consistent hashing earns its complexity when the fleet changes size: with plain modulo hashing, going from 4 servers to 5 remaps roughly 80% of keys; consistent hashing remaps only about 20%. Health checks come in two flavors: **active** probes on a schedule, and **passive** observation of real requests, ejecting a server after repeated failures and re-admitting after a cool-down. Make the probe honest: a /health that returns 200 while the database pool is exhausted is lying to the balancer. Separate **liveness** (is the process alive?) from **readiness** (can it serve traffic right now?) and check real dependencies in the readiness probe.\n\nFor any of this to work, app servers must be **stateless**: if a login session lives in one server's RAM, the balancer breaks login the moment it routes elsewhere — session state belongs in a shared store (the authentication module covers sessions vs tokens), uploads in object storage.\n\n## Failure modes\n\n**Symptom:** a user edits their profile, refreshes, and sees the old name; support tickets say 'the site is caching my old data'. **Diagnosis:** the write path updates the database but never deletes the cache key, so every read hits the stale copy until the TTL lapses. **Fix:** delete the key after every successful write, keep TTLs short enough that even a missed invalidation self-heals, and add a test that writes then immediately reads through the cache path.\n\n**Symptom:** the dashboard is green but users get intermittent 502s. **Diagnosis:** the balancer's health endpoint returns 200 unconditionally while the app's database pool is exhausted — the probe passes, real requests fail. **Fix:** readiness probes must exercise the dependencies that matter (a cheap DB ping, pool headroom), and passive ejection must be enabled so real failures remove the server even when the probe lies.\n\n**Symptom:** Redis restarts, and seconds later the database CPU pins at 100% and the site goes down. **Diagnosis:** a cold cache turns every read into a miss; the database receives the full ten-times load it was never sized for. The cache outage became a database outage. **Fix:** decide in advance — either size the database for full load, or degrade gracefully (serve stale, rate-limit, shed non-critical traffic), and warm critical keys before re-admitting traffic. And remember the balancer itself is a single point of failure unless you run a pair with automatic failover.\n\n## Check yourself\n\n1. Hits answer in 2 ms, misses in 80 ms. What is the average at 90% hits, and at 99%? (9.8 ms; 2.78 ms.) At 10,000 reads/s, how many queries/s reach the database in each case? (1,000; 100.)\n2. Why does cache-aside delete the key on write instead of updating it, and what race survives even deletion? (Concurrent writers can store out of order; a slow reader can refill a stale value after the delete — bounded by TTL.)\n3. Your fleet grows from 4 to 5 servers. Roughly what fraction of keys remap under modulo hashing vs consistent hashing? (~80% vs ~20%.)\n\n## What this lesson does not cover\n\nBrowser and CDN freshness rules (next lesson), Redis data structures, eviction and stampede control (the Redis lesson), TLS termination and proxy timeouts (the nginx lesson), and cross-region replication or global load balancing — those belong to the scale modules later in the track.",
+        "widgets": [
+          {
+            "id": "be-caching-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Reads dominate your traffic and the database is the bottleneck. Which caching pattern do you adopt?",
+              "options": [
+                {
+                  "id": "aside",
+                  "name": "Cache-aside (lazy)",
+                  "description": "App checks the cache; on a miss it loads from the DB and populates the cache.",
+                  "pros": [
+                    "Only caches what is actually read",
+                    "Simple to add to existing code",
+                    "Cache failure degrades to DB, not outage"
+                  ],
+                  "cons": [
+                    "First read is always a miss",
+                    "Stale data until TTL expires",
+                    "Stampede risk on hot keys"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 7,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "readthrough",
+                  "name": "Read-through",
+                  "description": "The cache itself loads from the DB on a miss; the app only talks to the cache.",
+                  "pros": [
+                    "App code stays simple",
+                    "Consistent loading logic in one place"
+                  ],
+                  "cons": [
+                    "Needs a capable cache layer",
+                    "First read still a miss",
+                    "Less flexible than cache-aside"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "writethrough",
+                  "name": "Write-through",
+                  "description": "Every write goes to cache and DB together, so the cache is always fresh.",
+                  "pros": [
+                    "Cache never stale on reads",
+                    "Reads are always fast"
+                  ],
+                  "cons": [
+                    "Writes pay double latency",
+                    "Caches data that may never be read",
+                    "More complex write path"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 8,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "For a read-heavy app, cache-aside is the pragmatic default: it caches only what is read and degrades gracefully if the cache dies. Read-through centralises the logic when your cache supports it. Write-through keeps reads fresh but taxes every write and caches cold data — use it when freshness matters more than write cost."
+            }
+          },
+          {
+            "id": "be-caching-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "architecture",
+                "title": "Caching and Load Balancing at Scale",
+                "nodes": [
+                  {
+                    "id": "client",
+                    "label": "Client",
+                    "type": "input",
+                    "description": "The browser or app making the request."
+                  },
+                  {
+                    "id": "cdn",
+                    "label": "CDN edge",
+                    "type": "service",
+                    "description": "Serves cached static assets close to the user; many requests never reach the origin."
+                  },
+                  {
+                    "id": "lb",
+                    "label": "Load balancer",
+                    "type": "service",
+                    "description": "Distributes requests across healthy app servers and removes unhealthy ones."
+                  },
+                  {
+                    "id": "app1",
+                    "label": "App server 1",
+                    "type": "service",
+                    "description": "One of several identical, stateless application instances."
+                  },
+                  {
+                    "id": "app2",
+                    "label": "App server 2",
+                    "type": "service",
+                    "description": "Another identical instance; add more to scale horizontally."
+                  },
+                  {
+                    "id": "cache",
+                    "label": "Redis cache",
+                    "type": "storage",
+                    "description": "Shared in-memory cache. On a hit, the DB is never touched."
+                  },
+                  {
+                    "id": "db",
+                    "label": "Database",
+                    "type": "storage",
+                    "description": "The source of truth, read only on a cache miss."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "client",
+                    "to": "cdn"
+                  },
+                  {
+                    "from": "cdn",
+                    "to": "lb"
+                  },
+                  {
+                    "from": "lb",
+                    "to": "app1"
+                  },
+                  {
+                    "from": "lb",
+                    "to": "app2"
+                  },
+                  {
+                    "from": "app1",
+                    "to": "cache"
+                  },
+                  {
+                    "from": "app2",
+                    "to": "cache"
+                  },
+                  {
+                    "from": "cache",
+                    "to": "db",
+                    "label": "miss"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-http-caching",
+      "title": "HTTP Caching & CDNs",
+      "description": "Control who may store a response and for how long: Cache-Control, ETag revalidation, CDN edge caching, and the mistakes that leak private data.",
+      "prerequisites": [
+        "be-caching"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "http",
+          "caching",
+          "cdn",
+          "cache-control",
+          "etag"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "The fastest request is the one that never crosses an ocean. A user in Amman fetching a file from a CDN edge 20 ms away gets it about fifteen times faster than from an origin 300 ms away (300 / 20 = 15) — and your origin never sees the request at all. HTTP caching is the protocol machinery that makes this safe: it decides who may store a response, for how long, and how to check freshness cheaply when time runs out. Get it right and most of your traffic evaporates at the edge; get it wrong and you either serve stale pages for hours or leak one user's data to another.\n\n## What HTTP caching defines\n\nEvery response carries caching instructions in **Cache-Control**. **max-age=600** says the response is fresh for 600 seconds; **s-maxage** overrides that for shared caches (CDNs) while browsers keep max-age. **public** allows shared storage; **private** forbids it — the response is for one user. Two directives are constantly confused: **no-store** means never write the response to any cache, while **no-cache** means you may store it but must revalidate with the origin before every reuse. Freshness is tracked with the **Age** header — seconds the response has already spent in caches — so a CDN that has held a file for 500 of its 600 seconds forwards it with Age: 500, and the browser knows only 100 seconds of freshness remain.\n\nWhen a response goes stale, validators make the check cheap. The origin sends an **ETag** (a version fingerprint, often a hash of the body); the cache asks again with **If-None-Match**, and an unchanged file earns a **304 Not Modified** — headers only, no body. You still pay the round trip; you save the bytes. **Last-Modified** with **If-Modified-Since** is the older fallback, but its one-second granularity misses sub-second edits, so prefer ETags. A strong ETag changes whenever the bytes change; a weak one (prefixed W/) may stay equal across semantically-equivalent representations — fine for 'did the page change', not for byte-range requests.\n\n## Try the freshness math\n\nThe lab computes exactly what a browser and a CDN may do with a response, given its directives and age. At the defaults (max-age 600, s-maxage 3600, age 120, public) the browser is FRESH for 600 - 120 = 480 more seconds and the CDN for 3600 - 120 = 3480. Push age to 700 and watch the browser go STALE by 100 seconds while the CDN, riding s-maxage, stays FRESH for 2900. Change scope to private and the shared cache loses its right to store at all. The lab now reads the fields in any order, separated by spaces or commas, and fills in defaults for anything you omit — so experiment freely.\n\n{{widget:be-http-caching-widget-1}}\n\n## A revalidation, byte for byte\n\nWhen the browser's copy goes stale it does not re-download blindly. It sends the fingerprint it holds:\n\n```text\nGET /app.js HTTP/1.1\nIf-None-Match: \"9f3c2a\"\n\nHTTP/1.1 304 Not Modified\nETag: \"9f3c2a\"\nCache-Control: public, max-age=600\n```\n\nThe 304 carries no body: a 150 KB script (153,600 bytes) costs a few hundred bytes of headers instead, and the browser reuses its stored copy with a refreshed freshness window. Note the double quotes around the ETag value — they are part of the header syntax, not decoration. You still paid one round trip, which is exactly why fresh-for-a-year hashed assets (no revalidation at all) beat revalidation when the bytes truly never change.\n\n## How to cache a real site\n\nStatic assets with content-hashed filenames (app.9f3c2.js) can never change meaning, so cache them for a year (31,536,000 seconds) with **immutable**:\n\n```text\n# hashed asset — bytes never change for this URL\nCache-Control: public, max-age=31536000, immutable\n\n# the HTML that points at the current asset — keep it short-lived\nCache-Control: public, max-age=60, stale-while-revalidate=600\n```\n\nThis pairing is what makes deploys atomic for users: the HTML is the pointer to the current version, so it stays short-lived, while the assets it names are immortal. **stale-while-revalidate=600** lets a cache serve a slightly stale copy immediately while it refreshes in the background for up to 600 seconds, so nobody waits on the origin; **stale-if-error** goes further and serves stale when the origin is down, turning an outage into a slightly-old page.\n\nWalk a deploy: at T=0 you publish HTML naming app.new.js and keep app.old.js on the server. A user who loaded the page at T=-30 still holds old HTML for up to 60 seconds; at T=+20 their browser requests app.old.js — still deployed, still immutable-cached — so the page works. By T=+60 every fresh HTML load names app.new.js. Nothing was purged; the short HTML TTL did the coordination. Delete app.old.js only after a safe margin (say a day), never at deploy time.\n\n## What makes two requests the same\n\nA cache stores responses under a **cache key** — by default the method plus the full URL, including the query string. Only GET (and HEAD) responses are normally cacheable; a POST is not. That means /products?sort=price and /products?sort=name are two separate entries, and a marketing link with a tracking parameter (?fbclid=...) can fragment one page into thousands of cached copies that each miss once. Normalize or strip tracking parameters at the edge before they reach the cache key. The **Vary** header widens the key: Vary: Accept-Encoding keeps separate gzip and brotli copies (normal); Vary: Cookie keeps a separate copy per cookie value, which fragments the cache into millions of near-unique entries and quietly destroys your hit ratio. Vary on anything user-specific is a warning sign.\n\nThe Authorization header adds a guardrail: a shared cache must not reuse a response to an authenticated request unless the response explicitly allows it with public or s-maxage. Do not rely on that subtlety — mark authenticated endpoints no-store yourself. And remember the layering: a 304 saves the body but still costs a round trip, so the win compounds when the browser cache and the CDN both hold fresh copies — the browser stops asking, and the CDN stops asking the origin.\n\n## How a CDN actually sits in the path\n\nA CDN is a fleet of shared caches in points of presence around the world; anycast routing sends each user to the nearest one. On a miss the edge pulls from your origin (a **pull** CDN); some setups push content ahead of time. Many add an **origin shield** — a single mid-tier cache between the edges and your origin — so a thousand edges missing the same file collapse into one origin request instead of a thousand. Purging is how you force freshness before the TTL lapses: a hard purge deletes the object everywhere (and can lag across the fleet during a big publish), while a soft purge marks it stale so the next request revalidates. The trade-off below weighs the three honest strategies for HTML that changes a few times a day.\n\n{{widget:be-http-caching-widget-2}}\n\n## Cache the right statuses\n\nCaches happily store error responses if you let them, and a cached 500 pins an outage: the origin recovers in two seconds but the edge keeps serving the failure for the whole TTL. Give 5xx responses no-store (or a very short s-maxage) so they cannot outlive the incident. A 404 is different — a brief negative TTL (say 30 seconds) stops a scraper from hammering the origin for a missing id, which is the same negative-caching idea the Redis lesson uses for missing keys. And never cache a redirect (301/302) longer than you mean to: a permanently-cached 301 is famously hard to undo in users' browsers.\n\n## Failure modes\n\n**Symptom:** user A opens /account and sees user B's name and order history. **Diagnosis:** a personalized response was sent with Cache-Control: public, max-age=600 (or carried Set-Cookie), so the CDN stored one user's page and served it to the next visitor — a data breach with no hacking. **Fix:** personalized responses must be private or no-store; never shared-cache a response carrying Set-Cookie; separate static cacheable paths from dynamic per-user paths, and add a test that asserts no public cache directive on authenticated routes.\n\n**Symptom:** after a deploy, some users get a blank white page and the console shows a 404 for a JavaScript bundle. **Diagnosis:** the HTML was cached long (or an old hashed asset was deleted), so browsers hold HTML pointing at a bundle that no longer exists — or new HTML pointing at an asset the edge has not cached yet. **Fix:** short TTL on HTML, immutable year-long hashed assets, and keep the previous release's assets deployed for at least the HTML TTL so in-flight pages still resolve.\n\n**Symptom:** the CDN hit ratio is 3% and the origin is melting, yet traffic looks normal. **Diagnosis:** Vary: Cookie (or unnormalized tracking query strings) fragmented the cache into near-unique keys, so almost every request is a miss. **Fix:** drop user-specific Vary, normalize the cache key, and move personalization to the client or to uncacheable API calls while the shell stays cacheable.\n\n## Check yourself\n\n1. max-age=600, s-maxage=3600, age=700, public. What may the browser do, and the CDN? (Browser STALE by 100 s — revalidate; CDN FRESH for 2900 s more.)\n2. What is the difference between no-cache and no-store, and which one still lets a 304 save the body? (no-cache stores but revalidates every reuse, enabling 304; no-store never stores at all.)\n3. Why do hashed assets get a year plus immutable while HTML gets a minute? (The asset's bytes are fixed for its URL; the HTML is the mutable pointer to the current asset, so it must refresh quickly to make deploys atomic.)\n\n## What this lesson does not cover\n\nApp-side caching with Redis (the next lesson), TLS termination and proxy timeouts (the nginx lesson), service workers and offline caches, and CDN-specific purge APIs — those are platform details you will read in your provider's docs, not protocol fundamentals.",
+        "widgets": [
+          {
+            "id": "be-http-caching-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "maxage=600 smaxage=3600 age=120 scope=public",
+              "label": "Freshness lab: what may the browser and the CDN do?",
+              "processFunction": "function process(input) {\n  var missing = [];\n  function num(key, def) {\n    var m = input.match(new RegExp('(^|[\\\\s,;])' + key + '\\\\s*[:=]\\\\s*(\\\\d+)', 'i'));\n    if (m) return parseInt(m[2], 10);\n    missing.push(key);\n    return def;\n  }\n  var maxage = num('maxage', 600);\n  var smaxage = num('smaxage', 3600);\n  var age = num('age', 120);\n  var sm = input.match(/(^|[\\s,;])scope\\s*[:=]\\s*([a-z]+)/i);\n  var scope;\n  if (sm) { scope = sm[2].toLowerCase(); } else { scope = 'public'; missing.push('scope'); }\n  if (scope !== 'public' && scope !== 'private') return 'scope must be public or private.';\n  var lines = [];\n  var browserLeft = maxage - age;\n  lines.push('Browser cache: lifetime ' + maxage + ' s, age ' + age + ' s -> ' + (browserLeft > 0 ? 'FRESH for ' + browserLeft + ' s more' : 'STALE by ' + (-browserLeft) + ' s - revalidate (ETag) before reuse'));\n  if (scope === 'private') {\n    lines.push('Shared cache (CDN): MUST NOT store - Cache-Control: private');\n  } else {\n    var sharedLife = smaxage > 0 ? smaxage : maxage;\n    var sharedLeft = sharedLife - age;\n    lines.push('Shared cache (CDN): lifetime ' + sharedLife + ' s' + (smaxage > 0 ? ' (s-maxage wins)' : ' (falls back to max-age)') + ' -> ' + (sharedLeft > 0 ? 'FRESH for ' + sharedLeft + ' s more' : 'STALE by ' + (-sharedLeft) + ' s - revalidate with origin'));\n  }\n  lines.push('');\n  lines.push('age = seconds already spent in caches (the Age header).');\n  lines.push('no-store: never write to any cache. no-cache: store, but revalidate every time.');\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-http-caching-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your product pages change a few times a day. How should the CDN cache their HTML?",
+              "options": [
+                {
+                  "id": "nostore",
+                  "name": "No CDN caching (no-store)",
+                  "description": "Every request goes to the origin; the CDN only accelerates the connection.",
+                  "pros": [
+                    "Always the freshest possible page",
+                    "No purge discipline needed",
+                    "Zero risk of serving another user's cached copy"
+                  ],
+                  "cons": [
+                    "Every visitor pays the full origin round trip",
+                    "Origin carries 100% of the traffic",
+                    "Traffic spikes hit the app directly"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 2,
+                    "complexity": 1,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "longttl",
+                  "name": "Long TTL + purge on publish",
+                  "description": "Cache HTML for a day at the edge; the publish pipeline purges changed URLs.",
+                  "pros": [
+                    "Near-100% edge hit ratio and fastest pages",
+                    "Origin almost idle for cached paths",
+                    "Fresh immediately after a successful purge"
+                  ],
+                  "cons": [
+                    "A missed purge serves wrong content for hours",
+                    "The purge pipeline is real engineering you must maintain",
+                    "Purge storms after big publishes can lag"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "swr",
+                  "name": "Short TTL + stale-while-revalidate",
+                  "description": "max-age=60 with stale-while-revalidate=600: serve slightly stale instantly, refresh in the background.",
+                  "pros": [
+                    "Staleness bounded to about a minute",
+                    "Users never wait on a background refresh",
+                    "No purge pipeline required"
+                  ],
+                  "cons": [
+                    "Up to a minute of staleness after a publish",
+                    "More directives to configure and test correctly",
+                    "First request per edge location is still slow"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "For content that changes a few times a day, short TTL plus stale-while-revalidate is the honest default: staleness is bounded, users never block on the origin, and there is no purge pipeline to fail. Long TTL plus purge is excellent when a reliable publish hook exists - and dangerous when it does not. no-store is for personalized or sensitive responses, not for public product pages.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-redis",
+      "title": "Redis & Memcached",
+      "description": "Run cache-aside with TTL jitter, single-flight locks and deliberate eviction — and refuse the trap of treating Redis as your source of truth.",
+      "prerequisites": [
+        "be-http-caching"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "redis",
+          "memcached",
+          "cache-aside",
+          "ttl",
+          "stampede"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Your queries are fast now, but the fastest query is the one you never run. A shared in-memory cache like Redis answers in well under a millisecond over the local network, holds the hot fraction of your data, and absorbs the read traffic that would otherwise hammer the database. The caching lesson gave you the pattern and the TTL-as-staleness contract; this lesson gives you the machine that runs it, the three ways a cache attacks your database when misused, and the discipline that keeps a cache a cache instead of an accidental database.\n\n## What Redis and Memcached are\n\nRedis is an in-memory key-value store with structure. Strings hold serialized values and counters (INCR page:42:views is atomic). Hashes hold one object as fields (HSET session:9 user 42 role admin) so you can read or update a single field without deserializing the whole blob. Lists are queues (LPUSH work job-1, BRPOP work 0). Sets track membership (SADD visitors:today user-7). Sorted sets keep members ordered by score: ZADD scores 2500 ada, then ZREVRANGE scores 0 9 WITHSCORES returns the top ten, already ranked, on every read. A leaderboard that would be an ORDER BY over millions of rows becomes a handful of memory operations.\n\nCommands execute on a single thread. That makes each command atomic and the system predictable, and it means one slow O(N) command - KEYS *, a huge SMEMBERS, a big SORT - stalls every other client until it finishes. Treat Redis like a single-lane bridge: fast for everyone until one truck stops in the middle. Optional persistence (RDB snapshots, AOF logs) and replication exist, but they are durability options, not a promise. Memcached is the simpler cousin: a flat key-value cache, multithreaded, with slab-based LRU eviction and no persistence at all - honestly a pure cache, and excellent at exactly that. Both answer in well under a millisecond on a local network; the choice is about structure and operational honesty, not raw speed.\n\n## Why the database fears a cold cache\n\nCaching concentrates risk at expiry. When one hot key's TTL ends, every concurrent request for it misses at once and runs the same expensive query - a cache stampede. The lab makes the burst concrete: at 500 requests per second on one key and an 80 ms refill, ceil(500 x 80 / 1000) = 40 identical queries hit the database in the same 80 ms window. A single-flight lock - SET lock:product:42 NX PX 5000, meaning set only if absent, with a 5-second expiry so a crashed holder cannot wedge the key forever - lets exactly one request refill while the other 39 wait a few milliseconds or serve the stale copy. The lab also shows the quiet background cost: 1000 cached keys at a 60-second TTL means about 16.7 refresh queries per second even when nothing is wrong.\n\nTwo multipliers make this dangerous. Synchronized expiry: keys written together by a warm-up script expire together, so the stampede repeats on a schedule - add jitter (TTL plus or minus ten percent) so expiries spread out. And a cache restart empties every key at once, turning one stampede into a thousand simultaneous ones; that is why cold-cache events take databases down, and why the caching lesson's rule stands: either the database can carry full load, or you degrade gracefully. The lab reads the fields in any order, separated by spaces or commas, and fills in defaults for anything you omit.\n\n{{widget:be-redis-widget-1}}\n\n## How to run cache-aside safely\n\nThe pattern from the caching lesson, with its safety rails:\n\n```text\nvalue = GET product:42\nif value is nil:\n    if SET lock:product:42 NX PX 5000 succeeded:\n        value = db.read(42)\n        SET product:42 value EX 330   # 300 s TTL + jitter\n        DEL lock:product:42\n    else:\n        wait a few ms and retry, or serve the stale copy\nreturn value\n```\n\nSet maxmemory explicitly and choose an eviction policy deliberately. noeviction makes writes fail with an error when memory is full - right when Redis holds anything you cannot lose, wrong for a cache. allkeys-lru evicts the least-recently-used keys to make room - right for a pure cache. volatile-lru evicts only keys that carry TTLs, protecting persistent keys but silently doing nothing if no key has a TTL. Budget memory honestly: every key carries overhead beyond its value, so a million small keys cost far more than the values alone suggest. Keep values small, and replace KEYS with SCAN in production - on a single-threaded server, one big keyspace scan is a pause for everyone.\n\nWatch the hit ratio in production: INFO stats exposes keyspace_hits and keyspace_misses, and hits / (hits + misses) is the number the caching lesson's math depends on. A ratio that silently slides from 99% to 90% multiplies database load tenfold while every dashboard stays green - alert on the ratio and on evicted_keys, not just on latency. If evictions climb while memory is flat, your working set outgrew the instance: raise maxmemory, shrink values, or shorten TTLs deliberately.\n\n## Worked example: sessions and a leaderboard\n\nA login writes HSET session:a1b2 user 42 role admin, then EXPIRE session:a1b2 900 - a 15-minute sliding session, refreshed with another EXPIRE on each request. Every app instance reads the same session from the same store, so the load balancer can route anywhere; the sessions-vs-JWT lesson in the authentication module covers why you might choose this over tokens. A game writes ZADD scores 2500 ada after each match and reads ZREVRANGE scores 0 9 WITHSCORES for the top ten - no sorting query, no cache invalidation, because the structure is the index. And a rate limiter does INCR ratelimit:user-7:minute followed by EXPIRE 60 on the first increment: atomic counting with a built-in reset. Notice what these share: small values, explicit TTLs, and operations that are atomic by construction instead of by luck.\n\n## Cache the misses too\n\nA subtler attack on your database is cache penetration: requests for keys that do not exist anywhere - a scraper walking user ids, or a bug asking for the same deleted row. Every request misses the cache and the database, forever, because there is nothing to store. The fix is negative caching: store a short-TTL marker (say 30 seconds) meaning 'this key does not exist', so repeats are answered from memory. The HTTP-caching lesson used the same idea for 404s at the CDN; the principle is identical one layer down. Pair it with input validation so obviously invalid ids never reach the cache at all.\n\nOn the read path, batch round trips. A hundred sequential GETs at 0.5 ms each is 50 ms of pure network waiting that one MGET collapses to roughly a single round trip - the N+1 lesson from the ORM module applies to Redis exactly as it applies to SQL. Pipelining sends many commands without waiting for each reply; MULTI/EXEC groups commands so no other client interleaves; a Lua script runs check-and-set logic atomically on the server. And watch the hot key problem: one overwhelmingly popular key pins all its traffic to a single Redis shard; a tiny in-process L1 cache in front, holding that one value for a second or two, absorbs the spike.\n\n## Choosing the tool, and refusing the trap\n\nThe trade-off below pits Redis against Memcached and against an in-process cache for a real workload: sessions, a leaderboard, and page caching. Then the trap to refuse: Redis is not your source of truth. RDB snapshots lose everything since the last snapshot; AOF with every-second flush loses about a second; replication is asynchronous, so a failover can drop the last writes. If losing a write is unacceptable, it belongs in the database first, cache second. And plan for cache death before it happens: either the database can carry full load, or you serve stale, rate-limit, and shed - because a cache outage that becomes a database outage is a design failure, not bad luck.\n\n{{widget:be-redis-widget-2}}\n\n## Failure modes\n\nSymptom: every few minutes the database CPU spikes to 100% for a second, then recovers; the spikes line up with TTL boundaries. Diagnosis: a batch of hot keys was written together and expires together, so each expiry fires a synchronized stampede. Fix: add TTL jitter, put a single-flight lock on the refill path, and alert on database query rate, not just latency - the spikes are visible there first.\n\nSymptom: after a traffic spike, writes to Redis start failing with OOM errors, or sessions mysteriously disappear. Diagnosis: maxmemory was never set (or set to noeviction), so the instance filled up and refused writes; or allkeys-lru is evicting session keys because sessions and page fragments share one instance with no TTL discipline. Fix: set maxmemory below the machine's RAM, pick the eviction policy per workload, and separate data you may evict from data you may not - different instances, or at minimum different TTL policies.\n\nSymptom: one Redis node runs hot while the rest idle, and a single product launch slows the whole site. Diagnosis: a hot key - all traffic for one popular item lands on the shard that owns it, and no amount of sharding spreads a single key. Fix: a short-lived in-process L1 cache for that key, or replicate the value under a few suffixed keys and read them randomly; both trade a second or two of staleness for horizontal read capacity.\n\n## Check yourself\n\n1. 500 requests/s on one key, 80 ms refill. How many identical queries without a lock, and with single-flight? (40; 1, with the other 39 waiting up to 80 ms.)\n2. Why does a single-threaded server make KEYS * dangerous, and what do you use instead? (One O(N) scan blocks every other client; SCAN iterates incrementally.)\n3. Your Redis restarts empty. What must already be true for the site to survive? (The database can carry full load, or you degrade gracefully - serve stale, rate-limit, shed - and you warm critical keys before re-admitting traffic.)\n\n## What this lesson does not cover\n\nRedis Cluster sharding and resharding, Sentinel failover mechanics, Streams and consumer groups, pub/sub at scale, and using Redis as a primary database - the first three are operational depth for later, and the last is a decision this lesson argues against.",
+        "widgets": [
+          {
+            "id": "be-redis-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "keyrps=500 dbms=80 ttl=60 keys=1000",
+              "label": "Stampede lab: one hot key expires under load",
+              "processFunction": "function process(input) {\n  var vals = {};\n  var re = /([a-z]+)\\s*[:=]\\s*(\\d+)/gi;\n  var m;\n  while ((m = re.exec(input)) !== null) vals[m[1].toLowerCase()] = parseInt(m[2], 10);\n  var missing = [];\n  function num(key, def) {\n    if (key in vals) return vals[key];\n    missing.push(key);\n    return def;\n  }\n  var keyrps = num('keyrps', 500);\n  var dbms = num('dbms', 80);\n  var ttl = num('ttl', 60);\n  var keys = num('keys', 1000);\n  if (ttl < 1) return 'ttl must be at least 1 second.';\n  if (dbms < 1) return 'dbms must be at least 1 ms.';\n  var burst = Math.ceil(keyrps * dbms / 1000);\n  var steady = keys / ttl;\n  var lines = [];\n  lines.push('ONE hot key expires (TTL ' + ttl + ' s):');\n  lines.push('  without lock: ' + burst + ' requests miss during the ' + dbms + ' ms refill -> ' + burst + ' identical DB queries');\n  lines.push('  single-flight lock: 1 DB query; the other ' + Math.max(0, burst - 1) + ' wait up to ' + dbms + ' ms');\n  lines.push('');\n  lines.push('Steady refresh load for ' + keys + ' keys at TTL ' + ttl + ' s: ~' + steady.toFixed(1) + ' DB queries/s');\n  lines.push('Add TTL jitter (e.g. +/-10%) so keys do not expire in the same second.');\n  lines.push('Teaching model: assumes arrivals keep coming during the refill window.');\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-redis-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You need a session store, a real-time leaderboard, and a page cache for a read-heavy app. Which cache do you run?",
+              "options": [
+                {
+                  "id": "redis",
+                  "name": "Redis",
+                  "description": "Structured in-memory store: strings, hashes, sorted sets; optional persistence and replication.",
+                  "pros": [
+                    "Sorted sets make the leaderboard native",
+                    "TTL'd sessions plus rich structures in one service",
+                    "Replication and persistence options when you need them"
+                  ],
+                  "cons": [
+                    "Single-threaded commands: one slow O(N) call blocks everyone",
+                    "Per-key memory overhead adds up on millions of keys",
+                    "Persistence tempts teams into source-of-truth misuse"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "memcached",
+                  "name": "Memcached",
+                  "description": "Flat key-value cache, multithreaded, LRU eviction, no persistence — a pure cache.",
+                  "pros": [
+                    "Multithreaded throughput on flat values",
+                    "Operationally simple; nothing to misconfigure as a database",
+                    "Excellent for plain page and fragment caching"
+                  ],
+                  "cons": [
+                    "No sorted sets: the leaderboard must live elsewhere",
+                    "No persistence or replication",
+                    "Slab-class LRU eviction has quirks you must understand"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 2,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "inprocess",
+                  "name": "In-process cache",
+                  "description": "A map inside each app instance — no network hop at all.",
+                  "pros": [
+                    "Zero network latency",
+                    "No extra service to run or pay for",
+                    "Perfect for tiny immutable lookups"
+                  ],
+                  "cons": [
+                    "Each instance holds its own copy; copies drift",
+                    "Everything is lost on every deploy or restart",
+                    "Sessions cannot live here without sticky routing"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 9,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                }
+              ],
+              "explanation": "The leaderboard needs an ordered structure, so Redis wins this workload: sorted sets plus TTL'd sessions in one shared store. Memcached is genuinely excellent for flat, pure caching at high throughput - it just cannot rank anything. In-process caches are for small immutable data only; sessions in process memory mean lost logins on deploy or sticky routing forever.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-nginx-tls",
+      "title": "Nginx, TLS & HTTPS",
+      "description": "Put a reverse proxy in front of your app: TLS termination, upstream keepalive and health checks, and timeout budgets that nest instead of fighting.",
+      "prerequisites": [
+        "be-redis"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "nginx",
+          "tls",
+          "https",
+          "reverse-proxy",
+          "timeouts"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Your app server speaks HTTP and business logic; it should not also be the thing exposed naked to the internet, holding certificates, buffering slow clients and serving favicon requests. A web server like nginx sits in front as a reverse proxy: it terminates TLS, serves static files from disk, forwards everything else to your app, and absorbs the hostile realities of the public network so your application code does not have to. This lesson is about the front door: what it does, what TLS actually costs in round trips, and how to set timeouts so the layers cooperate instead of fighting.\n\n## What the front door does\n\nNginx runs a small number of event-driven workers, each handling thousands of connections without a thread per client - which is why it shrugs off slow clients that would exhaust a thread-per-connection server. Apache's process/thread models and Windows' IIS solve the same problem with different trade-offs; Caddy's distinguishing trick is automatic HTTPS by default. As a reverse proxy, nginx accepts the client's request fully (buffering slow uploads), then talks to a fast local upstream - your app pool - over reused keepalive connections. Static files never touch the app at all. Trace the path below: the decision node is the whole point - most requests for assets end at 'serve from disk', and only dynamic paths pay the proxy hop.\n\n{{widget:be-nginx-tls-widget-1}}\n\n## How TLS fits, and what it costs\n\nAt the edge, nginx presents the certificate chain and completes the TLS handshake: the client verifies the server's identity against trusted certificate authorities, and both sides derive session keys. Two extensions make virtual hosting work: SNI lets the client name the hostname before encryption so one IP can serve many certificates, and ALPN negotiates the application protocol (HTTP/2 vs HTTP/1.1) inside the handshake. Serve the full chain (leaf plus intermediates) in ssl_certificate; a missing intermediate works in some browsers and fails in others - the classic 'works on my machine' TLS bug.\n\nCount the round trips on an 80 ms link. TCP costs one round trip (SYN, SYN-ACK, ACK). TLS 1.2 costs two more; TLS 1.3 costs one. Then the request itself costs one. A cold HTTPS visit over TLS 1.2 is about 4 x 80 = 320 ms before the first byte of your response; over TLS 1.3 it is 3 x 80 = 240 ms - 80 ms saved before your code runs at all. Session resumption makes repeat visits cheaper still, and TLS 1.3's 0-RTT mode can send data immediately - but 0-RTT data is replayable, so never accept non-idempotent operations (a payment POST) in early data. Behind the edge, traffic to your app runs as plain HTTP on a private network: certificates, renewal and cipher policy live in one place instead of every service. Two operational musts: automate renewal (ACME clients renew Let's Encrypt certificates automatically - an expired certificate is one of the most common self-inflicted outages), and enable HSTS so browsers refuse plaintext for your domain after the first visit.\n\n## A minimal production shape\n\n```text\nupstream app {\n    server 10.0.0.11:3000 max_fails=3 fail_timeout=10s;\n    server 10.0.0.12:3000 max_fails=3 fail_timeout=10s;\n    keepalive 32;\n}\nserver {\n    listen 443 ssl;\n    http2 on;\n    server_name example.com;\n    ssl_certificate     /etc/letsencrypt/live/example.com/fullchain.pem;\n    ssl_certificate_key /etc/letsencrypt/live/example.com/privkey.pem;\n    client_max_body_size 10m;\n    location /assets/ { root /var/www; expires 1y; }\n    location / {\n        proxy_pass http://app;\n        proxy_connect_timeout 2s;\n        proxy_read_timeout 5s;\n        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n        proxy_set_header X-Forwarded-Proto $scheme;\n    }\n}\n```\n\nEvery line is a decision you should be able to defend: the upstream list is your app pool, keepalive reuses connections, the timeouts bound the worst case, and the body limit is raised deliberately for this site rather than globally. The static location serves hashed assets with the year-long cache headers the HTTP-caching lesson justified; the app never sees those requests.\n\n## How the proxy protects the app\n\nThe upstream block load-balances across your instances and applies passive health checks: after max_fails failed attempts a server is marked unavailable for fail_timeout, then tried again. Keep keepalive connections to upstreams. Without them every request opens and closes a TCP connection, and each closed connection lingers in TIME_WAIT on the proxy for a minute or so; under load the proxy piles up sockets until it runs out of local ports and new connections fail - a self-inflicted outage that looks like the app is down. Forward the original client's details with X-Forwarded-For and X-Forwarded-Proto, and trust those headers only from proxies you control, because any client can send them forged; rate limits and audit logs keyed on a forged address are worse than useless.\n\nRate limiting deserves a concrete shape: a limit_req zone keyed on the client address at rate=10r/s with burst=20 nodelay admits a short spike but caps the sustained rate, shedding abusers before they consume app workers. And know the difference between passive checks (nginx noticing real failures) and active probes (a scheduled request to a health endpoint): open-source nginx does passive checks by default, so a server that fails only on a specific route can keep receiving traffic until real requests expose it. The caching lesson's liveness-versus-readiness distinction applies to the probe you expose: a /health that returns 200 while the database pool is exhausted is lying to the proxy. Finally, nginx reloads configuration without dropping connections - nginx -s reload starts new workers and drains old ones - so config changes are not deploys; treat them with the same review discipline anyway, because a bad upstream address takes the site down just as effectively as bad code.\n\n## The timeout budget, computed\n\nTimeouts must nest: the client's budget must cover the proxy's worst case, or the client leaves while nginx is still working - wasted upstream work, and with retries, a small self-inflicted storm. The lab computes both paths. At the defaults (app p99 900 ms, proxy_read_timeout 1 s, 3 attempts, client budget 2000 ms) the healthy path answers in 900 ms, inside budget - but a hung upstream burns 3 x 1000 = 3000 ms, so the client leaves at 2000 ms while nginx keeps retrying: BAD. Drop attempts to 2 and the worst case is exactly 2000 ms, covered. Push appms to 1200 and the healthy path itself breaks: the app is slower than the proxy's patience, so nginx cuts every slow request with a 504. The rule: outer budget >= attempts x inner timeout, and the inner timeout must exceed your app's real p99 - and retry only idempotent requests, because a retried POST can charge twice (the queues lesson later in the track makes repeats safe with idempotency keys). The lab reads the fields in any order, separated by spaces or commas, and fills in defaults for anything you omit.\n\n{{widget:be-nginx-tls-widget-2}}\n\nLearn the two error codes by heart: 502 Bad Gateway means the upstream refused or reset the connection - the app is down or crashing; 504 Gateway Timeout means the upstream accepted but did not answer in time - the app is slow or hung. They point at different investigations, and confusing them sends you debugging the wrong machine.\n\n## Buffering, bodies and HTTP/2\n\nTwo defaults worth knowing before they surprise you. proxy_buffering is on: nginx reads the whole upstream response before trickling it to a slow client, which is exactly what protects your app's worker from being held open by a slow phone on a train. But it breaks streaming - a Server-Sent Events endpoint must disable buffering (or send the X-Accel-Buffering: no header) or events arrive in batches instead of live; the realtime lesson returns to this. client_max_body_size defaults to 1 megabyte, so your first large upload fails with 413 until you raise it deliberately for that route. At the edge, nginx can speak HTTP/2 to browsers - many requests multiplexed over one connection - while proxying to upstreams over HTTP/1.1 keepalive; the protocol upgrade is free for your app because the proxy absorbs it. Compression (gzip or brotli) at the edge shrinks text responses without your app spending CPU on it.\n\n## Failure modes\n\nSymptom: users report the site is down; nginx logs show 502s; the app's process list is empty. Diagnosis: the app crashed or never started - 502 means the connection itself failed, so look at the app's logs and supervisor, not at timeouts. Fix: run the app under a supervisor that restarts on crash, and make the readiness probe honest so the balancer ejects the dead instance instead of routing to it.\n\nSymptom: an SSE endpoint works in curl but events arrive in clumps every few seconds in the browser. Diagnosis: proxy_buffering is batching the stream - nginx waits for a full buffer before forwarding. Fix: send X-Accel-Buffering: no from the endpoint (or proxy_buffering off for that location), and verify with a slow client that events arrive one by one.\n\nSymptom: HTTPS stops working for everyone at 3 a.m.; browsers show a certificate warning. Diagnosis: the certificate expired - renewal was manual, or the ACME cron failed silently. Fix: automate renewal, monitor expiry as a metric with an alert two weeks out, and test the renewal path in staging; an expired certificate is a calendar event you chose not to put on the calendar.\n\n## Check yourself\n\n1. Cold visit, 80 ms RTT, TLS 1.2 vs 1.3: roughly how long before the first response byte? (About 320 ms vs 240 ms - TCP 1 RTT, TLS 2 vs 1, request 1.)\n2. app p99 900 ms, timeout 1 s, 3 attempts, budget 2000 ms. Healthy path? Hung worst case? Verdict? (900 ms inside; 3000 ms; BAD - drop to 2 attempts or raise the budget.)\n3. 502 vs 504 - which points at a crashed app, which at a slow one? (502: connection refused/reset - down. 504: accepted but silent - slow.)\n\n## What this lesson does not cover\n\nmTLS and client certificates, WAF rule tuning, kernel socket tuning, CDN configuration beyond the caching lesson, and service-mesh sidecars - those are specializations built on the front-door fundamentals here.",
+        "widgets": [
+          {
+            "id": "be-nginx-tls-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Request path through nginx",
+                "nodes": [
+                  {
+                    "id": "client",
+                    "label": "Client",
+                    "type": "input",
+                    "description": "The browser opens a TLS connection to the edge. It never talks to the app directly."
+                  },
+                  {
+                    "id": "tls",
+                    "label": "TLS handshake",
+                    "type": "process",
+                    "description": "Nginx presents the certificate chain; client and server derive session keys. TLS 1.3 costs one round trip."
+                  },
+                  {
+                    "id": "nginx",
+                    "label": "Nginx reverse proxy",
+                    "type": "process",
+                    "description": "Buffers the full request, routes by path, applies rate limits and headers, and reuses keepalive connections."
+                  },
+                  {
+                    "id": "static",
+                    "label": "Static file?",
+                    "type": "decision",
+                    "description": "Does the URL map to a file on disk? Static assets are served without ever touching the app."
+                  },
+                  {
+                    "id": "file",
+                    "label": "Serve from disk",
+                    "type": "output",
+                    "description": "sendfile straight from the filesystem with long-lived cache headers. The app is not involved."
+                  },
+                  {
+                    "id": "upstream",
+                    "label": "Proxy to app",
+                    "type": "process",
+                    "description": "Forward to a healthy upstream over keepalive, adding X-Forwarded-For/Proto. Passive checks eject failures."
+                  },
+                  {
+                    "id": "app",
+                    "label": "App response",
+                    "type": "output",
+                    "description": "The app answers over plain HTTP on the private network; nginx streams the response back over TLS."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "client",
+                    "to": "tls"
+                  },
+                  {
+                    "from": "tls",
+                    "to": "nginx"
+                  },
+                  {
+                    "from": "nginx",
+                    "to": "static"
+                  },
+                  {
+                    "from": "static",
+                    "to": "file",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "static",
+                    "to": "upstream",
+                    "label": "no"
+                  },
+                  {
+                    "from": "upstream",
+                    "to": "app"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-nginx-tls-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "appms=900 timeout=1 attempts=3 budgetms=2000",
+              "label": "Timeout budget lab: does the client outlive the retries?",
+              "processFunction": "function process(input) {\n  var vals = {};\n  var re = /([a-z]+)\\s*[:=]\\s*(\\d+)/gi;\n  var m;\n  while ((m = re.exec(input)) !== null) vals[m[1].toLowerCase()] = parseInt(m[2], 10);\n  var missing = [];\n  function num(key, def) {\n    if (key in vals) return vals[key];\n    missing.push(key);\n    return def;\n  }\n  var appms = num('appms', 900);\n  var timeout = num('timeout', 1);\n  var attempts = num('attempts', 3);\n  var budget = num('budgetms', 2000);\n  if (attempts < 1) return 'attempts must be at least 1.';\n  if (timeout < 1) return 'timeout must be at least 1 second.';\n  var inner = timeout * 1000;\n  var healthy = Math.min(appms, inner);\n  var hung = attempts * inner;\n  var lines = [];\n  lines.push('nginx proxy_read_timeout: ' + timeout + ' s (' + inner + ' ms) per attempt');\n  if (appms >= inner) {\n    lines.push('healthy path: app p99 ' + appms + ' ms >= timeout -> nginx cuts EVERY slow request (504)');\n  } else {\n    lines.push('healthy path: first attempt answers in ' + healthy + ' ms - ' + (healthy <= budget ? 'inside' : 'EXCEEDS') + ' the ' + budget + ' ms client budget');\n  }\n  lines.push('hung upstream: ' + attempts + ' attempts x ' + inner + ' ms = ' + hung + ' ms worst case');\n  lines.push('verdict: ' + (hung <= budget ? 'budget covers the worst case' : 'BAD - client leaves at ' + budget + ' ms while nginx keeps retrying (wasted work, retry storms)'));\n  lines.push('');\n  lines.push('Rule: outer budget >= attempts x inner timeout. Retry only idempotent requests.');\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join('\\n');\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
