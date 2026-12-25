@@ -1,0 +1,310 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m16-security-hardening",
+    "title": "Security Hardening",
+    "description": "Harden what you built: password hashing that survives a database leak, the OWASP risks that actually bite, and browser-side defenses (CORS, CSP, security headers) that protect instead of merely decorate.",
+    "order": 16
+  },
+  "lessons": [
+    {
+      "id": "be-hashing",
+      "title": "Hashing: MD5/SHA vs bcrypt/scrypt",
+      "description": "One-way fingerprints power passwords, integrity checks and cache keys - but fast hashes like MD5/SHA are exactly wrong for passwords. Learn salts, work factors and the bcrypt/scrypt/argon2id family.",
+      "prerequisites": [
+        "be-nginx-tls"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "hashing",
+          "passwords",
+          "bcrypt",
+          "argon2",
+          "security"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A hash function turns any input into a short, fixed-size fingerprint, and the same input always produces the same fingerprint. That one idea quietly holds up half of backend engineering: it is how you store a password without storing the password, how you prove a downloaded file was not tampered with, and how you build the cache keys you met in the caching module. But there is a trap in the middle of this lesson that catches most beginners: the fast hashes everyone knows (MD5, SHA-256) are excellent at integrity and terrible at passwords, and the reason is a single word - speed. By the end you will be able to explain why, pick the right tool for each job, and store a password so that a stolen database does not become a stolen account.\n\n## What a hash function is\n\nFeed a hash function a string of any length and it returns a fixed-width number, usually written in hexadecimal. SHA-256 always returns 256 bits (64 hex characters) whether you hash the letter 'a' or a 4 GB movie. Four properties matter:\n\n1. **Deterministic** - the same input always gives the same digest, on every machine, forever. This is what makes hashes useful as keys and checksums.\n2. **Fixed size** - a terabyte and a tweet both compress to the same width, so digests are cheap to store and compare.\n3. **Avalanche** - flipping one bit of the input should change roughly half the output bits, so similar inputs give unrelated-looking digests.\n4. **One-way** - given a digest, there is no shortcut back to the input; the only general attack is guessing inputs and hashing them.\n\nA **collision** is two different inputs with the same digest. Because inputs are infinite and digests are finite, collisions must exist; the security question is how hard they are to *find*. For MD5, collisions can be computed in seconds on a laptop - it is broken for any adversarial use. SHA-1 fell to practical chosen-prefix collisions in 2020. SHA-256 has no known practical collision attack and remains a sound integrity hash. The lab below uses a tiny 32-bit teaching hash (FNV-1a) so you can see the mechanics with numbers small enough to read - it is explicitly NOT a security hash, and it will show you its own weakness honestly.\n\n{{widget:be-hashing-widget-1}}\n\nRun it with the defaults and read the output line by line. The digest of 'Password1' is 8005a62b; changing only the last character to 'Password2' gives 8105a7be. Notice the avalanche line: only 6 of 32 bits changed (19%). A real cryptographic hash aims for about half the bits flipping on any one-character change; this toy flips far fewer, which is precisely why it is a teaching model and not something you would ever ship. Determinism, fixed width and the *idea* of avalanche are real; the strength is not. Try text=hunter2, or cost=14, and watch the crack-time ladder move.\n\n## Why fast is wrong for passwords\n\nHere is the threat model that changes everything. When an attacker steals your users table, they do not attack your login form - they attack the hashes **offline**, on their own hardware, with no rate limit and no lockout. A modern GPU rig computes on the order of ten billion SHA-256 hashes per second. If you stored sha256(password), the attacker hashes candidate passwords and compares digests until one matches.\n\nThe lab makes this concrete. Take a keyspace of all 8-character lowercase passwords: 26^8 = 208,827,064,576 candidates. At 10^10 guesses per second, a fast hash exhausts that whole space in about 21 seconds. Now store the password with a deliberately slow **key-derivation function (KDF)** instead. bcrypt's cost parameter makes each guess do 2^cost rounds of work: at cost 12 that is 4,096 rounds, so the same rig that tried 10 billion fast hashes per second now manages about 2,441,406 guesses per second - and the same keyspace takes about 24 hours (the lab prints 1.0 days). Raise the cost to 14 and it is 4 days; each +1 of cost doubles the attacker's bill, and doubles your own login cost too, which is why you tune it to roughly 100-500 ms per hash on your hardware rather than maxing it out.\n\nTwo honest caveats. First, these are uniform-random keyspaces; real humans choose 'password123', so attackers run dictionaries and breached-password lists first and crack most weak passwords in milliseconds regardless of your KDF. The KDF buys time; length, uniqueness and checking against known-breached passwords buy the actual security. Second, the 10^10 figure is an order-of-magnitude estimate for commodity rigs, not a spec - the argument only needs the fast-vs-slow ratio, which is exact.\n\n## Salt, pepper, and the KDF family\n\nA **salt** is a random value, unique per user, mixed into the hash and stored alongside it in the clear. It defeats two attacks at once: precomputed rainbow tables (the attacker would need a table per salt) and bulk cracking (two users with the same password get different digests, so one crack does not reveal every account). A salt is not a secret; its job is uniqueness, not confidentiality. A **pepper** is an optional server-wide secret kept outside the database (in a secrets manager), so a database-only leak is not enough to start guessing at all.\n\nThe three KDFs you should know:\n\n- **bcrypt** - the battle-tested default since 1999. Cost factor scales CPU work. One famous gotcha: it silently truncates input at 72 bytes, so two long passphrases sharing a 72-byte prefix hash identically. Fine for existing systems; handle long inputs deliberately.\n- **scrypt** - adds *memory* hardness: each guess needs a large scratchpad, which GPUs (many fast cores, little fast memory per core) hate. Parameters N, r, p set memory and CPU cost.\n- **argon2id** - the current OWASP first recommendation, winner of the Password Hashing Competition. Tunable memory, time and parallelism; a common starting point is 64 MiB and 3 passes, tuned to your latency budget. Use it for new systems when a maintained library is available.\n\nThe decision widget below puts the four realistic choices side by side. Make a pick and justify it before reading the explanation - the justification is the learning.\n\n{{widget:be-hashing-widget-2}}\n\n## Worked example: storing and verifying, end to end\n\nSignup for user ada@example.com with password 'correct horse battery':\n\n```text\nsalt   = random 16 bytes            (e.g. 9f2c...)\nrecord = argon2id(password, salt, m=64MiB, t=3, p=1)\nstore  = { email, salt, hash: record, algo: 'argon2id', params: {...} }\n```\n\nLogin later:\n\n```text\nrow    = SELECT salt, hash, algo, params WHERE email = ?\ncheck  = argon2id(attempt, row.salt, row.params) == row.hash   (constant-time compare)\nif ok and row.algo is outdated: rehash with current params and UPDATE\n```\n\nThree details that separate production code from tutorial code. The stored record is **self-describing** (algorithm + parameters travel with the hash), so you can raise the cost next year without a mass reset. The comparison is **constant-time** so response timing does not leak how many leading bytes matched. And **rehash-on-login** migrates old bcrypt rows to argon2id gradually, using the one moment you legitimately hold the plaintext. The Authentication & Security Basics module (a sibling module, not a prerequisite) builds the full login flow around this primitive - sessions, cookies and reset tokens live there.\n\n## Hashes beyond passwords\n\nFast hashes are the right tool everywhere speed is the point. **Integrity**: publish sha256(installer) next to the download; the user recomputes and compares - any edit changes the digest. **HMAC** is a hash keyed with a secret, used to sign webhook payloads and tokens; use HMAC rather than sha256(secret + message), because plain SHA-2 is vulnerable to length-extension attacks where an attacker appends data and recomputes a valid tag without knowing the secret. **Cache keys and ETags**: the caching module's product:42:en:JOD key and a content-hash ETag both lean on determinism; a content-addressed filename like app.9f2c1a.js is what lets a CDN cache it for a year, because changed content means a changed name. Same primitive, opposite requirement: passwords need slowness, everything else needs speed.\n\n## Failure modes\n\n**Symptom:** after a breach report, security finds the users table stores unsalted sha256 and cracks 60% of passwords in an afternoon. **Diagnosis:** a fast, unsalted hash - rainbow tables and GPU guessing run at full speed, and identical passwords share digests so one crack cascades. **Fix:** migrate to argon2id (or bcrypt) with per-user salts via rehash-on-login, force resets for dormant accounts, and check new passwords against breached-password lists.\n\n**Symptom:** two different 100-character passphrases log into the same account. **Diagnosis:** bcrypt truncates at 72 bytes and the passphrases share a long common prefix. **Fix:** cap or pre-hash long inputs deliberately (e.g. HMAC the passphrase to a fixed width before bcrypt), or move to argon2id which has no such limit; add a regression test with two long shared-prefix inputs.\n\n**Symptom:** a webhook consumer accepts forged events. **Diagnosis:** it verified sha256(body) with no secret - anyone can compute that. **Fix:** verify HMAC-SHA256 with the shared secret using a constant-time compare, and reject events whose signature header is missing rather than treating absence as success.\n\n## Check yourself\n\n1. Why is sha256 fine for a download checksum but wrong for a password? (Integrity wants speed and has no guessing adversary; password storage faces offline guessing, so each guess must be expensive.)\n2. In the lab's model, what does raising bcrypt cost from 12 to 14 do to the attacker's time, and to your login latency? (Quadruples both - 2^2 more rounds; ~1 day becomes ~4 days for the 26^8 space.)\n3. A salt is stored in the clear next to the hash. What attack does it still defeat, and what does it NOT protect against? (Rainbow tables and bulk/identical-password cracking; it does not slow guessing of one targeted weak password - the KDF and password quality do that.)\n\n## What this lesson does not cover\n\nThe mathematics of cryptanalysis, TLS certificate hashing (the nginx lesson covered the handshake), the full login/session/reset flow (Authentication & Security Basics), and passwordless/WebAuthn. Real bcrypt/argon2 implementations belong in audited libraries - never roll your own; the toy hash here exists only to make the properties visible.",
+        "widgets": [
+          {
+            "id": "be-hashing-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Hash avalanche & crack-time lab",
+              "placeholder": "Try text=hunter2, cost=14, or fast=1e12 - any order, commas fine",
+              "initialState": "text=Password1 cost=12 fast=1e10 space=208827064576",
+              "processFunction": "function process(input) {\n  var defaults = { text: 'Password1', cost: 12, fast: 10000000000, space: 208827064576 };\n  var cfg = { text: defaults.text, cost: defaults.cost, fast: defaults.fast, space: defaults.space };\n  var seen = {};\n  var re = /([a-z]+)\\s*[:=]\\s*([^\\s,]+)/gi;\n  var m;\n  while ((m = re.exec(input)) !== null) {\n    var k = m[1].toLowerCase();\n    if (k === 'text') { cfg.text = m[2]; seen[k] = 1; }\n    else if (k === 'cost' || k === 'fast' || k === 'space') {\n      var n = Number(m[2]);\n      if (isFinite(n)) { cfg[k] = n; seen[k] = 1; }\n    }\n  }\n  var missing = [];\n  for (var key in defaults) if (!seen[key]) missing.push(key);\n  if (cfg.text.length < 1) return 'text must not be empty.';\n  if (cfg.cost < 4 || cfg.cost > 20 || cfg.cost !== Math.floor(cfg.cost)) return 'cost must be a whole number from 4 to 20.';\n  if (cfg.fast < 1) return 'fast must be at least 1 guess per second.';\n  if (cfg.space < 2) return 'space must be at least 2.';\n  function fnv(s) {\n    var h = 2166136261;\n    for (var i = 0; i < s.length; i++) { h = h ^ s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }\n    return h >>> 0;\n  }\n  function hex(h) { var s = h.toString(16); while (s.length < 8) s = '0' + s; return s; }\n  var a = fnv(cfg.text);\n  var flipped = cfg.text.slice(0, -1) + String.fromCharCode(cfg.text.charCodeAt(cfg.text.length - 1) + 1);\n  var b = fnv(flipped);\n  var x = (a ^ b) >>> 0, bits = 0;\n  while (x) { bits += x & 1; x = x >>> 1; }\n  var slowRate = cfg.fast / Math.pow(2, cfg.cost);\n  function fmt(sec) {\n    if (sec < 120) return (Math.round(sec * 10) / 10) + ' s';\n    if (sec < 7200) return (Math.round(sec / 360) / 10) + ' h';\n    return (Math.round(sec / 8640) / 10) + ' days';\n  }\n  var lines = [];\n  lines.push('TOY MODEL: the 32-bit FNV-1a digest below is a teaching hash, NOT MD5/SHA/bcrypt.');\n  lines.push('text: ' + cfg.text + '  ->  digest ' + hex(a));\n  lines.push('flip last char: ' + flipped + '  ->  digest ' + hex(b));\n  lines.push('avalanche: ' + bits + '/32 bits changed (' + Math.round(bits * 100 / 32) + '%)');\n  lines.push('determinism: ' + (fnv(cfg.text) === a ? 'same input, same digest' : 'BROKEN'));\n  lines.push('keyspace: ' + cfg.space + ' candidates (default = 26^8 lowercase, 8 chars)');\n  lines.push('fast hash at ' + cfg.fast + ' guesses/s: ' + fmt(cfg.space / cfg.fast));\n  lines.push('KDF cost ' + cfg.cost + ' = 2^' + cfg.cost + ' = ' + Math.pow(2, cfg.cost) + ' rounds -> ' + Math.round(slowRate) + ' guesses/s: ' + fmt(cfg.space / slowRate));\n  var ladder = [10, 12, 14];\n  var parts = [];\n  for (var i = 0; i < ladder.length; i++) { var r = cfg.fast / Math.pow(2, ladder[i]); parts.push('cost ' + ladder[i] + ': ' + fmt(cfg.space / r)); }\n  lines.push('cost ladder: ' + parts.join(' | '));\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-hashing-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You are designing the users table for a new product. How do you store passwords?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "fastsha",
+                  "name": "sha256(salt + password)",
+                  "description": "A fast general-purpose hash with a per-user salt.",
+                  "pros": [
+                    "Trivial to implement with any crypto library",
+                    "Microseconds per login - no latency budget spent"
+                  ],
+                  "cons": [
+                    "Billions of guesses per second on GPUs after a leak",
+                    "Salt stops rainbow tables but not targeted guessing",
+                    "No work factor to raise as hardware improves"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 10,
+                    "complexity": 1,
+                    "scalability": 10
+                  }
+                },
+                {
+                  "id": "bcrypt",
+                  "name": "bcrypt, cost 12",
+                  "description": "The battle-tested CPU-hard KDF; 2^12 rounds per guess.",
+                  "pros": [
+                    "25+ years of scrutiny, bindings everywhere",
+                    "Self-describing output carries salt and cost",
+                    "Tunable work factor ages gracefully"
+                  ],
+                  "cons": [
+                    "Silent 72-byte input truncation",
+                    "Not memory-hard - GPUs/ASICs relatively efficient",
+                    "Cost ceiling limits future-proofing"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "argon2id",
+                  "name": "argon2id (64 MiB, 3 passes)",
+                  "description": "Memory-hard PHC winner; OWASP's first recommendation for new systems.",
+                  "pros": [
+                    "Memory hardness blunts GPU/ASIC cracking",
+                    "Independent memory/time/parallelism knobs",
+                    "No input-length trap"
+                  ],
+                  "cons": [
+                    "Needs a maintained native binding",
+                    "Memory cost per concurrent login must be budgeted",
+                    "More parameters to tune and document"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 5,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "scrypt",
+                  "name": "scrypt (N=2^17, r=8, p=1)",
+                  "description": "Memory-hard KDF available in many standard libraries.",
+                  "pros": [
+                    "Memory-hard without extra dependencies in some stacks",
+                    "Long track record in production systems"
+                  ],
+                  "cons": [
+                    "Parameter tuning is less ergonomic than argon2id",
+                    "Superseded by argon2id as the default recommendation"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 5,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "For a new system, argon2id is the default recommendation: memory hardness plus tunable cost, with no length trap. bcrypt remains a defensible choice where it is already deployed or bindings are limited - handle the 72-byte limit deliberately. scrypt is the pragmatic memory-hard fallback. A fast hash like sha256 is never acceptable for passwords at any salt: its speed is the attacker's weapon. Whatever you pick, store algorithm+params with the hash and rehash on login so the choice can evolve."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-owasp",
+      "title": "OWASP Top Risks",
+      "description": "The OWASP Top 10 as a working checklist, not a poster: broken access control, misconfiguration, SSRF and the rest - with a threat-modeling habit and a cross-tenant leak you fix yourself.",
+      "prerequisites": [
+        "be-hashing"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "owasp",
+          "security",
+          "access-control",
+          "ssrf",
+          "threat-modeling"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The OWASP Top 10 is a ranked list of the most critical web-application security risks, maintained by the Open Worldwide Application Security Project and updated every few years from real vulnerability data. It is the closest thing our industry has to a shared vocabulary for 'what usually goes wrong' - interviewers ask about it, auditors map to it, and most real breaches are a greatest-hits replay of it. This lesson turns the list from a poster into a working habit: you will learn the categories that bite juniors hardest, a ten-minute threat-modeling routine, and you will fix a real cross-tenant data leak with your own hands.\n\n## What the list actually is (2021 edition)\n\nIn order: **A01 Broken Access Control**, **A02 Cryptographic Failures**, **A03 Injection**, **A04 Insecure Design**, **A05 Security Misconfiguration**, **A06 Vulnerable and Outdated Components**, **A07 Identification and Authentication Failures**, **A08 Software and Data Integrity Failures**, **A09 Security Logging and Monitoring Failures**, **A10 Server-Side Request Forgery (SSRF)**. Two honesty notes. The ranking is data-driven - A01 rose to first place because it appeared in the overwhelming majority of tested applications - but prevalence is not the same as severity for *your* app; a payment system may care most about A04. And the list is a floor, not a ceiling: business-logic flaws (negative quantities, coupon stacking) rarely appear in any top-10 yet drain real money.\n\n## Threat modeling in ten minutes\n\nBefore memorizing categories, build the habit that finds them. For any feature, answer four questions on a whiteboard:\n\n1. **What are we protecting?** Name the assets: user rows, payment tokens, admin actions, the cloud account itself.\n2. **Where does input enter?** Every HTTP parameter, header, cookie, uploaded file, webhook payload, and every URL your server fetches.\n3. **Where are the trust boundaries?** Browser-to-server is one; server-to-database is another; your VPC to a third-party API is a third. Bugs cluster at boundaries where one side assumes the other validated.\n4. **What would an attacker ask for?** Write three attacker stories: 'as a logged-in user I want to read another tenant's invoice', 'as an anonymous caller I want the admin export', 'as a user I want the server to fetch an internal URL for me'. Each story maps to a category and becomes a test.\n\nThat is the whole routine. It costs ten minutes and it converts 'security' from a vague anxiety into a finite checklist you can actually finish. A concrete pass on a payments feature: the assets are card tokens and the refund endpoint; the entry points are the checkout body, the webhook receiver and the refund id; the trust boundaries are browser-to-API and API-to-payment-provider. Mapping attacker stories to categories takes seconds once the boundaries are drawn - 'refund more than I paid' is A04 insecure design (a business-logic flaw no WAF catches), 'read another merchant's settlements' is A01, and 'forge a payment-success webhook' is A08 integrity. Notice that two of the three are not injection at all; juniors who only defend SQLi miss the majority of real money loss. Write the stories as failing tests first: a refund of 150 against a 100 charge must return 400, a webhook with a bad signature must be rejected, and a settlement read across merchants must 404. The checklist is finite, and now it is executable.\n\n## A01: broken access control, the one that bites hardest\n\nAuthentication answers *who are you*; authorization answers *what may you do*. The most common failure in real codebases is not a missing login - it is a missing **ownership check** after login. The handler happily loads invoice 1234 for any authenticated caller, because the query filters by id and never by tenant. This is **IDOR** (insecure direct object reference), called BOLA in API contexts, and it is why A01 sits at number one.\n\nThe defenses, in layers: **deny by default** (a route with no explicit permission rule is closed, not open); **scope every query** to the caller's tenant/owner, not just the object id; **check object-level permission** on every read and write, not just at the menu; and **test the matrix** - for each role, assert that reading and writing another tenant's object returns 404/403, not 200. Returning 404 rather than 403 for foreign objects also avoids leaking which ids exist.\n\nThe mutator below is exactly this bug: a list endpoint that filters deleted rows but forgets the tenant. Run the tests, watch three of four fail, and fix it so all four pass. The fourth test (empty rows) passes even broken - a reminder that a green test suite can still hide the vulnerability if every test uses same-tenant data.\n\n{{widget:be-owasp-widget-1}}\n\n## The rest of the list, honestly\n\n**A02 Cryptographic Failures** - the previous lesson is your defense: slow salted KDFs for passwords, TLS everywhere (the nginx lesson), no secrets in logs or URLs. **A03 Injection** - SQL injection is structurally defeated by the parameterized queries the SQL lesson taught: values travel separately from the query, so data can never become code. Command injection, template injection and XSS are the same disease in other interpreters; the SQLi/XSS/CSRF lesson in the Authentication & Security Basics module (a sibling, not a prerequisite) goes deep - the minimum here is: never build code by concatenating untrusted strings. **A04 Insecure Design** - flaws no patch can fix, like a password-reset flow that trusts a client-supplied email; the fix is design review and threat modeling, which is why this lesson started there. **A05 Misconfiguration** - debug mode in production, default credentials, verbose stack traces, directory listing, an S3 bucket left public. Cheap to fix, embarrassing to ship. **A06 Vulnerable Components** - your dependencies are your attack surface; run your ecosystem's audit tool in CI, pin versions, and patch on a schedule rather than on panic. **A07 Auth Failures** - credential stuffing works because users reuse passwords; rate-limit logins per account AND per IP, add lockout or step-up challenges, and check new passwords against breached lists. The math is stark: at 10,000 attempts per hour against 10,000 accounts with a 1% reuse rate, an attacker expects about 100 successes per hour unless something throttles them. **A08 Integrity Failures** - unsigned updates, deserializing untrusted objects, CI pipelines that pull unpinned actions; verify signatures and pin what you execute. **A09 Logging Failures** - you cannot respond to what you cannot see; log auth events and access-control denials with enough context to reconstruct an incident, and alert on them (the observability module later in the track builds this properly). **A10 SSRF** - next section, because it deserves a worked example.\n\n## Worked example: SSRF through an avatar fetcher\n\nYour app lets users set an avatar URL; the server fetches it to resize. An attacker submits http://169.254.169.254/latest/meta-data/iam/security-credentials/ - the link-local address every cloud instance can reach, which serves the instance's temporary cloud credentials. Your server fetches it *from inside the trust boundary* and returns the credentials to the attacker, who now owns your cloud account. No injection, no broken login - just a server doing exactly what it was asked, from a place the attacker could never reach directly.\n\nThe fix is a pipeline, not a single check: resolve the hostname and **reject private/link-local/loopback ranges** after resolution (attackers use DNS names that resolve to 169.254.169.254, or redirect there); **allowlist schemes and ports** (https, 443); **disable redirects** or re-validate every hop; prefer an **egress proxy** that enforces all of this outside your app; and on clouds that support it, require the hardened metadata mode (IMDSv2) so a bare GET cannot mint credentials. Each layer assumes the previous one failed - that is the failure-first mindset applied to security.\n\n## Where to enforce authorization\n\nOne decision recurs in every codebase: where do permission checks live? Per-handler checks are explicit but easy to forget on the next endpoint. A centralized middleware/policy layer is deny-by-default but coarse - it knows the route, not the object. Database row-level security scopes every query structurally but ties logic to the database. The widget below compares them; pick and justify before reading the explanation.\n\n{{widget:be-owasp-widget-2}}\n\n## Failure modes\n\n**Symptom:** a customer reports seeing another company's invoices in their list view. **Diagnosis:** the list query filters by status but not tenant - the mutator's exact bug; authentication passed, authorization never ran. **Fix:** scope every query by tenant, add cross-tenant regression tests for every endpoint, and audit the access logs to bound what was exposed.\n\n**Symptom:** production returns full stack traces with file paths and SQL on a 500. **Diagnosis:** debug mode shipped enabled - A05 handing attackers a map of your internals. **Fix:** environment-gate debug, return a generic error body with a correlation id, and add a CI check that the production config has debug off.\n\n**Symptom:** cloud bill spikes and unknown instances appear. **Diagnosis:** an SSRF like the avatar fetcher leaked instance credentials. **Fix:** the egress pipeline above, rotate the leaked credentials immediately, and review cloud audit logs for the blast radius.\n\n## Check yourself\n\n1. Authentication vs authorization - which one failed in the cross-tenant invoice bug, and what single clause fixes the query? (Authorization; filter by the caller's tenant id, not just the row id.)\n2. Why does SSRF work even with perfect input validation and parameterized queries? (The input is a syntactically valid URL; the flaw is *where the server stands* when it fetches - inside the trust boundary.)\n3. Name the two independent rate-limit dimensions for login and why one alone is insufficient. (Per-account stops targeted guessing but not spray across many accounts; per-IP stops spray from one source but not botnets - you need both, plus breached-password checks.)\n\n## What this lesson does not cover\n\nHands-on penetration testing tooling, compliance frameworks (SOC 2, PCI), the full SQLi/XSS/CSRF mechanics (Authentication & Security Basics), and browser-side defenses - CORS, CSP and security headers are the next lesson in this module. The Top 10 is a checklist to start from, not a guarantee of safety.",
+        "widgets": [
+          {
+            "id": "be-owasp-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the cross-tenant invoice leak",
+              "brokenCode": "function listInvoices(user, rows) {\n  return rows.filter(function (r) {\n    return r.status !== 'deleted';\n  });\n}",
+              "hint": "Authentication already told you WHO is calling. What tells the query WHICH rows that caller may see? Compare each row's owner to the caller before deciding to keep it.",
+              "testCases": [
+                "listInvoices({id: 1, tenantId: 'acme'}, [{id: 10, tenantId: 'acme', status: 'open'}, {id: 11, tenantId: 'globex', status: 'open'}]) => [{id: 10, tenantId: 'acme', status: 'open'}]",
+                "listInvoices({id: 2, tenantId: 'globex'}, [{id: 10, tenantId: 'acme', status: 'open'}, {id: 11, tenantId: 'globex', status: 'open'}, {id: 12, tenantId: 'globex', status: 'deleted'}]) => [{id: 11, tenantId: 'globex', status: 'open'}]",
+                "listInvoices({id: 3, tenantId: 'initech'}, [{id: 10, tenantId: 'acme', status: 'open'}]) => []",
+                "listInvoices({id: 4, tenantId: 'acme'}, []) => []"
+              ]
+            }
+          },
+          {
+            "id": "be-owasp-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your multi-tenant API keeps shipping endpoints with forgotten ownership checks. Where do you enforce authorization?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "handler",
+                  "name": "Per-handler checks",
+                  "description": "Each endpoint explicitly checks the caller's permission on the object it touches.",
+                  "pros": [
+                    "Object-level precision - knows the exact row",
+                    "No framework magic; easy to read in review"
+                  ],
+                  "cons": [
+                    "One forgotten check = one IDOR",
+                    "Duplicated logic drifts across endpoints",
+                    "Scales badly with endpoint count"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "middleware",
+                  "name": "Central policy middleware",
+                  "description": "A deny-by-default layer maps route + role to permission before handlers run.",
+                  "pros": [
+                    "New endpoints are closed until declared",
+                    "One place to audit and test rules"
+                  ],
+                  "cons": [
+                    "Coarse - knows the route, not the object",
+                    "Still needs object-level checks for IDOR",
+                    "Policy table can become a second codebase"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "rls",
+                  "name": "Database row-level security",
+                  "description": "The database itself filters rows by a per-request tenant context.",
+                  "pros": [
+                    "Structural - a forgotten WHERE cannot leak",
+                    "Protects every query path, including reports"
+                  ],
+                  "cons": [
+                    "Ties logic to one database engine",
+                    "Session-context plumbing is easy to misconfigure",
+                    "Harder to debug and to test in isolation"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "There is no single winner - mature systems layer them. Deny-by-default middleware closes the 'forgot to declare' hole; per-handler object checks close IDOR; row-level security is the structural backstop for the day both fail. If you can only do one today, centralize deny-by-default first (it scales with endpoint count), then add object checks on every read/write of tenant data, and treat RLS as the belt-and-braces upgrade."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-cors-csp",
+      "title": "CORS, CSP & Server Headers",
+      "description": "Browser-side defenses done right: the same-origin policy, CORS preflight without the footguns, CSP that actually contains XSS, and the small header bundle that hardens every response.",
+      "prerequisites": [
+        "be-owasp"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "cors",
+          "csp",
+          "security-headers",
+          "browser",
+          "xss"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Your server can be perfectly hardened and still leak data, because half of web security is enforced by a program you do not control: the browser. The same-origin policy, CORS, Content-Security-Policy and a handful of response headers are the contract between your server and every visitor's browser. Configured well, they contain cross-site reads and injected scripts even when a bug slips through. Configured badly - and the bad configuration is usually copied from a forum answer that 'made the error go away' - they either break your own frontend or silently disable the protection while looking secure. This lesson teaches the mechanics so you can configure them from understanding, not from cargo cult.\n\n## The same-origin policy: the rule everything relaxes\n\nAn **origin** is the triple scheme + host + port: https://app.example.com:443. Two URLs share an origin only if all three match exactly - https and http differ, app.example.com and api.example.com differ, and so do ports. The **same-origin policy (SOP)** is the browser's default rule: a page from one origin may *send* requests to another origin, but may not *read* the responses. That asymmetry surprises everyone. A form POST from evil.example to your bank still executes server-side - SOP does not stop the write, it stops evil.example from reading what came back. (This is exactly why cross-site request forgery exists as a separate attack; the Authentication & Security Basics module, a sibling, covers its defenses - the minimum here is that cookies ride along on cross-site requests, so reading and writing need different guards.)\n\n**CORS** (Cross-Origin Resource Sharing) is the opt-in relaxation: your server tells the browser, via response headers, which foreign origins may read which responses. Three consequences follow immediately. CORS is enforced by the browser, so it protects *your users' browsers*, not your API - curl and server-to-server calls ignore it entirely. CORS is therefore **not authentication**; never treat 'the browser blocked it' as an access control. And a misconfigured CORS policy is a data-leak vector, because it grants read permission to origins you never intended.\n\n## Simple requests, preflights, and the headers that decide\n\nA request is **simple** - sent directly, no permission slip - only if its method is GET, HEAD or POST *and* its headers stay on a safelist (Accept, Accept-Language, Content-Language, and Content-Type limited to form/text values). Anything else - PUT, DELETE, PATCH, an Authorization header, a custom X-Token - triggers a **preflight**: the browser first sends an OPTIONS request asking permission, carrying Access-Control-Request-Method and Access-Control-Request-Headers. Your server answers with Access-Control-Allow-Origin (the exact origin, or * for public data), Access-Control-Allow-Methods, Access-Control-Allow-Headers and optionally Access-Control-Max-Age (how long the browser may cache the permission). Only if the preflight approves does the actual request go out.\n\nThe lab below models the whole decision. Defaults: a PUT from https://app.example.com with an Authorization header, allowlisted origin, credentials on - preflight required, response readable. Now perturb it and watch the verdict flip: origin=https://evil.example blocks (and because this request is preflighted, the actual request is never sent); method=GET headers=none makes it simple - no preflight - and if you also set origin=https://evil.example you will see the crucial line: the request DID reach the server and ran; only the read is blocked. That single distinction is the root of CSRF. Try allow=* with creds=yes: the browser rejects the combination outright.\n\n{{widget:be-cors-csp-widget-1}}\n\n## The two classic CORS footguns\n\n**Footgun one: reflecting Origin with credentials.** The lazy middleware echoes whatever Origin header arrives into Access-Control-Allow-Origin and adds Access-Control-Allow-Credentials: true. That grants *every website on the internet* permission to read your logged-in users' responses, cookies attached - a full account-data leak through any page a user visits. The fix is an exact-match allowlist: echo the origin only if it is on the list, otherwise send no CORS headers at all. Beware suffix tricks - https://app.example.com.evil.example is NOT your origin; a naive endsWith('example.com') check approves it. The mutator below is this exact middleware; two of the four tests fail on the broken version, including the suffix attack.\n\n{{widget:be-cors-csp-widget-2}}\n\n**Footgun two: forgetting Vary: Origin.** The caching module taught that a cache key must name every input that changes the answer. A CORS response changes with the request's Origin, so without Vary: Origin a CDN can serve the response cached for app.example.com (ACAO: app.example.com) to a request from admin.example.com - breaking your own frontend - or worse, serve a permissive cached response to the wrong origin. Every origin-dependent response needs Vary: Origin, and the wildcard-with-credentials combination is invalid by spec: browsers reject it, which is the one case where the browser saves you from yourself.\n\n## CSP: containing the XSS you failed to prevent\n\n**Content-Security-Policy** is a response header that tells the browser which sources of script, style, image and connection are legitimate. Its core job is damage control for injection: even if an attacker smuggles a script tag into your page (the XSS class from the sibling vulnerabilities lesson), the browser refuses to execute it unless its source is allowed. A meaningful policy starts from default-src 'self'; script-src 'self' plus either a per-response **nonce** (script-src 'nonce-r4nd0m'; only tags carrying that exact nonce run) or **hashes** of your inline scripts. Two deployment truths: 'unsafe-inline' in script-src disables most of the protection - it is the cargo-cult setting that makes a CSP look present while doing nothing; and roll out with **Content-Security-Policy-Report-Only** first, collect violation reports, fix legitimate breakage, then enforce. One caching tie-in from the previous module: a nonce is per-response, so HTML carrying nonces must not be cached and replayed - nonce pages are no-store, or the nonce is stale and your own scripts die.\n\n## The header bundle, and where it lives\n\nFive small headers harden every response: **Strict-Transport-Security** (the nginx lesson introduced HSTS - max-age tells browsers to refuse plain HTTP for your domain; start short, raise once confident, preload only deliberately); **X-Content-Type-Options: nosniff** (stop the browser guessing a user-uploaded 'image' is really HTML); **Referrer-Policy: strict-origin-when-cross-origin** (stop leaking full URLs - which may contain tokens - to third parties); **X-Frame-Options: DENY** or CSP frame-ancestors 'none' (clickjacking: your page invisibly iframed over an attacker's button); **Permissions-Policy** (switch off camera/geolocation/microphone for contexts that never use them). They belong at the edge - the nginx config from the previous module is the natural home - so every service behind it inherits them:\n\n```nginx\nadd_header Strict-Transport-Security 'max-age=31536000' always;\nadd_header X-Content-Type-Options nosniff always;\nadd_header Referrer-Policy strict-origin-when-cross-origin always;\nadd_header X-Frame-Options DENY always;\nadd_header Content-Security-Policy \\\"default-src 'self'; script-src 'self'; frame-ancestors 'none'\\\" always;\n```\n\nThe always flag matters: without it, headers vanish on error responses - exactly the pages an attacker probes. And remember nginx's add_header inheritance trap: a location block that defines any add_header stops inheriting the server-level ones, so repeat the bundle or centralize it in an include. Two operational notes save real incidents. First, wire a reporting endpoint (report-to, with report-uri as the legacy fallback) so violations arrive as data instead of silence; triage them by blocked-uri and effective-directive, because a flood from one CDN script usually means your allowlist missed a host, not an attack. Second, when both X-Frame-Options and CSP frame-ancestors are present, modern browsers honor frame-ancestors and ignore the older header - so set frame-ancestors in the policy and keep X-Frame-Options only for legacy clients, rather than letting the two disagree.\n\n## Worked example: one request, end to end\n\nYour frontend at https://app.example.com calls PUT https://api.example.com/profile with an Authorization header and cookies. Trace it through the lab's logic: method PUT plus the non-safelisted Authorization header means preflight YES - the browser sends OPTIONS with Access-Control-Request-Method: PUT and Access-Control-Request-Headers: authorization. Your allowlist contains the origin, so the server answers ACAO: https://app.example.com, ACAC: true, Vary: Origin; the browser caches that permission for Access-Control-Max-Age seconds, then sends the real PUT, and the page may read the response with cookies. Change one thing - the origin to evil.example - and the preflight fails, so the PUT never leaves the browser. Change instead to a simple GET with no custom headers from evil.example, and the GET executes server-side while only the read is blocked. Same policy, two different failure shapes; knowing which one you are in is the difference between a CORS bug and a CSRF incident.\n\n## Failure modes\n\n**Symptom:** a security review shows any website can read logged-in user data cross-origin. **Diagnosis:** the middleware reflects Origin and sets Allow-Credentials: true - footgun one. **Fix:** exact-match allowlist, no CORS headers for foreign origins, and a regression test with a suffix-attack origin like the mutator's fourth test.\n\n**Symptom:** the admin frontend intermittently fails CORS while the main app works, with no code change. **Diagnosis:** a CDN cached an origin-specific response without Vary: Origin and is serving the wrong ACAO. **Fix:** add Vary: Origin to every origin-dependent response and purge the poisoned entries.\n\n**Symptom:** after enabling CSP, half the page's scripts die in production but worked in staging. **Diagnosis:** the policy was enforced without a report-only phase, and a cached HTML page carries a stale nonce. **Fix:** roll out report-only first, serve nonce-carrying HTML no-store, and only then enforce; keep 'unsafe-inline' out of script-src.\n\n## Check yourself\n\n1. A simple cross-origin POST from evil.example with cookies - does it reach your server, and can evil.example read the response? (It reaches and executes; SOP blocks the read. That asymmetry is why CSRF defenses exist separately from CORS.)\n2. Why is Access-Control-Allow-Origin: * with Allow-Credentials: true invalid, and what does the browser do? (Wildcard cannot authorize credentialed reads; the browser rejects the response outright.)\n3. Your CSP has script-src 'self' 'unsafe-inline'. What attack still works, and what replaces unsafe-inline? (Injected inline scripts still execute; use per-response nonces or hashes, rolled out via report-only.)\n\n## What this lesson does not cover\n\nThe full XSS payload mechanics and CSRF token patterns (Authentication & Security Basics), TLS configuration itself (the nginx lesson), and mobile/webview CORS quirks. CORS and CSP are browser contracts, not server access controls - the server must still authenticate and authorize every request as if the browser did not exist.",
+        "widgets": [
+          {
+            "id": "be-cors-csp-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "CORS preflight & verdict lab",
+              "placeholder": "Try origin=https://evil.example, method=GET headers=none, or allow=* - any order",
+              "initialState": "origin=https://app.example.com allow=https://app.example.com method=PUT creds=yes headers=content-type|authorization",
+              "processFunction": "function process(input) {\n  var defaults = { origin: 'https://app.example.com', allow: 'https://app.example.com', method: 'PUT', creds: 'yes', headers: 'content-type|authorization' };\n  var cfg = {};\n  var seen = {};\n  var re = /([a-z]+)\\s*[:=]\\s*([^\\s,]+)/gi;\n  var m;\n  while ((m = re.exec(input)) !== null) { var k = m[1].toLowerCase(); if (k in defaults) { cfg[k] = m[2]; seen[k] = 1; } }\n  var missing = [];\n  for (var key in defaults) { if (seen[key]) { cfg[key] = cfg[key]; } else { cfg[key] = defaults[key]; missing.push(key); } }\n  var method = cfg.method.toUpperCase();\n  var creds = cfg.creds.toLowerCase();\n  if (creds !== 'yes' && creds !== 'no') return 'creds must be yes or no.';\n  var hdrs = cfg.headers.toLowerCase().split('|');\n  var nonSafe = [];\n  for (var i = 0; i < hdrs.length; i++) { var h = hdrs[i]; if (h && h !== 'none' && h !== 'content-type' && h !== 'accept' && h !== 'accept-language') nonSafe.push(h); }\n  var preflight = (method !== 'GET' && method !== 'HEAD' && method !== 'POST') || nonSafe.length > 0;\n  var allowed = cfg.allow === '*' || cfg.origin === cfg.allow;\n  var wildcardCreds = cfg.allow === '*' && creds === 'yes';\n  var lines = [];\n  lines.push('request: ' + method + ' from ' + cfg.origin + ' (credentials: ' + creds + ')');\n  lines.push('server allowlist: ' + cfg.allow);\n  lines.push('preflight OPTIONS needed: ' + (preflight ? 'YES' : 'NO') + (preflight ? ' (method or headers beyond the safelist)' : ' (safelisted method and headers)'));\n  if (nonSafe.length) lines.push('non-safelisted headers: ' + nonSafe.join(', '));\n  if (wildcardCreds) {\n    lines.push('Access-Control-Allow-Origin: * with credentials is REJECTED by the browser.');\n    lines.push('verdict: BLOCKED - never combine a wildcard origin with credentials.');\n  } else if (!allowed) {\n    lines.push('Access-Control-Allow-Origin: (not sent - origin not on the allowlist)');\n    if (preflight) lines.push('the preflight fails, so the browser never sends the actual request.');\n    else lines.push('the request DID reach the server and ran; the browser only blocks reading the response.');\n    lines.push('verdict: BLOCKED');\n  } else {\n    lines.push('Access-Control-Allow-Origin: ' + (cfg.allow === '*' ? '*' : cfg.origin));\n    if (creds === 'yes') lines.push('Access-Control-Allow-Credentials: true');\n    lines.push('Vary: Origin (required so caches do not mix origins)');\n    lines.push('verdict: READABLE - the page may read the response' + (creds === 'yes' ? ' with cookies.' : ' (no cookies).'));\n  }\n  lines.push('CORS is read permission for the browser, not authentication for the server.');\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-cors-csp-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the reflecting CORS middleware",
+              "brokenCode": "function corsHeaders(origin, allowlist) {\n  return {\n    'Access-Control-Allow-Origin': origin,\n    'Access-Control-Allow-Credentials': 'true'\n  };\n}",
+              "hint": "The browser tells you the calling origin; whose job is it to decide whether that origin may read credentialed responses - and what should you send when the answer is no? Beware origins that merely look like yours.",
+              "testCases": [
+                "corsHeaders('https://app.example.com', ['https://app.example.com', 'https://admin.example.com']) => {'Access-Control-Allow-Origin': 'https://app.example.com', 'Access-Control-Allow-Credentials': 'true'}",
+                "corsHeaders('https://evil.example', ['https://app.example.com']) => {}",
+                "corsHeaders('https://admin.example.com', ['https://app.example.com', 'https://admin.example.com']) => {'Access-Control-Allow-Origin': 'https://admin.example.com', 'Access-Control-Allow-Credentials': 'true'}",
+                "corsHeaders('https://app.example.com.evil.example', ['https://app.example.com']) => {}"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
