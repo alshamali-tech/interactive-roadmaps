@@ -1,0 +1,425 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m17-testing-delivery",
+    "title": "Testing & CI/CD",
+    "description": "Prove your code works before a user finds out it does not: the three test levels and what each can actually prove, doubles and test data that stay honest, and a pipeline that verifies every change and ships the artifact it tested.",
+    "order": 17
+  },
+  "lessons": [
+    {
+      "id": "be-testing-pyramid",
+      "title": "Unit/Integration/Functional Testing",
+      "description": "What each test level can and cannot prove, how equivalence classes and boundary values find the bugs happy paths miss, and why the shape of your suite is an economics decision.",
+      "prerequisites": [
+        "be-cors-csp"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "testing",
+          "unit-testing",
+          "integration-testing",
+          "boundary-values",
+          "flakiness"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A test is a small program that runs your code with inputs you chose and compares the result to what you expected. That is the whole idea. The reason it matters is uncomfortable: without tests, the first person to find your bug is a user, and the first place you debug it is production, under pressure, with half the information missing. With tests, a machine finds it seconds after you typed it and names the exact line. But there is a second lesson hiding inside the first, and most tutorials skip it: testing is an economics problem. Every test costs time to write, time to run and time to maintain, and it buys one specific kind of confidence. Spend that budget badly and you get a suite that takes twenty-six minutes, fails at random, and still lets broken code reach production. This lesson teaches what each kind of test can actually prove, how to pick inputs that find bugs, and how to keep the suite fast enough that people voluntarily run it.\n\n## The three levels, defined by what they touch\n\nNames in testing are used loosely, so define levels by the boundary a test crosses rather than by the label on the folder.\n\n- A **unit test** exercises one function or class in isolation. Nothing outside the process is touched: no database, no network, no filesystem, no real clock. It runs in microseconds to a few milliseconds.\n- An **integration test** exercises two or more real components together - your code plus a real database, a real cache, a real queue. It crosses a process boundary, so it costs tens to hundreds of milliseconds and needs setup and cleanup.\n- A **functional test** (often called end-to-end, or e2e) drives the whole running system through the interface a real client uses: an HTTP request, a browser click. It costs seconds, and it is the only level that proves the assembled system works.\n\nTwo honesty notes. First, the vocabulary overlaps: some teams say functional for API-level tests and e2e only for browser tests, and both usages are defensible - ask what a test touches, not what it is called. Second, a **contract test** is not a fourth level. It checks that two sides agree on the shape of their messages, and it can be written at unit or integration speed. You will meet that idea again in the test-doubles lesson.\n\n## What each level can and cannot prove\n\nA unit test proves your logic is correct for the inputs you chose. It cannot prove the logic is wired to anything real: a perfectly unit-tested repository still fails if the column is named `user_id` in code and `userid` in the database. An integration test proves the wiring, the SQL, the constraints and the migrations - the things unit tests structurally cannot see. It cannot prove the user's journey works, because it never goes through routing, serialisation or authentication middleware. An e2e test proves the journey, and pays for it twice: it is slow, and when it fails it tells you only that something, somewhere in the whole stack, broke.\n\nThat last property has a name worth knowing: **localisation**. A failing unit test points at a function. A failing e2e test points at your entire system. So the levels are not a ranking of quality - they trade breadth of proof against precision of diagnosis and cost of execution. The classic disaster is a team with hundreds of unit tests, no integration tests, and a production 500 on the first request because a migration was never applied. Every test passed. Nothing tested the thing that broke.\n\n## Equivalence classes and boundary values: the actual skill\n\nWriting tests is not typing assertions; it is choosing inputs. The technique that makes input choice systematic is **equivalence partitioning**: divide the input space into classes where the code should behave identically, then test one value from each class instead of fifty values from the same class. Then add **boundary value analysis**: test the edges between classes, because that is where comparison operators go wrong.\n\nTake a cache freshness predicate. The caching module's freshness lab established the rule: content is fresh while its age is strictly less than its lifetime, and at age exactly equal to the lifetime it is stale. With a lifetime of 600 seconds the classes are: age 0 to 599 (fresh), age exactly 600 (stale - the boundary), age 601 and beyond (stale). Add the degenerate inputs a real caller can produce: age 0, and a lifetime of 0.\n\nHere is the uncomfortable part. A predicate written with `<=` instead of `<` passes the tests for age 300, age 599, age 601 and age 0. It fails only at exactly 600. Four of five tests pass on buggy code. A suite of happy paths - the ones people write first, because they are the ones they imagine - ships this bug confidently. The widget below is that predicate. Run it as-is and read which test fails; then fix the operator and watch all five go green.\n\n{{widget:be-testing-pyramid-widget-1}}\n\nThe lesson generalises past this one character. Every `>` versus `>=`, every off-by-one in a pagination offset, every empty collection, every exactly-at-quota case lives on a boundary. When you review a test suite, do not count tests - ask which boundaries are covered.\n\n## The economics: why the pyramid has that shape\n\nNow the budget. Suppose a suite has 400 unit tests at 5 ms each, 80 integration tests at 120 ms each, and 20 browser tests at 4 s each. Serially that is 2,000 + 9,600 + 80,000 = 91,600 ms, about 91.6 seconds - and 87 percent of that wait comes from 20 tests, four percent of the count. Split across four workers the ideal wall time is about 22.9 seconds, and no amount of extra workers gets you below the slowest single test.\n\nInvert the shape - 20 unit tests and 400 browser tests, same per-test costs - and the serial total becomes 1,609,700 ms, roughly 26.8 minutes. That is the ice-cream cone anti-pattern: a suite so slow that developers stop running it locally, push untested work, and discover failures twenty minutes later in CI.\n\nRuntime is only half the cost. The other half is **flakiness**: a test that fails without a code change. If each browser test has a one percent chance of a spurious failure, the probability that all 20 pass is 0.99 to the power 20, about 81.8 percent - so roughly one run in five goes red for no reason. With 400 browser tests it is 0.99 to the power 400, about 1.8 percent: the suite is essentially never green. A pipeline that cries wolf trains everyone to click re-run, which is exactly how a real intermittent bug gets ignored. The lab lets you feel both effects.\n\n{{widget:be-testing-pyramid-widget-2}}\n\n## Choosing a level for a real bug\n\nTheory ends here. A discount bug reached production: the checkout total ignored a discount code when the cart also contained a sale item. You may add one test first. Pick, justify your choice in a sentence, then read the explanation - the justification is the learning, not the click.\n\n{{widget:be-testing-pyramid-widget-3}}\n\n## Worked example: one endpoint, three levels\n\nTake `POST /items`, which creates a bookmark with a title and a url and returns 201 with a Location header. Three tests, three different jobs:\n\n```text\nunit         validateItem({ title: '', url: 'x' }) rejects with 'title required'\n             validateItem({ title: 'a', url: 'https://e.com' }) accepts\nintegration  insert two items with the same url -> second insert raises the unique violation\n             insert then read back -> row exists with a server-assigned id\nfunctional   POST /items -> 201, Location: /items/7\n             GET /items/7 -> 200 and the same title\n             POST /items with no auth -> 401\n```\n\nNotice what each catches that the others cannot. The unit test catches the empty-title rule instantly and would catch a future regression in validation logic. The integration test catches a missing unique index - invisible to a unit test, and invisible to an e2e test that never tries a duplicate. The functional test catches a route that was never registered, or an auth middleware that now rejects everything. Delete any one level and a whole class of bug becomes undetectable.\n\n## What makes a test worth its runtime\n\nFive properties separate a useful suite from an expensive one. **Assert behaviour, not implementation**: a test that breaks when you rename a private helper is a tax, not a safety net. **One reason to fail**: a test asserting twelve unrelated things gives you one red mark and no diagnosis. **Deterministic**: no wall-clock reads, no unseeded randomness, no `sleep(500)` hoping a background job finished - inject the clock and await the actual condition. **Isolated**: no shared mutable state between tests, so a test passes alone and in a full run. **Failure-first**: for every happy path, ask what happens on timeout, on a 500 from the dependency, on duplicate delivery, on an empty result. The nginx lesson's timeout budget and the caching lesson's stampede are both failure paths that deserve tests more than another success case does.\n\nOn coverage: line coverage tells you which lines executed, not which assertions were meaningful. A test with no assertions can push coverage to 100 percent. Treat coverage as a map of untested regions, not a score. Mutation testing - deliberately breaking your code and checking that some test fails - measures the thing you actually care about, at real compute cost.\n\n## Failure modes\n\n**Symptom:** every test is green, and the first production request returns 500 with 'column does not exist'. **Diagnosis:** the suite has no integration level; the database was always mocked, so the migration was never exercised. **Fix:** add an integration stage that runs migrations against a real database and exercises one read and one write per table, and gate deployment on it.\n\n**Symptom:** the suite takes 26 minutes, developers skip it locally, and CI is the first place anything is tested. **Diagnosis:** an inverted pyramid - hundreds of browser tests covering logic that a unit test could prove in milliseconds. **Fix:** push logic down the pyramid, keep a thin e2e layer for critical journeys, and parallelise what remains.\n\n**Symptom:** a test fails one run in five and passes on re-run, so the team auto-retries it. **Diagnosis:** a real race or a shared-state leak, now hidden by retries. **Fix:** quarantine the test out of the blocking gate, reproduce it deterministically by injecting the clock and removing shared state, fix the cause, then re-admit it. Never let retry-forever become the policy.\n\n## Check yourself\n\n1. Your unit tests all pass and production throws a unique-constraint error on the second insert. Which level was missing, and why could the others not catch it? (Integration: only a real database enforces the constraint; a mocked one does not, and an e2e test that never inserts a duplicate never triggers it.)\n2. A predicate uses `<=` where the rule says strictly less than. Which single input catches it, and what technique tells you to include that input? (The value exactly at the boundary - age equal to the lifetime; boundary value analysis.)\n3. Twenty browser tests each flake one percent of the time. Roughly how often is the whole suite green, and what does that do to team behaviour? (About 82 percent of runs; one in five goes red for no reason, which trains people to re-run instead of investigate.)\n\n## What this lesson does not cover\n\nTest doubles and test data - the next lesson in this module - and the pipeline that runs all of this automatically, which follows it. Also out of scope: property-based and mutation testing in practice, load and performance testing, and consumer-driven contract tooling. The economics here are a model with stated assumptions, not a measurement of your suite; measure your own timings before you optimise them.",
+        "widgets": [
+          {
+            "id": "be-testing-pyramid-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the freshness predicate (find the boundary)",
+              "brokenCode": "function isFresh(ageSeconds, maxAgeSeconds) {\n  // Content is fresh only while its age is strictly below the lifetime.\n  return ageSeconds <= maxAgeSeconds;\n}",
+              "hint": "Four of the five tests already pass - that is the point. The caching module's rule is strict: at age exactly equal to the lifetime the content is already stale. Which comparison operator means strictly below?",
+              "testCases": [
+                "isFresh(0, 600) => true",
+                "isFresh(300, 600) => true",
+                "isFresh(599, 600) => true",
+                "isFresh(600, 600) => false",
+                "isFresh(601, 600) => false"
+              ]
+            }
+          },
+          {
+            "id": "be-testing-pyramid-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Test-suite economics lab",
+              "placeholder": "Try unit=20 e2e=400 (inverted pyramid), workers=8, or flake=3 - any order, commas fine",
+              "initialState": "unit=400 int=80 e2e=20 unitms=5 intms=120 e2ems=4000 workers=4 flake=1",
+              "processFunction": "function process(input) {\n  var defaults = { unit: 400, int: 80, e2e: 20, unitms: 5, intms: 120, e2ems: 4000, workers: 4, flake: 1 };\n  var cfg = {}, seen = {};\n  var tokens = input.toLowerCase().replace(/[^a-z0-9.=:+-]+/g, ' ').split(' ');\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (!t) continue;\n    var p = t.indexOf('=');\n    if (p < 0) p = t.indexOf(':');\n    if (p < 1) continue;\n    var k = t.slice(0, p), v = t.slice(p + 1);\n    if (!(k in defaults)) continue;\n    var n = Number(v);\n    if (isFinite(n)) { cfg[k] = n; seen[k] = 1; }\n  }\n  var missing = [];\n  for (var key in defaults) { if (seen[key]) { cfg[key] = cfg[key]; } else { cfg[key] = defaults[key]; missing.push(key); } }\n  var counts = ['unit', 'int', 'e2e'];\n  for (var c = 0; c < counts.length; c++) {\n    var q = cfg[counts[c]];\n    if (q < 0 || q !== Math.floor(q)) return counts[c] + ' must be a whole number of tests, 0 or more.';\n  }\n  var times = ['unitms', 'intms', 'e2ems'];\n  for (var d = 0; d < times.length; d++) { if (cfg[times[d]] < 0) return times[d] + ' must be 0 or more milliseconds.'; }\n  if (cfg.workers < 1 || cfg.workers !== Math.floor(cfg.workers)) return 'workers must be a whole number, 1 or more.';\n  if (cfg.flake < 0 || cfg.flake > 100) return 'flake must be a percentage from 0 to 100.';\n  var total = cfg.unit + cfg['int'] + cfg.e2e;\n  if (total === 0) return 'Add at least one test: try unit=400 int=80 e2e=20.';\n  function mins(ms) { return (Math.round(ms / 6000) / 10) + ' min'; }\n  function pct(x) { return (Math.round(x * 10) / 10) + '%'; }\n  function layer(u, i, e) {\n    var ut = u * cfg.unitms, it = i * cfg['intms'], et = e * cfg.e2ems;\n    var serial = ut + it + et;\n    var longest = 0;\n    if (u > 0) longest = Math.max(longest, cfg.unitms);\n    if (i > 0) longest = Math.max(longest, cfg['intms']);\n    if (e > 0) longest = Math.max(longest, cfg.e2ems);\n    return { ut: ut, it: it, et: et, serial: serial, longest: longest, par: Math.max(serial / cfg.workers, longest), green: Math.pow(1 - cfg.flake / 100, e) };\n  }\n  var a = layer(cfg.unit, cfg['int'], cfg.e2e);\n  var b = layer(cfg.e2e, cfg['int'], cfg.unit);\n  var lines = [];\n  lines.push('MODEL: ideal parallelism, no fixture setup or CI queueing - a lower bound, not a measurement.');\n  lines.push('unit: ' + cfg.unit + ' x ' + cfg.unitms + ' ms = ' + a.ut + ' ms');\n  lines.push('integration: ' + cfg['int'] + ' x ' + cfg.intms + ' ms = ' + a.it + ' ms');\n  lines.push('functional: ' + cfg.e2e + ' x ' + cfg.e2ems + ' ms = ' + a.et + ' ms');\n  lines.push('serial total: ' + a.serial + ' ms (' + mins(a.serial) + ')');\n  lines.push('slowest single test: ' + a.longest + ' ms - the floor no worker count can beat');\n  lines.push('across ' + cfg.workers + ' workers: ' + a.par + ' ms (' + mins(a.par) + ')');\n  lines.push('functional share: ' + pct(a.et * 100 / a.serial) + ' of runtime from ' + pct(cfg.e2e * 100 / total) + ' of the tests');\n  lines.push('P(all functional tests pass) at ' + cfg.flake + '% flake each: ' + pct(a.green * 100));\n  lines.push('INVERTED (swap unit and functional counts): serial ' + b.serial + ' ms (' + mins(b.serial) + '), ' + cfg.workers + ' workers ' + b.par + ' ms (' + mins(b.par) + '), P(green) ' + pct(b.green * 100));\n  if (a.et * 100 / a.serial > 50) lines.push('verdict: TOP-HEAVY - the slowest layer dominates the wait; push logic down the pyramid.');\n  else lines.push('verdict: BALANCED - the slow layer is not dominating your feedback time.');\n  if (a.green < 0.95 && cfg.e2e > 0) lines.push('warning: more than 1 run in 20 goes red for no reason at this flake rate.');\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-testing-pyramid-widget-3",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A discount bug shipped: the checkout total ignored a discount code when the cart also contained a sale item. You may add ONE test first. Where does it go?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "unit",
+                  "name": "Unit test on the pricing function",
+                  "description": "Call calculateTotal directly with a cart containing a sale item plus a discount code, and assert the exact total in cents.",
+                  "pros": [
+                    "Runs in milliseconds, so it runs on every save",
+                    "A failure names the exact function that is wrong",
+                    "Cheap to cover the whole combinatorial matrix of cart shapes"
+                  ],
+                  "cons": [
+                    "Cannot see whether the route passes the discount code through",
+                    "Says nothing about database rows or migrations"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 10,
+                    "complexity": 2,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "integration",
+                  "name": "Integration test with real database rows",
+                  "description": "Seed a real sale item and a real discount row, call the checkout service, and assert the persisted order total.",
+                  "pros": [
+                    "Catches wiring and schema mistakes as well as logic",
+                    "Exercises the real constraints and migrations"
+                  ],
+                  "cons": [
+                    "Hundreds of milliseconds plus fixture setup and cleanup",
+                    "A failure could be logic, wiring or data - wider search",
+                    "Still misses routing and serialisation"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 5,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "e2e",
+                  "name": "Browser end-to-end checkout test",
+                  "description": "Drive a real browser: add a sale item, type the discount code, submit, and assert the displayed total.",
+                  "pros": [
+                    "Proves the whole journey a customer actually takes",
+                    "Catches frontend and routing regressions too"
+                  ],
+                  "cons": [
+                    "Seconds per run, and the highest flake risk in the suite",
+                    "A red mark localises to the entire stack",
+                    "Covering every cart combination this way is unaffordable"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 2,
+                    "complexity": 8,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "manual",
+                  "name": "Add a manual QA checklist step",
+                  "description": "Write 'try a discount on a sale item' into the release checklist and rely on a human running it.",
+                  "pros": [
+                    "No code to maintain",
+                    "A human may notice adjacent oddities a script would not"
+                  ],
+                  "cons": [
+                    "Does not run on every change, so regressions return",
+                    "Cost recurs at every release and grows with the checklist",
+                    "No machine verdict, so it cannot gate a pipeline"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 3,
+                    "complexity": 3,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "Start with the unit test. The bug is a logic interaction between two cart features, and a unit test covers that matrix in milliseconds with precise localisation - you can afford twenty combinations there and not in a browser. Then add one integration test so the wiring and the persisted total are proven, and keep a single e2e checkout journey as the thin net that proves the assembled path. The manual checklist is the weakest regression defence: it does not run on every change, so the same bug can return silently. The general rule: put the test at the cheapest level that can actually observe the bug, then add one test at each higher level whose unique proof you need."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-test-doubles",
+      "title": "Mocks, Stubs & Test Data",
+      "description": "Stubs, spies, mocks and fakes - what each is for, what you must never double, and how fake drift and leaked fixtures turn a fast suite into a lying one.",
+      "prerequisites": [
+        "be-testing-pyramid"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "test-doubles",
+          "mocks",
+          "fakes",
+          "test-data",
+          "dependency-injection"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A test double is a stand-in for a dependency your code needs but your test does not want to actually use: a payment gateway you must not charge, an email provider you must not spam, a clock that must not tick while you assert. The name comes from film - a stunt double stands in for the actor when the real thing would be dangerous or expensive. You need doubles for three reasons that have nothing to do with purism: speed, because a test that touches the network is a thousand times slower than one that does not; determinism, because a real third party returns different answers on different days; and reach, because some failures are almost impossible to provoke on demand. You cannot ask a real payment provider to time out on the third retry just to see whether your code handles it. A double can. This lesson covers the vocabulary precisely, the rule for what to double and what never to double, and the two ways doubles quietly ruin a suite.\n\n## The taxonomy, stated precisely\n\nPeople say mock for all of these. Knowing the differences makes review conversations shorter.\n\n- A **dummy** is a value passed only to fill a parameter slot - it is never used. A null logger in a test that does not log.\n- A **stub** returns canned answers. Ask it for user 7 and it returns a fixed object, every time. It does not care how it was called.\n- A **spy** is a stub that also records how it was called: arguments, call count, order.\n- A **mock** is a double pre-programmed with expectations, and the test fails if those expectations are not met - 'send exactly one email, to this address'. The assertion is about the interaction, not the returned value.\n- A **fake** is a working implementation with a shortcut inside: an in-memory repository instead of a database, a local directory instead of object storage. It has real behaviour, not canned answers.\n\nThe distinction that matters in practice is stub versus mock versus fake. Stubs and fakes let you assert on **state** - what your code produced. Mocks assert on **interaction** - what your code said to its neighbours. Interaction assertions are sometimes exactly right (you really do care that only one email went out) and often brittle (you assert that a private helper was called, then rename the helper and the test fails while behaviour is unchanged).\n\n## What to double, and what never to double\n\nDouble the things that are slow, non-deterministic, or have side effects you cannot undo: third-party HTTP APIs, payment and email providers, the system clock, random number generators, and message brokers in a unit test. Do not double your own domain logic - if you stub out the pricing function to test checkout, you have tested nothing except that your stub returns what you told it to. And do not double the database in an **integration** test: the entire point of that level, as the previous lesson established, is to exercise the real engine, the real constraints and the real migrations.\n\nThere is a rule of thumb worth memorising: **do not mock what you do not own**. A third-party SDK's shape is not under your control, so a mock of it encodes your guess about someone else's behaviour, and that guess drifts. Instead, wrap the SDK in a thin interface you own - one function like charge(amountCents, idempotencyKey) - and double that interface. Now the double models a contract you wrote and can keep honest, and when the SDK changes you fix one wrapper instead of forty tests.\n\n## Worked example: injecting a clock and a payment port\n\nThe design that makes doubles possible is boring and mechanical: pass dependencies in rather than reaching out for them. Here is a refund service that takes its collaborators as arguments.\n\n```javascript\nfunction createRefundService(deps) {\n  return function refund(orderId, amountCents) {\n    var order = deps.repo.findById(orderId);\n    if (!order) throw new Error('not found');\n    if (deps.clock.now() - order.paidAt > 30 * 86400000) {\n      return { ok: false, reason: 'window_closed' };\n    }\n    deps.payments.refund(order.chargeId, amountCents, 'refund:' + orderId);\n    deps.repo.markRefunded(orderId, deps.clock.now());\n    return { ok: true };\n  };\n}\n```\n\nIn a test you pass a frozen clock, an in-memory repository seeded with one order, and a fake payment port. Now the interesting tests become trivial to write. Set the clock to 31 days after payment and assert reason is window_closed - a boundary case you could never stage with a real calendar. Make the fake throw a timeout on the first call and succeed on the second, then assert the charge was refunded exactly once: the idempotency key refund:orderId is what makes the retry safe, and without that key a network timeout would double-refund a real customer. Make the fake deliver the same webhook twice and assert the order is not marked refunded twice. Those three tests are worth more than twenty happy-path refunds, and none of them is possible against a live provider.\n\n## The two ways doubles ruin a suite\n\n**Failure one: the double is more permissive than reality.** An in-memory repository happily stores two users with the same email; the real database has a unique index and throws. Your unit tests are green, your signup flow is broken, and the double taught you a lie. This is why a fake needs a **contract test**: one suite of behaviour assertions run twice, once against the fake and once against the real implementation. If the fake passes and the real one fails, the fake is wrong, and you fix the fake before you trust another test that uses it.\n\n**Failure two: the double leaks state between tests.** The widget below is a small in-memory repository - a fake of the kind you will write dozens of times. It looks correct: it copies the seed, it returns rows, it appends on add. Two of the four tests fail. Read them before you fix anything, because the failure is the lesson: findAll hands out the internal array itself, so a caller who sorts or filters or pushes into the result silently edits the fixture. In a real database, mutating the objects you got back from a query does not rewrite the table. The fake must honour that same isolation, or tests start passing alone and failing in a full run - the most expensive kind of flakiness to diagnose.\n\n{{widget:be-test-doubles-widget-1}}\n\nThe fix is one word: return a copy. Be deliberate about depth, though - a shallow copy still shares the row objects, so a fake that must be strict returns deep copies or freezes each row. The general rule is that a double must respect the real dependency's contract, including the parts of the contract nobody wrote down.\n\n## Choosing how a test gets its dependencies\n\nThis is a real decision with real costs, not a matter of taste. Make a pick and justify it before reading the explanation.\n\n{{widget:be-test-doubles-widget-2}}\n\n## Test data: the part nobody teaches\n\nMost bad test suites are bad because of their data, not their assertions. Four habits fix most of it.\n\n**Build minimal, relevant data.** If the test is about a discount, the order should contain only the fields the discount logic reads. A fixture with forty irrelevant fields hides which input actually matters and breaks whenever an unrelated column changes.\n\n**Use a builder with defaults.** One function like anOrder({ status: 'paid' }) that fills every other field with sane values keeps each test's intent visible in one line. Centralising construction in one place means a schema change is one edit, not eighty.\n\n**Never share mutable fixtures.** A single global seed object that tests mutate is the root cause of order-dependent suites. Give each test its own data, and give rows unique identifiers derived from the test rather than hardcoded 1, 2, 3 that collide when tests run in parallel.\n\n**Isolate the database per test.** Two standard mechanisms: wrap each test in a transaction and roll it back at the end, or truncate the touched tables between tests. Rollback is faster and handles most cases; it cannot test code that manages its own transactions or commits internally, and it hides bugs that only appear on real commit. Truncation is slower and more honest. Pick per suite, and never point a test suite at a database that contains real user data - both because a runaway delete is catastrophic and because copying production data into test environments spreads personal data into places with weaker access control.\n\nFinally, freeze the sources of non-determinism: inject the clock, seed the randomness, and never assert on a value that includes the current time or a fresh uuid unless you supplied the generator.\n\n## Failure modes\n\n**Symptom:** a test passes when run alone and fails when the whole file runs. **Diagnosis:** shared mutable state - a fixture, a module-level cache, or a double handing out its internal array by reference. **Fix:** hand out copies, build data per test, and run the suite in random order in CI so order dependence surfaces immediately instead of months later.\n\n**Symptom:** a harmless refactor turns thirty tests red, though every behaviour is unchanged. **Diagnosis:** over-mocking - the tests assert which internal methods were called, so they encode the implementation. **Fix:** assert on outcomes and observable state; keep interaction assertions only where the interaction is the requirement, such as 'exactly one email'.\n\n**Symptom:** unit tests pass, production rejects a duplicate email with a constraint violation the code never handles. **Diagnosis:** fake drift - the in-memory fake ignored a rule the real database enforces. **Fix:** add the constraint to the fake and add a contract test that runs the same assertions against fake and real, so the next divergence fails in CI rather than in production.\n\n## Check yourself\n\n1. What is the difference between a stub and a mock, and which one makes a test brittle when you rename a private method? (A stub returns canned data and you assert on state; a mock asserts on interactions, so it breaks when the call shape changes even if behaviour is identical.)\n2. Why should you avoid mocking a third-party SDK directly, and what do you do instead? (Its behaviour is not yours to define, so the mock encodes a guess that drifts; wrap it in a narrow interface you own and double that.)\n3. Your in-memory fake accepts two rows with the same email but production throws. What is the mechanism that prevents this class of lie? (A contract test: the same behaviour suite run against both fake and real implementation.)\n\n## What this lesson does not cover\n\nThe pipeline that runs these tests on every change - the next lesson - plus consumer-driven contract tooling, property-based test generators, and load testing. Doubles buy speed and determinism; they never buy proof that the real dependency behaves as you assumed. Only a test that touches the real thing can do that, which is exactly why the previous lesson insisted on an integration level.",
+        "widgets": [
+          {
+            "id": "be-test-doubles-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the leaking fake repository",
+              "brokenCode": "function makeUserRepo(seed) {\n  var rows = seed.slice();\n  return {\n    findAll: function () { return rows; },\n    add: function (user) { rows.push(user); }\n  };\n}",
+              "hint": "Two tests fail and both involve a caller touching the array they received. A real database does not rewrite the table when you sort or push into a query result - what must findAll hand out so the fixture stays untouched?",
+              "testCases": [
+                "makeUserRepo([{ id: 1 }]).findAll() => [{ id: 1 }]",
+                "(function () { var r = makeUserRepo([{ id: 1 }]); var out = r.findAll(); out.push({ id: 2 }); return r.findAll().length; })() => 1",
+                "(function () { var r = makeUserRepo([{ id: 1 }]); r.add({ id: 2 }); return r.findAll().length; })() => 2",
+                "(function () { var r = makeUserRepo([{ id: 1 }]); var a = r.findAll(); var b = r.findAll(); a.push({ id: 9 }); return b.length; })() => 1"
+              ]
+            }
+          },
+          {
+            "id": "be-test-doubles-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You are testing a refund service that reads orders from a database and calls a payment provider. How should the test obtain those two dependencies?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "mocks",
+                  "name": "Hand-written mocks asserting calls",
+                  "description": "Mock both collaborators and assert exactly which methods were called with which arguments.",
+                  "pros": [
+                    "Fastest possible test, no infrastructure at all",
+                    "Can assert 'the provider was called exactly once'"
+                  ],
+                  "cons": [
+                    "Encodes the implementation, so refactors break green behaviour",
+                    "A mock cannot disagree with you, so it never catches fake drift",
+                    "Says nothing about real SQL or constraints"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 10,
+                    "complexity": 4,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "fakes",
+                  "name": "In-memory fakes plus a contract test",
+                  "description": "A working in-memory repository and a fake payment port, with one behaviour suite run against both fake and real implementations.",
+                  "pros": [
+                    "Milliseconds per test, so the suite runs on every save",
+                    "Asserts on state, so refactors do not break it",
+                    "The contract test keeps the fake honest over time"
+                  ],
+                  "cons": [
+                    "You must build and maintain the fake",
+                    "Without the contract test the fake silently drifts",
+                    "Still cannot prove real migrations or engine-specific behaviour"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "real",
+                  "name": "Real database in a container, sandbox provider",
+                  "description": "Start a throwaway database per run, apply migrations, and use the provider's sandbox API.",
+                  "pros": [
+                    "Proves wiring, constraints, migrations and engine behaviour",
+                    "No fake to keep in sync with reality"
+                  ],
+                  "cons": [
+                    "Hundreds of milliseconds to seconds per test plus startup",
+                    "Sandbox APIs rate-limit and occasionally go down",
+                    "Too slow to be the only level for a large logic matrix"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 4,
+                    "complexity": 6,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "staging",
+                  "name": "Shared staging database",
+                  "description": "Point the test suite at the long-lived staging database the team also uses for manual checks.",
+                  "pros": [
+                    "No local infrastructure to run",
+                    "Data resembles production shapes"
+                  ],
+                  "cons": [
+                    "Tests collide with each other and with humans editing data",
+                    "Non-deterministic failures that nobody can reproduce",
+                    "Real personal data leaks into test runs and logs"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 3,
+                    "complexity": 7,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "The mature answer is a combination with a clear split: fakes for the unit level so the logic matrix runs in milliseconds, a real database in a container for the integration level so constraints and migrations are actually exercised, and a contract test that runs the same behaviour suite against fake and real so the fake cannot drift. Mocks earn their place only where the interaction itself is the requirement - one refund call, one email. The shared staging database is the trap: it looks cheap because there is nothing to install, and it pays you back in unreproducible failures and personal data in test logs."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-cicd",
+      "title": "CI/CD Pipelines",
+      "description": "Verify every change automatically and ship the artifact you tested: pipeline stages and what each proves, build-once promotion, lead time versus batch size, and how flakiness destroys trust.",
+      "prerequisites": [
+        "be-test-doubles"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "ci-cd",
+          "pipelines",
+          "lead-time",
+          "canary",
+          "rollback"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Continuous integration means every developer merges small changes into one shared mainline, and a machine verifies each change automatically before anyone builds on it. Continuous delivery means the verified artifact is always in a state you could ship, and shipping it is a routine, repeatable action rather than an event. The reason to care is arithmetic, not ideology: the cost of a bug grows with the time it lives undetected, and the difficulty of finding its cause grows with the number of changes stacked on top of it. A team that merges once a week and deploys once a month has maximised both quantities. A team that verifies every push and ships the same day has minimised them. This lesson covers what the pipeline actually proves at each stage, why the artifact you test must be the artifact you ship, and the numbers that tell you whether your pipeline is helping or just decorating your repository.\n\nThree version-control words this lesson uses, defined here so nothing is assumed: a **commit** is a saved snapshot of the project with a unique identifier; a **branch** is a movable name pointing at a line of commits; a **pull request** is a proposal to merge one branch into another, and it is where the machine's verdict is displayed. The Git and collaboration module elsewhere in this track covers the mechanics; here we only need the vocabulary.\n\n## Continuous integration is a practice, not a YAML file\n\nThe tool is the easy part. The practice has four rules, and skipping any one of them turns CI into an expensive notification system.\n\n**Merge small and often.** If a change sits on a branch for two weeks, integrating it is a merge conflict plus a behavioural conflict, and the machine verifies a combination nobody has ever run. **Verify every change automatically.** Not nightly - per push, so the failing change is the one just made. **Make the fast gate fast.** If the first verdict takes twenty minutes, developers context-switch, batch more work, and stop running it locally; a target of about two minutes for lint, types and unit tests is achievable in most codebases. **Stop the line on red.** A broken mainline blocks everyone, so fixing it outranks new work; the usual move is to revert the offending commit immediately and re-land it properly, because reverting is cheap and debugging under pressure is not.\n\nHere is the shape of a pipeline that follows those rules. Click through the nodes: the two decision points are where a change either earns the right to continue or is stopped.\n\n{{widget:be-cicd-widget-1}}\n\n## What each stage proves, and the one rule that makes it trustworthy\n\nThe **fast gate** runs formatting checks, the type checker, linting and unit tests with the doubles from the previous lesson. It proves logic and style, in about two minutes, on every push. It cannot prove wiring - that is not its job.\n\nThe **build** produces one immutable artifact, usually a container image, tagged by content digest rather than by a mutable label like latest. Then **integration tests** run that artifact against real dependencies: a real database with migrations applied, a real cache, a real broker. This is the stage that catches the missing column and the missing unique index from the testing-pyramid lesson's failure modes.\n\n**Staging** deploys that same digest to an environment shaped like production, and **smoke tests** plus a **canary** check it: a few critical journeys, then a small slice of real traffic while error rate and latency are watched against the previous version. Only then does the pipeline **promote** the artifact to production.\n\nThe one rule: **build once, promote the same artifact**. If you rebuild for production, you have shipped something you never tested - a different dependency resolution, a different base image patch, a different compiler. Environment differences must live in configuration injected at runtime, never baked into separate builds. This is why 'it worked on staging' is a meaningless sentence when staging and production run different digests, and a very meaningful one when they run the same digest with different config.\n\n## Delivery versus deployment, and what earns automation\n\n**Continuous delivery** means every green change is releasable, and a human decides when to release. **Continuous deployment** means every green change goes to production automatically, with no human in the loop. The second is not a more advanced version of the first; it is a different risk posture that you earn by building three things: a rollback that takes seconds rather than a rebuild, feature flags so merging code is decoupled from exposing behaviour, and automated guards that can detect a bad release without a human watching a dashboard. Without those, auto-deployment just delivers bugs faster. With them, it removes the batch pressure that causes big, risky releases in the first place.\n\n## The numbers that tell you the truth\n\nFour measures, popularised by the DORA research programme, describe delivery performance without counting lines of code: **deployment frequency** (how often you ship), **lead time for changes** (commit to running in production), **change failure rate** (what fraction of releases cause a degradation needing a fix), and **time to restore** (how long recovery takes). The first two measure throughput; the last two measure stability. Teams that treat them as a trade-off usually improve both, because small frequent changes are easier to diagnose and easier to roll back.\n\nThe counter-intuitive part is where lead time actually goes. Suppose the fast gate takes 110 seconds and the rest of the pipeline - build, integration, staging, smoke - takes 420 seconds, so a change could be in production 530 seconds, under nine minutes, after it is pushed. Now suppose you release twice a day at fixed times. A commit arrives at a random moment and waits, on average, half the gap between releases: six hours. Your lead time is about 6.1 hours, and over 97 percent of it is waiting for a release window, not running tests. Making the test suite twice as fast saves about four and a half minutes out of six hours. Releasing on demand instead of twice a day saves nearly six hours. The lab below lets you move both levers and watch which one matters.\n\n{{widget:be-cicd-widget-2}}\n\n## Flaky tests and pipeline trust\n\nA pipeline is a promise: green means safe to ship. Every spurious failure devalues that promise, and the testing-pyramid lesson's arithmetic showed how fast that compounds - twenty tests flaking one percent each means one run in five is red for no reason. The mature response is a **quarantine**: move the flaky test out of the blocking gate into a reported, non-blocking job, file it with an owner, and fix the cause. Retrying automatically once is a reasonable pragmatic hedge for genuinely external flakiness; retrying until green is how a real race condition survives for a year. Track flake rate as a first-class metric, because a suite nobody trusts is a suite nobody acts on.\n\n## Worked example: one commit, two policies\n\nA commit lands at 10:00:00. The fast gate finishes at 10:01:50 - 110 seconds, green. Build, integration, staging deploy and smoke take another 420 seconds, so at 10:08:50 the exact digest is verified and running on staging. Under a twice-daily release policy with windows at 04:00 and 16:00, that digest waits until 16:00: lead time six hours, of which eight minutes and fifty seconds was work. Under continuous deployment with guards, the same digest is promoted at 10:08:50 and lead time is 530 seconds. Same tests, same code, same artifact - a forty-one-fold difference in lead time produced purely by a policy decision. That is why pipeline work is often organisational work wearing a technical costume.\n\n## Failure modes\n\n**Symptom:** CI is green, production breaks on the first request. **Diagnosis:** CI tested a different thing than production runs - the database was mocked, migrations were not applied, or production was rebuilt from source. **Fix:** run integration tests against real dependencies with migrations applied, and promote one digest instead of rebuilding per environment.\n\n**Symptom:** the pipeline takes forty minutes, so developers batch a week of changes into one merge. **Diagnosis:** a single serial job doing everything, with no cache and no split between the fast gate and the slow proof. **Fix:** split the fast gate to run on every push in about two minutes, parallelise and cache the rest, and shrink the batch - large batches are the symptom, not the cause.\n\n**Symptom:** a bad release is detected in two minutes and rolled back in forty. **Diagnosis:** rollback rebuilds and redeploys the previous version from source, and a schema change was made that the old code cannot read. **Fix:** keep the previous digest and roll back by shifting traffic to it; make schema changes expand-and-contract as the migrations lesson taught, so old and new code both work during the transition.\n\n## Check yourself\n\n1. Your tests take nine minutes and releases happen twice a day. Which change reduces lead time more: halving test time, or releasing on demand? (Releasing on demand - about six hours of average waiting versus four and a half minutes of test savings.)\n2. Why must production run the same image digest that staging tested, rather than a fresh build of the same commit? (A rebuild can resolve dependencies or base-image patches differently, so the artifact you verified is not the artifact you shipped.)\n3. A test flakes one run in five and the team auto-retries until green. What has been lost, and what is the correct handling? (The meaning of green; quarantine it out of the blocking gate, assign an owner, fix the cause, then re-admit.)\n\n## What this lesson does not cover\n\nContainer internals and image construction - the next module - plus orchestration, GitOps tooling specifics, and how to run a DORA measurement programme honestly. The lead-time model here assumes commits arrive uniformly and releases happen on a fixed cadence; your real distribution will differ, so measure your own pipeline before quoting these numbers.",
+        "widgets": [
+          {
+            "id": "be-cicd-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "CI/CD: from push to production",
+                "nodes": [
+                  {
+                    "id": "push",
+                    "label": "Git push",
+                    "type": "input",
+                    "description": "A commit lands on a pull request or on main. One pipeline run starts per commit, pinned to that exact commit id."
+                  },
+                  {
+                    "id": "verify",
+                    "label": "Lint + unit tests",
+                    "type": "process",
+                    "description": "The fast gate: formatting, types, lint and unit tests with doubles. Target about two minutes so it can run on every push."
+                  },
+                  {
+                    "id": "green",
+                    "label": "All green?",
+                    "type": "decision",
+                    "description": "Any failing check stops the run here. A red mainline blocks everyone, so fixing or reverting outranks new work."
+                  },
+                  {
+                    "id": "stop",
+                    "label": "Stop + alert",
+                    "type": "output",
+                    "description": "The change is blocked from merging or shipping. The author gets the failing test name and the log, not a silent red mark."
+                  },
+                  {
+                    "id": "build",
+                    "label": "Build + staging",
+                    "type": "process",
+                    "description": "Build one immutable image, run integration tests against real dependencies with migrations applied, then deploy that digest to staging."
+                  },
+                  {
+                    "id": "smoke",
+                    "label": "Smoke OK?",
+                    "type": "decision",
+                    "description": "Critical journeys on staging, then a canary slice of real traffic watched against error-rate and latency guards."
+                  },
+                  {
+                    "id": "prod",
+                    "label": "Deploy production",
+                    "type": "output",
+                    "description": "Promote the same image digest to production. Never rebuild: the artifact you tested is the artifact you ship."
+                  },
+                  {
+                    "id": "rollback",
+                    "label": "Auto-rollback",
+                    "type": "output",
+                    "description": "Guards tripped: shift traffic back to the previous known-good digest automatically, in seconds rather than a rebuild."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "push",
+                    "to": "verify"
+                  },
+                  {
+                    "from": "verify",
+                    "to": "green"
+                  },
+                  {
+                    "from": "green",
+                    "to": "stop",
+                    "label": "no"
+                  },
+                  {
+                    "from": "green",
+                    "to": "build",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "build",
+                    "to": "smoke"
+                  },
+                  {
+                    "from": "smoke",
+                    "to": "prod",
+                    "label": "pass"
+                  },
+                  {
+                    "from": "smoke",
+                    "to": "rollback",
+                    "label": "fail"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-cicd-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Pipeline lead-time & flake lab",
+              "placeholder": "Try releases=24 (continuous), fast=400, or flake=8 - any order, commas fine",
+              "initialState": "fast=110 slow=420 releases=2 flake=3 runs=20 retry=7",
+              "processFunction": "function process(input) {\n  var defaults = { fast: 110, slow: 420, releases: 2, flake: 3, runs: 20, retry: 7 };\n  var cfg = {}, seen = {};\n  var tokens = input.toLowerCase().replace(/[^a-z0-9.=:+-]+/g, ' ').split(' ');\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (!t) continue;\n    var p = t.indexOf('=');\n    if (p < 0) p = t.indexOf(':');\n    if (p < 1) continue;\n    var k = t.slice(0, p), v = t.slice(p + 1);\n    if (!(k in defaults)) continue;\n    var n = Number(v);\n    if (isFinite(n)) { cfg[k] = n; seen[k] = 1; }\n  }\n  var missing = [];\n  for (var key in defaults) { if (seen[key]) { cfg[key] = cfg[key]; } else { cfg[key] = defaults[key]; missing.push(key); } }\n  if (cfg.fast < 0 || cfg.slow < 0) return 'fast and slow must be 0 or more seconds.';\n  if (cfg.releases < 1 || cfg.releases !== Math.floor(cfg.releases)) return 'releases must be a whole number of releases per day, 1 or more.';\n  if (cfg.runs < 0 || cfg.runs !== Math.floor(cfg.runs)) return 'runs must be a whole number, 0 or more.';\n  if (cfg.flake < 0 || cfg.flake > 100) return 'flake must be a percentage from 0 to 100.';\n  if (cfg.retry < 0) return 'retry must be 0 or more minutes.';\n  function one(x) { return (Math.round(x * 10) / 10); }\n  function secs(s) { return s + ' s (' + one(s / 60) + ' min)'; }\n  var full = cfg.fast + cfg.slow;\n  function lead(r) { return 24 / r / 2 + full / 3600; }\n  var waitH = 24 / cfg.releases / 2;\n  var flakes = cfg.runs * cfg.flake / 100;\n  var pRed = 1 - Math.pow(1 - cfg.flake / 100, cfg.runs);\n  var lines = [];\n  lines.push('MODEL: commits arrive uniformly and releases run on a fixed cadence. Measure your own pipeline.');\n  lines.push('fast gate (lint + types + unit): ' + secs(cfg.fast));\n  lines.push('rest of pipeline (build + integration + staging + smoke): ' + secs(cfg.slow));\n  lines.push('commit to production once the pipeline starts: ' + secs(full));\n  lines.push('release cadence: ' + cfg.releases + ' per day -> average wait ' + one(waitH) + ' h');\n  lines.push('lead time (wait + pipeline): ' + one(lead(cfg.releases)) + ' h');\n  var ladder = [2, 8, 24], parts = [];\n  for (var j = 0; j < ladder.length; j++) parts.push(ladder[j] + '/day ' + one(lead(ladder[j])) + ' h');\n  lines.push('cadence ladder: ' + parts.join(' | '));\n  lines.push('halving all test time would save ' + secs(full / 2) + ' of that lead time');\n  lines.push('flake budget: ' + cfg.runs + ' runs/day at ' + cfg.flake + '% -> ' + one(flakes) + ' spurious failures/day, ' + one(flakes * cfg.retry) + ' min/day of triage');\n  lines.push('P(at least one spurious red today): ' + one(pRed * 100) + '%');\n  if (waitH * 3600 > full) lines.push('verdict: BATCHING DOMINATES - releasing more often beats making tests faster.');\n  else lines.push('verdict: PIPELINE DOMINATES - test and build speed is now your bottleneck.');\n  if (cfg.fast > 300) lines.push('warning: the fast gate is over 5 minutes - too slow to run on every push.');\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join('\\n');\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
