@@ -29,7 +29,6 @@ const bundle = {
   progress: null,
   settings: null,
   studySessions: [],
-  includedApiKeys: false,
   warnings: [],
 } as unknown as BackupBundle;
 
@@ -64,7 +63,7 @@ afterEach(() => {
 });
 
 describe('DataBackupPanel', () => {
-  it('exports without API keys unless the checkbox is opted in', async () => {
+  it('exports with no way to opt keys in', async () => {
     render(<DataBackupPanel />);
     await userEvent.click(screen.getByRole('button', { name: /^Export/ }));
     await waitFor(() =>
@@ -72,11 +71,11 @@ describe('DataBackupPanel', () => {
         'Exported 2 courses, 1 study session to interactive-roadmaps-backup.json.'
       )
     );
-    expect(buildBundle).toHaveBeenLastCalledWith({ includeApiKeys: false });
+    expect(buildBundle).toHaveBeenLastCalledWith();
 
-    await userEvent.click(screen.getByRole('checkbox'));
-    await userEvent.click(screen.getByRole('button', { name: /^Export/ }));
-    await waitFor(() => expect(buildBundle).toHaveBeenLastCalledWith({ includeApiKeys: true }));
+    // The opt-in checkbox is gone: a key in a file that gets synced is a leaked key.
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.getByText(/API keys are never exported/i)).toBeInTheDocument();
   });
 
   it('surfaces an export failure as an alert instead of a silent button', async () => {

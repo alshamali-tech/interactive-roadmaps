@@ -34,7 +34,6 @@ export interface BackupBundle {
   progress: unknown;
   settings: RawSettingsState | null;
   studySessions: StudySessionRecord[];
-  includedApiKeys: boolean;
   warnings: string[];
 }
 
@@ -49,14 +48,37 @@ function readJson(key: string): unknown {
 
 function stripSecrets(settings: RawSettingsState | null): RawSettingsState | null {
   if (!settings) return null;
-  const ai = settings.aiSettings;
-  if (!ai || typeof ai !== 'object') return settings;
-  const { apiKey: _omit, ...rest } = ai as Record<string, unknown>;
-  return { ...settings, aiSettings: rest };
+  return stripAiSettings(settings) as RawSettingsState;
 }
 
-/** Collects the bundle. IndexedDB failures degrade to empty courses rather than throwing. */
-export async function buildBundle(options: { includeApiKeys?: boolean } = {}): Promise<BackupBundle> {
+/**
+ * Removes `apiKey` wherever an `aiSettings` object sits.
+ *
+ * zustand/persist writes `{ state: { aiSettings }, version }`, so a top-level-only
+ * strip left the key in the file while the bundle claimed it had been excluded.
+ * Both shapes are handled, and the walk is depth-bounded so a hostile file cannot
+ * make this recurse forever.
+ */
+function stripAiSettings(value: unknown, depth = 0): unknown {
+  if (depth > 6 || !value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map((item) => stripAiSettings(item, depth + 1));
+
+  const record = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(record)) {
+    if (key === 'apiKey') continue;
+    out[key] = stripAiSettings(entry, depth + 1);
+  }
+  return out;
+}
+
+/**
+ * Collects the bundle. IndexedDB failures degrade to empty courses rather than throwing.
+ *
+ * API keys are never exported. There is deliberately no opt-in: a backup file gets
+ * mailed, synced and pasted around, and a key inside one is a leaked key.
+ */
+export async function buildBundle(): Promise<BackupBundle> {
   const warnings: string[] = [];
   let courses: CustomCourse[] = [];
 
@@ -69,10 +91,9 @@ export async function buildBundle(options: { includeApiKeys?: boolean } = {}): P
   }
 
   const rawSettings = readJson(KEYS.settings) as RawSettingsState | null;
-  const includeApiKeys = options.includeApiKeys === true;
 
-  if (!includeApiKeys && rawSettings) {
-    warnings.push('API keys were excluded from this file. Re-enter them on the other device.');
+  if (rawSettings) {
+    warnings.push('API keys are never exported. Re-enter them on the other device.');
   }
 
   const studyRaw = readJson(KEYS.study) as { sessions?: StudySessionRecord[] } | null;
@@ -83,9 +104,8 @@ export async function buildBundle(options: { includeApiKeys?: boolean } = {}): P
     app: 'interactive-roadmaps',
     courses,
     progress: readJson(KEYS.progress),
-    settings: includeApiKeys ? rawSettings : stripSecrets(rawSettings),
+    settings: stripSecrets(rawSettings),
     studySessions: Array.isArray(studyRaw?.sessions) ? studyRaw!.sessions! : [],
-    includedApiKeys: includeApiKeys,
     warnings,
   };
 }
@@ -131,9 +151,10 @@ export function parseBundle(text: string): BackupBundle {
     app: 'interactive-roadmaps',
     courses: candidate.courses,
     progress: candidate.progress ?? null,
-    settings: candidate.settings ?? null,
+    // Older exports could carry a key. Strip on the way in as well, so importing a
+    // legacy file cannot put someone else's secret into this browser.
+    settings: stripSecrets(candidate.settings ?? null),
     studySessions: Array.isArray(candidate.studySessions) ? candidate.studySessions : [],
-    includedApiKeys: candidate.includedApiKeys === true,
     warnings: [],
   };
 }

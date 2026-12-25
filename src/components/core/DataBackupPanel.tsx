@@ -12,22 +12,24 @@ import { useStudyStore } from '@/engine/studyStore';
  *
  * Restoring writes storage first and then rehydrates the live stores, otherwise the
  * UI would keep showing pre-import state until a refresh and the user would assume
- * the import failed. API keys are excluded unless explicitly opted into, because a
- * file you email or sync is not where a key belongs.
+ * the import failed.
+ *
+ * API keys are never exported, with no opt-in: a file that gets emailed, synced or
+ * pasted into a chat is not where a secret belongs. Keys are stripped on import too,
+ * so a legacy file cannot introduce one.
  */
 export function DataBackupPanel() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState<'export' | 'import' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [includeKeys, setIncludeKeys] = useState(false);
 
   const handleExport = async () => {
     setBusy('export');
     setError(null);
     setMessage(null);
     try {
-      const bundle = await buildBundle({ includeApiKeys: includeKeys });
+      const bundle = await buildBundle();
       const name = downloadBundle(bundle);
       setMessage(`Exported ${bundleSummary(bundle)} to ${name}.`);
     } catch (err) {
@@ -106,19 +108,13 @@ export function DataBackupPanel() {
         />
       </div>
 
-      <label className="mt-2.5 flex items-start gap-2 text-xs text-muted-foreground cursor-pointer">
-        <input
-          type="checkbox"
-          checked={includeKeys}
-          onChange={(event) => setIncludeKeys(event.target.checked)}
-          className="accent-primary size-4 mt-0.5"
-        />
-        <span className="flex items-start gap-1.5">
-          <KeyRound className="size-3.5 mt-0.5 shrink-0" />
-          Include API keys in the export. Only do this for a file you control — an exported key is a
-          leaked key.
+      <p className="mt-2.5 flex items-start gap-1.5 text-xs text-muted-foreground">
+        <KeyRound className="size-3.5 mt-0.5 shrink-0" />
+        <span>
+          API keys are never exported — an exported key is a leaked key. Re-enter yours on the
+          other device; everything else comes across.
         </span>
-      </label>
+      </p>
 
       {message && (
         <p role="status" className="mt-2 text-xs text-green-600 dark:text-green-400">

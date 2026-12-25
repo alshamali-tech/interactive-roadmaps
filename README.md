@@ -56,7 +56,8 @@ Instead of building 100 domain-specific UIs, we built **5 universal interaction 
   it rather than starting over.
 - **Export / import your data** — Settings → Your Data writes one JSON file containing generated
   courses, progress, study sessions and settings, so you can move to another device. **API keys are
-  excluded unless you tick the box** — an exported file is an emailed or synced file.
+  never exported — there is no opt-in.** An exported file is an emailed or synced file, and a key
+  inside one is a leaked key. Keys are stripped on import too, so an older file cannot introduce one.
 
 ### 🎓 AI Course Generator (Staged Pipeline)
 Turn any article, documentation page, or roadmap into a personalized interactive course — directly in your browser.

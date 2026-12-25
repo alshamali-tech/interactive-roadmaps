@@ -52,7 +52,7 @@ describe('buildBundle', { timeout: 10000 }, () => {
     expect(bundleSummary(bundle)).toContain('1 study session(s)');
   });
 
-  it('omits API keys unless explicitly asked', async () => {
+  it('never exports API keys — there is no opt-in', async () => {
     localStorage.setItem(
       'interactive-roadmaps-settings',
       JSON.stringify({ aiSettings: { provider: 'groq', apiKey: 'gsk_secret', model: 'x' } })
@@ -61,12 +61,9 @@ describe('buildBundle', { timeout: 10000 }, () => {
     const safe = await buildBundle();
     expect(safe.settings?.aiSettings).not.toHaveProperty('apiKey');
     expect(safe.settings?.aiSettings).toMatchObject({ provider: 'groq', model: 'x' });
-    expect(safe.includedApiKeys).toBe(false);
-    expect(safe.warnings.join(' ')).toMatch(/API keys were excluded/);
-
-    const withKeys = await buildBundle({ includeApiKeys: true });
-    expect(withKeys.settings?.aiSettings).toHaveProperty('apiKey', 'gsk_secret');
-    expect(withKeys.includedApiKeys).toBe(true);
+    expect(safe.warnings.join(' ')).toMatch(/API keys are never exported/);
+    // The persisted envelope shape is covered in backupKeys.test.ts.
+    expect(JSON.stringify(safe)).not.toContain('gsk_secret');
   });
 
   it('survives an unreadable IndexedDB instead of throwing', async () => {
@@ -101,7 +98,7 @@ describe('parseBundle', () => {
     );
     expect(parsed.studySessions).toEqual([]);
     expect(parsed.progress).toBeNull();
-    expect(parsed.includedApiKeys).toBe(false);
+    expect(parsed.settings).toBeNull();
   });
 });
 
@@ -114,7 +111,6 @@ describe('restoreBundle', () => {
     progress: { completedLessons: ['a'] },
     settings: { aiSettings: { provider: 'groq', model: 'x' } },
     studySessions: [{ id: 'study-1' } as never],
-    includedApiKeys: false,
     warnings: [],
   };
 

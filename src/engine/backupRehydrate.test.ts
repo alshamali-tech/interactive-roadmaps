@@ -34,7 +34,6 @@ const bundle: BackupBundle = {
       done: false,
     },
   ],
-  includedApiKeys: false,
   warnings: [],
 };
 
