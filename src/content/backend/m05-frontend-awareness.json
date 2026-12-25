@@ -1,0 +1,100 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m05-frontend-awareness",
+    "title": "Frontend Basics (Awareness)",
+    "description": "Just enough HTML, CSS and browser JavaScript to design APIs your frontend consumers can actually use — depth lives in the separate Frontend roadmap.",
+    "order": 5
+  },
+  "lessons": [
+    {
+      "id": "be-frontend-basics",
+      "title": "HTML/CSS/JS for Backend Devs",
+      "description": "The three client-side languages in one honest pass, what a form actually sends your API, and why the render pipeline explains your users' impatience.",
+      "prerequisites": ["be-browsers"],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": ["html", "css", "frontend", "forms", "awareness"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Every JSON response you will ever write is consumed by something — usually a browser running three languages you may never have studied. You do not need to become a frontend developer, but you do need to know what the client can and cannot do, because your API design decisions land on someone else's code. A backend engineer who understands the browser writes contracts that are easy to consume; one who does not keeps getting tickets that say 'the API is broken' when the real problem is a missing header or a blocked script. This lesson is awareness, not mastery: what HTML, CSS and JavaScript each do, what a form actually sends your server, and how the browser turns your bytes into pixels.\n\n## Three languages, three jobs\n\nHTML (HyperText Markup Language) is structure: nested tags that say what things are — a heading, a paragraph, a form, an input. CSS (Cascading Style Sheets) is presentation: rules that say how those things look — colour, spacing, layout, and how all of it adapts to a phone screen. JavaScript is behaviour: code that reacts to clicks, fetches data from your API, and updates the page without a reload. The separation matters to you practically. When a frontend colleague says 'return the discount as a number, we will format it', that is the structure/presentation split working correctly: your JSON is structure, their formatting code is presentation. Sending pre-formatted display strings like '19.99 JD' from the backend forces every client — web, mobile, email — to undo your formatting before it can do arithmetic. Return numbers as numbers, dates in a standard format such as ISO 8601, and let each client present them.\n\n## The DOM and the render pipeline\n\nWhen the browser receives HTML it parses it into the DOM (Document Object Model), a live tree of elements that JavaScript can read and modify. CSS is parsed into its own rule tree, the two combine into a render tree, and the browser computes layout (where every box goes) and paint (the actual pixels). Two consequences for backend work follow directly. A script tag without defer or async pauses HTML parsing while it downloads and runs, so a slow third-party script can leave users staring at a blank page even though your server was fast. And every extra sequential round trip your page design demands — fetch HTML, then fetch config, then fetch data — stretches the waterfall the browsers lesson taught you to read. This is why teams care about server-side rendering, bundling and preload hints: they are all attacks on the same pipeline. Follow the steps below and click each node to see its job.\n\n{{widget:be-frontend-basics-widget-2}}\n\n## Forms: the original API client\n\nA form is a contract between the client and your endpoint, and it existed long before fetch. Each input with a name attribute contributes a key; what the user typed (or the value attribute) is the value. A GET form appends the pairs to the URL as a query string — visible, bookmarkable, length-limited. A POST form sends them in the request body, classically url-encoded as email=ada%40example.com&plan=pro, or as multipart/form-data when a file is attached. Two details surprise every backend beginner. An unchecked checkbox sends nothing at all — not false, just absent — so your handler must treat a missing key as unchecked. And every value arrives as a string, so '42' needs parsing and validating on your side, never trusting. A label with a for attribute matching an input id is not decoration: it lets screen readers announce the field and lets a click on the text focus the input. The lab below parses a real form snippet and shows the exact request your server would receive — edit the HTML and watch the payload change.\n\n{{widget:be-frontend-basics-widget-1}}\n\nHere is a worked payload. Given a POST form with email=ada@example.com, plan=pro, a checked terms checkbox and an unchecked coupon checkbox, the body your server receives is email=ada%40example.com&plan=pro&terms=on. Notice three things: the @ became %40 because url-encoding escapes reserved characters, the checked checkbox with no value attribute defaulted to the literal string on, and coupon is simply absent. If you switch the form to GET, those same pairs move into the query string and your handler reads them from the URL instead of the body.\n\n## fetch and the JSON contract\n\nModern pages usually skip the form and call your API with fetch, which returns a promise you await. A read looks like fetch('/items').then(r => r.json()); a write looks like fetch('/items', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Hello', url: 'https://example.com' }) }). The header is the whole game: with application/json the body is a JSON document and your server parses it as JSON; with application/x-www-form-urlencoded the body is name=value pairs and your server parses it as a form. Send JSON without the header and many frameworks will not parse the body at all, leaving your handler with an empty object and a confusing bug. The same data as a form would be title=Hello&url=https%3A%2F%2Fexample.com — different bytes, same meaning, different parser. Two contract rules follow: send numbers as JSON numbers not strings, and represent 'no value' deliberately — null means 'present but empty', an omitted key means 'not provided', and your validation should treat them differently. One boundary you will hit immediately: a browser only lets fetch read responses from another origin if that server sends CORS headers. That is a server-side decision, and the security module later in this track covers it; for now know that a cross-origin fetch failing in the browser while working in curl is almost always CORS, not your logic.\n\n## DevTools: see the contract\n\nYou never have to guess what the client sent. Open DevTools, pick the Network tab, and reload: every row is one request with its method, path, status, size and timing, and clicking it shows the exact request headers, payload and response body. The Console tab shows JavaScript errors, including the CORS rejection and the JSON parse failure. This turns 'the page is broken' into 'this POST returned 400 because the body was empty', which is a bug you can actually fix.\n\n## When it breaks\n\nSymptom: your signup handler never sees the terms field, even though the user swears they ticked the box. Diagnosis: an unchecked checkbox is omitted from the submission entirely, and a checked one with no value sends on, not true; if your code does if (body.terms === true) it will never match. Fix: treat absence as false and normalise on the server, or have the client send JSON with an explicit boolean. A second classic: a fetch POST returns 400 and the handler logs an empty body. Diagnosis: the request omitted Content-Type: application/json, so the framework never parsed the JSON. Fix: set the header, and make your handler reject an unparseable body with a clear 400 rather than silently proceeding.\n\n## Check yourself\n\nBefore reading on, answer these from memory: (1) What does an unchecked checkbox send to the server? (2) Why must a fetch POST that sends JSON set a Content-Type header? (3) Why should your API return a price as a number rather than a formatted string? If any answer is fuzzy, re-read the matching section — retrieval, not re-reading, is what makes it stick.\n\n## What this lesson does not cover\n\nThis course stays on the server side of the line. It does not teach React or any framework, modern CSS layout, the JavaScript language in depth, or accessibility beyond the label example — the dedicated Frontend roadmap covers those properly. What you should carry forward is the empathy: name your JSON fields for the consumer, return numbers as numbers and dates in a standard format, treat every incoming value as an unvalidated string, and remember that a fast API feeding a blocked render pipeline still feels slow.",
+        "widgets": [
+          {
+            "id": "be-frontend-basics-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Form → request payload lab",
+              "placeholder": "Edit the form HTML, then run",
+              "initialState": "// Edit the form and see exactly what your server receives.\nconst html = '<form method=\"POST\" action=\"/signup\">' +\n  '<input name=\"email\" value=\"ada@example.com\">' +\n  '<input name=\"plan\" value=\"pro\">' +\n  '<input name=\"terms\" type=\"checkbox\" checked>' +\n  '<input name=\"coupon\" type=\"checkbox\">' +\n  '<input name=\"nick\" value=\"\">' +\n  '</form>';\nreturn { html };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn { html }.'; }\n  if (!cfg || typeof cfg.html !== 'string') return 'Return { html: \"<form ...>...</form>\" }.';\n  var html = cfg.html;\n  var formMatch = html.match(/<form\\b[^>]*>/i);\n  if (!formMatch) return 'No <form> tag found. Include one, e.g. <form method=\"POST\" action=\"/signup\">.';\n  function attr(tag, name) {\n    var m = tag.match(new RegExp(name + '\\\\s*=\\\\s*\"([^\"]*)\"', 'i')) || tag.match(new RegExp(name + \"\\\\s*=\\\\s*'([^']*)'\", 'i'));\n    return m ? m[1] : null;\n  }\n  function hasAttr(tag, name) { return new RegExp('\\\\b' + name + '(\\\\s|=|>|$)', 'i').test(tag); }\n  var method = (attr(formMatch[0], 'method') || 'GET').toUpperCase();\n  var action = attr(formMatch[0], 'action') || '/';\n  var inputs = html.match(/<input\\b[^>]*>/gi) || [];\n  var pairs = [];\n  var skipped = [];\n  for (var i = 0; i < inputs.length; i++) {\n    var tag = inputs[i];\n    var name = attr(tag, 'name');\n    var type = (attr(tag, 'type') || 'text').toLowerCase();\n    var value = attr(tag, 'value');\n    if (name === null) { skipped.push('input #' + (i + 1) + ': no name attribute - browser sends nothing for it'); continue; }\n    if (type === 'checkbox' || type === 'radio') {\n      if (!hasAttr(tag, 'checked')) { skipped.push(name + ': unchecked ' + type + ' - ABSENT from the payload (not false!)'); continue; }\n      pairs.push([name, value === null ? 'on' : value]);\n    } else {\n      pairs.push([name, value === null ? '' : value]);\n    }\n  }\n  var lines = ['Form: method=' + method + ' action=' + action, ''];\n  if (method === 'GET') {\n    var qs = pairs.map(function (p) { return encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]); }).join('&');\n    lines.push('Request line: GET ' + action + (qs ? '?' + qs : '') + ' HTTP/1.1');\n    lines.push('Your handler reads these from the query string (req.query).');\n  } else {\n    lines.push('Request line: ' + method + ' ' + action + ' HTTP/1.1');\n    lines.push('Content-Type: application/x-www-form-urlencoded');\n    var body = pairs.map(function (p) { return encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1]); }).join('&');\n    lines.push('Body: ' + (body || '(empty)'));\n    var obj = {};\n    for (var j = 0; j < pairs.length; j++) obj[pairs[j][0]] = pairs[j][1];\n    lines.push('Parsed (req.body): ' + JSON.stringify(obj));\n  }\n  lines.push('');\n  lines.push('Every value is a STRING on arrival - parse and validate server-side.');\n  for (var s = 0; s < skipped.length; s++) lines.push('Note: ' + skipped[s]);\n  lines.push('Try: uncheck terms, remove a name attribute, or switch method to GET.');\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-frontend-basics-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "From HTML bytes to pixels",
+                "nodes": [
+                  {
+                    "id": "html",
+                    "label": "HTML bytes",
+                    "type": "input",
+                    "description": "Your server's response starts streaming in. The browser parses incrementally - it does not wait for the whole document."
+                  },
+                  {
+                    "id": "dom",
+                    "label": "Parse DOM",
+                    "type": "process",
+                    "description": "Tags become a live tree of elements. A classic script tag pauses this parse while it downloads and runs - the blank-page culprit."
+                  },
+                  {
+                    "id": "cssom",
+                    "label": "Parse CSSOM",
+                    "type": "process",
+                    "description": "Stylesheets become their own rule tree. CSS is render-blocking: the browser will not paint until it knows the rules."
+                  },
+                  {
+                    "id": "tree",
+                    "label": "Render tree",
+                    "type": "process",
+                    "description": "DOM plus CSSOM combine: only visible elements with their computed styles make it into this tree."
+                  },
+                  {
+                    "id": "layout",
+                    "label": "Layout",
+                    "type": "process",
+                    "description": "The browser computes where every box goes and how big it is. Late-arriving content that shifts boxes is the layout-shift annoyance."
+                  },
+                  {
+                    "id": "paint",
+                    "label": "Pixels",
+                    "type": "output",
+                    "description": "Paint fills the actual pixels. Every sequential fetch your page design demands stretches the waterfall before this step."
+                  }
+                ],
+                "edges": [
+                  { "from": "html", "to": "dom" },
+                  { "from": "dom", "to": "cssom" },
+                  { "from": "cssom", "to": "tree" },
+                  { "from": "tree", "to": "layout" },
+                  { "from": "layout", "to": "paint" }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
