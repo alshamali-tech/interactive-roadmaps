@@ -1,0 +1,375 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m04-cs-essentials",
+    "title": "CS Essentials for Backend",
+    "description": "The computer-science floor every backend engineer stands on: concurrency versus parallelism, TCP mechanics, Big-O on real numbers, and latency-aware capacity math.",
+    "order": 4
+  },
+  "lessons": [
+    {
+      "id": "be-concurrency",
+      "title": "Concurrency, Threads & Async",
+      "description": "Interleaving versus true parallelism, why read-modify-write races lose updates, and why single-threaded async is not automatically safe.",
+      "prerequisites": ["be-error-handling"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["concurrency", "parallelism", "race-condition", "async", "event-loop"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Two users click 'buy' on the last concert ticket at the same instant, and your system sells it twice. No line of code is individually wrong — the bug lives in the interleaving between lines. Concurrency is the single most common source of production bugs that cannot be reproduced on demand, because it depends on timing, not logic. Understanding what actually runs when — and where two flows can step on each other — is a core backend skill, whether you write Node, Go, Java or Python. This lesson builds the mental model, then hands you the concrete fixes.\n\n## Concurrency is not parallelism\n\nConcurrency means dealing with multiple things at once by interleaving them; parallelism means literally executing multiple things at the same instant on different cores. A single-core chef can cook three dishes concurrently by switching between them while each pot simmers — that is concurrency without parallelism. A process is an independent running program with its own memory; threads live inside one process and share its memory, which makes communication cheap and races possible. Node.js runs your JavaScript on one thread with an event loop: while your handler awaits a database reply, the loop is free to run other handlers. Go and Java give you true parallel threads (or goroutines multiplexed onto them), so two flows can execute simultaneously. The key insight: interleaving alone is enough for races — you do not need parallel cores to corrupt shared state. A single-threaded server under load is a concurrency machine, and pretending otherwise is how 'it works on my machine' becomes 'it double-charges in production'.\n\n## The anatomy of a race\n\nThe classic bug is the lost update, and it hides inside three innocent steps: read a value, modify it, write it back. `counter = counter + 1` is not one operation; it is read counter, add one, write counter. Walk two flows through it with the counter starting at 5:\n\n| step | flow A | flow B | counter in store |\n|------|--------|--------|------------------|\n| 1 | read 5 | | 5 |\n| 2 | | read 5 | 5 |\n| 3 | write 6 | | 6 |\n| 4 | | write 6 | 6 |\n\nTwo increments happened, but the counter moved from 5 to 6 — one update vanished. The window between read and write is the danger zone; any interleaving inside it loses work. A section of code that must not be interleaved is called a critical section, and a lock (mutex) makes it atomic: only one flow may execute it at a time, others wait. Databases give you the same tool as transactions and row locks; distributed systems as atomic operations like Redis INCR. The fix is never 'be careful' — it is making the read-modify-write indivisible.\n\nThe simulator below runs two workers incrementing one shared counter, step by step. With the default ten increments each, the expected total is 20. Switch between serial, interleaved and locked execution and watch the final count: in the interleaved schedule the counter ends at 10 and exactly 10 updates — half of all the work — simply vanish, because each round both workers read the same value before either writes. This is the exact mechanism behind double-sold tickets and wrong view counts.\n\n{{widget:be-concurrency-widget-2}}\n\n## Async awaits are yield points\n\nHere is the trap that catches single-threaded Node developers: 'I have no threads, so I have no races.' Wrong. Every await is a point where your function pauses and the event loop runs someone else — including another request touching the same state. Consider a wallet debit:\n\n```js\nasync function debit(userId, amount) {\n  const balance = await db.getBalance(userId);   // read\n  if (balance < amount) throw new Error('insufficient');\n  await db.setBalance(userId, balance - amount); // write\n}\n```\n\nTwo concurrent debits of 60 on a balance of 100 both read 100, both pass the check, and both write 40 — the account should be at -20 or rejected, but it sits at 40 and the merchant was paid twice. The await between read and write is the race window, exactly like the table above. Single-threaded means no simultaneous execution, not no interleaving. The diagram below shows one event loop juggling two requests — notice where A yields and B slips in.\n\n{{widget:be-concurrency-widget-1}}\n\n## Making read-modify-write atomic\n\nThe safe patterns, roughly in order of preference for backend work:\n\n1. Push atomicity into the database with a conditional update. Instead of read-then-write, let the store do the arithmetic in one statement: `UPDATE items SET stock = stock - 1 WHERE id = 7 AND stock > 0`. Then inspect the affected-row count: 1 means you got the ticket, 0 means it was already gone. The check and the decrement are one atomic operation, so two buyers cannot both succeed. This single pattern prevents overselling without any application lock.\n2. Use a transaction with a row lock (`SELECT ... FOR UPDATE`) when the decision needs several reads. The lock serialises the critical section across connections; keep the transaction short so you do not queue everyone behind it.\n3. Use optimistic concurrency when conflicts are rare: read a version number, then `UPDATE ... SET x = ?, version = version + 1 WHERE id = ? AND version = ?`. Zero affected rows means someone else wrote first — re-read and retry. No lock is held while you think.\n4. Serialise in-process with a mutex or a single-writer queue when the state lives in one process's memory. In Node, keeping the read-modify-write free of await points makes it atomic on the single thread, because nothing can interleave synchronous code.\n5. Use an atomic distributed operation (Redis INCR, a Lua script) when the counter lives outside your process — but remember a distributed lock has its own failure modes (a holder that crashes, a lock that expires mid-work), which the reliability module covers.\n\nNotice that none of these is 'add a sleep' or 'hope the timing works out'. Atomicity is a property you design, not a timing you wish for.\n\n## Deadlock and the debugging signature\n\nLocks introduce their own classic failure: deadlock. Flow A holds lock 1 and waits for lock 2 while flow B holds lock 2 and waits for lock 1 — both wait forever, and no exception is thrown; the system simply goes quiet. The standard prevention is boring and effective: every flow acquires locks in the same global order, so the circular wait cannot form. Where ordering is impractical, use try-lock with a timeout and back off instead of waiting forever. The debugging signature worth memorising: a race corrupts data while the system keeps running; a deadlock freezes progress while the data stays intact. If counters are wrong but requests still complete, hunt a race; if requests hang with no error and CPU near zero, hunt a deadlock or a missing timeout.\n\n## Retries re-deliver: idempotency is a concurrency tool\n\nThe Observer lesson's retry simulator showed a call being attempted again after a timeout. A retry is a second delivery of the same intent, and if the first attempt actually succeeded before the timeout, the retry can apply the effect twice — a second charge, a second ticket. The defence is an idempotency key: the client sends a unique id with the request, and the server records 'I have already applied key K' so a repeat returns the original result instead of re-running the effect. Concurrency and retries are the same problem wearing different clothes — two flows applying one effect — and idempotency is the shared cure.\n\n## Failure mode: the counter that undercounts\n\nSymptom: a view counter reads 8,400 after a traffic spike, but the access logs show 12,000 requests; the gap grows with load and disappears in quiet periods. Diagnosis: the handler does read-count, await something, write-count-plus-one; under load the awaits interleave and updates are lost exactly as in the table. Reproduce it deterministically by forcing two handlers to read before either writes (the simulator's interleaved mode is this forcing). Fix: replace the read-modify-write with an atomic `UPDATE views = views + 1` (or Redis INCR), and add a test that drives the forced interleaving so the regression cannot return. The lesson generalises: any 'read, think, write' across an await is a candidate for this bug.\n\n## Check yourself\n\n- Why does a single-threaded Node server still suffer lost updates? Name the exact construct that creates the window.\n- Write the conditional UPDATE that prevents overselling the last ticket, and say what affected-row count means 'sold out'.\n- A system's counters are wrong but every request returns 200; another system's requests hang with zero CPU. Which is a race and which is a deadlock, and why?\n- Why does a retry need an idempotency key even when each individual request is correct?\n\n## What this lesson does not cover\n\nHardware memory models, compare-and-swap at the CPU level, and lock-free data structures are out of scope; you will reach for database atomicity and language-level locks long before those. Distributed consensus (how a cluster agrees on one value) and the full failure taxonomy of distributed locks belong to the reliability and distributed-data modules. Go's channel patterns and Java's java.util.concurrent deserve their own study; the principles here transfer, the APIs do not.\n\n## Key takeaways\n\n- Concurrency is interleaving; parallelism is simultaneous execution — interleaving alone is enough to corrupt shared state.\n- read-modify-write is three steps; any interleaving inside the window loses updates. Make the sequence atomic with conditional updates, transactions, locks or atomic operations.\n- Every await is a yield point: single-threaded async code races across awaits just like threads race across instructions.\n- A race corrupts data while running; a deadlock freezes progress with data intact — the symptoms tell you which to hunt.\n- Retries re-deliver effects; idempotency keys make re-delivery safe.",
+        "widgets": [
+          {
+            "id": "be-concurrency-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One event loop, two requests",
+                "nodes": [
+                  {
+                    "id": "a",
+                    "label": "Request A arrives",
+                    "type": "input",
+                    "description": "The event loop picks up request A and starts running its handler. One thread, one call stack — nothing else runs while this code runs."
+                  },
+                  {
+                    "id": "work",
+                    "label": "A: sync work",
+                    "type": "process",
+                    "description": "A executes synchronous code: parse, validate, compute. CPU-bound work here blocks the whole loop — every other request waits."
+                  },
+                  {
+                    "id": "io",
+                    "label": "A hits await?",
+                    "type": "decision",
+                    "description": "The fork: an await on I/O suspends A and frees the loop; pure CPU work keeps the core and nobody else runs until A finishes."
+                  },
+                  {
+                    "id": "b",
+                    "label": "B runs meanwhile",
+                    "type": "process",
+                    "description": "A is suspended on its database call, so the loop runs request B's handler. This is concurrency without parallelism — and B may touch the same state A read."
+                  },
+                  {
+                    "id": "cpu",
+                    "label": "A keeps the core",
+                    "type": "process",
+                    "description": "No await: A runs to completion uninterrupted. Safe from interleaving, but a long CPU burst starves every other request — the loop is blocked."
+                  },
+                  {
+                    "id": "resume",
+                    "label": "A resumes on reply",
+                    "type": "process",
+                    "description": "The database reply arrives; A's continuation is queued and resumes after the current handler yields. State B changed while A slept is now A's problem."
+                  },
+                  {
+                    "id": "done",
+                    "label": "Responses interleave",
+                    "type": "output",
+                    "description": "Both responses go out, their execution interleaved on one thread. Correctness depends on what shared state each touched across its yield points."
+                  }
+                ],
+                "edges": [
+                  { "from": "a", "to": "work" },
+                  { "from": "work", "to": "io" },
+                  { "from": "io", "to": "b", "label": "yes: I/O" },
+                  { "from": "io", "to": "cpu", "label": "no: CPU" },
+                  { "from": "b", "to": "resume" },
+                  { "from": "resume", "to": "done" },
+                  { "from": "cpu", "to": "done" }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-concurrency-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Lost-update race simulator",
+              "placeholder": "Change incrementsPerWorker or mode, then run",
+              "initialState": "// Two workers each do counter = counter + 1, n times.\nconst incrementsPerWorker = 10;\nconst mode = 'interleaved'; // 'serial' | 'interleaved' | 'locked'\nreturn { incrementsPerWorker, mode };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn { incrementsPerWorker, mode }.'; }\n  if (!cfg) return 'Return { incrementsPerWorker, mode }.';\n  var n = cfg.incrementsPerWorker, mode = cfg.mode;\n  if (!Number.isInteger(n) || n < 1 || n > 1000) return 'incrementsPerWorker must be a whole number from 1 to 1000.';\n  if (['serial', 'interleaved', 'locked'].indexOf(mode) === -1) return 'mode must be serial, interleaved or locked.';\n  var lines = ['mode: ' + mode + ' | each worker increments ' + n + ' time(s) | expected total: ' + (2 * n)];\n  var counter = 0;\n  if (mode === 'interleaved') {\n    lines.push('Schedule per round: A reads, B reads, A writes, B writes.');\n    for (var r = 0; r < n; r++) {\n      var readA = counter;\n      var readB = counter;\n      counter = readA + 1;\n      counter = readB + 1;\n      if (r < 3) lines.push('round ' + (r + 1) + ': A reads ' + readA + ', B reads ' + readB + ', A writes ' + (readA + 1) + ', B writes ' + (readB + 1) + ' -> counter ' + counter);\n    }\n    if (n > 3) lines.push('... (' + (n - 3) + ' more rounds, same pattern)');\n  } else {\n    counter = 2 * n;\n    lines.push(mode === 'serial' ? 'Workers run one after the other: no interleaving window exists.' : 'A lock makes read-modify-write atomic: the second worker cannot read until the first has written.');\n    lines.push('First rounds: counter goes 1, 2, 3, ... with no lost steps.');\n  }\n  var lost = 2 * n - counter;\n  lines.push('');\n  lines.push('Final counter: ' + counter + ' | lost updates: ' + lost);\n  if (lost > 0) lines.push('Both workers read the same value before either wrote — one increment per round vanished. This is the lost-update race.');\n  else lines.push('Every increment survived because no read-modify-write was ever interleaved.');\n  lines.push('Real-world fixes: database transactions, atomic INCR, a mutex, or removing await points from the critical section.');\n  return lines.join('\\n');\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-networking",
+      "title": "TCP/UDP, Ports & Sockets",
+      "description": "The handshake that costs an RTT, the retransmission timer that explains mysterious pauses, and when UDP's lack of promises is a feature.",
+      "prerequisites": ["be-concurrency"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["tcp", "udp", "sockets", "retransmission", "ports"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Your API call over a fresh connection normally completes in 200 milliseconds; occasionally the identical call takes 400 — no error, no log line, just a pause. One classic explanation lives below your code entirely: a packet was lost, and TCP's retransmission timer waited 200 milliseconds before resending. Backend engineers who understand the transport layer can explain these pauses instead of blaming 'the network' and moving on. This lesson gives you the working mechanics: what a socket is, what the handshake costs, how retransmission timing works, why TCP is a stream and not a message pipe, and when to choose UDP instead.\n\n## Sockets and ports: the addressing of programs\n\nAn IP address identifies a machine; a port identifies a program on that machine. A socket is the operating system's handle for one endpoint of a connection — the pair (address, port) plus protocol state. Your server binds to a port (say 443) and listens; a client connects from an ephemeral port the OS assigns (typically 49152–65535). A TCP connection is identified by the four-tuple (client IP, client port, server IP, server port), which is why one server port can serve tens of thousands of simultaneous clients — each connection is a distinct four-tuple. Two error messages alone locate a whole category of deployment failures: 'Port already in use' (EADDRINUSE, the same bind error the packages lesson hit) means another process holds that binding; 'connection refused' usually means nothing is listening on the target port at all. The first is a local collision, the second is a remote absence — different fixes, and knowing which is which saves an hour of guessing.\n\n## The handshake and what it costs\n\nBefore any data flows, TCP performs a three-way handshake: the client sends SYN (synchronise sequence numbers), the server replies SYN-ACK, the client answers ACK. The client can send data after one round trip; the setup cost is real latency paid before your request even exists. On a 100ms link that is 100ms of pure setup per fresh connection. Make a hundred sequential requests on fresh connections and the handshakes alone add 100 × 100ms = 10 seconds; reuse one connection and you pay that 100ms once. This is why HTTP keep-alive and database connection pools exist — they amortise the handshake across many requests — and why a cold connection to a distant region feels so much slower than a warm one. Closing is its own polite exchange (FIN, ACK, FIN, ACK), which is why sockets linger in TIME_WAIT after close: the OS holds the four-tuple briefly (60 seconds on Linux) so late packets from the old connection cannot corrupt a new one reusing the same address pair. A server under heavy short-connection churn can accumulate thousands of TIME_WAIT sockets; the fix is connection reuse, not fighting the timer.\n\nPool sizing follows from the same arithmetic. If each request holds a connection for 20ms and you need 500 requests per second, you need about 500 × 0.02 = 10 connections in flight at once; a pool of 10 sustains that, a pool of 5 caps you near 250 per second and queues the rest. The handshake you amortised is only half the story — the pool also bounds how much concurrency your database sees, which is why an oversized pool can melt a database that a right-sized one protects.\n\n## TCP is a byte stream, not a message stream\n\nOne property shapes every protocol you will ever design on TCP: it preserves the order of bytes, not the boundaries of your messages. Two sends can arrive coalesced, or one send can arrive split. Imagine a newline-delimited protocol where you send the line 'alice' and then the line 'bob': the receiver may read both lines glued together in one chunk, or read 'ali' in one chunk and 'ce' plus 'bob' in the next. A naive parser that treats each read as exactly one message fails intermittently — and only under load, when coalescing and splitting actually happen. Framing is therefore the application's job. HTTP uses Content-Length and chunked markers; many binary protocols use a length prefix:\n\n```js\n// sender: 4-byte big-endian length, then the payload\nconst body = Buffer.from(JSON.stringify(msg));\nconst frame = Buffer.alloc(4 + body.length);\nframe.writeUInt32BE(body.length, 0);\nbody.copy(frame, 4);\nsocket.write(frame);\n// receiver: buffer bytes, read a full length-prefixed frame, repeat\n```\n\nThe receiver accumulates bytes until it has a complete frame, then parses exactly one message and keeps the remainder for the next. This is why naive socket code works in testing (small messages, one per read) and corrupts in production (big messages, many per read). If you remember one TCP fact for protocol design, remember this one.\n\n## Loss recovery: the timer behind the pause\n\nTCP numbers every byte and expects acknowledgements. When an ACK does not arrive within the retransmission timeout (RTO), the sender assumes loss and resends. The RTO is estimated from measured round-trip times, but on early or idle connections it starts conservative — hundreds of milliseconds. If the resend is also lost, the timeout doubles (exponential backoff), then doubles again, up to a cap. The lab below models exactly this. With its defaults (100ms RTT, 200ms initial RTO, the first attempt lost), the data is acknowledged at t=400ms versus a no-loss baseline of 200ms — loss added 200ms, the mysterious pause from the opening. Lose the first two attempts and the waits are 200ms then 400ms, so the ACK lands at 800ms: 600ms added. Lose three and the waits are 200, 400, 800 — ACK at 1600ms, 1400ms added. Notice the backoff cap: with maxDoublings set to 3, the wait stops growing at 1600ms no matter how many attempts fail. Real TCP also has fast retransmit (duplicate ACKs trigger a resend without waiting for the timer), but the timer path is the one behind the worst stalls. The lesson for your code: set explicit deadlines on outbound calls, because the transport's patience is longer than your user's.\n\nThere is a smaller, sneakier pause worth knowing: the delayed-ACK timer. A receiver may wait tens of milliseconds before acknowledging, hoping to piggyback the ACK on outgoing data. Combined with Nagle's algorithm, which buffers small writes to avoid tiny packets, a request-response pattern can stall for that fixed delay on every exchange. The standard fix for latency-sensitive small writes is TCP_NODELAY (disable Nagle); most HTTP servers and databases set it. When a service shows a suspiciously constant extra delay rather than a random one, suspect this interaction before suspecting loss.\n\nTrace the lifecycle below, then play with the timer lab to feel what loss costs.\n\n{{widget:be-networking-widget-1}}\n\n{{widget:be-networking-widget-2}}\n\n## UDP: no promises, on purpose\n\nUDP sends datagrams with no handshake, no ordering, no retransmission — fire and forget. That sounds strictly worse until your data has a deadline: in a live call, a retransmitted audio packet arrives too late to be played, so reliability is wasted work. DNS queries are tiny request-response pairs where a retry by the application is simpler than a connection. Games and telemetry prefer fresh data over complete data. The modern twist is QUIC (HTTP/3): it builds reliability and encryption on top of UDP in user space, dodging TCP's head-of-line blocking — where one lost segment stalls every later byte on the same connection even if those bytes arrived. The decision rule: choose TCP when every byte must arrive in order; choose UDP when timeliness beats completeness — and know that someone then owns reliability in application code. UDP is not 'TCP but faster'; it is 'TCP minus the promises', and the promises you remove become work you must do yourself.\n\n## Failure mode: the parser that breaks only in production\n\nSymptom: a socket service parses messages fine in local tests but throws intermittent parse errors in production, worse under load; the errors look like truncated or concatenated messages. Diagnosis: the code assumes one read equals one message, but TCP is a byte stream — under load, sends coalesce and split, so a read can contain half a message or two messages. Fix: add explicit framing (length prefix or delimiter), buffer incoming bytes, and parse only complete frames, keeping the remainder. Add a test that deliberately splits one message across two reads and coalesces two messages into one read; if the parser survives both, the bug is gone. This is the single most common homemade-protocol bug, and it is entirely preventable once you internalise that TCP delivers bytes, not messages.\n\n## Check yourself\n\n- Why can one listening port serve tens of thousands of clients at once? Name the identifier that makes each connection distinct.\n- A fresh connection to a 100ms-away server costs how much setup before your request moves, and what two mechanisms amortise it?\n- Why does a naive 'parse each socket read as one message' pass tests but fail in production, and what is the fix?\n- With a 200ms initial RTO that doubles, how long is the wait after the third consecutive loss, and why does a cap matter?\n- Give one workload where UDP is the right choice and say who owns reliability there.\n\n## What this lesson does not cover\n\nCongestion-control algorithms (CUBIC, BBR), the TLS record layer and certificate validation (the web-servers lesson handles TLS), and kernel socket tuning are out of scope. You do not need to implement TCP to benefit from knowing its shape; you need to know where its costs and guarantees land so your application code sets the right deadlines, reuses connections, and frames its messages.\n\n## Key takeaways\n\n- A port addresses a program; a TCP connection is a four-tuple, so one listening port serves many clients.\n- The handshake costs a round trip before data flows — reuse connections to amortise it; TIME_WAIT is the OS protecting the next connection.\n- TCP is a byte stream: framing is your job, and forgetting it is why socket code breaks only under load.\n- Loss plus RTO backoff explains mysterious multi-hundred-millisecond pauses; set explicit call deadlines above the transport.\n- UDP trades reliability for timeliness; DNS, live audio and QUIC deliberately build on it.",
+        "widgets": [
+          {
+            "id": "be-networking-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "TCP connection lifecycle",
+                "nodes": [
+                  {
+                    "id": "socket",
+                    "label": "Socket created",
+                    "type": "input",
+                    "description": "The client OS allocates an ephemeral port and a socket structure. Nothing has crossed the network yet — this is local bookkeeping."
+                  },
+                  {
+                    "id": "syn",
+                    "label": "SYN",
+                    "type": "process",
+                    "description": "Client proposes the connection and its starting sequence number. One way trip: half an RTT has now been spent."
+                  },
+                  {
+                    "id": "synack",
+                    "label": "SYN-ACK",
+                    "type": "process",
+                    "description": "Server agrees, acknowledges the client's sequence and offers its own. The round trip completes when this reaches the client."
+                  },
+                  {
+                    "id": "ack",
+                    "label": "ACK",
+                    "type": "process",
+                    "description": "Client acknowledges the server's sequence. Connection established — one full RTT spent before any application data moved."
+                  },
+                  {
+                    "id": "data",
+                    "label": "Data + ACKs",
+                    "type": "process",
+                    "description": "Bytes flow, numbered and acknowledged. Lost segments are resent — by fast retransmit on duplicate ACKs, or by the RTO timer when ACKs go silent."
+                  },
+                  {
+                    "id": "fin",
+                    "label": "FIN / ACK",
+                    "type": "process",
+                    "description": "Each side closes its half with FIN and ACK. TIME_WAIT then holds the four-tuple briefly so late packets cannot corrupt a future connection."
+                  },
+                  {
+                    "id": "closed",
+                    "label": "Connection closed",
+                    "type": "output",
+                    "description": "Both halves closed, resources released. Keep-alive exists to avoid paying this whole lifecycle per HTTP request."
+                  }
+                ],
+                "edges": [
+                  { "from": "socket", "to": "syn" },
+                  { "from": "syn", "to": "synack", "label": "half RTT" },
+                  { "from": "synack", "to": "ack", "label": "half RTT" },
+                  { "from": "ack", "to": "data", "label": "1 RTT spent" },
+                  { "from": "data", "to": "fin" },
+                  { "from": "fin", "to": "closed" }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-networking-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Retransmission timer lab",
+              "placeholder": "Change rttMs, rtoMs or lostAttempts, then run",
+              "initialState": "// One segment; which transmission attempts are lost?\nconst rttMs = 100;\nconst rtoMs = 200;\nconst lostAttempts = [1]; // attempt 2 succeeds\nconst maxDoublings = 3;\nreturn { rttMs, rtoMs, lostAttempts, maxDoublings };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn { rttMs, rtoMs, lostAttempts, maxDoublings }.'; }\n  if (!cfg) return 'Return { rttMs, rtoMs, lostAttempts, maxDoublings }.';\n  var rtt = cfg.rttMs, rto = cfg.rtoMs, lost = cfg.lostAttempts, maxD = cfg.maxDoublings;\n  if (!Number.isInteger(rtt) || rtt < 1 || rtt > 2000) return 'rttMs must be a whole number from 1 to 2000.';\n  if (!Number.isInteger(rto) || rto < 1 || rto > 10000) return 'rtoMs must be a whole number from 1 to 10000.';\n  if (!Number.isInteger(maxD) || maxD < 0 || maxD > 5) return 'maxDoublings must be a whole number from 0 to 5.';\n  if (!Array.isArray(lost)) return 'lostAttempts must be an array of attempt numbers (1-based).';\n  for (var i = 0; i < lost.length; i++) { if (!Number.isInteger(lost[i]) || lost[i] < 1 || lost[i] > 8) return 'lostAttempts entries must be whole numbers from 1 to 8.'; }\n  var lines = ['rtt ' + rtt + 'ms | initial RTO ' + rto + 'ms | backoff doublings capped at ' + maxD, 'Handshake completes at t=' + rtt + 'ms (1 RTT). First send at t=' + rtt + 'ms.', 'attempt | sent at (ms) | outcome'];\n  var t = rtt;\n  var ackAt = null;\n  for (var k = 1; k <= 8; k++) {\n    var isLost = lost.indexOf(k) !== -1;\n    if (!isLost) {\n      lines.push(k + ' | ' + t + ' | ACK arrives at ' + (t + rtt) + 'ms');\n      ackAt = t + rtt;\n      break;\n    }\n    var wait = rto * Math.pow(2, Math.min(k - 1, maxD));\n    lines.push(k + ' | ' + t + ' | LOST - wait RTO ' + wait + 'ms, resend');\n    t += wait;\n  }\n  lines.push('');\n  if (ackAt === null) { lines.push('All 8 attempts lost - the connection would eventually error out. (Try fewer lost attempts.)'); return lines.join('\\n'); }\n  var baseline = 2 * rtt;\n  lines.push('Data acknowledged at t=' + ackAt + 'ms from start.');\n  lines.push('No-loss baseline: ' + baseline + 'ms (handshake RTT + data RTT).');\n  lines.push('Loss added ' + (ackAt - baseline) + 'ms - this is the mysterious pause users feel.');\n  lines.push('Model note: timer-based recovery only; real TCP also has fast retransmit and adapts RTO from measured RTTs.');\n  return lines.join('\\n');\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-complexity",
+      "title": "Big-O & Data Structures Primer",
+      "description": "What Big-O actually promises, operation counts you can compute by hand, and choosing between scan, binary search and hash lookup with real numbers.",
+      "prerequisites": ["be-networking"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["big-o", "algorithms", "data-structures", "performance"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "A list endpoint is fast in testing with fifty records and painfully slow in production with fifty thousand. Nothing changed except n — the size of the input — and the code's growth rate with n was wrong for the job. If the endpoint compares every record to every other record, fifty items means 2,500 pair comparisons but fifty thousand means 2.5 billion: a thousand times the data became a million times the work. Big-O notation is the language for describing that growth rate, and it is the single most practically useful piece of computer science for backend work: it predicts which code will still be fast when your data grows a thousandfold. You do not need proofs to use it; you need to count operations honestly.\n\n## What Big-O promises (and what it doesn't)\n\nBig-O describes how the work grows as the input grows, ignoring constants. O(1) means constant work regardless of size — a hash lookup. O(log n) means work grows by one step each time the input doubles — binary search. O(n) means work grows in proportion to the input — a full scan. O(n log n) is the shape of good sorting; O(n²) is the shape of nested loops over the same data, and it is where list endpoints go to die. Here are the shapes on real sizes:\n\n| n | O(1) | O(log n) | O(n) | O(n log n) | O(n²) |\n|---|------|----------|------|------------|-------|\n| 1,000 | 1 | ~10 | 1,000 | ~10,000 | 1,000,000 |\n| 10,000 | 1 | ~14 | 10,000 | ~140,000 | 100,000,000 |\n| 1,000,000 | 1 | ~20 | 1,000,000 | ~20,000,000 | 1,000,000,000,000 |\n\nRead the rightmost column at a million items: a trillion operations. That is why an O(n²) endpoint that feels instant in development becomes an outage at scale. What Big-O deliberately hides: constants and hardware. An O(n) scan over a tiny array in contiguous memory can beat an O(1) hash lookup with expensive hashing — for small n. That is why the professional habit is Big-O for choosing the shape, measurement for choosing the winner.\n\n## Three lookups, counted by hand\n\nConsider membership: is this id in the blocklist? An unsorted array answers by scanning: worst case n comparisons. A sorted array answers by binary search: each comparison halves the remaining range, so worst case floor(log2 n) + 1 comparisons — for a million items, at most 20; for a thousand, 10; for forty, 6. A hash set answers by computing the hash and jumping to a bucket: about 1 lookup on average, though a pathological collision pile degrades toward n. But building the structure costs too: sorting a million items takes on the order of n × ceil(log2 n) comparisons (about 20 million), inserting into a hash set takes n operations. So the honest comparison is total work: build cost plus q queries times per-query cost.\n\nThe lab below computes these totals exactly. At its defaults (a million items, ten thousand queries) the scan costs 10 billion operations, the sorted-array path about 20.2 million, and the hash set about 1.01 million — hashing wins by four orders of magnitude. But set q to 1 and the picture flips: the scan costs 1,000,000 operations while building the hash set costs 1,000,001, so for a single query on unsorted data you should just scan; sorting first is wasted work. From the second query onward the hash set is already cheaper. Play with n and q until the crossover is intuitive: a one-off check favours the scan, a hot endpoint queried millions of times amortises the build into a hash set.\n\n{{widget:be-complexity-widget-1}}\n\n## The structures behind the shapes\n\nBehind the notation sit a few workhorses. Arrays give O(1) indexed access and cache-friendly scans, but O(n) insertion in the middle. Hash maps give average O(1) insert and lookup, at the cost of memory overhead and unordered iteration. Sorted structures (balanced trees, sorted arrays) give O(log n) operations plus something hashes cannot do cheaply: range queries and ordered iteration — 'all orders between these dates' is a tree question, not a hash question. Queues and stacks are discipline wrappers — first-in-first-out for work queues, last-in-first-out for undo and call stacks. Choosing a structure is choosing which operations must be cheap; there is no universally best one, only best-for-this-access-pattern.\n\nA few backend operations are worth memorising by shape: appending to a log or array is O(1); finding the maximum of an unsorted set is O(n) every time, but maintaining a heap makes each insert and extract O(log n); and sorting on every request is O(n log n) you pay forever, where sorting once on write and reading in order is free at read time. The pattern is always the same — move work to where it happens rarely, and keep the hot path flat.\n\nTwo honesty notes keep Big-O from misleading you. First, space is a cost too: a hash set buys its flat lookup with memory per entry, and on a memory-tight service that trade can matter more than comparisons — Big-O applies to space exactly as it does to time. Second, some costs are amortised: appending to a dynamic array is O(1) on average but occasionally O(n) when the buffer doubles and copies. Growing a buffer from 1 to 1024 by doubling copies 1 + 2 + 4 + ... + 512 = 1023 elements in total — about two copies per element across the whole growth, which is why the average stays constant. The average is real, but if your latency SLO lives in the tail, that occasional copy is exactly the spike you will be paged for.\n\n## The backend trap: joining in a nested loop\n\nThe most common O(n²) in backend code is a hand-rolled join: for each order, loop through all users to find its owner. With 100 orders and 100 users that is 10,000 comparisons — invisible. With 100,000 orders and 100,000 users it is 10 billion — a fire. The fix is a hash join: build a map from user id to user once (O(m)), then look up each order's owner in O(1), for O(n + m) total — 200,000 operations instead of 10 billion.\n\n```js\nconst byId = new Map(users.map(u => [u.id, u]));   // O(m) build\nfor (const order of orders) {\n  order.owner = byId.get(order.userId);            // O(1) per order\n}\n```\n\nThis is the same shape as the N+1 query problem the relational-depth module covers, where the nested loop is replaced by one batched query. Whenever you see a loop inside a loop over two collections, ask whether a map turns the inner loop into a lookup. That single question eliminates a whole class of production fires.\n\n## A decision you will actually face\n\nYour API checks every request against a blocklist of ids. Today it holds 40 entries; product expects it to grow, and traffic is climbing. Array scan, sorted array with binary search, or hash set? At 40 entries and one check the scan costs 40 operations versus 41 to build a hash set — genuinely fine. But at 40 entries and a thousand checks the scan costs 40,000 while the hash set costs 1,040, and the gap only widens as the list grows. Decide with the numbers you just learned before reading the explanation.\n\n{{widget:be-complexity-widget-2}}\n\n## Failure mode: the endpoint that dies at scale\n\nSymptom: a list or export endpoint passes every test and staging run, then times out in production once a customer's data crosses a few tens of thousands of rows; CPU pins at 100% and the slow-query log shows nothing wrong because the cost is in application code, not the database. Diagnosis: a nested loop (a hand-rolled join, a per-row lookup, a repeated full scan) makes the work O(n²) or O(n × m); the growth rate, not any single line, is the bug. Fix: replace the inner loop with a hash lookup or a batched query to get O(n + m), and add a test or benchmark at production-scale n so the growth rate is caught before customers find it. The general rule: never approve an algorithm whose complexity you have not stated out loud.\n\n## Check yourself\n\n- Why does an O(n²) endpoint feel instant at fifty rows and die at fifty thousand? Give the two operation counts.\n- For a million items, what is the worst-case comparison count of binary search, and how does it compare to a scan?\n- When is scanning an unsorted array the right choice over building a hash set, and why?\n- Which structure answers 'all orders between two dates' cheaply, and why can a hash set not?\n- You see a loop inside a loop over two collections. What transformation usually removes the quadratic cost?\n\n## What this lesson does not cover\n\nFormal proofs, the master theorem, and rigorous amortised analysis are out of scope; you need honest operation counting, not derivation. Cache-oblivious algorithms, advanced tree variants, and the full data-structures catalogue belong to a dedicated algorithms study — and the interview-prep module points you to deliberate DSA practice, which no reading lesson replaces. Big-O picks the shape; a profiler picks the winner, and the relational-depth module shows you how to read a real query plan.\n\n## Key takeaways\n\n- Big-O predicts growth, not milliseconds: O(n²) is the shape that kills list endpoints as data grows.\n- Count honestly: worst-case scan n, binary search floor(log2 n)+1, hash ~1 average — plus the build cost.\n- Amortise: one-off query on unsorted data? Scan. Millions of queries? Pay the build once for a hash set.\n- A hash join turns a nested-loop O(n × m) into O(n + m); it is the same cure as the N+1 query fix.\n- Big-O picks the shape; measurement picks the winner — constants and cache behaviour matter at small n.",
+        "widgets": [
+          {
+            "id": "be-complexity-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Operation-count lab",
+              "placeholder": "Change n and q, then run",
+              "initialState": "// n = items in the structure, q = membership queries.\nconst n = 1000000;\nconst q = 10000;\nreturn { n, q };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn { n, q }.'; }\n  if (!cfg) return 'Return { n, q }.';\n  var n = cfg.n, q = cfg.q;\n  if (!Number.isInteger(n) || n < 1 || n > 10000000) return 'n must be a whole number from 1 to 10,000,000.';\n  if (!Number.isInteger(q) || q < 1 || q > 1000000) return 'q must be a whole number from 1 to 1,000,000.';\n  var b = 0, m = n;\n  while (m > 1) { m = Math.floor(m / 2); b++; }\n  var pow = Math.pow(2, b);\n  var ceilLog = b + (pow === n ? 0 : 1);\n  var binaryPer = b + 1;\n  var sortBuild = n * ceilLog;\n  var rows = [\n    { name: 'array scan (unsorted)', build: 0, per: n },\n    { name: 'sorted array + binary', build: sortBuild, per: binaryPer },\n    { name: 'hash set (average)', build: n, per: 1 }\n  ];\n  var lines = ['n = ' + n + ' items | q = ' + q + ' queries', 'structure | build ops (approx) | worst ops/query | total ops'];\n  var best = null;\n  for (var i = 0; i < rows.length; i++) {\n    var r = rows[i];\n    var total = r.build + q * r.per;\n    lines.push(r.name + ' | ' + r.build + ' | ' + r.per + ' | ' + total);\n    if (best === null || total < best.total) best = { name: r.name, total: total };\n  }\n  lines.push('');\n  lines.push('Cheapest total for this workload: ' + best.name + ' (' + best.total + ' ops).');\n  lines.push('Binary search worst case: floor(log2 n) + 1 = ' + binaryPer + ' comparisons.');\n  lines.push('Sort build is an n*ceil(log2 n) estimate; hash per-query is average (collisions can degrade it).');\n  lines.push('Try q = 1 (one-off: scanning wins) and q = 1000000 (hot path: hashing wins).');\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-complexity-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Every API request checks a blocklist of ids. Today: 40 entries. Product expects growth; traffic is climbing. Which structure do you ship?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "scan",
+                  "name": "Array scan",
+                  "description": "Keep the ids in an array and use includes() per request.",
+                  "pros": [
+                    "Trivial code, zero build step",
+                    "For 40 items the constant factors make it genuinely fast",
+                    "Cache-friendly contiguous memory"
+                  ],
+                  "cons": [
+                    "O(n) per request — cost grows linearly with the blocklist",
+                    "At 100k entries × high traffic it becomes a CPU fire",
+                    "No signal in the code that growth will hurt"
+                  ],
+                  "metrics": { "cost": 1, "performance": 4, "complexity": 1, "scalability": 2 }
+                },
+                {
+                  "id": "binary",
+                  "name": "Sorted array + binary search",
+                  "description": "Keep the list sorted; binary search per request; re-sort on updates.",
+                  "pros": [
+                    "O(log n) lookups with tiny constants",
+                    "Compact memory, ordered iteration for free",
+                    "Good when the list is mostly static"
+                  ],
+                  "cons": [
+                    "Every insert needs re-sorting or an O(n) splice",
+                    "More code than a hash set for the same lookup job",
+                    "Concurrent updates need care to keep it sorted"
+                  ],
+                  "metrics": { "cost": 3, "performance": 7, "complexity": 4, "scalability": 6 }
+                },
+                {
+                  "id": "hash",
+                  "name": "Hash set",
+                  "description": "Load ids into a Set; O(1) average membership per request; O(1) inserts on updates.",
+                  "pros": [
+                    "Lookup cost stays flat as the list grows",
+                    "Updates are cheap — suits a dynamic blocklist",
+                    "One line of intent-revealing code: set.has(id)"
+                  ],
+                  "cons": [
+                    "Memory overhead per entry",
+                    "Build cost on load (n inserts) — wasted for a one-off check",
+                    "Unordered; no range queries if requirements change"
+                  ],
+                  "metrics": { "cost": 3, "performance": 9, "complexity": 2, "scalability": 9 }
+                }
+              ],
+              "explanation": "The workload is the deciding evidence: membership on every request (q is huge and growing) against a dynamic list. That is the hash set's exact strength — flat lookup cost, cheap updates — and its build cost amortises to nothing. The scan is honestly fine at 40 entries, and shipping it today is not a crime; the senior move is choosing the shape that survives the announced growth, or at least leaving a measurement tripwire. Sorted-plus-binary earns its keep when the list is static and memory is tight, or when ordered/range access is also needed."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-latency",
+      "title": "Latency Numbers & Capacity Math",
+      "description": "The latency hierarchy every engineer should know cold, request budgets against an SLO, and why sequential dependencies make tail latency compound.",
+      "prerequisites": ["be-complexity"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["latency", "slo", "capacity", "percentiles", "performance"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "A product manager asks why the dashboard cannot load in under 100 milliseconds when it makes six sequential database calls to a region 80 milliseconds away. The answer is arithmetic, not engineering effort: six calls times 160 milliseconds per round trip is already 960 milliseconds of physics before any code runs. Backend engineers who know the latency hierarchy by heart can answer questions like this in seconds — and can smell an impossible requirement before a sprint is wasted on it. This lesson installs those numbers and the budget math that uses them, then shows why the slowest one percent of requests, not the average, is what your users actually feel.\n\n## The hierarchy you should know cold\n\nOrders of magnitude, from Jeff Dean's famous list, rounded for memory: an L1 cache reference is about 1 nanosecond; main memory about 100 nanoseconds; an SSD read about 100 microseconds (a thousand times slower than RAM); a round trip within one data centre about 0.5 milliseconds; a disk seek about 10 milliseconds; and a round trip across continents about 150 milliseconds. Treat these as approximate orders of magnitude, not stopwatch readings — hardware moves them around — but the ratios are durable: memory is ~100× slower than L1, an SSD ~1000× slower than memory, and a cross-ocean trip ~300× slower than a same-room trip. When someone proposes 'just fetch it from the other region per request', you now hear 'add 150ms per call' immediately. These numbers are why caches exist, why CDNs exist, and why database connection pools and keep-alive matter — each removes a slow tier or a repeated setup cost from the path. The packets lesson separated latency from bandwidth; this hierarchy gives latency a price tag at every tier.\n\n## Request budgets: spend against an SLO\n\nAn SLO (service level objective) is your own promise, like 'p95 of requests complete within 300ms'. Treat it as a budget and itemise the spend: base processing, cache lookups, database calls, external API calls. The lab below does this itemisation exactly. At its defaults the sequential path is 20ms base + 2ms cache (2 × 1ms) + 45ms database (3 × 15ms) + 120ms external (1 × 120ms) = 187ms, leaving 113ms of headroom under the 300ms budget — and the external call alone is 64% of the spend. Now add one more external call: the total becomes 307ms, over budget by 7ms, and no amount of micro-optimising the 2ms cache will close that gap. The shape must change: parallelise independent calls, batch N queries into one, cache the result, or move the data closer. If the database and external calls are independent, running them concurrently replaces their 165ms sequential sum with their 120ms maximum, dropping the total to 142ms. Parallelism has a floor, though: the longest single dependency and any truly sequential work set a minimum no amount of concurrency removes. If one external call takes 120ms on its own, your request cannot beat 120ms by adding threads — you must make that call faster, cache it, or remove it from the critical path. The discipline transfers directly to design reviews: an architecture that cannot meet its latency budget on paper will not meet it in production.\n\n{{widget:be-latency-widget-1}}\n\n## Throughput, latency, and the queueing knee\n\nKeep throughput and latency separate in your head: throughput is how many requests per second the system completes; latency is how long one request takes. Little's Law ties them together: the average number of requests in flight equals arrival rate times average time in system. At 200 requests per second and 200ms each, 200 × 0.2 = 40 requests are in flight at any moment — which is why a pool of 10 connections queues the other 30. Rearranged, throughput capacity is concurrency divided by latency: 10 connections each held 20ms sustain 10 / 0.02 = 500 requests per second.\n\nThey interact dangerously near capacity. In the simplest queueing model (M/M/1), the time a request spends in the system is the service time multiplied by 1 / (1 − utilisation). At 50% utilisation that factor is 2; at 90% it is 10; at 95% it is 20. The model is idealised, but the shape is real and universal: as utilisation climbs, waiting time grows non-linearly, and the last few percent of headroom cost you multiples of latency. That is why 'CPU is only at 70%' is a warning, not a comfort: you are approaching the knee of the curve, and the p95 creep in the decision below is exactly what that knee feels like. Leave headroom on purpose; running hot is borrowing latency you will repay with interest. Put milliseconds on it: a service whose pure work takes 10ms responds in about 20ms at 50% utilisation, 100ms at 90%, and 200ms at 95% — same code, same hardware, ten times the latency purely from queueing. That is the knee, and it is why capacity planning targets a utilisation ceiling rather than 'as close to 100% as possible'. The exact multipliers depend on the arrival and service distributions, but the direction never changes: hotter means slower, and the penalty accelerates.\n\n## Percentiles: the tail is the product\n\nAverages hide the pain. If 95% of requests take 50ms and 5% take 2 seconds, the average is 0.95 × 50 + 0.05 × 2000 = 147.5ms — respectable-looking, while one user in twenty waits two seconds. That is why SLOs are written in percentiles: p95 is the time 95% of requests beat; p99 is the slowest one percent's boundary. And tails compound along sequential dependencies: if each of k independent dependencies is slow 1% of the time, the chance a request hits at least one slow dependency is 1 − 0.99^k. The lab computes this for your exact call count: with the default six dependencies about 5.9% of requests inherit a tail; with ten, about 9.6%. Your p99 is dominated by your dependencies' tails, which is why fan-out architectures need hedged requests, timeouts and fallbacks — patterns you will build in the reliability module. A service that is 'fast on average' can still be slow for a twentieth of its users, and that twentieth is who complains.\n\nTwo measurement traps deserve naming. You cannot average percentiles across servers — the p99 of ten machines is not the mean of their ten p99s; you must merge the underlying histograms (or use a tool that does). And measure latency where the user feels it: time spent queued before your handler runs, in a load balancer, or in connection setup is invisible to a timer that starts inside the handler, yet it is exactly the time the user waits. A 'fast' handler behind a saturated queue is a slow request, and only an end-to-end measurement will tell you so.\n\n## A decision you will actually face\n\nYour API sits at 70% CPU at peak, p95 is creeping toward the SLO, and the budget is tight. Three options: add replicas, profile and optimise the hot path, or move to a bigger machine. Each buys something different — decide before reading the explanation, and notice which option produces knowledge as a side effect.\n\n{{widget:be-latency-widget-2}}\n\n## Failure mode: fast on average, slow for the unlucky\n\nSymptom: the dashboard's average latency is a healthy 60ms, but support tickets say it 'sometimes hangs for seconds', and the p99 graph shows 2.5s while p50 sits at 40ms; the problem worsens at peak traffic. Diagnosis: two compounding causes — a fan-out of sequential dependencies whose individual tails multiply (1 − 0.99^k), and a service running near the queueing knee where waiting time balloons. The average hides both. Fix: parallelise independent calls and add per-call timeouts with a fallback so one slow dependency cannot drag the whole request; reduce utilisation with headroom or capacity so the queueing multiplier stays small; and alert on p99, not the average, so the tail is visible before users report it. Measure the percentiles first — you cannot fix a tail you are not looking at.\n\n## Check yourself\n\n- Six sequential calls to a region 80ms away cost how much before any code runs, and why does that make a 100ms target impossible?\n- A request budget is 300ms and the sequential sum is 307ms. Why will micro-optimising one small component not save it, and what will?\n- Using Little's Law, how many requests are in flight at 200 req/s and 200ms each, and what does that imply for a pool of 10?\n- Why is 'CPU is only at 70%' a warning rather than a comfort? Name the shape of the curve.\n- Each of ten dependencies is slow 1% of the time. Roughly what fraction of requests hit at least one slow call, and why does the average miss it?\n\n## What this lesson does not cover\n\nFull queueing theory (M/M/c, priority queues, heavy-tailed service times), histogram tooling like HDR Histogram, and SLO error-budget policy are out of scope; the reliability module builds the operational patterns (hedging, circuit breakers, load shedding) on top of the intuition here. The latency figures are orders of magnitude for reasoning, not benchmarks for your hardware — measure your own system before quoting numbers in a design review.\n\n## Key takeaways\n\n- Know the hierarchy: ns for caches, ~100ns RAM, ~100µs SSD, ~0.5ms same-DC RTT, ~150ms cross-continent RTT.\n- Itemise latency against the SLO like a budget; if the sequential sum exceeds it, change the shape, not the constants.\n- Little's Law links throughput and latency; near capacity, queueing multiplies latency non-linearly — leave headroom.\n- Averages hide pain; percentiles describe it. Sequential dependencies compound tails: 1 − 0.99^k.\n- Capacity decisions are trade-offs between time, money and knowledge — profiling is the option that pays you information.",
+        "widgets": [
+          {
+            "id": "be-latency-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Request budget calculator",
+              "placeholder": "Edit the call counts and costs, then run",
+              "initialState": "// All calls are sequential; times in ms.\nconst sloMs = 300;\nconst baseMs = 20;\nconst cacheCalls = 2, cacheMs = 1;\nconst dbCalls = 3, dbMs = 15;\nconst extCalls = 1, extMs = 120;\nreturn { sloMs, baseMs, cacheCalls, cacheMs, dbCalls, dbMs, extCalls, extMs };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn { sloMs, baseMs, cacheCalls, cacheMs, dbCalls, dbMs, extCalls, extMs }.'; }\n  if (!cfg) return 'Return the config object.';\n  var names = ['sloMs', 'baseMs', 'cacheCalls', 'cacheMs', 'dbCalls', 'dbMs', 'extCalls', 'extMs'];\n  for (var i = 0; i < names.length; i++) { var v = cfg[names[i]]; if (!Number.isInteger(v) || v < 0 || v > 100000) return names[i] + ' must be a whole number from 0 to 100000.'; }\n  if (cfg.sloMs < 1) return 'sloMs must be at least 1.';\n  var parts = [\n    { name: 'base processing', ms: cfg.baseMs },\n    { name: 'cache (' + cfg.cacheCalls + ' x ' + cfg.cacheMs + 'ms)', ms: cfg.cacheCalls * cfg.cacheMs },\n    { name: 'database (' + cfg.dbCalls + ' x ' + cfg.dbMs + 'ms)', ms: cfg.dbCalls * cfg.dbMs },\n    { name: 'external (' + cfg.extCalls + ' x ' + cfg.extMs + 'ms)', ms: cfg.extCalls * cfg.extMs }\n  ];\n  var total = 0; var biggest = parts[0];\n  for (var p = 0; p < parts.length; p++) { total += parts[p].ms; if (parts[p].ms > biggest.ms) biggest = parts[p]; }\n  var lines = ['SLO budget: ' + cfg.sloMs + 'ms (sequential path)', 'component | ms | share'];\n  for (var j = 0; j < parts.length; j++) { var share = total > 0 ? Math.round(100 * parts[j].ms / total) : 0; lines.push(parts[j].name + ' | ' + parts[j].ms + ' | ' + share + '%'); }\n  lines.push('TOTAL | ' + total + 'ms | ' + (total <= cfg.sloMs ? 'WITHIN budget (' + (cfg.sloMs - total) + 'ms spare)' : 'OVER budget by ' + (total - cfg.sloMs) + 'ms'));\n  lines.push('');\n  lines.push('Biggest contributor: ' + biggest.name + ' at ' + biggest.ms + 'ms.');\n  if (total > cfg.sloMs) lines.push('The shape must change: parallelise independent calls, batch queries, cache, or move data closer. Micro-optimising one piece will not close a ' + (total - cfg.sloMs) + 'ms gap.');\n  var k = cfg.cacheCalls + cfg.dbCalls + cfg.extCalls;\n  if (k > 0) { var tail = Math.round(100 * (1 - Math.pow(0.99, k)) * 10) / 10; lines.push('Tail compounding: with ' + k + ' sequential dependencies each slow 1% of the time, ~' + tail + '% of requests hit at least one slow call (1 - 0.99^' + k + ').'); }\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-latency-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Peak CPU is 70%, p95 is creeping toward the SLO, budget is tight. What is your first move?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "replicas",
+                  "name": "Add replicas",
+                  "description": "Scale out: more instances behind the load balancer.",
+                  "pros": [
+                    "Buys headroom and redundancy immediately",
+                    "No code changes; reversible",
+                    "Also improves failure tolerance"
+                  ],
+                  "cons": [
+                    "Linear cost for linear capacity",
+                    "Does nothing for per-request latency of a slow path",
+                    "May hide an inefficiency that keeps eating the new capacity"
+                  ],
+                  "metrics": { "cost": 7, "performance": 5, "complexity": 3, "scalability": 8 }
+                },
+                {
+                  "id": "profile",
+                  "name": "Profile and optimise the hot path",
+                  "description": "Measure where CPU and latency actually go; fix the top contributor (query, serialisation, N+1).",
+                  "pros": [
+                    "Often the cheapest capacity win — 2× on the hot path is common",
+                    "Produces knowledge: you learn where the money goes",
+                    "Improves latency AND throughput together"
+                  ],
+                  "cons": [
+                    "Takes engineer time before any relief",
+                    "Wins are uncertain until measured",
+                    "Does not add redundancy"
+                  ],
+                  "metrics": { "cost": 3, "performance": 8, "complexity": 5, "scalability": 7 }
+                },
+                {
+                  "id": "bigger",
+                  "name": "Bigger machine",
+                  "description": "Scale up: move to an instance with more cores and RAM.",
+                  "pros": [
+                    "Fastest single action; no code or topology change",
+                    "Good emergency stopgap before a launch",
+                    "Simple to reason about"
+                  ],
+                  "cons": [
+                    "Ceiling: the biggest instance is a hard wall",
+                    "Concentrates failure into one bigger blast radius",
+                    "Price often grows faster than performance"
+                  ],
+                  "metrics": { "cost": 6, "performance": 6, "complexity": 2, "scalability": 3 }
+                }
+              ],
+              "explanation": "At 70% CPU with a creeping p95, the highest-leverage first move is profiling: it is the only option that pays you knowledge, and hot-path wins routinely beat a hardware purchase. Replicas are the right parallel move when you need headroom and redundancy now — and they compose with optimisation, not against it. The bigger machine is an honest stopgap for a deadline, not a strategy: it hits a ceiling and concentrates risk. The failure mode to avoid is skipping measurement entirely and buying capacity for a bottleneck nobody has located."
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
