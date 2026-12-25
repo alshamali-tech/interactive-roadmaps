@@ -57,7 +57,13 @@ export function Layout() {
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <Header />
-        <main id="main-content" tabIndex={-1} className="flex-1 p-6 overflow-y-auto focus:outline-none">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          // Extra bottom room on phones: the AI Tutor FAB sits 24px from the bottom
+          // and used to cover the last row of lesson controls.
+          className="flex-1 p-4 pb-24 sm:p-6 sm:pb-6 overflow-y-auto focus:outline-none"
+        >
           {!online && (
             <p
               role="status"

@@ -1,5 +1,5 @@
 ﻿import { NavLink, useLocation } from 'react-router-dom';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useProgressStore } from '@/engine/progress';
 import {
   useContentUpdatesStore,
@@ -23,6 +23,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { NAV_ITEMS } from './navItems';
 import { useSidebarStore } from './sidebarStore';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 
 export function Sidebar() {
   const getLessonStatus = useProgressStore((s) => s.getLessonStatus);
@@ -69,6 +70,30 @@ export function Sidebar() {
     mql.addEventListener('change', handler);
     return () => mql.removeEventListener('change', handler);
   }, []);
+
+  // ── Mobile drawer behaviour ────────────────────────────────────────────
+  // The drawer had a backdrop and `inert` when closed, but while open it did not
+  // trap focus, did not close on Escape, and let the page behind scroll under the
+  // finger — so a swipe meant to move the lesson list scrolled the lesson instead.
+  const drawerRef = useRef<HTMLElement>(null);
+  const drawerOpen = !isDesktop && open;
+  useFocusTrap(drawerRef, drawerOpen);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    document.addEventListener('keydown', onKeyDown);
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [drawerOpen, close]);
 
   // Auto-expand modules containing current lesson
   useEffect(() => {
@@ -139,10 +164,14 @@ export function Sidebar() {
 
       {/* Full sidebar panel */}
       <aside
+        ref={drawerRef}
         // On mobile the closed drawer is only translated off-screen, so without
         // this the whole lesson list stays in the tab order behind the page.
         inert={!isDesktop && !showSidebar}
         aria-hidden={!isDesktop && !showSidebar}
+        role={drawerOpen ? 'dialog' : undefined}
+        aria-modal={drawerOpen ? true : undefined}
+        aria-label={drawerOpen ? 'Navigation and lessons' : undefined}
         className={cn(
           'w-72 border-r border-border bg-card flex flex-col overflow-y-auto shrink-0',
           'transition-all duration-300 ease-in-out',
@@ -166,7 +195,9 @@ export function Sidebar() {
           </div>
           <Button
             variant="ghost"
-            size="icon-xs"
+            // The drawer's dismiss control is the main way out on a phone; 28px is
+            // too small a target for that.
+            size={isDesktop ? 'icon-xs' : 'icon-sm'}
             onClick={isDesktop ? toggleDesktop : close}
             aria-label={isDesktop ? 'Collapse sidebar' : 'Close sidebar'}
           >
