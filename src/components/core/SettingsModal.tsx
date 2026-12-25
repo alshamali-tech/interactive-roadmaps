@@ -219,6 +219,32 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       });
       if (res.ok) {
         setTestStatus('success');
+        // Reaching Ollama is not the same as having the model you typed. A missing
+        // pull is the most common local failure, and it otherwise surfaces as an
+        // opaque error halfway through generating a course.
+        const wanted = draft.model.trim();
+        if (wanted) {
+          try {
+            const body = (await res.json()) as { data?: Array<{ id?: string }> };
+            const ids = (body.data ?? [])
+              .map((entry) => entry.id)
+              .filter((id): id is string => typeof id === 'string');
+            // Ollama accepts `llama3` for `llama3:latest`, so compare tag-less too.
+            const known = ids.some(
+              (id) => id === wanted || id === `${wanted}:latest` || id.split(':')[0] === wanted
+            );
+            if (ids.length > 0 && !known) {
+              setTestStatus('error');
+              setTestError(
+                `Ollama is reachable but has no model called "${wanted}". Available: ${ids
+                  .slice(0, 6)
+                  .join(', ')}${ids.length > 6 ? ', …' : ''}. Pull it with: ollama pull ${wanted}`
+              );
+            }
+          } catch {
+            // A reachable server with an unreadable body is still a pass.
+          }
+        }
       } else {
         setTestStatus('error');
         setTestError(
@@ -283,6 +309,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             <button
               type="button"
               role="tab"
+              id="tab-cloud"
               aria-selected={tab === 'cloud'}
               aria-controls="panel-cloud"
               onClick={() => handleTabChange('cloud')}
@@ -298,6 +325,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             <button
               type="button"
               role="tab"
+              id="tab-ollama"
               aria-selected={tab === 'ollama'}
               aria-controls="panel-ollama"
               onClick={() => handleTabChange('ollama')}
@@ -313,6 +341,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             <button
               type="button"
               role="tab"
+              id="tab-browser"
               aria-selected={tab === 'browser'}
               aria-controls="panel-browser"
               onClick={() => handleTabChange('browser')}
@@ -360,7 +389,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             )}
             {/* Cloud Providers Tab */}
             {tab === 'cloud' && (
-              <div id="panel-cloud" role="tabpanel" className="space-y-5">
+              <div id="panel-cloud" role="tabpanel" aria-labelledby="tab-cloud" className="space-y-5">
                 {/* Provider Radio Group */}
                 <fieldset>
                   <legend className="block text-sm font-medium text-foreground mb-2">
@@ -484,7 +513,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
             {/* Local Ollama Tab */}
             {tab === 'ollama' && (
-              <div id="panel-ollama" role="tabpanel" className="space-y-5">
+              <div id="panel-ollama" role="tabpanel" aria-labelledby="tab-ollama" className="space-y-5">
                 {/* Base URL */}
                 <div>
                   <label
@@ -584,7 +613,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
             {/* In-Browser / WebLLM (P5) */}
             {tab === 'browser' && (
-              <div id="panel-browser" role="tabpanel" className="space-y-5">
+              <div id="panel-browser" role="tabpanel" aria-labelledby="tab-browser" className="space-y-5">
                 {!webgpuSupported ? (
                   <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3">
                     <p className="flex items-start gap-2 text-sm text-amber-800 dark:text-amber-200">

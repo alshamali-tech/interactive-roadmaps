@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SettingsModal } from './SettingsModal';
@@ -187,4 +187,86 @@ describe('SettingsModal', () => {
     expect(storeState.aiSettings.model).toBe('llama-3.1-8b-instant');
     expect(storeState.isAIConnected).toBe(true);
   });
+});
+
+describe('SettingsModal — Ollama connection test', () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock.mockReset();
+    useSettingsStore.setState({
+      aiSettings: {
+        provider: 'ollama',
+        apiKey: '',
+        baseUrl: 'http://localhost:11434/v1',
+        model: 'llama3',
+        generationMode: 'focused',
+      },
+      isAIConnected: true,
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  async function openAndTest(): Promise<void> {
+    render(<SettingsModal open onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('tab', { name: /Local Ollama/i }));
+    await userEvent.click(screen.getByRole('button', { name: /Test Connection/i }));
+  }
+
+  it('accepts a tag-less name for a model Ollama reports with a tag', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: [{ id: 'llama3:latest' }, { id: 'qwen2.5:7b' }] }),
+    });
+
+    await openAndTest();
+    expect(await screen.findByText(/Connected to Ollama successfully/i)).toBeInTheDocument();
+  });
+
+  it('says the model is missing and lists what is actually pulled', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: [{ id: 'qwen2.5:7b' }, { id: 'mistral:latest' }] }),
+    });
+
+    await openAndTest();
+    const alert = await screen.findByText(/has no model called "llama3"/i);
+    expect(alert).toHaveTextContent('qwen2.5:7b');
+    expect(alert).toHaveTextContent('ollama pull llama3');
+  });
+
+  it('still passes when the server answers but the body is unreadable', async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => {
+        throw new Error('not json');
+      },
+    });
+
+    await openAndTest();
+    expect(await screen.findByText(/Connected to Ollama successfully/i)).toBeInTheDocument();
+  });
+
+  // Real timers on purpose: faking the clock deadlocks React's scheduler and RTL's
+  // waitFor in this dialog, so the test waits out the actual 10s bound instead.
+  it('gives up on a host that never answers instead of spinning forever', async () => {
+    fetchMock.mockImplementation(
+      (_url: string, init: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError'))
+          );
+        })
+    );
+
+    await openAndTest();
+    expect(
+      await screen.findByText(/did not answer within 10s/i, {}, { timeout: 12000 })
+    ).toBeInTheDocument();
+  }, 15000);
 });
