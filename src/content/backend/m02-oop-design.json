@@ -1,0 +1,336 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m02-oop-design",
+    "title": "OOP, SOLID & Design Patterns",
+    "description": "Objects, SOLID, composition over inheritance, and the six patterns backend code actually uses — learned by fixing broken designs, not memorising diagrams.",
+    "order": 2
+  },
+  "lessons": [
+    {
+      "id": "be-oop-solid",
+      "title": "Objects, SOLID & Composition",
+      "description": "Encapsulation as invariant protection, SOLID without the ceremony, and why composition beats inheritance when requirements move.",
+      "prerequisites": ["be-capstone-crud-api"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 15,
+        "tags": ["oop", "solid", "encapsulation", "composition", "design"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "A user on your team once shipped a bug where an account balance went negative. Nobody had written a wrong formula — the balance was a public field, any code could assign to it, and one tired line of code set it to minus forty. Objects exist to prevent exactly this class of bug: an object bundles state (data) with behaviour (functions) behind a small, controlled door. Get that door right and whole categories of mistakes become impossible; get it wrong and you have a database row with extra steps. This lesson is about getting that door right, and about the five principles — SOLID — that keep it right as the code grows.\n\n## Objects and encapsulation\n\nEncapsulation means the object owns its state and exposes only operations that keep that state valid. Think of a bank account: you cannot reach into the vault, you ask the teller for a withdrawal, and the teller refuses anything the rules forbid. In code, a BankAccount holds a private balance and offers deposit and withdraw methods that check every amount. The rule the object protects — balance never below zero — is called an invariant: a condition that must always be true. When code outside the object can mutate its fields directly, no invariant can survive, because every caller becomes responsible for every rule. The fix is not discipline; it is structure. Make the field private, route every change through a method, and the rule lives in exactly one place.\n\nHere is the shape in JavaScript, using a closure to keep the balance truly private:\n\n```js\nfunction BankAccount(opening) {\n  let balance = opening;              // private: no outer code can touch it\n  return {\n    deposit(amount) {\n      if (amount <= 0) throw new Error('deposit must be positive');\n      balance += amount;\n    },\n    withdraw(amount) {\n      if (amount <= 0 || amount > balance) throw new Error('invalid withdrawal');\n      balance -= amount;\n    },\n    getBalance() { return balance; },  // read-only door\n  };\n}\n```\n\nNotice there is no setBalance. That is the point: the only ways to change the balance are the two methods that enforce the rules. A reader can trust getBalance() >= 0 everywhere, without auditing every call site.\n\nThe practical habit this produces is called tell, don't ask. Instead of asking an object for its data and deciding outside it — if (account.balance >= amount) { account.balance -= amount; } copied across ten call sites — you tell the object what you want: account.withdraw(amount), and it enforces its own rules. Every ask-then-mutate pattern is an invariant waiting to be broken by the next caller who forgets the check. When you notice the same guard copied around a codebase, that is the smell: the behaviour belongs inside the object, behind one method, checked once.\n\n### A worked example: the cost of a leaked guard\n\nSuppose the withdrawal guard lives outside the object and is duplicated in 12 call sites. Eleven authors remember it; one, rushing a refund feature, forgets. The invariant now holds in 11 of 12 paths — about 92% — and the twelfth silently allows negative balances. Worse, the bug is intermittent: it only fires through the refund path, so it survives testing and surfaces in production weeks later. Move the guard inside withdraw and the coverage becomes 12 of 12 by construction, not by vigilance. That is the quantitative argument for encapsulation: it converts a probability of human error into a structural guarantee.\n\nThe opposite anti-pattern is the anemic domain model: objects that are just bags of public fields, with all the rules living in separate service functions. It looks object-oriented but provides none of the protection — every service must re-check every rule, and the invariant is only as strong as the least careful caller. If your classes are all getters and setters, you have structs, not objects; that is fine for pure data transfer, but do not pretend it protects anything.\n\n## SOLID in one honest pass\n\nSOLID is five design principles collected under one acronym. They are about reasons to change and about dependencies, not about writing more classes.\n\nSingle responsibility: a unit should have one reason to change. A ReportBuilder that also sends email must be edited for both reporting changes and email changes, so split it. The test is not does it do one thing (vague) but how many independent forces would make me edit this file (concrete).\n\nOpen/closed: extend behaviour without editing tested code. Pass a new pricing strategy in rather than growing an if-chain inside checkout. The checkout is open for extension (new strategies plug in) but closed for modification (its own code stays untouched and re-tested).\n\nLiskov substitution: anything expecting a PaymentGateway must work with any implementation of it, including your test fake. If your fake throws where the real one returns, callers break. The subtle violation is strengthening preconditions or weakening postconditions: a ReadOnlyRepository that throws on save() is not a substitutable Repository, because callers that save will crash. Subtypes must honour the contract, not just the method signatures.\n\nInterface segregation: prefer small, focused interfaces over one fat one. A worker that only reads should not depend on a delete method it never uses — depending on it means a change to delete can break the reader, and the reader's fake must implement methods it does not need.\n\nDependency inversion: high-level policy should depend on abstractions, not concrete details. Your checkout depends on a PaymentGateway interface; whether Stripe or a fake sits behind it is somebody else's decision, made at the composition root — the one place, usually at startup, where concrete objects are created and wired together. This is what makes the checkout testable without a network: in tests you wire a fake, in production you wire Stripe, and the checkout code never changes.\n\nNotice what none of these say: they never demand a class for every noun. Applying SOLID as ceremony — an interface and a factory for a value object that never varies — is over-engineering, not architecture.\n\n## Composition over inheritance\n\nInheritance builds an is-a taxonomy: a RetryingHttpClient is an HttpClient with extra behaviour. It works until requirements cross categories — now you need retrying-and-caching, retrying-and-logging, and retrying-and-caching-and-logging. With k independent optional behaviours, inheritance can force up to 2^k combination subclasses: 3 behaviours means up to 8 classes, 5 means up to 32. That is the combinatorial explosion that makes deep hierarchies brittle.\n\nComposition builds has-a structures instead: an HttpClient has a retry policy, has a cache, has a logger. Each piece is a small object you pass in, so any combination is just a different wiring, decided at runtime, with zero new classes. That is why modern backend code leans on composition: requirements change weekly, and rewiring objects is cheaper than re-parenting a class tree.\n\n```js\nconst client = new HttpClient({\n  retry: new ExponentialBackoff({ base: 100, cap: 2000 }),\n  cache: new TtlCache({ seconds: 60 }),\n  logger: console,\n});\n```\n\nInheritance still earns its place for genuinely stable is-a relationships — a SavingsAccount is an Account, and that taxonomy will not change. But treat it as the exception, not the default, and keep hierarchies shallow (one or two levels). The fragile base class problem is real: a change to a base class ripples into every subclass, including ones you forgot existed.\n\n## Failure mode: the getter that leaked the invariant\n\nSymptom: balances occasionally go negative in production, but only through one feature. Diagnosis: the object exposes a public setter (or a public field), and one call site mutates it without the guard. You can confirm by searching for direct assignments to the field. Fix: remove the setter, make the field private, route every mutation through a method that enforces the invariant, and delete the now-redundant external guards. The deeper fix is cultural: treat any public mutable field on a domain object as a bug waiting to happen.\n\n## Fix the broken object\n\nThe deposit function below is missing the one thing encapsulation exists for: the invariant check. Every test that tries to sneak a bad amount past the door should bounce off it. Make them all pass.\n\n{{widget:be-oop-solid-widget-1}}\n\n## A decision you will actually face\n\nYour order service must send notifications by email, SMS and webhook, and product wants a fourth channel next sprint. Two designs are on the table: an inheritance tree with a base Notifier and one subclass per channel, or composition — one NotificationSender that accepts a channel strategy object per send. Weigh them honestly before reading the explanation; noticing which axes of change each design absorbs is the skill being trained here.\n\n{{widget:be-oop-solid-widget-2}}\n\n## Check yourself\n\n- Why does a public setter defeat an invariant even when every current caller is careful?\n- Which SOLID principle does a test fake that throws on a method the real class implements violate, and why?\n- You need retry plus caching plus logging on an HTTP client. How many classes does inheritance risk, and how many does composition need?\n- When is an anemic model acceptable, and when is it a bug?\n\n## What this lesson does not cover\n\nThis lesson does not teach every design pattern — the next three lessons cover the creational, behavioural and structural patterns backend code actually uses. It does not cover domain-driven design in full (aggregates, bounded contexts), nor functional alternatives to objects (immutable data plus pure functions), which are a legitimate and often superior style for pure transformation. The claim here is narrower: when you do model stateful domain objects, encapsulation and composition are what keep them correct as requirements move.\n\n## Key takeaways\n\n- Objects pair state with behaviour behind a controlled interface; encapsulation exists to protect invariants, not to hide secrets.\n- SOLID is about reasons to change and depending on abstractions — not about writing more classes.\n- Prefer composition: small collaborating objects wire into any combination, while inheritance freezes one taxonomy and risks 2^k subclasses.\n- Patterns are tools for change; if nothing ever changes, plain functions are fine.",
+        "widgets": [
+          {
+            "id": "be-oop-solid-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Protect the invariant",
+              "brokenCode": "function deposit(balance, amount) {\n  // Adds a deposit to the balance.\n  return balance + amount;\n}",
+              "hint": "The invariant is: a deposit must be a positive amount. Which path into the state currently skips that check?",
+              "testCases": [
+                "deposit(100, 25) => 125",
+                "deposit(100, -5) => 'rejected'",
+                "deposit(0, 0) => 'rejected'",
+                "deposit(50, 0.5) => 50.5"
+              ]
+            }
+          },
+          {
+            "id": "be-oop-solid-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Notifications go out by email, SMS and webhook today; a fourth channel arrives next sprint. How do you structure the code?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "inheritance-tree",
+                  "name": "Inheritance tree",
+                  "description": "A base Notifier class with EmailNotifier, SmsNotifier and WebhookNotifier subclasses, each overriding a send method.",
+                  "pros": [
+                    "Familiar shape; shared behaviour lives in the base class",
+                    "Each channel is a named type in the codebase",
+                    "Works well when the taxonomy is genuinely stable"
+                  ],
+                  "cons": [
+                    "A channel that needs retry plus caching forces combination subclasses",
+                    "Base-class changes ripple into every subclass",
+                    "Adding a channel means editing the class hierarchy, not just wiring"
+                  ],
+                  "metrics": { "cost": 4, "performance": 6, "complexity": 6, "scalability": 4 }
+                },
+                {
+                  "id": "composition-strategy",
+                  "name": "Composition with strategies",
+                  "description": "One NotificationSender that takes a channel object per send; channels are small independent objects you can combine with retry or logging wrappers.",
+                  "pros": [
+                    "New channels are new objects, not hierarchy edits",
+                    "Retry, caching and logging compose as wrappers around any channel",
+                    "Each piece is testable in isolation with a fake channel"
+                  ],
+                  "cons": [
+                    "More small objects to name and wire at startup",
+                    "Flow is less obvious to a reader tracing one send call",
+                    "Overkill for a script with one fixed channel"
+                  ],
+                  "metrics": { "cost": 4, "performance": 6, "complexity": 5, "scalability": 8 }
+                },
+                {
+                  "id": "plain-functions",
+                  "name": "Plain functions per channel",
+                  "description": "Three top-level functions — sendEmail, sendSms, sendWebhook — called from a switch in the order service.",
+                  "pros": [
+                    "Simplest possible code; nothing to wire",
+                    "Zero abstraction overhead for a tiny service",
+                    "Easy to read top to bottom"
+                  ],
+                  "cons": [
+                    "Every new channel edits the switch and its tests",
+                    "Cross-cutting behaviour like retry gets duplicated per function",
+                    "The switch grows into a hot spot every feature touches"
+                  ],
+                  "metrics": { "cost": 2, "performance": 6, "complexity": 2, "scalability": 3 }
+                }
+              ],
+              "explanation": "The requirement has a clear axis of change: channels multiply, and cross-cutting behaviour (retry, logging) must apply to all of them. Composition with strategies absorbs both without hierarchy edits, which is why it wins here. The inheritance tree is defensible for a stable taxonomy but pays combination costs later. Plain functions are honestly fine for a one-channel script — patterns are tools for change, and applying them where nothing changes is over-engineering."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-creational-patterns",
+      "title": "Factory & Builder Patterns",
+      "description": "Centralise object creation behind a factory, tame many-parameter construction with a builder, and learn when neither is worth it.",
+      "prerequisites": ["be-oop-solid"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 14,
+        "tags": ["design-patterns", "factory", "builder", "validation"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Every backend service constructs things: database clients, storage backends, HTTP clients, job payloads. When that construction logic is scattered — new PostgresClient(...) in twelve files, each with slightly different options — a single configuration change becomes an archaeology dig. Two patterns exist to tame creation itself: the factory, which centralises the decision of what to create, and the builder, which centralises how a complex object is assembled step by step. Neither is exotic; you have already used both in libraries you love. This lesson shows when each earns its keep, the failure mode that makes factories dangerous, and the discipline that makes a builder more than a fancy constructor.\n\n## The factory: one place that decides what to create\n\nA factory is a function or object whose job is to return the right implementation for a given request. Your service reads STORAGE=memory or STORAGE=s3 from the environment and calls makeStore('s3'); the factory hides which class gets constructed, with which credentials, in which region. Callers depend only on the interface the factory returns — put(key, value), get(key) — never on the concrete class. That is dependency inversion doing practical work: swapping Postgres for DynamoDB becomes a change inside one factory, not a hunt through every file that ever said new.\n\nHere is an honest factory in JavaScript:\n\n```js\nfunction makeStore(kind) {\n  switch (kind) {\n    case 'memory': return new MemoryStore();\n    case 'disk':   return new DiskStore(process.env.DATA_DIR);\n    case 's3':     return new S3Store(process.env.BUCKET, process.env.REGION);\n    default:\n      throw new Error('unknown store kind: ' + kind);  // fail loudly, at startup\n  }\n}\n```\n\nFactories also give you a natural seam for testing: inject a factory that returns fakes, and the code under test never knows. In a test you pass () => new FakeStore(); in production you pass makeStore. The code that uses the store is identical in both worlds. This is why a factory is usually injected rather than called directly: the caller receives the already-made object (or a maker function) and never imports the concrete class, so the dependency graph stays explicit and swappable.\n\n### A worked example: one change, twelve files vs one\n\nImagine the S3 region moves from eu-west-1 to eu-central-1. With construction scattered across 12 files, you must find and edit every new S3Store(...) call, and the risk is missing one — a subtle split where some writes go to the old region. With a factory, the region is read once inside makeStore, so the change is a single edit (or a single environment variable) and every caller follows automatically. The factory converts a 12-site, error-prone change into a 1-site, verifiable one. That is the same structural-guarantee argument as encapsulation, applied to creation instead of mutation.\n\nThere are three relatives worth naming so you recognise them in the wild. A simple factory is just a function that picks an implementation (the example above). A factory method delegates the choice to a subclass or a parameter, so the caller decides which creator to invoke. An abstract factory returns families of related objects — say a UiFactory that produces matching Button and Dialog for a theme. In backend work you will mostly meet the simple factory; the others matter when a framework hands you the choice. An abstract factory shows up in backend code when a test harness must swap a whole family at once — a StorageFactory that returns a matching client, migrator and health-check for either Postgres or DynamoDB — so the pieces never get mismatched across stores.\n\n### The failure mode: the silent fallback\n\nFactories have one failure mode worth memorising: the silent fallback. A factory that returns the in-memory store whenever it does not recognise the configured name will run happily in production after a typo — STORAGE=memroy — and lose every write on restart. Nobody notices until the process restarts and the data is gone. A factory must refuse unknown names loudly, at startup, where a crash is cheap; a wrong-but-plausible default is a data-loss incident scheduled for later. The rule: a factory should be total over its known inputs and throw on everything else, never guess. You will fix exactly this bug in the exercise below.\n\n## The builder: construction with rules\n\nA builder assembles a complex object through named steps instead of one constructor with nine positional parameters. Think of an HTTP client config: base URL, timeout, retries, headers — some optional, some with defaults, some that must be validated together. A builder lets you say setTimeout(5000).setRetries(3).setHeader('X-Api-Version', '2').build(), and the build step is where validation lives: timeout must be positive, retries between zero and ten, base URL well-formed.\n\n```js\nconst client = new HttpClientBuilder()\n  .setBaseUrl('https://api.example.com')\n  .setTimeout(5000)\n  .setRetries(3)\n  .setHeader('X-Api-Version', '2')\n  .build();   // throws here if any rule is violated\n```\n\nThe teaching point is that build() is a gate, not a formality — the object it returns is guaranteed valid, because every rule was checked at the door. Contrast the nine-argument constructor: new HttpClient(url, 5000, 3, headers, true, false, null, '2', ...) — nobody can review that at a glance, and the meaning of each position is a lookup. Named steps are self-documenting; defaults fill everything unspecified; and cross-field rules (retries only make sense with a timeout) get checked in one place.\n\n### A worked example: why retries and timeout must be validated together\n\nCross-field rules are the builder's real reason to exist. Consider timeoutMs = 5000 and retries = 3. A naive reader assumes a request takes at most five seconds. It does not: each attempt gets its own timeout, so a failing downstream can hold one request for up to four attempts times five seconds — twenty seconds — before the caller gives up, and that is before any backoff between attempts. If the caller itself has a ten-second budget, this client will blow straight through it. A builder can catch that at build(): it knows both fields, so it can refuse a combination whose worst-case duration exceeds a declared budget, or at least warn. A positional constructor cannot, because it sees the numbers one at a time and has no moment where the whole config is present and checkable. That single moment — build() — is where cross-field invariants live. The same logic applies to a query builder that must refuse a WHERE-less DELETE, or a job-payload builder that requires a retry policy whenever the task is not idempotent. In each case the rule spans fields, and the gate is the only place all the fields are simultaneously in scope.\n\nSQL query builders work the same way: select(...).from(...).where(...).build() produces a finished query, and the builder refuses to emit anything malformed. Test-data builders assemble an order with only the fields a particular test cares about, defaulting the rest. In each case the payoff is identical — readable named steps, sensible defaults, and one validated exit.\n\n### When a builder is overkill\n\nIf the object is just a plain options bag with sensible defaults, spreading defaults is simpler than a builder class: const opts = { timeout: 5000, retries: 3, ...userOpts }. Reach for a builder when assembly has real rules — cross-field validation, an order that matters, or many optional parts where a positional constructor becomes unreadable. A builder for a two-field config is ceremony, not architecture.\n\n## When plain construction wins\n\nIf a constructor takes two obvious arguments, a factory adds a file and an indirection for nothing. Reach for a factory when the choice of implementation is a real decision — configuration-driven, environment-driven, or test-driven. Reach for a builder when assembly has rules. Otherwise, skip the ceremony. A pattern applied where there is no problem is not architecture; it is noise. The senior skill is not knowing the patterns; it is knowing when the problem actually justifies them.\n\n## Try the builder gate\n\nEdit the config below and run it. The builder validates every field at build() time and reports exactly which rule failed — try a negative timeout, retries above the limit, or a base URL without a scheme, and watch the gate refuse them.\n\n{{widget:be-creational-patterns-widget-1}}\n\n## Now fix the factory\n\nThe factory below is supposed to pick a storage backend by name and return an explicit error message for unknown names. As written it is quietly wrong for three of the four test cases. Find the bug and make every test pass.\n\n{{widget:be-creational-patterns-widget-2}}\n\n## Check yourself\n\n- What does a factory hide from its callers, and why does that make swapping implementations cheap?\n- Why is a silent fallback in a factory worse than a crash at startup?\n- What guarantee does build() give that a nine-argument constructor does not?\n- You have a two-field config with defaults. Factory, builder, or plain object — and why?\n\n## What this lesson does not cover\n\nThis lesson does not cover the full GoF creational catalogue — Singleton and Prototype get only a warning here. Singleton is tempting for a logger or config, but it is global state in disguise: it hides a dependency, makes tests share mutable state, and resists substitution; prefer passing the instance in (dependency injection) and let the composition root decide whether one instance is shared. Prototype (cloning a configured object) is rare in JavaScript because spreading and structuredClone already cover most needs. The focus here is the two creation patterns backend code actually reaches for weekly.\n\n## Key takeaways\n\n- A factory centralises what to create; callers see only the returned interface, so implementations swap in one place.\n- A factory must throw on unknown inputs — a silent fallback is a scheduled data-loss incident.\n- A builder centralises how to assemble; its build() step is a validation gate that guarantees a valid object.\n- Both patterns buy flexibility at the cost of indirection — spend that cost only where creation is a real decision or assembly has real rules.\n- Injecting factories is the cleanest seam for substituting fakes in tests.",
+        "widgets": [
+          {
+            "id": "be-creational-patterns-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Builder validation gate",
+              "placeholder": "Edit the config values, then run",
+              "initialState": "// The builder checks every rule at build() time.\nconst baseUrl = 'https://api.example.com';\nconst timeoutMs = 5000;\nconst retries = 3;\nconst headers = { 'X-Api-Version': '2' };\nreturn { baseUrl, timeoutMs, retries, headers };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn an object like { baseUrl, timeoutMs, retries, headers }.'; }\n  if (!cfg || typeof cfg !== 'object') return 'Return { baseUrl, timeoutMs, retries, headers }.';\n  var url = cfg.baseUrl, t = cfg.timeoutMs, r = cfg.retries, h = cfg.headers;\n  if (typeof url !== 'string' || url.indexOf('https://') !== 0 && url.indexOf('http://') !== 0) return 'build() rejected: baseUrl must start with http:// or https:// (got ' + JSON.stringify(url) + ').';\n  if (!Number.isInteger(t) || t < 1 || t > 60000) return 'build() rejected: timeoutMs must be a whole number from 1 to 60000.';\n  if (!Number.isInteger(r) || r < 0 || r > 10) return 'build() rejected: retries must be a whole number from 0 to 10.';\n  if (h !== undefined && (typeof h !== 'object' || h === null || Array.isArray(h))) return 'build() rejected: headers must be a plain object of header names to values.';\n  var lines = ['build() accepted. Effective client config:', '  baseUrl: ' + url, '  timeoutMs: ' + t, '  retries: ' + r];\n  var names = h ? Object.keys(h) : [];\n  lines.push('  headers: ' + (names.length ? names.map(function (k) { return k + '=' + JSON.stringify(h[k]); }).join(', ') : '(none)'));\n  lines.push('');\n  lines.push('The gate checked: URL scheme, timeout 1..60000, retries 0..10, headers shape.');\n  lines.push('Try timeoutMs = -1, retries = 11, or baseUrl = api.example.com and run again.');\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-creational-patterns-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the store factory",
+              "brokenCode": "function makeStore(kind) {\n  const memory = { type: 'memory', put: true, get: true };\n  const disk = { type: 'disk', put: true, get: true };\n  if (kind === 'memory') return memory;\n  return memory;\n}",
+              "hint": "Trace each input by hand: which branches actually return disk, and what should happen for a name the factory does not know?",
+              "testCases": [
+                "makeStore('memory') => { type: 'memory', put: true, get: true }",
+                "makeStore('disk') => { type: 'disk', put: true, get: true }",
+                "makeStore('s3') => 'unknown kind: s3'",
+                "makeStore('redis') => 'unknown kind: redis'"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-behavioral-patterns",
+      "title": "Strategy & Observer Patterns",
+      "description": "Swap algorithms at runtime with strategies, decouple reactions with events, and simulate why jittered backoff beats a retry stampede.",
+      "prerequisites": ["be-creational-patterns"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 15,
+        "tags": ["design-patterns", "strategy", "observer", "retry", "events"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Your checkout works fine — until business wants regional tax rules, three shipping formulas and a flash-sale discount, all selectable per request. If every variation lives in one if-chain inside calculateTotal, that function becomes the most edited, most feared file in the repo: every feature touches it, every merge conflicts in it, and every change risks breaking a branch nobody remembered. Two patterns exist for exactly this pressure. Strategy lets you swap the algorithm without touching the code that uses it. Observer lets other parts of the system react to an event without the producer knowing they exist. Both train the same underlying skill: deciding what should be allowed to change independently, and what must stay stable.\n\n## Strategy: the algorithm is a parameter\n\nA strategy is an object — or just a function — that encapsulates one way of doing something behind a common interface. A shipping calculator accepts a ShippingStrategy with one method, cost(order); standard, express and free-over-threshold are three small implementations. calculateTotal never changes when a fourth formula arrives: you write a new strategy and register it. This is the open/closed principle from the SOLID lesson made concrete — the checkout is open for extension (new strategies plug in) but closed for modification (its own code stays untouched and already tested).\n\nHere is the shape in JavaScript:\n\n```js\nconst shippingStrategies = {\n  standard: (order) => 500 + Math.round(120 * order.weightKg),   // cents\n  express:  (order) => 1500 + Math.round(300 * order.weightKg),\n  pickup:   () => 0,\n};\n\nfunction shippingCost(order) {\n  const strategy = shippingStrategies[order.shipping];\n  if (!strategy) throw new Error('unknown shipping: ' + order.shipping);\n  return strategy(order);\n}\n```\n\nA 2.4 kg parcel costs 500 + 120 × 2.4 = 788 cents ($7.88) standard, 1500 + 300 × 2.4 = 2220 cents ($22.20) express, and nothing for pickup. Adding a fourth carrier means adding one entry to the registry — no existing branch is edited, so no existing behaviour can regress. Compare the if-chain: every new carrier edits the same function, and each review must re-check every old branch, forever.\n\nTwo disciplines make strategies safe. First, the registry must throw on unknown keys — the factory lesson's silent-fallback rule applies here unchanged: a typo like shipping: 'expresss' that quietly falls back to standard undercharges every affected order. At 200 express orders a day, the gap between $22.20 and $7.88 is $14.32 per order — $2,864 a day leaking out through one missing throw. Second, strategies should be stateless: the same input must produce the same output regardless of what ran before. A strategy that caches the last order's weight in a shared variable contaminates the next request — a bug that appears under concurrency and vanishes when you test one order at a time.\n\n### Worked example: three retry schedules, one failure pattern\n\nRetry policies are strategies too, and they are the ones you will tune most often in production. Same interface — how long to wait before attempt n — three implementations: fixed waits the same delay every time; exponential doubles it; jittered exponential multiplies by a random fraction so clients that failed together do not retry together.\n\nTake the simulator's default scenario below: attempts 1–4 fail, attempt 5 succeeds, base 100 ms, cap 2000 ms. Fixed retry waits 100 ms before each of attempts 2–5, so recovery happens at t = 400 ms. Exponential waits 100, 200, 400, then 800 ms — recovery at t = 1500 ms. The seeded jittered run waits 58, 104, 186, then 622 ms and recovers at t = 970 ms. Fixed recovers fastest here, and that is the honest trade: exponential is slower for short outages but gentler on a struggling service, because the gaps grow while it recovers. If all six attempts fail, fixed has spent 500 ms of waiting while exponential has spent 3100 ms — backoff trades recovery speed for mercy on the dependency.\n\nNow scale the same failure to 1000 clients that all failed at the same instant — a load balancer blip, a database restart. With fixed retry, all 1000 retry at t = 100 ms, then again at 200, 300, 400: the recovering service receives 1000 simultaneous requests in each wave, which is exactly the load that knocked it over. Exponential without jitter is still synchronized — everyone waits the same 100, then 200, then 400. Jitter spreads each client's retry across the window: 1000 retries spread uniformly over a 100 ms window average 10 requests per millisecond instead of 1000 in one instant. The service recovers because the retry traffic stops arriving as a hammer blow. That is why jitter is the default in serious client libraries, and why the simulator seeds its randomness — so a schedule is reproducible while you learn.\n\nOne more rule the simulator cannot teach: retry only transient failures — timeouts, 503s, connection resets — never validation errors, because retrying a 400 just wastes budget. And never blindly retry a non-idempotent operation: a retried charge request can charge twice. Retries multiply whatever the operation does, so the operation must be safe to repeat. The reliability module later in this track builds the full defence — idempotency keys and retry budgets; the builder lesson already showed the related arithmetic, where retries × timeout blew through a caller's budget.\n\n## Observer: publish facts, let others react\n\nThe observer pattern decouples a producer from its consumers. The order service publishes a fact — OrderPlaced — and email, analytics and inventory subscribe. The producer does not call them, does not know their names, and does not change when a fourth subscriber appears. In Node, the built-in EventEmitter is an observer bus:\n\n```js\nconst bus = new EventEmitter();\nbus.on('OrderPlaced', sendConfirmationEmail);\nbus.on('OrderPlaced', recordAnalytics);\nbus.on('OrderPlaced', reserveStock);\n// in checkout, after the order is persisted:\nbus.emit('OrderPlaced', { id, total, customerId });\n```\n\nContrast with direct calls: if checkout synchronously calls the email API (120 ms), analytics (40 ms) and stock (30 ms) in sequence, every customer waits an extra 190 ms — and if the email API is down, does the order fail too? With reactions decoupled, the answer can be no.\n\nBut here is the nuance most tutorials skip: an event bus decouples code, not time. EventEmitter.emit runs listeners synchronously, inline. If your listeners do blocking work, their cost is still checkout's latency — you have renamed the coupling, not removed it. The bus buys its speed only when reactions are asynchronous: listeners kick off I/O without blocking the emit, or the publish itself is deferred (setImmediate, an in-process queue) or made durable (a broker). Decide deliberately which reactions must complete before the response and which may lag: reserving stock is usually a must, sending email usually may lag.\n\n### Failure mode: the duplicate delivery\n\nSymptom: a customer receives two confirmation emails, or stock is reserved twice for one order. Diagnosis: delivery is at-least-once, not exactly-once — a crash after processing but before acknowledging redelivers the same OrderPlaced, and the subscriber handles it again. This is normal operating conditions for any queue, not an edge case. Fix: make every subscriber idempotent — record the event id in a dedupe store and make re-handling a no-op. Design for duplicates from the first subscriber you write; retrofitting idempotency after a double-charge incident is the expensive path.\n\n### Failure mode: the listener that took checkout down\n\nSymptom: the analytics provider has an outage, and suddenly checkout errors spike. Diagnosis: a listener throws synchronously inside emit(), the exception propagates into the publisher, and the remaining listeners never run — a non-critical reaction has failed the critical path. Node makes this worse for one special event: emitting 'error' with no listener registered throws and can crash the process. Fix: isolate listeners — wrap each in its own try/catch, log and continue; never let one subscriber's failure abort the others. And register listeners once at startup: adding a listener per request without removing it leaks memory and triggers Node's MaxListenersExceededWarning after ten registrations on the same event.\n\nOrdering is the third honesty note: across subscribers or queue partitions, order is not guaranteed. A subscriber must not assume OrderCancelled arrives after OrderPlaced just because it was published later. Tolerate duplicates and reordering, and instrument every reaction with a correlation id that follows one order through the whole flow — event-driven code is invisible until you instrument it.\n\n## Try the strategies: retry schedules\n\nA retry strategy decides when to attempt again after a failure. Edit the strategy, the base and cap, or the failure pattern below and compare the schedules — watch how fixed lines everyone up for a stampede while jitter spreads the load, and check the recovery times against the worked example above.\n\n{{widget:be-behavioral-patterns-widget-1}}\n\n## A decision you will actually face\n\nThe moment an order completes, three things must happen: send a confirmation email, record an analytics event, reserve stock. How do you connect them? Direct calls from checkout, an in-process event bus, or a durable queue between services? Each buys different guarantees at different costs — decide before reading the explanation.\n\n{{widget:be-behavioral-patterns-widget-2}}\n\n## Check yourself\n\n- A fourth shipping formula arrives. Which files change with a strategy registry, and which change with an if-chain?\n- Why does exponential backoff without jitter still stampede, and what exactly does jitter change?\n- Your event bus emits synchronously. Under what condition does checkout actually get faster, and when does it not?\n- A subscriber processes an event, then crashes before acknowledging. What must be true of the subscriber for redelivery to be safe?\n\n## What this lesson does not cover\n\nThis lesson does not cover durable message brokers — RabbitMQ and Kafka arrive in the realtime and brokers module later in this track, with acknowledgements, redelivery and consumer scaling. It does not cover event sourcing (storing state as a log of events), sagas for multi-step workflows, or reactive-stream libraries. The in-process bus here is deliberately the simplest version: it teaches the decoupling and its failure modes without infrastructure, and every lesson transfers to the broker version.\n\n## Key takeaways\n\n- Strategy encapsulates one algorithm behind an interface so variation plugs in without editing the caller — and the registry must throw on unknown keys.\n- Jittered backoff spreads synchronized retries; fixed and plain exponential keep clients aligned into stampedes.\n- Retry only transient failures, on operations that are safe to repeat.\n- Observer decouples producer from consumers, but an in-process emit is synchronous — decoupling time requires async or deferred reactions.\n- Every subscriber must be idempotent, isolated from other subscribers' failures, and traceable with correlation ids.",
+        "widgets": [
+          {
+            "id": "be-behavioral-patterns-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Retry strategy simulator",
+              "placeholder": "Change strategy, baseMs, capMs or the failure pattern",
+              "initialState": "// Which attempts fail? Attempt 1 is the first try.\nconst strategy = 'jittered'; // 'fixed' | 'exponential' | 'jittered'\nconst baseMs = 100;\nconst capMs = 2000;\nconst attempts = 6;\nconst failAttempts = [1, 2, 3, 4]; // attempt 5 succeeds\nreturn { strategy, baseMs, capMs, attempts, failAttempts };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn { strategy, baseMs, capMs, attempts, failAttempts }.'; }\n  if (!cfg) return 'Return { strategy, baseMs, capMs, attempts, failAttempts }.';\n  var s = cfg.strategy, base = cfg.baseMs, cap = cfg.capMs, attempts = cfg.attempts, fails = cfg.failAttempts;\n  if (['fixed', 'exponential', 'jittered'].indexOf(s) === -1) return 'strategy must be fixed, exponential or jittered.';\n  if (!Number.isInteger(base) || base < 1) return 'baseMs must be a whole number >= 1.';\n  if (!Number.isInteger(cap) || cap < base) return 'capMs must be a whole number >= baseMs.';\n  if (!Number.isInteger(attempts) || attempts < 1 || attempts > 12) return 'attempts must be a whole number from 1 to 12.';\n  if (!Array.isArray(fails) || fails.some(function (x) { return !Number.isInteger(x) || x < 1 || x > attempts; })) return 'failAttempts must be integers within 1..attempts.';\n  var rngState = 42;\n  function nextRand() { rngState = (rngState * 1103515245 + 12345) % 2147483648; return rngState / 2147483648; }\n  var recovered = false;\n  var attemptsUsed = 0;\n  var t = 0;\n  var lines = ['strategy: ' + s + ' | base ' + base + 'ms | cap ' + cap + 'ms', 'attempt | starts at (ms) | wait before (ms) | result'];\n  for (var i = 1; i <= attempts; i++) {\n    var wait = 0;\n    if (i > 1) {\n      if (s === 'fixed') wait = base;\n      else if (s === 'exponential') wait = Math.min(cap, base * Math.pow(2, i - 2));\n      else {\n        var raw = Math.min(cap, base * Math.pow(2, i - 2));\n        wait = Math.round(raw * nextRand());\n      }\n    }\n    t += wait;\n    var failed = fails.indexOf(i) !== -1;\n    var res = failed ? 'FAIL' : 'OK';\n    if (!failed && i > 1) res = 'OK (recovered)';\n    lines.push(i + ' | ' + t + ' | ' + wait + ' | ' + res);\n    attemptsUsed = i;\n    if (!failed) { recovered = true; break; }\n  }\n  lines.push('');\n  if (recovered) lines.push('Recovered at t=' + t + 'ms after ' + attemptsUsed + ' attempt(s).');\n  else lines.push('Never recovered: all ' + attempts + ' attempts failed (last start t=' + t + 'ms).');\n  if (s === 'jittered') lines.push('Jitter is deterministic here (seeded) so results are reproducible. In production, jitter spreads simultaneous retries so clients do not stampede the recovering service.');\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-behavioral-patterns-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An order completes and three things must happen: confirmation email, analytics event, stock reservation. How do you connect them to checkout?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "direct-calls",
+                  "name": "Direct synchronous calls",
+                  "description": "Checkout calls the email, analytics and inventory functions itself, in sequence, before returning the response.",
+                  "pros": [
+                    "Simplest to read and trace end to end",
+                    "Strong consistency: everything is done when checkout returns",
+                    "No new infrastructure"
+                  ],
+                  "cons": [
+                    "Email outage can fail the customer's order",
+                    "Checkout latency includes every downstream call",
+                    "Every new reaction edits checkout"
+                  ],
+                  "metrics": { "cost": 2, "performance": 3, "complexity": 2, "scalability": 3 }
+                },
+                {
+                  "id": "event-bus",
+                  "name": "In-process event bus",
+                  "description": "Checkout publishes OrderPlaced to an in-memory emitter; subscribers react in the same process.",
+                  "pros": [
+                    "Checkout stays fast and unaware of its subscribers",
+                    "New reactions are new subscribers, not checkout edits",
+                    "Subscriber failure does not fail the order"
+                  ],
+                  "cons": [
+                    "Reactions die if the process crashes before they run",
+                    "No replay: a missed event is gone",
+                    "Still one process — no cross-service decoupling"
+                  ],
+                  "metrics": { "cost": 3, "performance": 7, "complexity": 4, "scalability": 5 }
+                },
+                {
+                  "id": "durable-queue",
+                  "name": "Durable queue between services",
+                  "description": "Checkout writes OrderPlaced to a broker (RabbitMQ, SQS); separate worker services consume it, with acknowledgements and redelivery.",
+                  "pros": [
+                    "Survives crashes: events persist until acknowledged",
+                    "Consumers scale and deploy independently",
+                    "Natural backpressure and redelivery when a consumer is down"
+                  ],
+                  "cons": [
+                    "A broker is one more system to run and monitor",
+                    "Eventual consistency: stock and email lag the order",
+                    "Duplicates happen — consumers must be idempotent"
+                  ],
+                  "metrics": { "cost": 6, "performance": 8, "complexity": 7, "scalability": 9 }
+                }
+              ],
+              "explanation": "For a small monolith with modest traffic, the in-process bus is a sensible default: checkout stays fast and decoupled, and you accept the crash-window risk knowingly. Direct calls make a third-party email outage your outage — that is the failure-first argument against them. The durable queue is the production answer at scale, and it drags in the idempotency requirement you will implement in the reliability module. The senior habit is naming the guarantee you are buying: durability and independent scaling, paid for with eventual consistency and duplicate handling."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-structural-patterns",
+      "title": "Adapter, Repository & CQRS",
+      "description": "Translate foreign APIs at the boundary, keep persistence behind a domain interface, and split reads from writes only when the load proves it.",
+      "prerequisites": ["be-behavioral-patterns"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 15,
+        "tags": ["design-patterns", "adapter", "repository", "cqrs", "boundaries"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Your service talks to a legacy payments API whose responses look like { userName, acct_status, bal } while your domain speaks { name, status, balance }. If you let those foreign field names spread through your code, every consumer becomes coupled to a system you do not control — and when the vendor changes their shape, the blast radius is your entire codebase. Three patterns exist to control exactly this kind of coupling at boundaries. The adapter translates a foreign interface into yours. The repository keeps storage behind a domain-shaped interface. CQRS splits the read path from the write path when their needs genuinely diverge. They are the same idea at different scales: put a border control between your code and the outside world, so foreign shapes stop at the border.\n\n## Adapter: translate at the border, not everywhere\n\nAn adapter is a thin wrapper that converts one interface into another. Your domain defines what a User looks like; the adapter takes the legacy API's raw response and returns your shape, converting types as it goes — the vendor sends balances as strings ('12.50'), you need numbers (12.5). The translation happens in exactly one place. When the vendor renames a field, you edit one adapter, not the forty call sites that would otherwise touch the raw response. This is the anti-corruption layer idea from domain-driven design: foreign vocabulary stops at the border.\n\n```js\nfunction adaptUser(raw) {\n  return {\n    name: raw.userName,\n    status: raw.acct_status,\n    balance: parseFloat(raw.bal),   // '12.50' -> 12.5\n  };\n}\n```\n\nAdapters also make the vendor replaceable: a second adapter for a new provider implements the same domain interface, so switching providers is wiring, not surgery. And a complete adapter translates errors too — if the SDK throws its own GatewayTimeoutError, the adapter maps it to your domain's PaymentTimeout, so callers never import the vendor's types just to catch them. Fields, types, units, errors: all four cross the border through the same checkpoint.\n\n### Worked example: the times-100 bug\n\nThe most expensive adapter bug in payment systems is a unit mismatch. Your domain stores money in integer cents: 1999 means $19.99. A new provider's SDK expects dollars: 19.99. If the adapter forgets to divide, it passes 1999 where dollars are expected — and charges $1,999.00, one hundred times the intended amount. The reverse mistake undercharges by the same factor. Neither mistake throws an exception; both are perfectly valid numbers, which is why they survive testing with small fixtures and surface as customer complaints. The defence is to make units part of the name or the type — amountCents, amountDollars — and to test the adapter with a fixture where the two units cannot be confused, like 1999 versus 19.99. One honesty note on the parseFloat above: binary floating point is fine for this teaching lab, but production money should use integer cents or a decimal type, because 0.1 + 0.2 is 0.30000000000000004 in IEEE-754 doubles, and rounding errors accumulate across thousands of transactions.\n\nOne more honesty note: wrapping a clean, stable, well-designed SDK in an adapter can be pure ceremony. Adapt at boundaries you do not control or do not trust — legacy vendors, ugly third parties, anything likely to change under you. The pattern earns its keep in proportion to how foreign the foreign system is.\n\n## Repository: storage is a detail\n\nA repository is an interface shaped like your domain, behind which persistence hides. Your service asks userRepository.findById(id) and userRepository.save(user); it neither knows nor cares whether rows live in a relational database, documents in a document store, or a Map in a test. The data module later in this track covers databases in depth; here the point is the boundary, not the storage.\n\n```js\n// The contract — three domain verbs, zero storage details:\n//   findById(id) -> User | null\n//   findActiveByRegion(region) -> User[]\n//   save(user) -> void\n\nclass MemoryUserRepo {            // the test implementation\n  constructor() { this.rows = new Map(); }\n  findById(id) { return this.rows.get(id) ?? null; }\n  findActiveByRegion(r) {\n    return [...this.rows.values()].filter(\n      u => u.status === 'active' && u.region === r\n    );\n  }\n  save(user) { this.rows.set(user.id, user); }\n}\n```\n\nTwo concrete wins follow. Testing: with an in-memory repository, 400 domain tests that each need one read and one write avoid 400 × 25 ms of database round-trips — 10 seconds of waiting — and run in roughly 400 × 0.02 ms, about 8 ms of Map operations, instead. Fast tests get run; slow tests get skipped, and skipped tests catch nothing. Migration: moving from one store to another means writing one new implementation of a known interface, not rewriting business logic. The discipline that makes it work is keeping the interface domain-shaped — findById, findActiveByRegion — not database-shaped like executeQuery(sql). The moment query strings leak into your service layer, the repository is decoration, not a boundary.\n\n### Failure mode: the leaky repository\n\nSymptom: changing the database schema breaks tests and services that supposedly never touch the database. Diagnosis: the repository returns live ORM entities — objects with a .save() method and lazy-loaded relations — so callers mutate and persist implicitly, and the storage's vocabulary has leaked through the interface. A second variant is worse: the interface exposes executeQuery(sql), which is not a repository at all but a thin alias for the database. Fix: return plain domain objects — data, with no behaviour tied to storage — keep every query inside the implementation, and define the interface in the domain's language. When a caller needs a new query, add a domain-named method like findActiveByRegion, not a SQL parameter. And be honest about the cost: a repository over a single stable database with three queries is ceremony; the boundary earns its keep when tests need fakes, when storage might change, or when the domain is rich enough to deserve protection.\n\n## CQRS: two paths when reads and writes diverge\n\nCQRS — Command Query Responsibility Segregation — separates the model that changes state (commands: place order, update address) from the model that answers questions (queries: order history, dashboard counts). In its lightest form it is just separate code paths: commands validate business rules and write; queries skip the domain machinery and read a shape optimised for the screen. In its heaviest form the two paths use different stores, with the read store updated asynchronously from the write store — often from the same OrderPlaced events the previous lesson published. That buys enormous read scaling at the price of eventual consistency: the dashboard may lag the truth.\n\n### Worked example: the stale list\n\nA user places an order; the command validates, persists, and returns success. The read model is a denormalised list updated by a projection that trails the write store by 300 ms. The user's browser immediately refreshes the order list — and the new order is missing. Nothing is broken: the read path is stale by design, but the user experiences it as a lost order, refreshes again, and files a support ticket. Symptom: reports of writes that disappeared, which resolve themselves seconds later. Diagnosis: read-after-write against an asynchronously updated read model. Fix: give the flow read-your-writes semantics — return the created resource in the command's response so the client can render it immediately, or route that user's reads to the write store for a short window, or have the client wait for a version token the projection emits. Pick one deliberately; do not discover the lag in production.\n\nThe honest guidance: start with one model. Split code paths when read and write loads demonstrably diverge — a dashboard doing heavy aggregation while writes need strict validation — and split stores only when a measured bottleneck proves you need it. CQRS as a default is over-engineering; CQRS as a response to evidence is architecture. For a small CRUD service, two models mean two things to keep in sync and zero benefit.\n\nThe diagram below shows the light version: one entry point, a decision at the door, and two deliberately different paths.\n\n{{widget:be-structural-patterns-widget-1}}\n\n## Fix the adapter\n\nThe adapter below is supposed to stop the legacy API's vocabulary at the border. Right now it lets everything through untranslated — the domain receives foreign field names and a string where it needs a number. Make the translation happen and every test pass.\n\n{{widget:be-structural-patterns-widget-2}}\n\n## Check yourself\n\n- The vendor renames acct_status to accountState. How many files change with an adapter, and how many without one?\n- Why is a unit mismatch between cents and dollars more dangerous than a crash, and what two defences does this lesson give?\n- Your repository returns ORM entities with a .save() method. Which boundary has leaked, and what is the fix?\n- A user writes then immediately reads, and the read is stale. What is this situation called, and what are two fixes?\n- When is CQRS over-engineering rather than architecture?\n\n## What this lesson does not cover\n\nThis lesson does not cover full domain-driven design — aggregates, bounded contexts, domain events as a formal pattern — nor event sourcing, nor distributed CQRS where the read and write stores are separate databases with their own scaling and failure modes; the architecture and distributed-data modules later in this track take those on. It also does not teach SQL or ORM mechanics; the data modules own that. The claim here is narrower: boundaries — an adapter, a repository, and a deliberate read/write split — are what keep foreign change and storage change from rippling through your domain.\n\n## Key takeaways\n\n- Adapter translates a foreign interface into your domain's vocabulary in exactly one place — fields, types, units and errors.\n- Make units explicit, cents versus dollars; a times-100 bug throws no exception and survives weak fixtures.\n- Repository keeps storage behind a domain-shaped interface: millisecond tests with fakes, and storage migrations without rewrites. Return plain domain objects, never live ORM entities.\n- CQRS separates command and query paths; light CQRS is free discipline, heavy CQRS buys read scaling with eventual consistency — and read-your-writes must be designed, not discovered.\n- Split stores only on measured evidence — patterns are responses to problems, not decoration.",
+        "widgets": [
+          {
+            "id": "be-structural-patterns-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "CQRS: one door, two paths",
+                "nodes": [
+                  {
+                    "id": "request",
+                    "label": "Request",
+                    "type": "input",
+                    "description": "Every request enters through one API surface. The handler's first job is classification: does this change state, or only answer a question?"
+                  },
+                  {
+                    "id": "handler",
+                    "label": "Handler",
+                    "type": "process",
+                    "description": "Routes by intent. Commands carry intent to change state (place order); queries carry intent to read (order history). Mixing the two is what CQRS unmixes."
+                  },
+                  {
+                    "id": "rw",
+                    "label": "Read or write?",
+                    "type": "decision",
+                    "description": "The CQRS split: state-changing commands take the write path with full validation; queries take the read path optimised for the screen."
+                  },
+                  {
+                    "id": "command",
+                    "label": "Command: validate",
+                    "type": "process",
+                    "description": "The write path enforces business rules and invariants, then persists through the repository. Correctness first; this path is allowed to be slower."
+                  },
+                  {
+                    "id": "query",
+                    "label": "Query: read model",
+                    "type": "process",
+                    "description": "The read path fetches a shape built for the screen — possibly a denormalised view or cache. It skips domain machinery because it changes nothing."
+                  },
+                  {
+                    "id": "saved",
+                    "label": "State changed",
+                    "type": "output",
+                    "description": "The command path ends with persisted state and usually an event. In heavy CQRS the read store updates asynchronously from here — the dashboard lags."
+                  },
+                  {
+                    "id": "view",
+                    "label": "View returned",
+                    "type": "output",
+                    "description": "The query path ends with a screen-shaped answer. If the read store is async, this answer can be stale by design — a trade-off, not a bug."
+                  }
+                ],
+                "edges": [
+                  { "from": "request", "to": "handler" },
+                  { "from": "handler", "to": "rw" },
+                  { "from": "rw", "to": "command", "label": "write" },
+                  { "from": "rw", "to": "query", "label": "read" },
+                  { "from": "command", "to": "saved" },
+                  { "from": "query", "to": "view" }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-structural-patterns-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Translate at the border",
+              "brokenCode": "function adaptUser(raw) {\n  // Our domain expects { name, status, balance }.\n  // The legacy API sends { userName, acct_status, bal }.\n  return raw;\n}",
+              "hint": "An adapter's whole job is translation. Which three fields need renaming, and which one also needs a type conversion?",
+              "testCases": [
+                "adaptUser({ userName: 'ada', acct_status: 'active', bal: '12.50' }) => { name: 'ada', status: 'active', balance: 12.5 }",
+                "adaptUser({ userName: 'lin', acct_status: 'suspended', bal: '0' }) => { name: 'lin', status: 'suspended', balance: 0 }",
+                "adaptUser({ userName: 'sam', acct_status: 'active', bal: '1200' }) => { name: 'sam', status: 'active', balance: 1200 }",
+                "adaptUser({ userName: 'eve', acct_status: 'active', bal: '0.05' }) => { name: 'eve', status: 'active', balance: 0.05 }"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
