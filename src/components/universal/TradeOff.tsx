@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef, useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import {
   Coins,
@@ -23,6 +23,7 @@ import {
   METRIC_LABELS,
   WHAT_IF_SCENARIOS,
   applyWhatIf,
+  resolveMetrics,
   getConsequence,
   getMetricBucket,
   countSentences,
@@ -66,6 +67,30 @@ const QUALITY_BADGE: Record<JustificationFeedback['quality'], string> = {
   weak: 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300',
 };
 
+/**
+ * Upper bound on the optional AI refinement. The widget's result is computed locally
+ * and shown immediately; a model may only replace it, and never holds it hostage —
+ * an unreachable provider or a multi-GB browser model still loading must not leave
+ * the learner staring at a spinner.
+ */
+const AI_REFINE_TIMEOUT_MS = 12000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('AI refinement timed out')), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
 // ─── Component ───────────────────────────────────────────────────────────────
 
 /**
@@ -85,7 +110,9 @@ export function TradeOff({
   explanation,
   requireJustification = false,
 }: TradeOffProps) {
-  const options = rawOptions.slice(0, 5);
+  // Memoised: a fresh array every render made every callback below depend on a new
+  // identity, which is what the React Compiler could not preserve.
+  const options = useMemo(() => rawOptions.slice(0, 5), [rawOptions]);
 
   const aiSettings = useSettingsStore((s) => s.aiSettings);
   const isAIConnected = useSettingsStore((s) => s.isAIConnected);
@@ -98,9 +125,12 @@ export function TradeOff({
   const [activeWhatIf, setActiveWhatIf] = useState<string | null>(null);
   const [counter, setCounter] = useState<{ optionId: string; text: string } | null>(null);
   const [counterLoading, setCounterLoading] = useState(false);
+  /** Bumped on every selection so a late AI reply cannot overwrite a newer choice. */
+  const refineSeq = useRef(0);
 
   /** Select a (different) option and reset all downstream state. */
   const selectOption = useCallback((id: string) => {
+    refineSeq.current += 1;
     setSelectedOptionId(id);
     setJustification('');
     setJustificationSubmitted(false);
@@ -115,6 +145,7 @@ export function TradeOff({
   const handleSelect = useCallback(
     (id: string) => {
       if (selectedOptionId === id) {
+        refineSeq.current += 1;
         setSelectedOptionId(null);
         setJustification('');
         setJustificationSubmitted(false);
@@ -147,22 +178,29 @@ export function TradeOff({
   const handleSubmitJustification = useCallback(async () => {
     if (!selectedOption || !isJustificationValid(justification)) return;
     const option = selectedOption;
+    const seq = ++refineSeq.current;
     setJustificationSubmitted(true);
-    if (isAIConnected) {
-      setFeedbackLoading(true);
-      try {
-        const raw = await generateChatCompletion(
+
+    // The result is local and immediate. Connecting a model can only improve it.
+    setFeedback(offlineJustificationFeedback(justification, option));
+    if (!isAIConnected) return;
+
+    setFeedbackLoading(true);
+    try {
+      const raw = await withTimeout(
+        generateChatCompletion(
           buildJustificationMessages(scenario, option, justification),
           aiSettings
-        );
-        setFeedback(parseJustificationFeedback(raw) ?? offlineJustificationFeedback(justification, option));
-      } catch {
-        setFeedback(offlineJustificationFeedback(justification, option));
-      } finally {
-        setFeedbackLoading(false);
-      }
-    } else {
-      setFeedback(offlineJustificationFeedback(justification, option));
+        ),
+        AI_REFINE_TIMEOUT_MS
+      );
+      const parsed = parseJustificationFeedback(raw);
+      // Ignore a late reply if the learner has moved on to another option.
+      if (parsed && seq === refineSeq.current) setFeedback(parsed);
+    } catch {
+      // Keep the local feedback; a failed refinement is not a failed exercise.
+    } finally {
+      if (seq === refineSeq.current) setFeedbackLoading(false);
     }
   }, [selectedOption, justification, isAIConnected, aiSettings, scenario]);
 
@@ -174,21 +212,28 @@ export function TradeOff({
     if (!selectedOption) return;
     const alternative = pickCounterOption(options, selectedOption.id);
     if (!alternative) return;
-    if (isAIConnected) {
-      setCounterLoading(true);
-      try {
-        const raw = await generateChatCompletion(
+    const seq = ++refineSeq.current;
+
+    // Same rule: the counter-argument exists offline, immediately.
+    setCounter({ optionId: alternative.id, text: offlineCounterArgument(selectedOption, alternative) });
+    if (!isAIConnected) return;
+
+    setCounterLoading(true);
+    try {
+      const raw = await withTimeout(
+        generateChatCompletion(
           buildCounterArgumentMessages(scenario, selectedOption, alternative),
           aiSettings
-        );
-        setCounter({ optionId: alternative.id, text: raw.trim() || offlineCounterArgument(selectedOption, alternative) });
-      } catch {
-        setCounter({ optionId: alternative.id, text: offlineCounterArgument(selectedOption, alternative) });
-      } finally {
-        setCounterLoading(false);
+        ),
+        AI_REFINE_TIMEOUT_MS
+      );
+      if (raw.trim() && seq === refineSeq.current) {
+        setCounter({ optionId: alternative.id, text: raw.trim() });
       }
-    } else {
-      setCounter({ optionId: alternative.id, text: offlineCounterArgument(selectedOption, alternative) });
+    } catch {
+      // The offline argument stands.
+    } finally {
+      if (seq === refineSeq.current) setCounterLoading(false);
     }
   }, [selectedOption, options, isAIConnected, aiSettings, scenario]);
 
@@ -311,12 +356,12 @@ export function TradeOff({
               </span>
             )}
           </div>
-          {feedbackLoading ? (
-            <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" /> Evaluating your justification…
+          {/* The local assessment is already on screen; the model may refine it. */}
+          {feedback && <p className="text-sm text-foreground leading-relaxed">{feedback.comment}</p>}
+          {feedbackLoading && (
+            <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" /> Asking your model for a closer read…
             </span>
-          ) : (
-            feedback && <p className="text-sm text-foreground leading-relaxed">{feedback.comment}</p>
           )}
         </div>
       )}
@@ -425,7 +470,7 @@ export function TradeOff({
             className="px-4 py-2 rounded-lg border-2 border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 text-sm font-medium hover:bg-blue-50 dark:hover:bg-blue-950/30 transition-colors inline-flex items-center gap-2 disabled:opacity-50"
           >
             {counterLoading ? <Loader2 className="size-4 animate-spin" /> : <ArrowRightLeft className="size-4" />}
-            {counterLoading ? 'Thinking…' : 'Change My Mind'}
+            {counterLoading ? 'Refining the argument…' : 'Change My Mind'}
           </button>
 
           {counter && counterOption && (
@@ -493,7 +538,9 @@ export function TradeOff({
                           : 'text-foreground'
                       )}
                     >
-                      {opt.metrics[key]}
+                      {/* Authored content may omit scalability; the schema default
+                          applies here too, or the cell renders blank. */}
+                      {resolveMetrics(opt.metrics)[key]}
                     </td>
                   ))}
                 </tr>

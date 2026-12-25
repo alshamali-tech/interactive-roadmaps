@@ -360,3 +360,68 @@ describe('TradeOff Widget', () => {
     ).toBeInTheDocument();
   });
 });
+
+/**
+ * The exercise must never wait on a model. A connected-but-unreachable provider, or
+ * a browser model still downloading gigabytes, used to leave the learner on a spinner
+ * with no result at all.
+ */
+describe('TradeOff — results never depend on the AI', () => {
+  beforeEach(() => {
+    resetSettings();
+    mockGenerate.mockReset();
+    // Never resolves: the worst case a real provider can produce.
+    mockGenerate.mockImplementation(() => new Promise<string>(() => {}));
+    connectAI();
+  });
+
+  afterEach(() => {
+    resetSettings();
+  });
+
+  const twoSentences = 'Cassandra scales writes linearly. Postgres would need sharding first.';
+
+  it('shows the consequence cards and a local assessment while the model is silent', async () => {
+    render(
+      <TradeOff scenario={mockScenario} options={mockOptions} requireJustification />
+    );
+    selectOption('Cassandra');
+
+    fireEvent.change(screen.getByLabelText('Justification input'), {
+      target: { value: twoSentences },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Submit Justification/i }));
+
+    // No awaiting the model: the result is already there.
+    await waitFor(() =>
+      expect(screen.getAllByTestId('consequence-card').length).toBe(4)
+    );
+    // The assessment itself, not just a spinner: this is what the old AI-gated
+    // version withheld until the model answered.
+    expect(screen.getByTestId('justification-feedback')).toHaveTextContent(
+      /Your justification is brief\. Compare Cassandra/
+    );
+    expect(screen.getByTestId('comparison-table-wrapper')).toBeInTheDocument();
+  });
+
+  it('shows a counter-argument immediately when Change My Mind is pressed', async () => {
+    render(<TradeOff scenario={mockScenario} options={mockOptions} />);
+    selectOption('Cassandra');
+
+    fireEvent.click(screen.getByRole('button', { name: /Change My Mind/i }));
+
+    await waitFor(() => expect(screen.getByTestId('counter-argument')).toBeInTheDocument());
+    expect(screen.getByTestId('counter-argument').textContent?.length).toBeGreaterThan(40);
+  });
+
+  it('keeps the local result when the model call fails outright', async () => {
+    mockGenerate.mockRejectedValueOnce(new Error('provider unreachable'));
+
+    render(<TradeOff scenario={mockScenario} options={mockOptions} />);
+    selectOption('PostgreSQL');
+    fireEvent.click(screen.getByRole('button', { name: /Change My Mind/i }));
+
+    await waitFor(() => expect(screen.getByTestId('counter-argument')).toBeInTheDocument());
+    expect(screen.queryByText(/Refining the argument/i)).not.toBeInTheDocument();
+  });
+});
