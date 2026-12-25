@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isWebLLMSupported,
   parseModelId,
+  resolveChatApi,
   toSSEResponse,
   WEBLLM_MODELS,
   WebLLMError,
@@ -172,5 +173,32 @@ describe('integration with the settings store', () => {
     expect(
       resolveModelTier({ provider: 'openai', model: 'gpt-4o', modelTierOverride: 'strong' }).tier
     ).toBe('strong');
+  });
+});
+
+/**
+ * The engine's chat API lives at `chat.completions`, not a top-level `chatcompletions`.
+ * Reading the wrong path made every request fail with
+ * "Cannot read properties of undefined (reading 'create')" *after* a successful
+ * multi-gigabyte download, which is the worst possible place to find out.
+ */
+describe('resolveChatApi', () => {
+  const create = vi.fn();
+
+  it('returns the nested chat.completions namespace', () => {
+    const api = resolveChatApi({ chat: { completions: { create } } });
+    expect(api.create).toBe(create);
+  });
+
+  it('names the missing API instead of throwing a bare TypeError', () => {
+    // The shape the old code assumed, and what a version bump could produce.
+    expect(() =>
+      resolveChatApi({ chatcompletions: { create } } as never)
+    ).toThrow(WebLLMError);
+    expect(() => resolveChatApi({} as never)).toThrow(/chat\.completions\.create/);
+    expect(() => resolveChatApi({ chat: {} } as never)).toThrow(/chat\.completions\.create/);
+    expect(() =>
+      resolveChatApi({ chat: { completions: {} } } as never)
+    ).toThrow(/chat\.completions\.create/);
   });
 });

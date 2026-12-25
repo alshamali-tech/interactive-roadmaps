@@ -37,18 +37,50 @@ export const WEBLLM_MODELS: WebLLMModelOption[] = [
 /** Engines stay alive for the page session; creating one re-downloads/re-warms weights. */
 let enginePromise: Promise<WebLLMEngine> | null = null;
 let engineModelId: string | null = null;
+/** True only once CreateMLCEngine has resolved, not while weights are downloading. */
+let engineReady = false;
 
+/**
+ * The slice of `MLCEngineInterface` this app uses.
+ *
+ * The namespace is `chat.completions`, NOT a top-level `chatcompletions`. Reading the
+ * latter gave `undefined.create` on every request — the model downloaded fine and then
+ * every answer failed with "Cannot read properties of undefined (reading 'create')".
+ * Verified against lib/types.d.ts of the pinned version.
+ */
 interface WebLLMEngine {
-  chatcompletions: {
-    create(request: {
-      model: string;
-      messages: Array<{ role: string; content: string }>;
-      temperature?: number;
-      max_tokens?: number;
-      stream?: boolean;
-    }): Promise<{ choices?: Array<{ message?: { content?: string } }> }>;
+  chat?: {
+    completions?: {
+      create(request: {
+        model: string;
+        messages: Array<{ role: string; content: string }>;
+        temperature?: number;
+        max_tokens?: number;
+        stream?: boolean;
+      }): Promise<{ choices?: Array<{ message?: { content?: string } }> }>;
+    };
   };
   unload?: () => Promise<void>;
+}
+
+/**
+ * Resolves the chat API off an engine, with a message that names the real problem.
+ *
+ * This is the boundary with a third-party runtime loaded from a CDN at a pinned
+ * version; if a future bump moves the surface again, the learner should see which
+ * call is missing rather than a bare TypeError.
+ */
+export function resolveChatApi(engine: WebLLMEngine): NonNullable<
+  NonNullable<WebLLMEngine['chat']>['completions']
+> {
+  const api = engine?.chat?.completions;
+  if (!api || typeof api.create !== 'function') {
+    throw new WebLLMError(
+      'The browser model loaded but exposes no chat.completions.create API. ' +
+        'The WebLLM runtime version may have changed — try Release memory and Download & test again.'
+    );
+  }
+  return api;
 }
 
 export class WebLLMError extends Error {}
@@ -106,16 +138,21 @@ async function loadEngine(modelId: string, onProgress?: (text: string) => void):
     }
 
     try {
-      return await module.CreateMLCEngine(modelId, {
+      const engine = await module.CreateMLCEngine(modelId, {
         initProgressCallback: (event: { text?: string; progress?: number }) => {
           const percent = Math.round((Number(event?.progress) || 0) * 100);
           onProgress?.(`${event?.text ?? 'Loading model'} (${percent}%)`);
         },
       });
+      // Only now is there an engine to release. Reporting "loaded" while the promise
+      // is still pending offered a Release button mid-download that orphaned it.
+      engineReady = true;
+      return engine;
     } catch (error) {
       // Failed to create: do not cache a rejected promise.
       enginePromise = null;
       engineModelId = null;
+      engineReady = false;
       throw describeFailure(error);
     }
   })();
@@ -140,15 +177,18 @@ export async function preloadModel(
 
 /** True when an engine for this model is already loaded in this page session. */
 export function isModelLoaded(modelId: string): boolean {
-  return enginePromise !== null && engineModelId === modelId;
+  return engineReady && engineModelId === modelId;
 }
 
 export async function unloadModel(): Promise<void> {
   const engine = enginePromise;
   enginePromise = null;
   engineModelId = null;
+  engineReady = false;
   if (!engine) return;
-  (await engine).unload?.();
+  // A rejected load promise has nothing to unload, and must not turn Release into an error.
+  const settled = await engine.catch(() => null);
+  await settled?.unload?.();
 }
 
 /** Runs a chat completion to completion. WebLLM's API mirrors OpenAI's shape. */
@@ -165,7 +205,7 @@ export async function generateWithWebLLM(
   const engine = await loadEngine(modelId, options.onProgress);
 
   try {
-    const response = await engine.chatcompletions.create({
+    const response = await resolveChatApi(engine).create({
       model: modelId,
       messages: messages.map((message) => ({ role: message.role, content: message.content })),
       temperature: options.temperature ?? 0.3,
