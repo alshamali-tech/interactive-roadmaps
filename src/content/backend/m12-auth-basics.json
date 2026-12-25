@@ -1,0 +1,286 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m12-auth-basics",
+    "title": "Authentication & Security Basics",
+    "description": "Tell identity from permission, store passwords as slow salted hashes, choose sessions or JWTs honestly, and defuse SQLi, XSS and CSRF.",
+    "order": 12
+  },
+  "lessons": [
+    {
+      "id": "be-auth-basics",
+      "title": "Authn, Authz & Passwords",
+      "description": "Tell identity from permission, store passwords as salted hashes, and authorize every request.",
+      "prerequisites": ["be-transactions"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["auth", "security", "passwords", "hashing", "authorization"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Anyone can send your server a request. So how does it know who is asking, and what they are allowed to do? Two words that sound alike but mean different things: **authentication** and **authorization**. Getting them straight - and storing passwords correctly - is the difference between a secure app and a breach that makes the news. This lesson builds the mental model, then the concrete habits, so you can defend both.\n\n## What are authentication and authorization?\n\n**Authentication** (authn) answers *who are you?* - proving identity, usually with a password. **Authorization** (authz) answers *what may you do?* - checking permissions after identity is known. Logging in is authentication; being allowed to delete someone else's post is authorization. You can be authenticated yet not authorized. The HTTP methods lesson mapped the status families, and here they split cleanly: **401 Unauthorized** means 'I don't know who you are - authenticate first', while **403 Forbidden** means 'I know exactly who you are, and you may not do this'. Mixing them up confuses every client that tries to handle them.\n\nIdentity proofs come in three factor types: something you **know** (a password or PIN), something you **have** (a phone running an authenticator, or a hardware key), and something you **are** (a fingerprint). A password alone is one factor. Combining two different types is what 'multi-factor' actually means - a password plus a security question is still one type, so it is not really multi-factor.\n\n## Why does this matter?\n\nMost real-world breaches are not clever cryptography breaks - they are missing authorization checks and mishandled passwords. If you store passwords in plaintext, one leaked database exposes every account, and because people reuse passwords, those leaked credentials get stuffed into other sites automatically (**credential stuffing**). If you check only 'is logged in' but not 'owns this resource', any user can read or delete anyone's data just by changing an id in the URL. These are the bugs that make headlines, and they are entirely preventable. The right threat model is uncomfortable but simple: assume the database will leak one day, and design so that a leak does not hand over usable passwords.\n\n## How does password storage actually work?\n\nNever store the password, and never store it encrypted (encryption is reversible, so a stolen key undoes it). Store a **salted hash** produced by a deliberately slow algorithm. The pipeline on signup is:\n\n```\n1. salt  = 16 random bytes from a cryptographic RNG   (unique per user)\n2. hash  = bcrypt(password, salt, cost=12)            (or argon2id)\n3. store = the encoded hash string                    (embeds algo, cost, salt)\n```\n\nOn login you do not 'decrypt' anything. You read the stored salt and cost, hash the submitted password the same way, and compare the two hashes in **constant time** (so the comparison does not leak, byte by byte, how much matched). A **salt** makes identical passwords hash differently, which kills precomputed 'rainbow tables' and stops an attacker from cracking many accounts at once. The **cost** (work factor) makes each guess expensive.\n\nThe sandbox below is a *toy* to make the salt idea visible - it is NOT real crypto. It uses a tiny hash (start at 5381, then for each character do h = h*33 + code, keeping only 32 bits). Type the default password correct-horse and you will see the unsalted hash 2cc13185, but salt user-a gives 4616573 and salt user-b gives b53bcbb4. Same password, three different outputs once salts differ. A real password hash is hundreds of bits and deliberately slow; this toy is fast and short, which is exactly what you must NOT use in production.\n\n{{widget:be-auth-basics-widget-1}}\n\n### Why 'slow' is a feature\n\nA fast hash like SHA-256 is great for checksums and terrible for passwords, because an attacker with a stolen table can try billions of guesses per second on a GPU. bcrypt and argon2 are built to be slow and to scale that slowness with a cost parameter. bcrypt's cost is exponential: cost 12 means 2^12 = 4096 internal rounds, and each +1 doubles the work. argon2id is **memory-hard**, which resists GPU and ASIC cracking because each guess needs real RAM.\n\nHere is the arithmetic that makes the choice concrete (order-of-magnitude estimates; real numbers depend on hardware). Suppose an attacker steals your table and tries to brute-force an 8-character lowercase password. The search space is 26^8 = 208,827,064,576 combinations. Against a fast hash at roughly 10^10 guesses/second, a full sweep takes about 21 seconds. Against bcrypt tuned to roughly 10^4 guesses/second, the same sweep takes about 242 days. Same password, same leak - the work factor is the difference between 'cracked before lunch' and 'not worth the electricity'. Tune the cost so one hash takes a fraction of a second on your server: slow for an attacker with a stolen table, tolerable for a real login.\n\n### Reading the stored string, and upgrading it later\n\nYou do not keep the salt in a separate column. A bcrypt hash is a self-describing string like $2b$12$<22-char-salt><31-char-hash>: the prefix names the algorithm and version, 12 is the cost, and the salt is embedded. That is why verification needs only the stored string and the submitted password - the salt and cost travel with the hash. A **pepper** is an optional extra: a server-side secret (kept in config, not the database) mixed in before hashing, so a database leak alone is not enough to start guessing. It is defense in depth, not a substitute for salt and cost.\n\nCosts age. Hardware gets faster, so a cost that was slow in 2018 is cheap today. The clean upgrade path is **rehash on next successful login**: when a user logs in and your code sees the stored cost is below the current target, verify with the old cost, then re-hash the just-submitted password at the new cost and overwrite the stored string. No forced reset, no plaintext ever stored, and the whole table migrates itself as people return.\n\n## Authorize every request\n\nAuthentication once is not enough - authorize on *every* protected action. The two common patterns are **ownership** (is this user the author of this post?) and **roles** (is this user an admin?). The bug to hunt is **IDOR** (insecure direct object reference): an endpoint like GET /orders/123 that checks login but not ownership, so changing the id to 124 reads a stranger's order. Changing an id to reach another user's data is **horizontal** privilege escalation; using a normal account to reach an admin action is **vertical**.\n\nDefault to deny: start from 'no access' and grant explicitly, rather than starting from 'allowed' and trying to remember every exception. Centralise the check in middleware or a single policy function so a new endpoint cannot accidentally skip it. The mutator below is exactly this bug: canDelete returns user.isLoggedIn, so any logged-in user can delete any post. The fix must require login AND (ownership OR admin). Run it: the broken version fails the first test (a logged-in non-owner should get false), and the corrected version passes all four.\n\n{{widget:be-auth-basics-widget-2}}\n\n## Login, reset and MFA flows\n\nA few habits close the common credential attacks. Return a **generic** error on login ('invalid email or password') so attackers cannot enumerate which emails exist; better still, hash a dummy password when the user is unknown so the response time matches a real check. **Rate-limit** attempts per account and per IP, but prefer throttling over hard lockout, because a hard lockout lets an attacker lock victims out on purpose. Always run login over HTTPS so credentials are not readable in transit - the browsers lesson's TTFB lab counted those TLS round trips, and the web-servers module later in this track covers certificates in depth.\n\nA password **reset** must issue a short-lived, single-use token: generate it from a cryptographic RNG, store it **hashed** like a password, expire it within minutes, and invalidate it after one use. Never email the old password back (you should not even be able to). When a password changes, invalidate the user's existing sessions so a thief who already logged in is kicked out. Because passwords are reused and phished, add **multi-factor authentication**: a time-based code (TOTP) rotates every 30 seconds and verifiers usually accept the previous and next window to tolerate clock drift, or a hardware key that cannot be phished by a fake site.\n\n## Failure modes\n\n**Symptom:** a user changes their password after a scare, yet the attacker keeps reading their account. **Diagnosis:** the password changed but existing sessions and refresh tokens were never invalidated, so the thief's already-issued session stays valid. **Fix:** on password change (and on 'log out everywhere'), revoke all of that user's sessions and refresh tokens, and bump a session version the validator checks.\n\n**Symptom:** an attacker builds a list of which emails are registered, without ever logging in. **Diagnosis:** the login or signup endpoint returns different messages ('no such user' vs 'wrong password') or noticeably different timing for unknown users. **Fix:** one uniform message for all failures, and hash a dummy password for unknown users so timing matches; rate-limit the endpoint.\n\n## Check yourself\n\n- A request arrives with a valid session but tries to delete another user's post. Which check should reject it, and with which status - 401 or 403?\n- Why does a per-user salt defeat a rainbow table, and why does a slow work factor still matter even with salts?\n- Your reset tokens are stored in plaintext and never expire. Name two concrete things an attacker with a database leak can do, and the fix for each.\n\n## What this lesson does not cover\n\nHow the server remembers a login between requests (sessions vs JWTs) is the next lesson. OAuth, OpenID Connect and SAML come later in this track, as does the wider OWASP list and security headers. This lesson also does not tune argon2's memory/parallelism parameters or cover passwordless/WebAuthn flows - those are real topics, just out of scope here.\n\n## Key takeaways\n\n- Authentication proves who you are (401 when missing); authorization decides what you may do (403 when denied). Check both, on every request.\n- Store passwords as slow, per-user-salted hashes (bcrypt/argon2id) - never plaintext, never reversible encryption, never fast unsalted hashes.\n- Authorize every request: ownership or role, default to deny, centralise the check, and watch for IDOR.\n- Generic login errors, constant-time comparison, throttling, hashed single-use reset tokens, session revocation on password change, and MFA close the common credential attacks.",
+        "widgets": [
+          {
+            "id": "be-auth-basics-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "correct-horse",
+              "label": "Why a salt matters (toy demo)",
+              "placeholder": "Type a password to see its hashes",
+              "processFunction": "function process(input) {\n  var pw = input;\n  function toyHash(s) {\n    var h = 5381;\n    for (var i = 0; i < s.length; i++) { h = ((h * 33) + s.charCodeAt(i)) >>> 0; }\n    return h.toString(16);\n  }\n  var noSalt = toyHash(pw);\n  var a = toyHash('user-a-salt' + pw);\n  var b = toyHash('user-b-salt' + pw);\n  return 'TEACHING DEMO - a toy hash, NOT real crypto. Use bcrypt/argon2 in production.\\n\\n' +\n    'Password:            ' + pw + '\\n' +\n    'Hash (no salt):      ' + noSalt + '\\n' +\n    'Hash (salt user-a):  ' + a + '\\n' +\n    'Hash (salt user-b):  ' + b + '\\n\\n' +\n    'Same password, same unsalted hash -> a leaked table cracks everyone at once.\\n' +\n    'Per-user salts make identical passwords hash differently.';\n}"
+            }
+          },
+          {
+            "id": "be-auth-basics-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the Missing Ownership Check",
+              "brokenCode": "function canDelete(user, post) {\n  return user.isLoggedIn;\n}",
+              "hint": "Being logged in is not the same as owning the post. Who should be allowed to delete it?",
+              "testCases": [
+                "canDelete({\"isLoggedIn\": true, \"id\": 1, \"role\": \"user\"}, {\"authorId\": 2}) => false",
+                "canDelete({\"isLoggedIn\": true, \"id\": 2, \"role\": \"user\"}, {\"authorId\": 2}) => true",
+                "canDelete({\"isLoggedIn\": true, \"id\": 9, \"role\": \"admin\"}, {\"authorId\": 2}) => true",
+                "canDelete({\"isLoggedIn\": false, \"id\": 2, \"role\": \"user\"}, {\"authorId\": 2}) => false"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-sessions-jwt",
+      "title": "Sessions vs JWTs",
+      "description": "Choose how login state survives between requests — and understand the revocation and scaling trade-offs.",
+      "prerequisites": ["be-auth-basics"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["sessions", "jwt", "cookies", "stateless"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "After a user logs in, how does the server remember them on the next request? The client-server lesson established that HTTP is **stateless** - each request is a stranger, and any server can answer it. So login state has to live somewhere. Two dominant answers are **sessions** and **JWTs**, and choosing between them shapes how you scale, how you revoke access, and where you can be attacked. There is no universally right answer, only a trade-off you should make deliberately.\n\n## What problem does login state solve?\n\nA password check happens once, at login. Every request after that needs a cheap way to say 'this is still user 42, and they proved it five minutes ago' without re-sending the password. The two designs differ in *where the truth lives*. A **session** keeps the truth on the server and hands the client a meaningless reference. A **JWT** keeps the truth inside a signed token the client carries, and the server trusts the signature instead of looking anything up. One is stateful (a lookup per request); the other is stateless (a signature check per request). Keep that single distinction in mind and most of the trade-offs fall out of it.\n\n## How do server-side sessions work?\n\nOn successful login the server creates a record - something like { userId, createdAt, expiresAt } - keyed by a **random session id**, and sends that id to the browser in a Set-Cookie header (the raw request/response exchange from the client-server lesson is exactly where this header lives). On each later request the browser attaches the cookie, the server looks up the id, and recovers the user. Logout deletes the record. The id must come from a cryptographic RNG and be long enough to be unguessable: a 128-bit id has 2^128, about 3.4 x 10^38, possible values, so even at a million guesses per second an attacker would need on the order of 10^25 years to walk the space. Guessing is not the threat; stealing the id is, which is why the cookie flags below matter.\n\nSessions need a store every server can reach. Sizing is easy to estimate: a million active sessions at roughly 300 bytes each is about 300 MB (about 286 MiB) - small enough for one shared in-memory store, which is why a shared cache (covered later in this track) is the usual home. The trace below shows a session's whole life, from the login form to the protected response.\n\n{{widget:be-sessions-jwt-widget-2}}\n\n### Cookie flags that defuse attack classes\n\nIf you use cookies, set the flags that each kill a specific attack. **HttpOnly** means page JavaScript cannot read the cookie, so an XSS bug cannot simply copy it out. **Secure** means it is only sent over HTTPS, never plaintext. **SameSite** controls cross-site sending: Lax (a sensible default) sends the cookie on top-level navigations but not on cross-site subrequests, Strict never sends it cross-site, and None sends it everywhere but requires Secure. Expiry should be both **idle** (log out after inactivity) and **absolute** (force re-login after a hard cap). And rotate the id at login: issue a fresh id after authentication so an attacker who planted a known id before login cannot ride it afterward - that attack is session fixation, and rotation is its fix. Logout must delete the server-side record, not merely clear the browser cookie.\n\n### Scaling sessions across servers\n\nWith one server, an in-process map is enough. With several, a request may land on a server that never saw the login, so the session must be reachable by all of them. Two options: **sticky sessions** (the load balancer pins a user to one server) or a **shared store** every server reads. Sticky sessions are simple but break the moment that server dies or you deploy, and they unevenly load the fleet; a shared store (often an in-memory data store) is the usual answer, at the cost of one extra network hop per request. That hop is the price of easy revocation. The opaque-token middle path pays a similar hop: the token is a random reference like a session id, but a central auth service validates it on each call (introspection), so you keep revocation and hide claims from the client, while adding latency and a service that must stay highly available.\n\n## How do JWTs work?\n\nA **JWT** (JSON Web Token) is three base64url segments joined by dots: header.payload.signature. The payload carries **claims** like sub (the user id) and exp (an expiry timestamp). The server signs the header and payload with a key; on each request it verifies the signature and the claims instead of doing a lookup. Crucially, a JWT is **signed, not encrypted** - base64url is encoding, not secrecy, so anyone who holds the token can decode and read the payload. Never put secrets in claims. Verification must check more than the signature: validate exp, and the iss (issuer) and aud (audience) claims, or a token minted for a different service will be accepted by yours.\n\n### A worked token, decoded\n\nTake a token whose payload segment decodes to { sub: 'u123', role: 'user', iss: 'auth.example.com', aud: 'api.example.com', exp: 1750000000 }. Anyone can read that - it is just base64url. The signature is computed over the exact header and payload bytes with the issuer's key, so changing role to admin invalidates the signature and verification fails. That is the whole security property: not secrecy, but **tamper-evidence**. Your verifier recomputes the signature with the pinned algorithm and key, then checks that exp is in the future and that iss and aud match what this service expects. A token signed by the right key but minted for a different audience must still be rejected - otherwise one leaked token for a low-value service becomes a skeleton key for every service that shares the key.\n\nTwo footguns are worth naming. First, never let the token's own header choose the verification algorithm: accepting alg=none, or letting an RS256 token be re-verified as HS256 with the public key as the HMAC secret, lets attackers forge tokens. Pin the algorithm you expect. Second, keep access tokens short-lived - say 15 minutes, which is 900 seconds - and pair them with a rotating **refresh token**. When the access token expires, the client calls a refresh endpoint; the server issues a new access token and rotates the refresh token, and if it ever sees an old refresh token reused, it treats that as theft and revokes the whole token family.\n\nWhere you store a token is itself a trade-off. localStorage is readable by any script on the page, so XSS can exfiltrate it; an HttpOnly cookie is not script-readable but needs CSRF protection (the next lesson). There is no storage that is safe against every attack - you pick which threat you are mitigating and layer the rest.\n\n## Revocation: the honest asymmetry\n\nThis is the difference people underweight. Imagine a laptop is stolen with a live login on it. With sessions, you delete that user's record and the very next request gets a 401 - revocation is immediate and trivial. With a JWT, the token is valid until exp no matter what you do server-side; with a 15-minute TTL the thief has up to 900 seconds, and with a careless 24-hour TTL that window is 86,400 seconds. To revoke early you must add a denylist or an introspection call - which reintroduces the shared state that 'stateless' was supposed to avoid. So 'stateless' is not free; it trades a per-request lookup for a harder revocation story. A common production shape keeps the best of both: short-lived stateless access tokens on the hot path, plus a refresh path you can actually revoke. The trade-off widget below lets you weigh sessions, JWTs, and a middle path - opaque tokens validated by a central auth service.\n\n{{widget:be-sessions-jwt-widget-1}}\n\n## Failure modes\n\n**Symptom:** an attacker takes over an account right after the victim logs in, without ever knowing the password. **Diagnosis:** the session id was not rotated at login, so an id the attacker planted beforehand (via a link or a subdomain cookie) became the authenticated session - session fixation. **Fix:** issue a brand-new session id on every successful login, and set HttpOnly, Secure and SameSite on the cookie.\n\n**Symptom:** a forged token with admin claims is accepted by your API. **Diagnosis:** the verification library trusted the token header's alg field (accepting none, or an HMAC keyed by the public key), or it never checked iss/aud/exp. **Fix:** pin the expected algorithm server-side, verify signature plus exp/iss/aud, keep access tokens short-lived, and add refresh rotation with reuse detection.\n\n## Check yourself\n\n- A stolen laptop has a live login. With server-side sessions, what do you do and how fast is the user locked out? With a 24-hour JWT and no denylist, what is the worst-case window?\n- Why is 'a JWT is signed, not encrypted' a security-relevant sentence, and what must you never put in the payload?\n- Your team says 'JWTs are stateless so we never need a store.' Name the feature that forces you to add shared state anyway, and why.\n\n## What this lesson does not cover\n\nThe mechanics of CSRF and the anti-CSRF token are the next lesson. OAuth 2.0, OpenID Connect and SAML - the delegated-login flows - come later in this track. This lesson does not cover key rotation for signing keys, token binding, or the detailed refresh-endpoint implementation; those are real follow-ons, just out of scope here.\n\n## Key takeaways\n\n- Sessions keep state server-side (easy revocation, shared store needed); JWTs keep it in a signed token (stateless verification, hard to revoke).\n- A JWT is signed, not encrypted - its payload is readable, so never put secrets in claims; pin the algorithm and verify exp/iss/aud.\n- Cookie flags HttpOnly, Secure and SameSite each defuse a specific attack; rotate the session id at login to defeat fixation; token storage is a trade-off, not a safe default.\n- Keep JWTs short-lived with refresh rotation and a revocation plan; opaque tokens with introspection are a real middle path.",
+        "widgets": [
+          {
+            "id": "be-sessions-jwt-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You are building an API served by several backend services. How should clients stay logged in?",
+              "options": [
+                {
+                  "id": "sessions",
+                  "name": "Server-side sessions",
+                  "description": "Random session id in a cookie; state lives in a shared store.",
+                  "pros": [
+                    "Trivial to revoke (delete the record)",
+                    "Simple mental model",
+                    "No token crypto to get wrong"
+                  ],
+                  "cons": [
+                    "Every service must reach the session store",
+                    "Store becomes a scaling bottleneck",
+                    "Cross-domain cookies are fiddly"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "jwt",
+                  "name": "JWT (stateless)",
+                  "description": "Signed token carries the claims; any service verifies the signature.",
+                  "pros": [
+                    "No shared lookup — scales horizontally",
+                    "Works across services and domains",
+                    "Self-contained claims"
+                  ],
+                  "cons": [
+                    "Hard to revoke before expiry",
+                    "Stolen token valid until it expires",
+                    "Easy to misuse (alg=none, long expiry)"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "opaque",
+                  "name": "Opaque token + introspection",
+                  "description": "Random token validated by a central auth service on each call.",
+                  "pros": [
+                    "Revocable like a session",
+                    "No client-visible claims",
+                    "Central control"
+                  ],
+                  "cons": [
+                    "Introspection call adds latency",
+                    "Auth service must be highly available",
+                    "More moving parts"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "For a multi-service API, JWTs scale cleanly because no shared lookup is needed — but keep them short-lived and pair with a refresh flow, since revocation is hard. Sessions are simplest to revoke and reason about when a shared store is acceptable. Opaque tokens with introspection buy revocation at the cost of an extra call."
+            }
+          },
+          {
+            "id": "be-sessions-jwt-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Life of a Server-Side Session",
+                "nodes": [
+                  {
+                    "id": "browser",
+                    "label": "Browser",
+                    "type": "input",
+                    "description": "The user submits credentials from the login form."
+                  },
+                  {
+                    "id": "login",
+                    "label": "POST /login",
+                    "type": "service",
+                    "description": "The server verifies the password hash and, on success, creates a session."
+                  },
+                  {
+                    "id": "store",
+                    "label": "Session store",
+                    "type": "storage",
+                    "description": "A record keyed by a random session id, holding the user id and expiry."
+                  },
+                  {
+                    "id": "cookie",
+                    "label": "Set-Cookie",
+                    "type": "process",
+                    "description": "The response sets an HttpOnly, SameSite cookie carrying only the random session id."
+                  },
+                  {
+                    "id": "check",
+                    "label": "Validate session",
+                    "type": "process",
+                    "description": "On the next request the server looks up the id in the store to recover the user."
+                  },
+                  {
+                    "id": "data",
+                    "label": "Protected data",
+                    "type": "output",
+                    "description": "Only after the lookup succeeds does the server return the private resource."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "browser",
+                    "to": "login"
+                  },
+                  {
+                    "from": "login",
+                    "to": "store",
+                    "label": "create"
+                  },
+                  {
+                    "from": "login",
+                    "to": "cookie",
+                    "label": "Set-Cookie"
+                  },
+                  {
+                    "from": "cookie",
+                    "to": "check",
+                    "label": "next request"
+                  },
+                  {
+                    "from": "store",
+                    "to": "check",
+                    "label": "lookup"
+                  },
+                  {
+                    "from": "check",
+                    "to": "data"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-vulnerabilities",
+      "title": "SQLi, XSS & CSRF",
+      "description": "Recognise and defuse the three classic web attacks with parameterization, escaping, and tokens.",
+      "prerequisites": ["be-sessions-jwt"],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": ["security", "sql-injection", "xss", "csrf", "owasp"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Your login works and your permissions are checked. But attackers do not log in - they smuggle instructions through your inputs. Three classic attacks - **SQL injection**, **XSS**, and **CSRF** - cause a huge share of real breaches, and all three are preventable with well-known, reliable defenses you can apply every time. They look different, but they share one root cause, and seeing that root cause is what lets you defend code you have not even written yet.\n\n## One principle behind all three\n\nEach attack happens when **data crosses into a parser and gets treated as code**. SQL injection feeds user text to the SQL parser, which then runs it as part of the statement. XSS feeds user text to the browser's HTML parser, which then runs it as markup or script. CSRF abuses a different trust: the browser's habit of attaching your session cookie to any request aimed at your site, even one a foreign page triggered. The unifying defense is to **keep data as data** - never let untrusted input become part of a command, a document's structure, or an authenticated action the user did not intend. Parameterization, output encoding, and anti-CSRF tokens are three concrete ways of enforcing that one principle.\n\n## SQL injection, up close\n\nThe SQL lesson introduced parameterised queries; here is why they are non-negotiable. Imagine a query built by concatenation: SELECT * FROM users WHERE name = ' plus the input plus a closing quote. Submit the name x' OR '1'='1 and the assembled statement becomes SELECT * FROM users WHERE name = 'x' OR '1'='1'. The trailing condition is always true, so the WHERE clause matches every row and the query dumps the whole table. From there an attacker can use UNION SELECT to read other tables, or stack statements to modify data.\n\n### Reading the injection step by step\n\nLine up the quotes to see the trick. The template is WHERE name = 'INPUT'. With INPUT = x' OR '1'='1 the database reads WHERE name = 'x' OR '1'='1' - three string literals and an OR, not one name. The first literal closes early, the attacker's OR is now SQL, and the final quote the template adds pairs with the attacker's last quote. A UNION variant appends UNION SELECT username, password_hash FROM admins -- and the trailing -- comments out the rest of the template, so the result set now carries another table's rows. Even without visible output, **boolean-blind** injection asks yes/no questions ('does the first letter hash to a value above m?') and reconstructs data one bit at a time from whether the page behaves differently. The attacker never needs an error message - only a difference.\n\nThe fix is to send the statement and the values **separately**: the database parses SELECT * FROM users WHERE name = ? first, then binds the value as data, so even x' OR '1'='1 is treated as a literal name to look up, never as SQL. The mutator below is exactly this: the broken buildQuery glues input into a string, and both tests fail because they expect an object with a fixed sql and a params array. Return { sql: 'SELECT * FROM users WHERE name = ?', params: [name] } and both pass - including the injection payload, which is now just a string in params.\n\n{{widget:be-vulnerabilities-widget-1}}\n\nTwo places people forget. You cannot bind a column name, so a dynamic ORDER BY must use a **whitelist** of allowed columns, not user text. And **second-order** injection hides: a value stored safely now is later concatenated into a different query, where it detonates. Parameterize every query, not just the ones that touch request input directly. Run the app's database user with least privilege too - it should not be able to drop tables it never needs to touch, so a successful injection still cannot do maximum damage.\n\n### Why validation alone is not the fix\n\nIt is tempting to 'just block bad characters', but a blacklist of quotes and keywords is a losing game: encodings, comments and case variations slip past, and legitimate names like O'Brien contain the very character you banned. Validation is useful as an **allowlist** (this field must be an integer, this column must be one of these names), but it is not the structural fix for injection. The structural fix is to never build the command from input at all - parameterize, so the parser has already finished before the value arrives. Most ORMs and query builders parameterize by default; the danger is the raw-query escape hatch where you concatenate a fragment 'just this once'. Treat every raw fragment as a review flag.\n\n## XSS, up close\n\n**XSS** (cross-site scripting) is when user input is rendered as HTML or JavaScript in someone else's browser, so it runs as *their* session. It comes in flavours: **stored** (the payload is saved, say in a comment or a profile bio, and fires for everyone who views it), **reflected** (it rides a URL and fires for whoever clicks), and **DOM-based** (client-side code writes untrusted data into the page without ever involving the server). A stored payload as simple as `<img src=x onerror=alert(1)>` runs script the moment the image fails to load - no script tag required.\n\nEscaping is **context-sensitive**: text in an HTML body, inside an attribute, inside a JavaScript string, and inside a URL each need different encoding, which is why a framework that auto-escapes per context is far safer than hand-rolling. In plain DOM terms, assigning to textContent treats input as text; assigning to innerHTML parses it as markup - that one choice is frequently the whole bug. HttpOnly cookies (from the sessions lesson) limit the damage: script cannot read the cookie, but it can still act as the user, so HttpOnly is a seatbelt, not a cure. A Content-Security-Policy is another layer, restricting which scripts may run even if one slips through; the security-headers module later in this track covers it.\n\n## CSRF, up close\n\n**CSRF** (cross-site request forgery) tricks a logged-in browser into sending a state-changing request the user never intended. The root is the cookie behaviour from the sessions lesson: the browser attaches your session cookie to requests aimed at your site automatically, regardless of which page triggered them. So a foreign page can auto-submit a form POSTing to /transfer with amount=1000 and to=attacker, and your server sees a valid session cookie and obeys. The attacker cannot read the response (the same-origin policy blocks that), but they do not need to - the transfer already happened.\n\nDefenses layer. **SameSite=Lax** cookies stop the cookie riding most cross-site subrequests, but note the nuance: Lax still sends the cookie on top-level GET navigations, which is one more reason GET must never change state (the HTTP methods lesson made GET safe and idempotent). Add an **anti-CSRF token**: a secret bound to the session that the foreign site cannot know, sent as a hidden form field or header and checked server-side. Checking the Origin header is a cheap extra layer. Keep state-changing actions on POST/PUT/DELETE, never GET.\n\nA stateless variant is the **double-submit cookie**: put a random token in a cookie and also require it in a header or form field, and reject the request if the two differ. A foreign page can ride the cookie but cannot read it to copy it into the header, so the check fails. Requiring a JSON content type with a custom header adds friction too, because a simple cross-site form cannot set arbitrary headers.\n\n## Defense in depth\n\nNo single control is enough; layer them so each assumes the previous might fail. Validate and normalise input, parameterize every query, escape output per context, set security headers (CSP, SameSite, HttpOnly), run least-privilege database and service accounts, force HTTPS, and log suspicious patterns so you can detect what slips through. Keep dependencies patched - many real breaches ride a known vulnerability in a library, not your own code. Security is a property of the system, not a checkbox on one function. The challenge below checks whether you can recognise each attack and name its fix.\n\n{{widget:be-vulnerabilities-widget-2}}\n\n## Failure modes\n\n**Symptom:** users report popups or redirects when they open a profile, and sessions start acting strangely. **Diagnosis:** the profile bio is rendered with innerHTML (or an unescaped template), so a stored `<img src=x onerror=...>` payload runs in every viewer's browser - stored XSS. **Fix:** render untrusted text as text (textContent or an auto-escaping template), sanitize any allowed rich text against a strict allowlist, and add a Content-Security-Policy as a backstop.\n\n**Symptom:** money moves from accounts whose owners swear they never clicked anything. **Diagnosis:** a cleanup removed the anti-CSRF middleware because 'SameSite should be enough', and a state-changing action was reachable by GET, so a foreign page rode the session cookie. **Fix:** restore anti-CSRF tokens, move every mutation off GET onto POST/PUT/DELETE, keep SameSite=Lax or Strict, and check Origin.\n\n## Check yourself\n\n- A login form concatenates the username into SQL. Name the attack, the payload shape that defeats a naive WHERE, and the one-line structural fix.\n- Why is escaping for an HTML body not sufficient for an attribute or a JavaScript string, and what does that imply about hand-rolling escaping?\n- A site relies only on a session cookie for a POST /transfer. Why does SameSite=Lax alone not fully close CSRF, and what do you add?\n\n## What this lesson does not cover\n\nThe full OWASP Top Ten, security headers in depth, SSRF, insecure deserialization, and rate-limiting/abuse controls come later in this track. This lesson gives you the three classics and the unifying principle; it does not make you a penetration tester, and it does not cover secure session storage mechanics beyond what the sessions lesson established.\n\n## Key takeaways\n\n- One principle unifies the three: keep data as data - never let untrusted input become code or an unintended authenticated action.\n- SQL injection: parameterize (parse-then-bind), whitelist dynamic columns, beware second-order injection, and least-privilege the DB user.\n- XSS: escape output per context (stored/reflected/DOM); prefer auto-escaping frameworks; HttpOnly and CSP are backstops, not cures.\n- CSRF: anti-CSRF tokens + SameSite cookies + Origin checks, and keep GET safe; layer defenses because each assumes the last may fail.",
+        "widgets": [
+          {
+            "id": "be-vulnerabilities-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the Injectable Query",
+              "brokenCode": "function buildQuery(name) {\n  return \"SELECT * FROM users WHERE name = '\" + name + \"'\";\n}",
+              "hint": "Gluing input into SQL lets the input become code. How can you send the statement and the values separately so input is never parsed as SQL?",
+              "testCases": [
+                "buildQuery(\"alice\") => {\"sql\": \"SELECT * FROM users WHERE name = ?\", \"params\": [\"alice\"]}",
+                "buildQuery(\"x' OR '1'='1\") => {\"sql\": \"SELECT * FROM users WHERE name = ?\", \"params\": [\"x' OR '1'='1\"]}"
+              ]
+            }
+          },
+          {
+            "id": "be-vulnerabilities-widget-2",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "challenge",
+              "difficulty": "mid",
+              "challengeQuestions": [
+                {
+                  "question": "A login form builds its SQL by concatenating the username into the query string. What attack does this enable, and what is the fix?",
+                  "modelAnswer": "SQL injection. Use parameterized queries (placeholders plus bound values) so user input is never interpreted as SQL."
+                },
+                {
+                  "question": "User-supplied text is inserted into a page's HTML without escaping. What attack is this, and the fix?",
+                  "modelAnswer": "Cross-site scripting (XSS). Escape or encode output, or use a framework that auto-escapes, so input renders as text rather than executable markup."
+                },
+                {
+                  "question": "A bank site relies only on a session cookie, and a malicious site triggers a transfer using the victim's logged-in browser. What attack is this, and one defense?",
+                  "modelAnswer": "Cross-site request forgery (CSRF). Defenses include anti-CSRF tokens, SameSite cookies, or checking the Origin/Referer header."
+                },
+                {
+                  "question": "Why must passwords be stored as slow, per-user-salted hashes rather than plaintext or a fast unsalted hash?",
+                  "modelAnswer": "Plaintext exposes every account in a breach; fast unsalted hashes let attackers crack many at once with rainbow tables. A slow salted hash (bcrypt/argon2) makes each guess costly and makes identical passwords hash differently."
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
