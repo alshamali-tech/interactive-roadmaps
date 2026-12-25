@@ -1,0 +1,834 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m21-nosql-search",
+    "title": "NoSQL, Search & Analytics",
+    "order": 21,
+    "description": "Leave relational storage only when an access pattern demands it: the four NoSQL families, document and key-value modelling with real write-amplification arithmetic, graph and wide-column traversal, search engines, and columnar analytics."
+  },
+  "lessons": [
+    {
+      "id": "be-nosql-families",
+      "title": "NoSQL Families & When to Use Them",
+      "description": "The four non-relational data models, the access-pattern sentences that choose between them, the graph-traversal arithmetic, and the operational bill of polyglot persistence.",
+      "prerequisites": [
+        "be-serverless"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "nosql",
+          "key-value",
+          "document",
+          "wide-column",
+          "graph",
+          "access-patterns",
+          "polyglot",
+          "outbox"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Your Postgres instance answers ten thousand requests a second and nobody complains. Then two features ship in the same sprint. The first is a session lookup on every request: a tiny read, a tiny write, no joins, forty thousand times a minute. The second is a people-you-may-know list that joins the friendships table to itself three times and takes eleven seconds on a warm cache. Neither problem is fixed by adding another index, and neither is fixed by moving everything to MongoDB. They are two different access patterns, and access patterns are what should choose your database.\n\nNoSQL started as a joke that stuck: not only SQL. It is not one product, not one consistency model, and not a synonym for fast. It is a family of stores that organise data around something other than normalised tables joined at query time. This lesson gives you the map, the arithmetic that justifies leaving relational storage, and the bill that arrives when you do.\n\n## What NoSQL actually names\n\nA relational database makes you decide the shape of your data before you write it. Tables, columns, types and foreign keys are enforced on write, and any query you invent later can join across them. That is an enormous advantage: the database protects you from your own bugs, and it answers questions nobody anticipated when the schema was designed.\n\nMost non-relational stores invert that bargain. They optimise for a known access pattern and make everything outside it slower or impossible. The schema does not disappear; it moves out of the database and into your application code, where nothing enforces it except your tests and your discipline. When someone says a document database is schemaless, what they mean is schema-on-read: the shape is assumed by every reader instead of checked by the writer. Six months later you will find three different spellings of the same field in production, and no constraint stopped any of them.\n\nSo the honest framing is not SQL versus NoSQL. It is: which questions must be fast, which invariants must never break, and how much of your own enforcement code are you willing to own in exchange.\n\n## The four families\n\nKey-value stores map an opaque key to an opaque value. Get, put, delete, expire. There is no query language because there is nothing to query: the caller already holds the key. Sessions, feature flags, rate-limit counters and cached renderings live here. Redis, which you already used for caching, is the familiar example; DynamoDB is the managed one.\n\nDocument stores keep a structured record - usually JSON-like - that you can index on inner fields and query by content. The unit of storage is the aggregate: the whole order with its lines, not orders joined to order_lines. MongoDB and CouchDB sit here, and so does a JSONB column in Postgres, which is the option people forget.\n\nWide-column stores partition rows by a key and store each row as a sparse, sorted map of columns. They are built for enormous write volume and for reads that name the partition key and a range. Cassandra and ScyllaDB are the standard pair. The rule that surprises people: you design one table per query, and a query that does not name the partition key is a full-cluster scan.\n\nGraph stores make relationships first-class. Nodes and edges are stored so that following an edge is a pointer chase rather than a join, which is what makes many-hop traversals affordable. Neo4j, Dgraph and AWS Neptune are the names you will meet.\n\nTwo adjacent categories are often lumped in and are taught separately later in this module: search engines (Elasticsearch, Solr) index text for relevance, and columnar analytics stores (ClickHouse, InfluxDB, TimescaleDB) answer aggregate questions over millions of rows. They are not general-purpose primary databases, and treating them as one is a common expensive mistake.\n\n## Access patterns decide, not features\n\nAn access pattern is a concrete sentence about a query: read one session by its token, 3,300 times a second, must return in under 2 milliseconds. Or: list the 20 most recent orders for one customer, newest first. Write those sentences down before you look at any product. For each one, note the key you look up by, the rows or documents touched, the write rate, and whether the answer must be exact and current.\n\nThen ask the only question that matters: can a relational design serve this sentence within budget? Usually it can. A JSONB column with a GIN index handles flexible documents. A composite index handles a newest-first list. Partitioning handles a large table. You should have to lose an argument with measurements before you add a second database, because a second database is a permanent operational commitment, not a library you import.\n\n## Worked example: three hops of a social graph\n\nTake friend-of-a-friend suggestions. Assume 200 friends per user, uniformly, and a query three hops deep.\n\nIn SQL that is two self-joins on the friendships table. The intermediate row count is 200 for the first hop, 200 times 200 which is 40,000 for the second, and 200 times 40,000 which is 8,000,000 for the third. The join machinery touches 8,040,200 rows in total. Even at an optimistic one microsecond per row that is 8.04 seconds, and the planner still has to deduplicate and rank them.\n\nA graph store does not make those eight million nodes vanish. What it changes is the cost per hop and your ability to stop early. Following an edge is a direct pointer dereference, and the traversal can cap neighbours per hop. Cap at 50 and the same depth visits 50 plus 2,500 plus 125,000, which is 127,550 nodes - about 63 times fewer. The honest caveat: the cap changes the answer. You traded an exact ranking over the full neighbourhood for an approximate one over a sample. That is a product decision disguised as a database decision, and it must be made explicitly.\n\nNow the counter-example that keeps you honest. A session lookup is one key, one value, no relationships. Putting it in a graph database buys nothing and costs a cluster. The same team that needs a graph for suggestions needs a key-value store for sessions, and Postgres for money. Three stores, three reasons, each traceable to a sentence.\n\n{{widget:be-nosql-families-widget-2}}\n\n## What you give up\n\nJoins across aggregates. A document store can look up one order fast; it cannot cheaply join orders to customers to products for an ad-hoc report. You either duplicate the fields you need into the document, which makes them stale, or you keep the report in the relational store, which means the data must get there somehow.\n\nMulti-record transactions, with nuance. It is out of date to say non-relational stores have no transactions: MongoDB has had multi-document transactions since 4.0, and DynamoDB has TransactWriteItems. What is true is that they are narrower, slower, and often limited to one shard or one node group, and that the idiomatic design avoids needing them. If your correctness argument depends on an ACID transaction spanning five aggregates, that is a signal the aggregate boundaries are wrong or the store is wrong.\n\nAd-hoc queries. Wide-column and key-value stores answer the questions you designed for. The analyst who wants to slice last quarter by a field you never indexed will either scan the cluster or wait for an export.\n\nEnforcement. Uniqueness beyond the primary key, foreign keys, check constraints and NOT NULL are your application's job now. Every one you skip becomes a data-repair script later.\n\n## Consistency is a separate dial\n\nNewcomers routinely believe NoSQL means eventually consistent and SQL means strongly consistent. Both halves are wrong. Consistency is a property of the replication and quorum configuration you choose, not of the data model. A single-node MongoDB read is strongly consistent. A Postgres read from an asynchronous replica can be stale. DynamoDB lets you ask for a strongly consistent read per request and pay double for it.\n\nKeep the two axes separate in your head: the data model decides which queries are cheap, and the replication configuration decides how stale an answer may be. The next module is entirely about the second axis; do not let this one smuggle it in.\n\n## The cost of polyglot persistence\n\nRunning three stores means three backup procedures, three restore drills, three upgrade paths, three sets of dashboards and three ways to be paged at night. That cost is real and it is paid every week, while the performance win is paid only on the queries that needed it.\n\nThe harder cost is keeping them in agreement. If Postgres is the source of truth and Elasticsearch is a derived index, you now need a change pipeline. Writing to both from the request handler is the dual-write bug you already met in the queues module: the process can die between the two writes and leave them permanently disagreeing. The correct shape is the transactional outbox - commit the change and the intent to publish in one local transaction, then let a relay deliver it - or a change-data-capture stream read from the database log.\n\nName one source of truth per fact, and make every other copy explicitly derived, rebuildable and monitored for lag. A derived store you cannot rebuild from scratch is not a cache; it is a second source of truth that nobody agreed to.\n\n{{widget:be-nosql-families-widget-1}}\n\n## A decision procedure you can defend\n\nWrite the access-pattern sentences. Try the relational design first and measure it against the budget. If one sentence fails, identify which family serves that sentence, and adopt it for that sentence only. Keep the source of truth where the invariants live, usually relational. Define the propagation path and its acceptable lag before you ship. Write the rebuild runbook and run it once. Then, and only then, argue for the second store in a design review, with the measurement attached.\n\n## Failure modes\n\nSymptom: a nightly report that used to take 40 seconds now takes 25 minutes after the catalogue moved to a document store. Diagnosis: the report joins three aggregates that are now in three collections, so the application fetches and joins them in memory, one query per row. Fix: keep the analytical copy in the relational or columnar store, fed by an outbox, and stop serving reports from the operational document store.\n\nSymptom: production documents contain both createdAt and created_at, and a filter silently returns half the rows. Diagnosis: schema-on-read with no validation; two writers disagreed and nothing rejected either. Fix: add a validator at the database boundary if the store supports one, plus a contract test in CI, and backfill with a migration that is idempotent and rehearsed.\n\nSymptom: the search index and the database disagree for a small set of records, permanently. Diagnosis: dual writes from the request handler; a crash landed between them. Fix: outbox or change-data-capture, a reconciliation job that compares counts and checksums, and a full rebuild path you have actually executed.\n\n## Check yourself\n\n1. Name the four families and the single access pattern each one is built for.\n2. Why does a three-hop self-join explode, and what exactly does a graph store change about that cost?\n3. Give one example of a strongly consistent non-relational read and one eventually consistent relational read.\n4. What is the difference between a derived store and a second source of truth, and which one have you accidentally built?\n\n## What this lesson does not cover\n\nReplication, quorums, sharding and the CAP theorem are the next module. Document modelling and key-value design come next in this module, then graph and wide-column stores, then search engines, then analytics and time-series. Vendor pricing, managed-service limits and the operational detail of running any of these clusters are their own subjects. Every number here is a model with stated assumptions - 200 friends, one microsecond per row, a 50-neighbour cap - not a benchmark of your system. Measure your own before quoting these figures in a review.\n\n## Key takeaways\n\n- NoSQL is four data models plus two adjacent categories, not a consistency level and not a performance claim.\n- Choose from written access-pattern sentences; make the relational design lose an argument with measurements before adding a store.\n- You trade joins, broad transactions, ad-hoc queries and database-enforced invariants for a specific query being fast.\n- Every extra store needs a named source of truth, an outbox or CDC pipeline, a lag budget and a rehearsed rebuild.",
+        "widgets": [
+          {
+            "id": "be-nosql-families-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Sessions for 40,000 concurrent users. Every request reads the session by its token; writes happen at login and on activity. Idle expiry is 30 minutes. Roughly 3,300 reads per second, no joins, and a logged-out user after a restart is acceptable but a lost payment is not. Which store holds the session?",
+              "options": [
+                {
+                  "id": "pg",
+                  "name": "PostgreSQL table",
+                  "description": "A sessions table with an index on the token and a cleanup job for expired rows.",
+                  "pros": [
+                    "One system to run, back up and restore",
+                    "Sessions sit beside users, so a join is free if you ever need it",
+                    "Durability and constraints you already trust"
+                  ],
+                  "cons": [
+                    "Every request adds a query to the primary database",
+                    "Expiry needs a delete job; churn creates dead tuples to vacuum",
+                    "Roughly 22 deletes per second at this size, plus the read load"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "redis",
+                  "name": "Redis key-value",
+                  "description": "One key per token with a 30-minute TTL refreshed on activity.",
+                  "pros": [
+                    "Sub-millisecond reads, expiry handled by the store",
+                    "TTL removes the cleanup job entirely",
+                    "Already in the stack for caching"
+                  ],
+                  "cons": [
+                    "Memory-bound: the working set must fit",
+                    "A restart or eviction can log users out unless persistence is configured",
+                    "No joins; any reporting needs another store"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 10,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "ddb",
+                  "name": "DynamoDB",
+                  "description": "A managed table keyed by token with a TTL attribute.",
+                  "pros": [
+                    "No cluster to operate; scales with the request rate",
+                    "TTL deletes are handled by the service",
+                    "Durable by default, unlike an in-memory cache"
+                  ],
+                  "cons": [
+                    "Per-request pricing must be modelled at 3,300 reads per second",
+                    "Single-digit millisecond reads, not sub-millisecond",
+                    "Access patterns must be designed up front; ad-hoc queries are painful"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "mongo",
+                  "name": "MongoDB documents",
+                  "description": "A sessions collection with a TTL index on an expiry field.",
+                  "pros": [
+                    "Flexible payload if the session carries structured state",
+                    "TTL index handles expiry",
+                    "Durable and queryable by other fields if needed"
+                  ],
+                  "cons": [
+                    "A second cluster to run for a key-only access pattern",
+                    "Slower and heavier than a key-value store for this shape",
+                    "The document model buys nothing when you never query by content"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "The access pattern is one key, one value, with expiry - the textbook key-value shape. Redis is the strongest fit on latency and simplicity, and the honest caveat is that a session is a convenience, not a record of truth: losing it logs someone out, which is acceptable here, while the payment it authorises must live in a durable store. DynamoDB is the right answer when you refuse to operate another cluster and will pay per request. A Postgres table is defensible at this scale and is the correct default if you do not already run Redis, because one system you can restore beats two you cannot. MongoDB is the weakest fit: it adds a cluster without using the document model.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "be-nosql-families-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Pick a data model from the access pattern",
+                "nodes": [
+                  {
+                    "id": "start",
+                    "label": "Access pattern",
+                    "type": "input",
+                    "description": "One written sentence: the key you look up by, the rows touched, the rate, and how current the answer must be."
+                  },
+                  {
+                    "id": "q1",
+                    "label": "Key lookup only?",
+                    "type": "decision",
+                    "description": "You always know the key, never query by content, and need expiry or counters. No joins, no ad-hoc filters."
+                  },
+                  {
+                    "id": "kv",
+                    "label": "Key-value store",
+                    "type": "output",
+                    "description": "Sessions, counters, cached renderings. Redis or DynamoDB. Keep anything that must survive in a durable store as well."
+                  },
+                  {
+                    "id": "q2",
+                    "label": "Whole aggregate?",
+                    "type": "decision",
+                    "description": "The page reads one bounded record together with its parts, and those parts change together with it."
+                  },
+                  {
+                    "id": "doc",
+                    "label": "Document store",
+                    "type": "output",
+                    "description": "Orders, catalogues, profiles. Embed bounded parts, reference unbounded ones. Postgres JSONB is also a valid answer."
+                  },
+                  {
+                    "id": "q3",
+                    "label": "Many-hop links?",
+                    "type": "decision",
+                    "description": "Traversal depth is the query: friends of friends, dependency graphs, fraud rings. Joins would multiply per hop."
+                  },
+                  {
+                    "id": "graph",
+                    "label": "Graph store",
+                    "type": "output",
+                    "description": "Neo4j, Dgraph, Neptune. Edges are pointer chases, so depth is affordable and per-hop pruning is explicit."
+                  },
+                  {
+                    "id": "wide",
+                    "label": "Wide-col or SQL",
+                    "type": "output",
+                    "description": "Huge write volume keyed by partition and range goes wide-column. Everything else: stay relational and measure first."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "start",
+                    "to": "q1"
+                  },
+                  {
+                    "from": "q1",
+                    "to": "kv",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "q1",
+                    "to": "q2",
+                    "label": "no"
+                  },
+                  {
+                    "from": "q2",
+                    "to": "doc",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "q2",
+                    "to": "q3",
+                    "label": "no"
+                  },
+                  {
+                    "from": "q3",
+                    "to": "graph",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "q3",
+                    "to": "wide",
+                    "label": "no"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-document-kv",
+      "title": "Document & Key-Value Stores",
+      "description": "Aggregate boundaries, embed versus reference versus bucket, write amplification computed on a growing order, index and projection choices, and key design with expiry and eviction.",
+      "prerequisites": [
+        "be-nosql-families"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "document",
+          "mongodb",
+          "dynamodb",
+          "aggregate",
+          "embedding",
+          "write-amplification",
+          "ttl",
+          "eviction"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "An order page loads and your database log shows forty-one queries. One fetches the order, eight fetch its line items, thirty-two fetch the status events, and every one of them is a round trip you paid for. The order was stored the way a relational schema teaches you to store it: normalised, tidy, spread across three tables. The page, however, always wants the whole thing at once. That mismatch - not the database's speed - is the reason document stores exist, and it is the single idea this lesson is built on.\n\nA document store keeps a structured record that can nest arrays and objects, indexes fields inside it, and returns it in one read. A key-value store is the degenerate case: one key, one opaque value, no query at all. Both are aggregate stores. The design work is deciding where the aggregate boundary sits, and getting it wrong is expensive in a way that indexes cannot rescue.\n\n## The aggregate is the unit\n\nAn aggregate is a cluster of data you read and write together and that must be consistent together. An order and its line items are one aggregate: you never want an order whose lines are half-written, and you always render them together. An order and its customer are not one aggregate: the customer changes independently, is shared by thousands of orders, and has its own lifecycle.\n\nThe rule that follows is simple to state and hard to apply: things that change together and are read together belong in one document; things that change independently, are shared, or grow without bound belong somewhere else. Every modelling mistake in this lesson is a violation of one of those three clauses.\n\nNotice what this does to your schema work. In the relational module you normalised to remove update anomalies. Here you deliberately denormalise, and the update anomalies come back as your problem. If a product name is copied into five thousand order documents, renaming the product is now five thousand writes, or a decision that historical orders keep the name they were placed under. Both are defensible; neither is free, and choosing accidentally is how you get a support queue.\n\n## Embed, reference, or hybrid\n\nEmbedding puts the related data inside the parent document. One read gets everything, one write is atomic at the document level, and there are no joins because there is nothing to join. The cost is that the parent document is rewritten when any part of it changes, and that duplicated data goes stale.\n\nReferencing stores the related data separately and keeps an identifier in the parent. Updates touch one place, the parent stays small, and unbounded collections stay unbounded safely. The cost is round trips: rendering the page becomes one read plus N, which is the N-plus-one pattern from the ORM lesson reappearing in a new store. Batching helps - fetch all line items with a single query on the parent id - but it is still two queries, not one, and the application does the assembling.\n\nThe hybrid is what most mature systems converge on: embed what is bounded and read together, reference what is unbounded or shared. Order line items are bounded by what a human can put in a basket, so embed them. The status event stream grows forever, so reference it, or bucket it into documents of a fixed size. A product thumbnail URL is small and read every time, so embed a copy and accept that it is a snapshot of the moment of purchase.\n\n## Worked example: an order that grows every day\n\nTake an order with a 400-byte header, eight line items at 120 bytes each, and forty status events at 90 bytes each. The document today is 400 plus 960 plus 3,600, which is 4,960 bytes. Comfortable.\n\nNow let the order live. Two events arrive per day for a year, so 730 appends. The event count reaches 770 and the document reaches 70,660 bytes. That is 0.42 percent of the 16 MiB document limit in MongoDB, so the famous size wall is nowhere near. Something else breaks first.\n\nEvery append to an embedded array rewrites the whole document. The storage engine does not surgically insert ninety bytes into the middle of a page; it writes a new version of the record. Sum the size at each of the 730 appends and the embedded design writes 27,634,150 bytes - about 26.35 MiB - to store 65,700 bytes of new information. Referencing the events writes exactly 65,700 bytes. That is a write amplification of 420.6 times, and it lands on your disk, your replication stream and your backup window.\n\nFlip the same numbers to reads and the argument reverses. Rendering the page fifty times a day costs fifty round trips if the lines are embedded, and 450 if each of the eight lines is a separate reference. Embedding wins reads by nine to one and loses writes by four hundred to one. The correct answer is therefore not embed or reference; it is embed the bounded lines and reference the unbounded events, which is exactly the hybrid the rule predicted.\n\nChange the numbers and watch the verdict move. Try eventsperday=0, then lines=200, then days=3650:\n\n{{widget:be-document-kv-widget-1}}\n\n## The size wall and the growth you did not model\n\nMongoDB's 16 MiB per-document limit is a hard ceiling, and other stores have their own: DynamoDB caps an item at 400 KB, which is forty times smaller and bites far sooner. With the numbers above you would need roughly 186,398 events to hit 16 MiB, which at two a day is over two hundred years. The limit is real but it is rarely what catches you.\n\nWhat catches you is unbounded growth in a place you assumed was bounded. Comments on a post, participants in a chat room, tags on a document, versions of a record: each looks small in the demo and each has no natural ceiling in production. The defensive pattern is to bucket - store events in documents of at most a few hundred entries, keyed by parent and bucket number - so no single document grows without limit and appends stay cheap.\n\nAsk of every embedded array: what is the maximum length, who enforces it, and what happens on the day someone exceeds it. If the answer is a shrug, reference it.\n\n## Partial updates and conditional writes\n\nAtomicity in a document store is per document, and that is a real guarantee you should use. Updating one field with a targeted operator touches that field; replacing the whole document from application memory does not, and it silently reverts every field another writer changed in between. That is a lost update wearing a document costume.\n\nTwo defences. Send narrow field updates rather than a read-modify-write of the entire record, so concurrent writers touch different fields. And when you must read-modify-write, carry a version number and make the write conditional on the version you read, so the second writer is rejected instead of overwriting. DynamoDB calls this a conditional write; MongoDB expresses it as a filter on the version field plus an increment. Counters deserve their own note: an atomic increment operator is correct under concurrency, while reading a number, adding one in your process and writing it back is not.\n\n## Indexes and query shapes\n\nA document store is not index-free. You still choose indexes, and the same selectivity and leftmost-prefix rules from the relational module apply to compound indexes on nested fields. An unindexed filter is a collection scan, exactly as it was a table scan before.\n\nTwo differences matter. First, indexing an array field creates an entry per element, so a document with a thousand tags contributes a thousand index entries; multikey indexes are powerful and quietly expensive. Second, a covering index that lets the engine answer without fetching the document is worth even more here, because the document may be large.\n\nWrite your query shapes down before you index. The projection matters too: fetching a 70 KB document to display a 200-byte summary is a self-inflicted wound that no index fixes.\n\n## Key-value design: keys are your schema\n\nIn a key-value store the key is the only access path, so key design is schema design. Use a stable namespace and a delimiter: session, then the token; ratelimit, then the user id, then the window. Keep keys short, because they are stored in memory alongside every value, and never put unbounded user input into a key without hashing or validating it.\n\nThe value can be opaque bytes, a serialised object, or one of the richer structures Redis gives you: a hash for a small object, a sorted set for a leaderboard, a list for a queue. Choosing the structure is choosing which operations are cheap, which is the same access-pattern reasoning one level down.\n\nTwo habits separate a design that survives from one that does not. Set an expiry on everything that is genuinely temporary, and make the expiry explicit rather than relying on someone remembering to delete. And decide the eviction behaviour deliberately: if the store is configured to evict least-recently-used keys under memory pressure, then anything you cannot afford to lose must not live there. A cache that silently becomes a database is the most common data-loss incident in this family.\n\n## What must not live only in a key-value store\n\nMoney, orders of record, audit trails, anything a regulator or a customer could ask you to reproduce. In-memory stores can lose recent writes on a crash depending on their persistence configuration, and eviction can remove keys you believed were permanent. If a fact must survive, it belongs in a durable store with backups you have restored, and the key-value copy is a derived cache with a rebuild path.\n\n{{widget:be-document-kv-widget-2}}\n\n## A modelling procedure you can defend\n\nList the page or endpoint and what it must render. Draw the aggregate boundary using the three clauses: changes together, read together, bounded. Embed inside the boundary; reference across it. For every embedded array, state the maximum and its enforcement. Write the query shapes, then the indexes, then the projection. Estimate the document size at year one, not at launch. Finally, decide which store is the source of truth and how any copy is rebuilt.\n\n## Failure modes\n\nSymptom: p99 on the order page climbs from 20 ms to 300 ms over six months while CPU is flat. Diagnosis: an embedded event array grew without bound, so every read deserialises a document that is now hundreds of kilobytes. Fix: bucket or reference the events, project only the fields the page renders, and add a size metric per collection so growth is visible before it hurts.\n\nSymptom: writes to one hot document start failing with a size error, and the failing records are your most active customers. Diagnosis: an unbounded embedded array reached the store's item limit, and the busiest accounts hit it first. Fix: move the array to its own collection or buckets, backfill with an idempotent migration, and add a validation rule that rejects unbounded growth at the API boundary.\n\nSymptom: after a cache node restart, a set of users are logged out and a batch of rate-limit counters reset to zero, and one queue of pending work is simply gone. Diagnosis: an in-memory store was used as a system of record; eviction and restart removed data that had no durable copy. Fix: move anything that must survive to a durable store, keep Redis as a derived cache, and give every cached fact a rebuild path you have executed.\n\n## Check yourself\n\n1. State the three clauses that decide an aggregate boundary, and give one example that violates each.\n2. Why does appending to an embedded array cost far more than the bytes appended?\n3. Embedding won reads nine to one and lost writes four hundred to one in the worked example. What design does that imply, and why is neither pure option correct?\n4. Which facts must never live only in a key-value store, and what two mechanisms can delete them without asking you?\n\n## What this lesson does not cover\n\nReplication, quorums and sharding are the next module; graph and wide-column stores come next in this module, then search, then analytics. Specific vendor APIs, aggregation pipelines, change streams and the operational detail of running a replica set are their own subjects. The byte figures here are a stated model - 400-byte header, 120-byte lines, 90-byte events, full-document rewrite on append - not a measurement of your storage engine. Real engines compress, pad and batch, so measure your own write volume before quoting the amplification factor.\n\n## Key takeaways\n\n- The aggregate - what changes together, is read together, and is bounded - is the unit of document design.\n- Embed bounded, read-together data; reference or bucket anything unbounded or shared; the hybrid is usually correct.\n- Appends to embedded arrays rewrite whole documents, so write amplification, not the size limit, is what usually breaks first.\n- In a key-value store the key is the schema, expiry and eviction are design decisions, and anything that must survive needs a durable home.",
+        "widgets": [
+          {
+            "id": "be-document-kv-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Document growth and write-amplification lab",
+              "placeholder": "Any order, any separator: days=365, eventsperday=2, lines=8 ...",
+              "initialState": "lines=8 linebytes=120 events=40 eventbytes=90 basebytes=400 reads=50 eventsperday=2 days=365",
+              "processFunction": "function process(input) {\n  var DEF = { lines: 8, linebytes: 120, events: 40, eventbytes: 90, basebytes: 400, reads: 50, eventsperday: 2, days: 365 };\n  var LIM = { lines: [0, 10000], linebytes: [1, 100000], events: [0, 100000], eventbytes: [1, 100000], basebytes: [0, 1000000], reads: [0, 1000000], eventsperday: [0, 100], days: [0, 3650] };\n  var tokens = String(input == null ? '' : input).toLowerCase().split(/[\\s,;:=]+/);\n  var found = {}; var rejected = []; var pending = null;\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '') continue;\n    if (Object.prototype.hasOwnProperty.call(DEF, t)) { pending = t; continue; }\n    if (pending === null) continue;\n    var n = Number(t);\n    var lim = LIM[pending];\n    if (!isFinite(n) || Math.floor(n) !== n) { rejected.push(pending + '=' + t + ' (not an integer)'); pending = null; continue; }\n    if (n < lim[0] || n > lim[1]) { rejected.push(pending + '=' + t + ' (allowed ' + lim[0] + '..' + lim[1] + ')'); pending = null; continue; }\n    found[pending] = n; pending = null;\n  }\n  var v = {}; var missing = [];\n  for (var k in DEF) {\n    if (Object.prototype.hasOwnProperty.call(found, k)) { v[k] = found[k]; } else { v[k] = DEF[k]; missing.push(k); }\n  }\n  function grp(x) {\n    var s = String(x); var out = ''; var c = 0;\n    for (var j = s.length - 1; j >= 0; j--) { out = s.charAt(j) + out; c++; if (c % 3 === 0 && j > 0) out = ',' + out; }\n    return out;\n  }\n  var LIMIT = 16777216;\n  var fixed = v.basebytes + v.lines * v.linebytes;\n  var nowBytes = fixed + v.events * v.eventbytes;\n  var appends = v.eventsperday * v.days;\n  var finalEvents = v.events + appends;\n  var finalBytes = fixed + finalEvents * v.eventbytes;\n  var embedWritten = appends * fixed + v.eventbytes * (appends * v.events + appends * (appends + 1) / 2);\n  var refWritten = appends * v.eventbytes;\n  var ratio = refWritten > 0 ? embedWritten / refWritten : 0;\n  var embedTrips = v.reads;\n  var refTrips = v.reads * (1 + v.lines);\n  var verdict;\n  if (finalBytes > LIMIT) verdict = 'SPLIT REQUIRED - the projected document exceeds the 16 MiB hard limit.';\n  else if (ratio > 20) verdict = 'HYBRID - embed the bounded lines, reference or bucket the growing event stream.';\n  else verdict = 'EMBED - the aggregate stays small and bounded.';\n  var L = [];\n  L.push('fixed part: ' + grp(fixed) + ' B (base ' + grp(v.basebytes) + ' + ' + v.lines + ' lines x ' + v.linebytes + ' B)');\n  L.push('document today: ' + grp(nowBytes) + ' B, ' + grp(v.events) + ' events');\n  L.push('after ' + grp(v.days) + ' days at ' + v.eventsperday + ' events/day: ' + grp(finalEvents) + ' events, ' + grp(finalBytes) + ' B (' + (finalBytes / LIMIT * 100).toFixed(2) + '% of 16 MiB)');\n  L.push('bytes written by ' + grp(appends) + ' appends, embed: ' + grp(embedWritten) + ' B (' + (embedWritten / 1048576).toFixed(2) + ' MiB)');\n  L.push('bytes written by ' + grp(appends) + ' appends, reference: ' + grp(refWritten) + ' B (' + (refWritten / 1048576).toFixed(2) + ' MiB)');\n  L.push('write amplification: ' + (refWritten > 0 ? ratio.toFixed(1) + 'x' : 'n/a - no appends'));\n  L.push('round trips/day for ' + grp(v.reads) + ' page reads: embed ' + grp(embedTrips) + ', reference lines ' + grp(refTrips));\n  L.push('verdict: ' + verdict);\n  if (rejected.length) L.push('Ignored (out of range or not an integer): ' + rejected.join('; '));\n  if (missing.length) L.push('Using defaults for: ' + missing.join(', '));\n  return L.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-document-kv-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Model an order aggregate. Eight line items arrive with the order and never change afterwards. Status events arrive about twice a day for a year. The page renders the whole order fifty times a day. Where do the line items and the event stream live?",
+              "options": [
+                {
+                  "id": "embed",
+                  "name": "Embed everything",
+                  "description": "Lines and the full event array inside the order document.",
+                  "pros": [
+                    "One read renders the page",
+                    "One atomic write per change",
+                    "No assembling in application code"
+                  ],
+                  "cons": [
+                    "Every event append rewrites the whole document",
+                    "Write amplification reaches hundreds of times the useful bytes",
+                    "The array has no natural ceiling"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "ref",
+                  "name": "Reference everything",
+                  "description": "Separate collections for lines and events, ids in the order.",
+                  "pros": [
+                    "Appends write only the new bytes",
+                    "The parent document stays tiny",
+                    "Unbounded growth is safe"
+                  ],
+                  "cons": [
+                    "Rendering costs one read plus N",
+                    "The application assembles and can get ordering wrong",
+                    "No single-document atomicity across the parts"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 4,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "hybrid",
+                  "name": "Hybrid: embed lines, reference events",
+                  "description": "Bounded lines inside the order; events in their own collection keyed by order id.",
+                  "pros": [
+                    "One read for the page in the common case",
+                    "Appends stay proportional to the new data",
+                    "The boundary follows what changes together"
+                  ],
+                  "cons": [
+                    "Two places to look when you need the full history",
+                    "Two writes when an event must also change order status",
+                    "Requires a rule about which fields are authoritative"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "bucket",
+                  "name": "Embed lines, bucket the events",
+                  "description": "Lines embedded; events stored in capped documents of a few hundred entries each.",
+                  "pros": [
+                    "Appends touch one small bucket, not the whole history",
+                    "Recent history is still one or two reads",
+                    "No single document can grow without limit"
+                  ],
+                  "cons": [
+                    "Bucket numbering and rollover are your code",
+                    "Reading full history means fetching every bucket",
+                    "Rebalancing a bucket size later is a migration"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                }
+              ],
+              "explanation": "Embedding everything wins the read argument and loses the write argument by two orders of magnitude, because an append rewrites the entire record. Referencing everything fixes writes and reintroduces N-plus-one on the most common read. The hybrid follows the actual boundary: line items are bounded and change with the order, events are unbounded and change independently. Bucketing is the same idea taken one step further and is the right answer when you also need recent history in very few reads. The wrong answer is choosing by taste instead of by the growth and access numbers.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-graph-widecol",
+      "title": "Graph & Wide-Column Stores",
+      "description": "Index-free adjacency and the fraud-ring traversal arithmetic, supernodes, query-first wide-column modelling, partition sizing, and the quorum consistency dial with its availability math.",
+      "prerequisites": [
+        "be-document-kv"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "graph",
+          "wide-column",
+          "cassandra",
+          "scylladb",
+          "neo4j",
+          "index-free-adjacency",
+          "partition-key",
+          "quorum",
+          "tombstones",
+          "supernode"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A payments team ships two features in the same sprint. The first is a fraud check: when a new account registers, walk the transfer graph four hops out and see whether it touches a known mule account. In SQL that is a recursive self-join on a two-billion-row transfers table, and it times out. The second is an activity feed: eighty thousand writes a second, and every read is the newest fifty events for one user. In SQL that is a hot table with a hot index and a vacuum problem. Neither feature is broken; both are asking a relational database to be something it is not. This lesson is about the two families that answer those two sentences, and about the design work each one demands before it answers anything.\n\nThe families lesson gave you the map. This one goes one level down into the two families whose design rules are most unlike SQL: graph stores, where relationships are the storage, and wide-column stores, where the query is the schema. They are not interchangeable, they are not general-purpose, and using either one without its design discipline produces a system that is slower than the Postgres you replaced.\n\n## Graph: relationships as storage\n\nA graph store keeps nodes and edges as first-class records. A node has labels and properties: an Account with an id and a country. An edge has a type, a direction and its own properties: a TRANSFER with an amount and a timestamp. Both are schema-flexible, but the point is not flexibility. The point is a storage property called index-free adjacency.\n\nIn a relational database, following a relationship means asking an index a question: which rows in transfers have from_account equal to this id? That is a B-tree descent, and its cost grows with the size of the table. In a graph store, each node record physically stores pointers to its own edges. Following a relationship is a pointer dereference. The cost of one hop depends on how many edges that node has, and not at all on how many accounts exist. A graph with ten nodes and a graph with a billion nodes charge the same price for a hop out of a node with forty edges.\n\nThat single property is the entire reason to buy a graph database. If your queries are one hop deep, a foreign key and an index do the same job for free. If your queries are two, three, four hops deep, or variable-length, or asking about paths and cycles, the relational cost multiplies per hop while the graph cost adds per hop.\n\nThe query language makes the depth explicit. In Cypher, the language Neo4j uses, a four-hop fraud walk reads like the sentence that specified it:\n\n```cypher\nMATCH (a:Account {id: 'acct-7'})-[:TRANSFER*1..4]->(b:Account)\nWHERE b.flagged = true\nRETURN DISTINCT b.id LIMIT 25\n```\n\nThe *1..4 is a variable-length pattern: one to four TRANSFER edges. No join table appears in the query because no join is performed; the engine walks pointers. Dgraph and AWS Neptune solve the same problem with different query languages and different operational shapes - Dgraph is distributed by design, Neptune is a managed service that speaks both property-graph and RDF idioms - but the adjacency argument is identical across all three.\n\n## Worked example: a fraud ring four hops deep\n\nAssume each account has forty outgoing transfers on average, and the check walks four hops. Hop one visits 40 accounts. Hop two visits 40 times 40, which is 1,600. Hop three visits 64,000. Hop four visits 2,560,000. The total is 2,625,640 node visits. At an optimistic one microsecond per visit that is about 2.6 seconds of pure traversal - and that is the uncapped, worst-case fan-out, before deduplication.\n\nTwo honest observations follow. First, real fraud rings are not trees; the same accounts reappear on many paths, so a traversal that remembers visited nodes does far less work than the fan-out product suggests. Cycle detection is not an optimisation here, it is a correctness requirement: without it, a ring of transfers loops forever. Second, the fan-out product is why every production graph query carries a cap - a maximum neighbours per hop, a maximum depth, a timeout. Cap each hop at 40 and depth at 4 and the bound is the 2.6 million above; cap neighbours at 10 and the bound falls to 10 plus 100 plus 1,000 plus 10,000, which is 11,110. The cap changes which rings you can see. That is a product decision wearing a database costume, exactly as in the families lesson, and it must be made explicitly with the fraud team, not silently by an engineer tuning a timeout.\n\nThe relational comparison is not that SQL cannot express this. Recursive CTEs can. It is that each hop in SQL re-enters the join machinery against the whole transfers table, while the graph hop touches only the neighbourhood. The work is proportional to the answer's neighbourhood, not to the table.\n\n## Supernodes, and when a graph is the wrong tool\n\nIndex-free adjacency has one famous enemy: the supernode. A celebrity account with ten million follower edges is a single node whose adjacency list is ten million pointers. Any traversal that touches it pays for ten million edge reads - roughly 80 MB of pointer chasing at eight bytes a pointer - even if the answer needed three of them. Supernodes are not rare; they are structural. Payment processors, popular products, hub airports: every real graph has them.\n\nThe mitigations are design, not tuning. Split edges by type so a traversal can follow only the type it needs. Cap fan-out per hop and say so in the product spec. Precompute the aggregates that would otherwise scan a supernode - follower counts should be a property updated on write, not a COUNT at read time. And route around hubs explicitly when the question allows it.\n\nA graph store is the wrong tool for three common shapes. Global aggregation - total revenue by month - is a scan, and a traversal engine is a poor scan engine. Simple key lookups are a key-value job; putting a session in Neo4j buys nothing and costs a cluster. And heavy tabular reporting belongs in the relational or columnar store. The mature architecture is the one the families lesson argued for: a graph for the traversals, alongside the stores that do everything else, fed by an outbox so the copies agree.\n\n## Wide-column: the query is the schema\n\nWide-column stores - Cassandra and ScyllaDB are the pair you will meet - invert the relational design process. In SQL you model the data, then write queries against it. In a wide-column store you write the queries first, then design one table per query. Duplication across tables is not a smell to be normalised away; it is the design. The store has no joins, and it will not invent an access path you did not build.\n\nA table's primary key has two parts with different jobs. The partition key decides which node owns the row: it is hashed, and every read or write must name it. The clustering columns sort rows inside the partition and support range scans within it. For the activity feed:\n\n```sql\nCREATE TABLE activity_by_user (\n  user_id uuid,\n  bucket text,\n  created_at timestamp,\n  event_id timeuuid,\n  kind text,\n  payload text,\n  PRIMARY KEY ((user_id, bucket), created_at, event_id)\n) WITH CLUSTERING ORDER BY (created_at DESC);\n```\n\nThe partition key is the pair (user_id, bucket); inside a partition, rows are stored newest-first. The feed query - newest fifty events for one user in one bucket - names the partition and reads a prefix of it. One node, one sequential read, no scatter. A second query, say the newest events per kind, needs a second table with a different key. You write the event to both tables in a logged batch, and you accept that they can disagree briefly; the reconciliation story is the same derived-copy discipline from the families lesson.\n\nThe failure mode of ignoring this discipline has a name: ALLOW FILTERING. A query that does not name the partition key can be forced through with that clause, and the store will scan every partition on every node to answer it. It is the full-cluster scan the families lesson warned about, spelled out in the query plan. Treat ALLOW FILTERING in production code the way you treat a table scan on a hot path in SQL: as a defect, not a feature.\n\n## Partition sizing: a worked example\n\nPartitions are the unit of distribution, so their size is a design constraint. The common guidance is to keep a partition under roughly 100 MB and under a hundred thousand rows; beyond that, reads slow, compaction suffers, and one hot partition can pin one node while the rest of the cluster idles.\n\nModel the feed before choosing the bucket. A human user generating 500 events a day at 300 bytes each produces 500 times 365 times 300, which is 54,750,000 bytes - about 54.8 MB - in a yearly bucket. Under the guidance, so a monthly or yearly bucket works. Now model an IoT device reporting once a second at 200 bytes: 86,400 events a day, 17,280,000 bytes a day. A yearly bucket would be 6.3 GB, sixty-three times over the guidance; a 30-day bucket is still about 518 MB. The correct bucket for that writer is daily: 17.3 MB, comfortably inside the limit, and the feed query names today's bucket. The bucket granularity is not a style choice. It is arithmetic on the write rate, and it must be redone when the write rate changes.\n\n## Replication and the consistency dial\n\nA Cassandra keyspace declares a replication factor: RF=3 means every partition lives on three nodes, chosen by hashing the partition key around a ring - the consistent-hashing idea from the caching lesson, now applied to durable data instead of cache slots. Each node owns a range of the ring; adding a node moves only its neighbours' share.\n\nConsistency is then a per-request dial, not a property of the database. You choose how many replicas must acknowledge a write (W) and how many must answer a read (R). When R plus W is greater than RF, the read set and the write set must overlap, so a read sees the latest acknowledged write: that is the quorum rule. RF=3 with W=2 and R=2 gives 4, which is greater than 3 - strong consistency, and the cluster tolerates one node down for both reads and writes. Set W=1 and R=1 and you get lower latency and higher availability, but a read can miss a write that is still propagating: eventual consistency, chosen on purpose.\n\n{{widget:be-graph-widecol-widget-2}}\n\nAvailability is arithmetic too. With RF=3 and two nodes down, only one replica is alive: W=2 cannot be met, so quorum writes fail, while R=1 reads still work. The dial trades latency, consistency and availability against each other per request, and the next module is entirely about that trade. What you must not do is discover your consistency level by accident, because the default is a choice someone made for you.\n\nTwo more mechanics bite in production. Writes carry timestamps and conflicts resolve last-write-wins, so clock skew between nodes can silently discard a newer write in favour of an older one with a faster clock; run NTP and monitor drift. And a delete does not remove data - it writes a tombstone, a marker that must be replicated and eventually compacted away. A mass delete of a million rows writes a million tombstones of perhaps fifty bytes each, and every range read over that partition must scan past them. Bulk deletes followed by reads are a classic Cassandra timeout.\n\n## Failure modes\n\nSymptom: a fraud traversal that is fast for most accounts times out for a few, and the slow accounts are your biggest merchants. Diagnosis: supernodes - the traversal touches a node with millions of edges and pays for all of them. Fix: cap fan-out per hop, split edges by type, precompute hub aggregates, and agree the cap's product meaning with the fraud team.\n\nSymptom: a new dashboard query takes down cluster latency for everyone; the query ends with ALLOW FILTERING. Diagnosis: the query does not name the partition key, so every node scans every partition - a full-cluster scatter on a hot path. Fix: design a table for that query, backfill it, and remove ALLOW FILTERING from production code paths.\n\nSymptom: after a nightly cleanup job deletes old events, feed reads time out for hours, then recover. Diagnosis: tombstones - the delete wrote markers that every range read must scan until compaction removes them. Fix: model expiry with TTLs or time-bucketed tables you drop whole, instead of row-by-row deletes; if you must delete, do it in small batches off-peak and watch tombstone counts.\n\n{{widget:be-graph-widecol-widget-1}}\n\n## Check yourself\n\n1. What exactly is index-free adjacency, and why does its cost not grow with the number of nodes?\n2. Compute the uncapped four-hop fan-out from forty edges per node. What two things make real traversals cheaper, and what does capping cost you?\n3. Why does a wide-column table's primary key have two parts, and what does each part decide?\n4. RF=3, W=2, R=2: is this strongly consistent, and what happens to writes and to R=1 reads when two nodes are down?\n\n## What this lesson does not cover\n\nReplication topologies, leader election, the CAP theorem and sharding strategy are the next module; the quorum rule here is the design dial you must set, not the full theory. Graph algorithm libraries - PageRank, community detection - and the internals of any storage engine are their own subjects. ScyllaDB's shard-per-core architecture and the managed trade-offs of Neptune are worth knowing by name; the design rules above apply to both. Every figure here is a stated model - forty edges, one microsecond per visit, eight-byte pointers, 300-byte events - not a benchmark of your cluster. Measure your own before quoting these numbers in a design review.\n\n## Key takeaways\n\n- Graph stores make hops cost the neighbourhood, not the table; that is the only reason to buy one, and supernodes are its price.\n- Wide-column stores make you design one table per query; the partition key is the access path, and ALLOW FILTERING is a defect.\n- Partition size is arithmetic on the write rate; bucket granularity follows from it.\n- Consistency is a per-request dial: R plus W greater than RF is the quorum rule, and availability under failure is arithmetic you can do before the incident.",
+        "widgets": [
+          {
+            "id": "be-graph-widecol-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An activity feed: 80,000 writes a second, and every read is the newest 50 events for one user. Events are immutable once written. A second query needs the newest events per kind for one user. No joins, no ad-hoc slicing, and the feed must stay fast as the user base grows tenfold. Which store holds the feed?",
+              "options": [
+                {
+                  "id": "cassandra",
+                  "name": "Cassandra / ScyllaDB",
+                  "description": "One table per query, partitioned by (user_id, bucket), clustered newest-first.",
+                  "pros": [
+                    "Writes scale linearly with nodes; the partition key routes each write to one replica set",
+                    "The feed read names the partition and scans a prefix - one node, sequential, predictable",
+                    "TTLs and time buckets expire old events without row-by-row deletes"
+                  ],
+                  "cons": [
+                    "A second query needs a second table and a dual write you must reconcile",
+                    "No ad-hoc queries; ALLOW FILTERING is a full-cluster scan",
+                    "Quorum, tombstones and partition sizing are operational disciplines you must own"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 10
+                  }
+                },
+                {
+                  "id": "pg",
+                  "name": "PostgreSQL + fan-out",
+                  "description": "A events table with a (user_id, created_at DESC) index, on the primary or a partitioned cluster.",
+                  "pros": [
+                    "One system, joins and ad-hoc queries free, constraints enforced",
+                    "The composite index serves the newest-50 read well at moderate scale",
+                    "Partitioning by time keeps the hot index bounded"
+                  ],
+                  "cons": [
+                    "80,000 writes/s plus index maintenance and vacuum is a heavy primary load",
+                    "A single hot table becomes the bottleneck long before tenfold growth",
+                    "Fan-out to followers multiplies write volume if you precompute feeds"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "neo4j",
+                  "name": "Neo4j graph",
+                  "description": "Events as nodes linked to users by edges, traversed newest-first.",
+                  "pros": [
+                    "Relationship queries are cheap if the feed later needs them",
+                    "Flexible event properties"
+                  ],
+                  "cons": [
+                    "The feed is a key-plus-range read, not a traversal - adjacency buys nothing",
+                    "A graph cluster for a non-graph query is operational cost without benefit",
+                    "80,000 writes/s of edge creation is not what this engine is tuned for"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 4,
+                    "complexity": 7,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "mongo",
+                  "name": "MongoDB documents",
+                  "description": "One document per user holding an embedded array of recent events.",
+                  "pros": [
+                    "One read renders the feed",
+                    "Flexible event shape"
+                  ],
+                  "cons": [
+                    "Every event append rewrites the whole user document - the write-amplification trap from the document lesson",
+                    "The embedded array is unbounded unless you cap and bucket it",
+                    "A hot user document serialises all of that user's writes"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 5,
+                    "complexity": 5,
+                    "scalability": 5
+                  }
+                }
+              ],
+              "explanation": "The access pattern is a keyed, newest-first range read at enormous write volume - the textbook wide-column shape. Cassandra serves it with one partitioned table per query and linear write scaling, at the price of owning quorum, tombstones and partition design. Postgres is defensible at moderate scale and is the right default if you do not already run a wide-column cluster, but 80,000 writes/s plus tenfold growth outgrows a single primary. Neo4j and MongoDB both pay for a model the query does not use: adjacency for a non-traversal, and full-document rewrites for an append stream. Choose from the access sentence, not from the feature list.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "be-graph-widecol-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "A quorum write in Cassandra",
+                "nodes": [
+                  {
+                    "id": "w",
+                    "label": "Write request",
+                    "type": "input",
+                    "description": "Client writes one row: partition key plus clustering columns plus values, at a chosen consistency level."
+                  },
+                  {
+                    "id": "coord",
+                    "label": "Coordinator",
+                    "type": "process",
+                    "description": "Any node can coordinate. It hashes the partition key to find the RF nodes that own this partition."
+                  },
+                  {
+                    "id": "reps",
+                    "label": "RF=3 replicas",
+                    "type": "process",
+                    "description": "The write goes to all three replica nodes in parallel; each appends to its commit log and memtable."
+                  },
+                  {
+                    "id": "q",
+                    "label": "W acks in time?",
+                    "type": "decision",
+                    "description": "W is the write consistency level. The coordinator waits for W acknowledgements before answering the client."
+                  },
+                  {
+                    "id": "ok",
+                    "label": "Success (W met)",
+                    "type": "output",
+                    "description": "W replicas acknowledged. With R+W>RF, a quorum read must overlap this write set and see it."
+                  },
+                  {
+                    "id": "to",
+                    "label": "Write timeout",
+                    "type": "output",
+                    "description": "Fewer than W acks arrived in time. The write may still land on some replicas - the client must retry idempotently."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "w",
+                    "to": "coord"
+                  },
+                  {
+                    "from": "coord",
+                    "to": "reps"
+                  },
+                  {
+                    "from": "reps",
+                    "to": "q"
+                  },
+                  {
+                    "from": "q",
+                    "to": "ok",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "q",
+                    "to": "to",
+                    "label": "no"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-search",
+      "title": "Search Engines: Elasticsearch & Solr",
+      "description": "The inverted index and analysis pipeline, honest relevance scoring, segment lifecycle, the deep-pagination trap computed on five shards, and the derived-index contract with an outbox feed and alias-swap rebuild.",
+      "prerequisites": [
+        "be-graph-widecol"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "search",
+          "elasticsearch",
+          "solr",
+          "lucene",
+          "inverted-index",
+          "analysis",
+          "bm25",
+          "pagination",
+          "search-after",
+          "outbox"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The catalogue has five million products and the search box is a LIKE query. Typing 'running shoes' takes three seconds, typing 'runing shoes' takes three seconds and returns nothing, and the results come back in product-id order because nothing knows which result is better. Support tickets say search is broken. They are right, and the fix is not a bigger database. It is a different data structure, a different pipeline, and a different operational contract - which is what a search engine actually is.\n\nThis lesson builds the mental model you need to run Elasticsearch or Solr without being surprised: the inverted index, the analysis pipeline that decides what matches, the relevance scoring that decides what ranks, the segment lifecycle that decides what is visible, and the distributed query path that decides what it costs. Both products are built on the same core - Apache Lucene - so the model transfers between them; the differences are operational, and I will be honest about where they are not.\n\n## Why LIKE cannot be search\n\nA B-tree index, from the indexing lesson, answers prefix questions: it can seek to 'run' and scan forward. A leading wildcard - LIKE '%running%' - cannot seek anywhere, because the term could start at any byte of any value. The planner falls back to a full scan. Five million product names at 200 bytes each is a gigabyte of text read per query; at 500 MB/s of disk bandwidth that is two seconds before any ranking, and it is two seconds every time, because nothing is reusable between queries.\n\nEven if the scan were free, LIKE gives you no relevance. It answers a boolean - contains or does not contain - and returns rows in whatever order the scan produced. Search needs three more things: tokenisation, so 'Running Shoes' and 'running shoes' are the same question; tolerance, so 'runing' still finds 'running'; and ranking, so the best match is first. None of those are string-comparison problems. They are index-and-scoring problems.\n\n## The inverted index\n\nA search engine flips the data around. Instead of document-to-words, it stores word-to-documents: a dictionary of terms, each pointing at a postings list of the documents containing it, with positions and frequencies. Finding documents for a term is a dictionary lookup plus a list read - proportional to the number of matches, not to the size of the catalogue.\n\nTake three product documents:\n\n```text\nd1: red running shoes\nd2: running shorts\nd3: red formal shoes\n```\n\nLowercased and split, the index holds: red -> [d1, d3], running -> [d1, d2], shoes -> [d1, d3], shorts -> [d2], formal -> [d3]. The query 'running shoes' looks up two terms and combines the lists: intersection for AND semantics gives [d1]; union for OR gives [d1, d2, d3], which then need ranking to be useful. Multi-term search is list merging, and Lucene is extraordinarily good at it - skip pointers, block compression, bitset filters - but the shape is exactly this.\n\nFacets and filters ride the same structure. A filter - category equals shoes, price under 100 - is a postings list or a numeric range structure intersected with the query results, cached as a bitset because filters are reused across queries. This is why faceted search feels instant on an engine and painful on a relational scan: the engine precomputed the intersections you keep asking for.\n\n## Analysis: the pipeline that decides what matches\n\nTerms do not enter the index raw. An analyzer runs at index time: character filters normalise the text, a tokenizer splits it into tokens, and token filters transform them - lowercase, strip stopwords, stem 'running' to 'run', fold accents. The same idea runs at search time on the query. A match happens when the analyzed query term equals an analyzed index term. That sentence is the root of most search bugs.\n\nTwo mappings matter most. A text field is analyzed: 'Red Running Shoes' becomes [red, run, shoe] with a standard analyzer plus stemming. A keyword field is not: 'AB-1234' stays the single exact term 'AB-1234', suitable for filters, sorting and aggregations. The classic failure is a SKU stored as text: the index holds [ab, 1234] after analysis, the user searches the exact SKU, the query is treated as a keyword, and nothing matches - the product exists and search says it does not. The fix is a multi-field: text for prose, keyword for exact identifiers, and the query aimed at the right one.\n\nThe second classic failure is asymmetric analyzers: one analyzer at index time, a different one at search time, so the two sides never produce the same terms. Synonyms and stemming must be applied consistently, and any change to an analyzer is a reindex, not a config tweak - the old terms are already baked into the segments.\n\n## Relevance, honestly\n\nRanking is where search becomes product work. The engine's default is BM25, a scoring formula with three intuitions: a term that appears in more of a document's text helps, but with diminishing returns; a term that is rare across the corpus is worth more than a common one; and a match in a short field is worth more than the same match in a long one.\n\nA simplified teaching version makes the arithmetic visible. Score a document as the sum, over query terms, of (term frequency divided by field length) times ln(N divided by the number of documents containing the term). On the three-document corpus, N is 3, 'running' and 'shoes' each appear in 2 documents, so each term's weight is ln(1.5), about 0.4055. Document d1 contains both terms in a 3-token field: (1/3 + 1/3) times 0.4055 = 0.2703. Document d2 matches only 'running' in a 2-token field: 0.2027. Document d3 matches only 'shoes' in a 3-token field: 0.1352. The ranking d1, d2, d3 falls out of the arithmetic, not out of taste. Real BM25 adds saturation and length normalisation parameters on top of exactly these intuitions; the formula here is a model for building intuition, not the engine's actual scoring.\n\nWhat the formula cannot do is know your business. Whether 'cheap' should boost discounted items, whether brand matches outrank description matches, whether 'apple' means fruit or phone - those are judgments, encoded as field boosts, synonyms and reranking, and validated against real queries. Teams that treat relevance as a set-and-forget default ship a search box users learn to distrust. The operational habit is a judgment list - a few hundred real queries with known-good results - run as a regression test whenever analyzers, boosts or mappings change.\n\n## Segments and near-real-time visibility\n\nLucene writes immutable segments. New documents accumulate in memory and a refresh - every second by default - turns them into a new searchable segment. That is why Elasticsearch is called near-real-time: a document is visible roughly a second after indexing, not instantly. Segments are never edited; an update is a delete plus a re-index, and a delete is a marker, exactly like the tombstones in the wide-column lesson. Background merges combine small segments into big ones and only then is deleted data actually reclaimed.\n\nTwo consequences. Write-heavy workloads pay for merges in CPU and disk, and a bulk import should raise the refresh interval and add replicas afterwards, because refreshing every second during a fifty-million-document load is self-harm. And update-heavy documents - a price changing every minute - are a poor fit for a search index; keep the volatile field in the source of truth and let search carry the slow-changing text.\n\n## Shards, scatter-gather, and the deep-page trap\n\nAn index is split into primary shards, each a full Lucene index, with replicas for availability and read throughput. A query goes to a coordinating node, which scatters it to one copy of every shard, gathers the results, and reduces them. For page one this is cheap. For page one thousand it is a trap, and the arithmetic is worth doing once.\n\nAsk for from=9990, size=10 on five shards. Each shard cannot know which of its local results land in the global top 10,000, so each returns its own top 10,000: the coordinator receives 5 times 10,000, which is 50,000 documents, sorts them, and throws away 49,990. At 200 bytes of stored fields each, that is 10 MB gathered and sorted per query - for ten results. Push from to 10,000 and the default guard fires: max_result_window is 10,000, and the request is rejected outright. The guard exists because the cost grows linearly with depth on every shard, and deep pagination is how clusters die on a crawler.\n\nThe correct tool for deep traversal is search_after: sort by a tie-broken key, and ask each shard for only the next size documents after the last sort value you saw. Five shards times ten is fifty documents per page, constant cost at any depth. The trade is that you cannot jump to page 500 - which is fine, because users do not jump to page 500; crawlers do, and you did not want to serve them anyway.\n\n{{widget:be-search-widget-1}}\n\n## The index is derived, never the truth\n\nA search index is a projection of your data, optimised for one access pattern. The source of truth stays in the database, and the index is fed from it through the outbox or change-data-capture pipeline from the queues module - never by dual writes from the request handler, which is the same crash-between-writes bug with a new victim. Monitor the lag between a database commit and search visibility, and alert on it; a search index that is silently ten minutes stale is a support queue.\n\nBecause the index is derived, it must be rebuildable, and the rebuild is a feature you use routinely: analyzer changes, mapping changes and relevance experiments all ship as a new index built beside the old one, then an alias swap that moves reads atomically. If you have never rebuilt production search from the database under a time limit, you do not have a rebuild path; you have a hope.\n\nSolr and Elasticsearch share every idea above. Solr's configuration lives in configsets managed through ZooKeeper and its scaling model is replica types per shard; Elasticsearch's REST API and ecosystem make it the more common default. Choose by what your team can operate and what your platform already runs, not by benchmark folklore; the Lucene underneath is the same.\n\n{{widget:be-search-widget-2}}\n\n## Failure modes\n\nSymptom: exact SKU searches return nothing for products that demonstrably exist, while prose searches work. Diagnosis: the SKU field is analyzed text, so 'AB-1234' was indexed as two tokens and the exact term never matches. Fix: map identifiers as keyword (or a keyword sub-field), aim exact queries at it, and reindex - analyzer changes do not apply retroactively.\n\nSymptom: cluster memory and latency spike whenever a crawler or a 'show all' export walks deep pages; some requests are rejected with a result-window error. Diagnosis: from-plus-size pagination makes every shard return from-plus-size documents to the coordinator. Fix: use search_after for traversal, cap interactive pagination, and rate-limit the crawler instead of scaling the cluster for it.\n\nSymptom: newly created products are missing from search for a subset of records, permanently, while the database has them. Diagnosis: dual writes from the request handler; a crash landed between the database commit and the index call. Fix: outbox or CDC feed, a lag metric with an alert, and a reconciliation job that compares counts and checksums - plus the alias-swap rebuild you have actually rehearsed.\n\n## Check yourself\n\n1. Why can a B-tree serve a prefix LIKE but not a leading-wildcard LIKE, and what does the inverted index do instead?\n2. Write the postings lists for the three-document corpus and compute the simplified scores for 'running shoes'. Which intuition does each factor encode?\n3. Why does from=9990 cost 50,000 gathered documents on five shards, and what exactly does search_after change?\n4. Why is an analyzer change a reindex rather than a setting, and what is the alias-swap procedure for shipping one safely?\n\n## What this lesson does not cover\n\nVector and hybrid semantic search arrive with the AI module later in this track; the inverted index here is lexical search. Cluster sizing, shard-count planning, cross-cluster replication and the operational detail of either product are their own subjects. The scoring formula is a stated simplification for intuition - real BM25 differs in its saturation and normalisation - and the byte figures assume 200-byte stored fields and 500 MB/s disk. Measure your own corpus before quoting these numbers.\n\n## Key takeaways\n\n- Search is an inverted index plus analysis plus ranking plus a distributed query path; LIKE has none of the four.\n- Matches are decided by analyzers on both sides; most 'search is broken' bugs are analyzer or mapping bugs.\n- Relevance is product work: encode judgments, and regression-test them against a judgment list.\n- Deep pagination multiplies cost on every shard; search_after is constant-cost, and the index is a derived copy with an outbox feed and a rehearsed rebuild.",
+        "widgets": [
+          {
+            "id": "be-search-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Deep-pagination and scatter-gather lab",
+              "placeholder": "Any order, any separator: from=10000, shards=5, size=10 ...",
+              "initialState": "shards=5 from=9990 size=10 docbytes=200 window=10000",
+              "processFunction": "function process(input) { var NL = String.fromCharCode(10); var DEF = { shards: 5, from: 9990, size: 10, docbytes: 200, window: 10000 }; var LIM = { shards: [1, 50], from: [0, 1000000], size: [1, 1000], docbytes: [1, 100000], window: [100, 1000000] }; var toks = []; var cur = ''; var s = String(input == null ? '' : input); for (var i = 0; i < s.length; i++) { var c = s.charAt(i); var cc = s.charCodeAt(i); if (cc <= 32 || c === ',' || c === ';' || c === ':' || c === '=') { if (cur !== '') { toks.push(cur); cur = ''; } } else { cur += c; } } if (cur !== '') toks.push(cur); var found = {}; var rejected = []; var pending = null; for (var j = 0; j < toks.length; j++) { var t = toks[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(DEF, t)) { pending = t; continue; } if (pending === null) continue; var n = Number(t); var lim = LIM[pending]; if (!isFinite(n) || Math.floor(n) !== n) { rejected.push(pending + '=' + t + ' (not an integer)'); pending = null; continue; } if (n < lim[0] || n > lim[1]) { rejected.push(pending + '=' + t + ' (allowed ' + lim[0] + '..' + lim[1] + ')'); pending = null; continue; } found[pending] = n; pending = null; } var v = {}; var missing = []; for (var k in DEF) { if (Object.prototype.hasOwnProperty.call(found, k)) { v[k] = found[k]; } else { v[k] = DEF[k]; missing.push(k); } } function grp(x) { var t = String(x); var out = ''; var c = 0; for (var q = t.length - 1; q >= 0; q--) { out = t.charAt(q) + out; c++; if (c % 3 === 0 && q > 0) out = ',' + out; } return out; } var perShard = v.from + v.size; var coord = v.shards * perShard; var bytes = coord * v.docbytes; var saDocs = v.shards * v.size; var saBytes = saDocs * v.docbytes; var verdict; if (perShard > v.window) { verdict = 'REJECTED - from+size (' + perShard + ') exceeds max_result_window (' + v.window + '). Use search_after.'; } else if (v.from > 0 && perShard > 10 * v.size) { verdict = 'DEEP PAGE - every shard returns ' + grp(perShard) + ' docs for a ' + v.size + '-doc page. Use search_after.'; } else { verdict = 'OK - shallow page, scatter-gather is cheap.'; } var L = []; L.push('per shard: from+size = ' + grp(v.from) + '+' + v.size + ' = ' + grp(perShard) + ' docs'); L.push('coordinator gathers: ' + v.shards + ' shards x ' + grp(perShard) + ' = ' + grp(coord) + ' docs (' + grp(bytes) + ' B, ' + (bytes / 1000000).toFixed(2) + ' MB)'); L.push('discarded: ' + grp(coord - v.size) + ' of ' + grp(coord) + ' docs'); L.push('search_after instead: ' + v.shards + ' x ' + v.size + ' = ' + grp(saDocs) + ' docs (' + grp(saBytes) + ' B) at any depth'); L.push('verdict: ' + verdict); if (rejected.length) L.push('Ignored (out of range or not an integer): ' + rejected.join('; ')); if (missing.length) L.push('Using defaults for: ' + missing.join(', ')); return L.join(NL); }"
+            }
+          },
+          {
+            "id": "be-search-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Product search over five million items. Users expect typo tolerance, faceted filtering by category and price, and relevance ranking. The catalogue changes a few thousand times a day; the source of truth is Postgres. Which engine serves the search box?",
+              "options": [
+                {
+                  "id": "es",
+                  "name": "Elasticsearch / Solr",
+                  "description": "A derived Lucene index fed from Postgres by an outbox, with text + keyword mappings and BM25 ranking.",
+                  "pros": [
+                    "Inverted index + analysis gives typo tolerance, facets and relevance out of the box",
+                    "Scales horizontally; search_after handles deep traversal",
+                    "Analyzer and mapping control let you tune matching precisely"
+                  ],
+                  "cons": [
+                    "A second system to operate, monitor for lag, and rebuild",
+                    "Relevance is ongoing product work, not a default you set once",
+                    "Near-real-time visibility and segment merges are behaviours you must design around"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "pgfts",
+                  "name": "Postgres full-text search",
+                  "description": "tsvector + GIN index in the existing database, with pg_trgm for fuzzy matching.",
+                  "pros": [
+                    "No new system; one backup, one connection pool, transactions with the source of truth",
+                    "GIN-indexed tsvector ranks and filters well at moderate scale",
+                    "Trigram similarity gives basic typo tolerance"
+                  ],
+                  "cons": [
+                    "Faceting and relevance tuning are weaker than a dedicated engine",
+                    "Five million rows with heavy search load competes with OLTP on the same box",
+                    "Advanced analysis (synonyms, custom analyzers) is more limited"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "saas",
+                  "name": "Managed search SaaS",
+                  "description": "A hosted search service fed by connectors or your own pipeline.",
+                  "pros": [
+                    "No cluster to operate; relevance tooling and typo tolerance built in",
+                    "Fast to ship, dashboards and analytics included"
+                  ],
+                  "cons": [
+                    "Per-record and per-query pricing must be modelled at five million items",
+                    "Data leaves your infrastructure; residency and cost are constraints",
+                    "Less control over analyzers and ranking internals"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 8,
+                    "complexity": 2,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "like",
+                  "name": "LIKE queries on Postgres",
+                  "description": "Leading-wildcard LIKE over the product name column.",
+                  "pros": [
+                    "Trivial to write, no new infrastructure"
+                  ],
+                  "cons": [
+                    "Full scan per query - about a gigabyte read at five million names",
+                    "No ranking, no typo tolerance, no facets",
+                    "Latency grows linearly with the catalogue and nothing is reusable between queries"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 2,
+                    "complexity": 1,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "The requirement set - typo tolerance, facets, relevance - is exactly what a Lucene-based engine provides and what LIKE cannot. Elasticsearch or Solr is the strongest fit, fed from Postgres through an outbox so the index stays a derived, rebuildable copy. Postgres full-text search is the honest default when you refuse a second system and the scale is moderate; it covers ranking and basic fuzziness but is weaker on facets and tuning. A managed service trades operational burden for per-query cost and less control. LIKE is not a search engine and fails every requirement except simplicity; it belongs only in an admin filter on a small table.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-olap-timeseries",
+      "title": "OLAP & Time-Series Databases",
+      "description": "Row versus column storage arithmetic, the replica-then-column-store ladder, MergeTree and Timescale rules, the tag-cardinality bomb, and a computed retention bill with its forensic cost.",
+      "prerequisites": [
+        "be-search"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "olap",
+          "columnar",
+          "clickhouse",
+          "timescaledb",
+          "influxdb",
+          "time-series",
+          "cardinality",
+          "retention",
+          "downsampling",
+          "materialized-views"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The dashboard query is a GROUP BY over two hundred million events, and someone pointed it at the production database because the data is already there. It runs for forty seconds. While it runs, checkout p99 - the latency the slowest one percent of requests see - triples, and the on-call engineer starts hunting a checkout bug that does not exist. The dashboard is the bug. Analytical questions and transactional questions are different workloads, and this lesson is about the engines built for the analytical side: column stores like ClickHouse, and time-series databases like InfluxDB and TimescaleDB.\n\nThe families lesson placed these two categories next to NoSQL rather than inside it, and the document lesson ended with the rule that a derived copy needs a feed and a rebuild. Both rules are load-bearing here. An analytics engine is almost never your source of truth; it is a projection you feed, optimised for a workload your primary database is structurally bad at.\n\n## Two workloads, two engines\n\nA transactional workload - OLTP - touches a few rows at a time, by key, thousands of times a second: read an order, insert a payment, update a balance. Latency per statement is the metric, and row-oriented storage serves it well because all the columns of one row sit together on one page.\n\nAn analytical workload - OLAP - touches millions of rows but only a few columns: sum revenue by month, count events by country, average latency per endpoint. Throughput over the scan is the metric, and row storage is structurally wrong for it: to read two columns of a row-store table, you read every page that contains those rows, and every page contains all twenty columns. You pay for eighteen columns you never asked for.\n\nTime-series is OLAP with a shape: append-heavy writes of timestamped measurements, queries that are almost always range scans over time with aggregations, and data whose value decays with age. That shape buys extra optimisations - time-partitioned storage, delta compression on timestamps, automatic expiry - which is why dedicated time-series engines exist rather than everyone just using a generic column store.\n\n## Why column storage wins the scan\n\nStore each column's values contiguously instead of each row's. Now the scan reads only the columns the query names, and same-type values compress dramatically: timestamps delta-encode, low-cardinality strings dictionary-encode, sorted numbers run-length-encode.\n\nDo the arithmetic once. A hundred million rows, twenty columns, eight bytes per value on average: the row-store table is 16 GB. A query summing two columns reads all 16 GB from a row store, because every page holds all twenty columns. From a column store it reads 2 times 100 million times 8, which is 1.6 GB raw - and numeric columns commonly compress around ten to one, so roughly 160 MB actually leaves the disk. At 500 MB/s that is 32 seconds versus 0.32 seconds: a hundredfold difference in I/O, before the engine's vectorised execution - processing values in batches rather than row-by-row function calls - widens the gap further. These are stated model assumptions, not a benchmark; compression ratios vary with your data, and you should measure your own. But the order of magnitude is structural, not tuning.\n\nThe same property explains what column stores are bad at. Fetching one full row means touching twenty separate column files; updating one value means writing into a compressed column segment. Point lookups and frequent single-row updates are exactly the OLTP shape, and a column store will lose to Postgres at it every time. Neither engine is faster in the abstract; each is faster at the workload its layout was chosen for.\n\n## The ladder: replica first, then a column store\n\nThe first fix for the dashboard incident is not a new database. It is moving the query off the primary: a read replica keeps the long scan away from checkout's buffer pool and locks. The honest caveat from the replication material later in this track applies - an asynchronous replica can lag, and a long scan on the replica can delay replication apply, so dashboards can be stale and must say so.\n\nThe second rung is recognising that a replica is still row storage: the 32-second scan is still 32 seconds, just somewhere safer. When analytical volume outgrows that, feed a column store from the database through the outbox or change-data-capture pipeline from the queues module. ClickHouse is the common destination: an open-source column store built around a merge-tree engine, relentless scan speed, and SQL. The operational contract is the derived-copy contract: one source of truth, a monitored feed lag, and a rebuild you have rehearsed.\n\n## ClickHouse: MergeTree and its rules\n\nClickHouse's default table engine is MergeTree, and its rules surprise people who arrive from OLTP. Data is sorted by the table's ORDER BY key on insert, in parts that background merges combine - the same immutable-segment lifecycle as the search lesson, applied to columns. The primary index is sparse: one index entry per granule of 8,192 rows by default, so a hundred-million-row table carries about 12,208 index entries, not a hundred million. A query whose filter matches the sort key skips to the relevant granules; a query that does not scans, very fast, but still scans. Choosing the ORDER BY key is choosing your access pattern, exactly like the wide-column partition key in the graph and wide-column lesson.\n\nThree more rules follow from the layout. Insert in batches - thousands to hundreds of thousands of rows - because each insert creates a part and tiny inserts drown the merge machinery; buffer through a queue or the engine's async insert setting. Do not model for UPDATE and DELETE: they exist as mutations, asynchronous rewrites of whole parts, correct but heavy; model corrections as new rows with a version and aggregate over the latest, or use a replacing engine deliberately. And precompute the questions you ask constantly: an incremental materialised view rolls events into per-minute or per-day aggregates as they arrive, so the dashboard reads thousands of summary rows instead of re-scanning millions. Partition by month when you want to drop old data cheaply - dropping a partition is a metadata operation, deleting rows is not.\n\n## TimescaleDB: Postgres that learned time\n\nTimescaleDB takes the other path: it is a Postgres extension, so the SQL, transactions, joins and tooling you already run stay. A hypertable looks like one table but is split into chunks by time, so recent chunks stay hot and old chunks can be compressed with a columnar layout keyed by a segment-by column. Continuous aggregates are its materialised views: a per-hour rollup refreshed by policy, queryable like a table, with the recent unmaterialised window computed on read so the answer is current.\n\nThe honest positioning: TimescaleDB is the right answer when the time-series workload lives beside relational data and the team's Postgres skills are the asset - joins to your users table, one backup story, one connection pool. At extreme ingest or scan scale a native column store like ClickHouse wins on raw throughput; at small scale plain Postgres with a time index is often enough and the extension is premature. The ladder applies inside one engine too.\n\n## Time-series: tags, fields, and the cardinality bomb\n\nInfluxDB's model names the parts precisely: a measurement is the metric name, tags are indexed string labels (host, region, endpoint), fields are the values (usage, latency), and a series is one unique combination of measurement plus tag set. The index is built over series, and its size is the product of your tag cardinalities - which is the most important number in time-series operations.\n\nFive hundred hosts, twenty metrics, four regions: 500 times 20 times 4 is 40,000 series. Comfortable. Now a developer adds user_id as a tag because they want per-user dashboards, and there are two million users: the series count becomes 40,000 times 2,000,000, which is 80 billion potential series. The index does not survive contact with that; memory explodes and ingest stalls. This is the cardinality bomb, and it is the time-series equivalent of the supernode: a structural property of the data model, not a tuning problem. The rule is that tags carry bounded, low-cardinality dimensions; anything unbounded - user ids, request ids, session ids - belongs in a field, a log, or a trace, not in the index. High-cardinality questions are answered by the observability tooling later in this track, not by the metrics index.\n\n## Retention and downsampling: a worked bill\n\nTime-series data is append-forever by default, so retention is a design decision with a disk bill you can compute before the incident. Model the fleet: 50,000 series sampled every 10 seconds at 16 bytes a point. Each series produces 8,640 points a day, so the fleet produces 432 million points a day - 6.912 GB. Keep raw data for 7 days and that is 48.384 GB. Keep a rollup - one point per minute, a factor of 6 smaller - for 90 days and that is 1.152 GB a day, 103.68 GB. The total is 152.064 GB, and against a 100 GB budget the design is over by 52 GB before you have stored a single dashboard.\n\nThe fix is a decision, not a bigger disk: roll up to ten-minute points instead of one-minute - a factor of 60 - and the 90-day tier costs 10.368 GB, bringing the total to 58.752 GB, inside budget. But the decision has a cost you must state: a twenty-second spike is invisible in a ten-minute average. If incident forensics needs raw resolution, keep raw longer for the metrics that matter and downsample the rest; retention is per-measurement policy, not one global number. The lab below computes the bill for any policy you type:\n\n{{widget:be-olap-timeseries-widget-2}}\n\n## Failure modes\n\nSymptom: checkout p99 triples every time the finance dashboard runs, and the database shows a forty-second sequential scan holding resources. Diagnosis: an OLAP query on the OLTP primary - the scan evicts the buffer pool and competes for I/O with transactions. Fix: move analytics to a replica immediately, then to a fed column store when volume demands; never let dashboards query the primary.\n\nSymptom: the metrics database's memory climbs for weeks, then ingest stalls; a recent deploy added a tag. Diagnosis: cardinality bomb - an unbounded dimension (user_id, request_id) entered the tag index and the series count multiplied by its cardinality. Fix: remove the tag, move the dimension to fields/logs/traces, and add a series-count alert plus a CI check on tag cardinality before the next deploy.\n\nSymptom: the time-series disk fills on a predictable day, or an incident review cannot see the spike because the raw data was already downsampled away. Diagnosis: retention was never computed, or was set globally without asking what resolution forensics needs. Fix: compute the bill per tier before shipping, set retention per measurement, and keep raw resolution for the metrics your incident reviews actually read.\n\n{{widget:be-olap-timeseries-widget-1}}\n\n## Check yourself\n\n1. Why does a two-column aggregate read 16 GB from a row store and about 160 MB from a column store? State every assumption in the model.\n2. What is a granule, and why does ClickHouse's primary index have about 12,208 entries for a hundred million rows?\n3. Compute the series count for 500 hosts, 20 metrics, 4 regions - then explain exactly what adding user_id as a tag does to it.\n4. Your retention bill is 152 GB against a 100 GB budget. Give one fix and state precisely what it costs you in forensic resolution.\n\n## What this lesson does not cover\n\nQuery-engine internals, distributed ClickHouse topology, and the operational detail of any of these products are their own subjects; streaming processors that compute rollups before storage are adjacent and not covered here. The observability module later in this track owns the question of which metrics to keep and how high-cardinality debugging actually works. Every figure is a stated model - eight-byte values, ten-to-one compression, 500 MB/s disk, 16-byte points - not a benchmark of your data; measure your own compression and ingest before quoting these numbers in a design review.\n\n## Key takeaways\n\n- OLTP touches few rows by key; OLAP scans many rows over few columns; the storage layout that wins one loses the other.\n- Column stores read only the columns you name and compress them hard; the hundredfold scan advantage is structural, and point updates are its price.\n- Feed analytics from the source of truth through an outbox or CDC; the column store is a derived copy with a lag budget and a rehearsed rebuild.\n- Tags are an index whose size is the product of cardinalities; unbounded dimensions are a cardinality bomb, and retention is a computed bill with a forensic cost.",
+        "widgets": [
+          {
+            "id": "be-olap-timeseries-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Product analytics: 200 million events a month, dashboards that aggregate by day and country, and occasional ad-hoc slicing. The events live in Postgres. Dashboards must not slow checkout, and the team already runs Postgres well. Which engine answers the analytical questions?",
+              "options": [
+                {
+                  "id": "clickhouse",
+                  "name": "ClickHouse",
+                  "description": "A column store fed from Postgres by CDC, with MergeTree tables and incremental materialised views.",
+                  "pros": [
+                    "Columnar scans are orders of magnitude faster for aggregates over millions of rows",
+                    "Materialised views precompute the dashboard questions as events arrive",
+                    "Scales to very high ingest and scan volume"
+                  ],
+                  "cons": [
+                    "A new system to operate and feed; point updates are heavy mutations",
+                    "The ORDER BY key and batch inserts are design disciplines",
+                    "Overkill if the analytical volume is small"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 10,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "timescale",
+                  "name": "TimescaleDB",
+                  "description": "A Postgres extension: hypertables, continuous aggregates and compression beside the relational data.",
+                  "pros": [
+                    "Stays Postgres - joins, transactions, one backup story, existing skills",
+                    "Continuous aggregates give current rollups refreshed by policy",
+                    "Compression and time chunks handle time-series shape well"
+                  ],
+                  "cons": [
+                    "At extreme scan scale a native column store wins on throughput",
+                    "Still shares the Postgres ecosystem's limits",
+                    "The extension is premature if plain Postgres already suffices"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "replica",
+                  "name": "Postgres read replica",
+                  "description": "Run the dashboards on an asynchronous replica of the primary, still row storage.",
+                  "pros": [
+                    "No new engine; isolates the long scan from checkout immediately",
+                    "The first rung of the ladder and often enough"
+                  ],
+                  "cons": [
+                    "Still row storage - the thirty-second scan stays thirty seconds",
+                    "Replica lag means stale dashboards; long scans can delay apply",
+                    "Does not scale to heavy analytical volume"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 4,
+                    "complexity": 2,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "influx",
+                  "name": "InfluxDB",
+                  "description": "A purpose-built time-series store for the metrics-shaped subset of the events.",
+                  "pros": [
+                    "Excellent at append-heavy timestamped metrics with retention and downsampling",
+                    "Tag-based queries and time-range aggregations are native"
+                  ],
+                  "cons": [
+                    "Not a general event-analytics engine; ad-hoc slicing across dimensions is limited",
+                    "The tag-cardinality bomb is a structural risk",
+                    "A second system whose model fits metrics better than arbitrary events"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "The workload is OLAP - aggregates over millions of rows - so the ladder applies: a read replica isolates checkout immediately but keeps the slow row-store scan; a column store removes the scan cost. ClickHouse is the strongest fit at 200 million events a month with precomputed dashboards, fed by CDC so it stays a derived copy. TimescaleDB is the right answer when staying inside Postgres is the asset and the scale is moderate. InfluxDB fits the metrics-shaped subset, not arbitrary event analytics, and carries the cardinality risk. The replica is the correct first move, not the final architecture; choosing among the rest is a question of volume and of what the team can operate.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "be-olap-timeseries-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Retention and cardinality lab",
+              "placeholder": "Any order, any separator: factor=60, rawdays=7, users=0 ...",
+              "initialState": "interval=10 series=50000 bytes=16 rawdays=7 factor=6 rollupdays=90 budgetgb=100 users=2000000",
+              "processFunction": "function process(input) { var NL = String.fromCharCode(10); var DEF = { interval: 10, series: 50000, bytes: 16, rawdays: 7, factor: 6, rollupdays: 90, budgetgb: 100, users: 2000000 }; var LIM = { interval: [1, 3600], series: [1, 10000000], bytes: [1, 1024], rawdays: [0, 365], factor: [1, 3600], rollupdays: [0, 3650], budgetgb: [1, 1000000], users: [0, 100000000] }; var toks = []; var cur = ''; var s = String(input == null ? '' : input); for (var i = 0; i < s.length; i++) { var c = s.charAt(i); var cc = s.charCodeAt(i); if (cc <= 32 || c === ',' || c === ';' || c === ':' || c === '=') { if (cur !== '') { toks.push(cur); cur = ''; } } else { cur += c; } } if (cur !== '') toks.push(cur); var found = {}; var rejected = []; var pending = null; for (var j = 0; j < toks.length; j++) { var t = toks[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(DEF, t)) { pending = t; continue; } if (pending === null) continue; var n = Number(t); var lim = LIM[pending]; if (!isFinite(n) || Math.floor(n) !== n) { rejected.push(pending + '=' + t + ' (not an integer)'); pending = null; continue; } if (n < lim[0] || n > lim[1]) { rejected.push(pending + '=' + t + ' (allowed ' + lim[0] + '..' + lim[1] + ')'); pending = null; continue; } found[pending] = n; pending = null; } var v = {}; var missing = []; for (var k in DEF) { if (Object.prototype.hasOwnProperty.call(found, k)) { v[k] = found[k]; } else { v[k] = DEF[k]; missing.push(k); } } function grp(x) { var t = String(x); var out = ''; var c = 0; for (var q = t.length - 1; q >= 0; q--) { out = t.charAt(q) + out; c++; if (c % 3 === 0 && q > 0) out = ',' + out; } return out; } var pps = Math.floor(86400 / v.interval); var ppd = v.series * pps; var gbday = ppd * v.bytes / 1000000000; var raw = gbday * v.rawdays; var rday = gbday / v.factor; var roll = rday * v.rollupdays; var total = raw + roll; var verdict = total > v.budgetgb ? 'OVER BUDGET by ' + (total - v.budgetgb).toFixed(3) + ' GB - raise the rollup factor or shorten a tier.' : 'FITS - ' + (v.budgetgb - total).toFixed(3) + ' GB headroom.'; var L = []; L.push('points per series per day: floor(86400/' + v.interval + ') = ' + grp(pps)); L.push('fleet points/day: ' + grp(v.series) + ' series x ' + grp(pps) + ' = ' + grp(ppd) + ' (' + gbday.toFixed(3) + ' GB/day at ' + v.bytes + ' B/point)'); L.push('raw tier: ' + gbday.toFixed(3) + ' GB/day x ' + v.rawdays + ' days = ' + raw.toFixed(3) + ' GB'); L.push('rollup tier (factor ' + v.factor + '): ' + rday.toFixed(3) + ' GB/day x ' + v.rollupdays + ' days = ' + roll.toFixed(3) + ' GB'); L.push('total: ' + total.toFixed(3) + ' GB vs budget ' + v.budgetgb + ' GB'); L.push('verdict: ' + verdict); if (v.users > 0) { var s2 = v.series * v.users; L.push('if user_id becomes a tag: ' + grp(v.series) + ' x ' + grp(v.users) + ' = ' + grp(s2) + ' series' + (s2 > 10000000 ? ' - CARDINALITY BOMB (>10M series)' : ' - within index limits')); } else { L.push('users=0: no user_id tag modelled'); } if (rejected.length) L.push('Ignored (out of range or not an integer): ' + rejected.join('; ')); if (missing.length) L.push('Using defaults for: ' + missing.join(', ')); return L.join(NL); }"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
