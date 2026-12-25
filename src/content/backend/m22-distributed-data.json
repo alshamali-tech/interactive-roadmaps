@@ -1,0 +1,581 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m22-distributed-data",
+    "title": "Distributed Data",
+    "order": 22,
+    "description": "Copy data and split it: replication topologies and the synchronous dial, the four consistency anomalies, shard keys and rebalance arithmetic, CAP and PACELC stated precisely, and the scaling ladder you climb before any of it."
+  },
+  "lessons": [
+    {
+      "id": "be-replication",
+      "title": "Replication & Consistency",
+      "description": "What a replica actually promises: topologies, the synchronous dial and its latency bill, unbounded lag, the four consistency anomalies, failover data loss and quorum repair.",
+      "prerequisites": [
+        "be-olap-timeseries"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "replication",
+          "consistency",
+          "leader",
+          "quorum",
+          "failover",
+          "lag",
+          "read-your-writes",
+          "cap"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A customer changes their display name, sees the success banner, refreshes the page, and the old name is back. They refresh again ten seconds later and the new name appears. Nothing in your code is wrong. The write went to the leader, the refresh was served by a replica that had not caught up, and your architecture never told the user that those two reads come from different machines. This is the most common distributed-data bug in production, and it is not a bug in the database. It is a promise you did not know you were making.\n\nReplication means keeping the same data on more than one machine. You do it for four reasons: a machine can die without taking the data with it, reads can be spread across copies, a copy can sit closer to the user, and a second durable record exists if one disk lies to you. Every one of those benefits is bought with the same currency: the copies are not identical at every instant, and the gap between them is where correctness lives.\n\n## What replication is, and what it is not\n\nReplication copies the whole dataset to several nodes. Sharding splits the dataset so each node holds a different part. They solve different problems and are usually combined: shard to fit the write volume, then replicate each shard so a node loss is survivable. Confusing them is expensive, because adding replicas does nothing for a write bottleneck - every replica must apply every write anyway.\n\nKeep a second distinction sharp: a replica is a copy of the source of truth, while a cache is a derived, disposable copy. You can flush a cache and rebuild it from the database. You cannot flush a replica and rebuild it from the cache. The caching lesson covered TTLs and hit ratios; none of that arithmetic tells you whether an acknowledged write survives a machine failure. That question is what this lesson answers.\n\n## The three topologies\n\nSingle-leader is the default and the one you should assume unless told otherwise. All writes go to one node, which orders them and streams the changes to followers. Reads may go to followers if you accept staleness. Ordering is free because one node decides it.\n\nMulti-leader accepts writes in more than one place, usually one leader per region. Local writes are fast and a region can keep working when the link between them breaks. The cost is that two leaders can accept conflicting writes to the same row, and something must merge them. That something is your application, not the database.\n\nLeaderless has no special node. The client, or a coordinator, writes to several replicas and reads from several, and a quorum rule decides when an answer is authoritative. You already met the arithmetic in the wide-column lesson: with N copies, a read quorum R and a write quorum W, R + W > N guarantees the read set and the write set overlap. What that lesson did not cover is what happens when a node is simply gone, which is the interesting part.\n\n## The dial that matters: synchronous or asynchronous\n\nEverything else is detail. When the leader accepts a write, does it wait for a replica before telling the client it succeeded?\n\nAsynchronous means no. The leader commits locally and replies. The replica catches up whenever it can. This is fast, and it means an acknowledged write can be lost: if the leader dies before the change ships, the promoted replica never had it. The client was told success. That is not a theoretical risk; it is the documented behaviour of the default configuration of most relational databases.\n\nSynchronous means the leader waits for at least one replica to confirm. Now an acknowledged write exists in two places, so a single machine loss loses nothing. The price is latency on every commit, and a harder question: if the synchronous replica is down, do you block writes to keep the guarantee, or silently fall back to asynchronous to stay available? Blocking chooses consistency. Falling back chooses availability - and quietly downgrades the promise your users are relying on. Most systems expose this as a setting, and most teams have never read it.\n\nNote the word at least. Synchronous replication in practice usually means one replica confirmed, not all of them. Configuring every replica as synchronous means the slowest node sets your commit latency and any single node failure stops all writes. That is why semi-synchronous - one fast replica in the same building, the rest asynchronous - is the common production compromise.\n\n## Worked example: what a synchronous replica costs\n\nAssume a local WAL fsync of 1 ms, a replica fsync of 1 ms, a round trip of 0.5 ms inside one availability zone and 80 ms to another region. These are stated assumptions for the model, not measurements of your hardware.\n\n```text\nasynchronous          : 1 ms local fsync                       = 1 ms\nsynchronous, same AZ  : 1 + 0.5 + 1                            = 2.5 ms\nsynchronous, cross-region: 1 + 80 + 1                          = 82 ms\n```\n\nNow convert latency into throughput for a single connection doing one commit at a time: 1000 / 1 = 1000 commits per second, 1000 / 2.5 = 400, and 1000 / 82 = 12.2. The cross-region synchronous configuration is eighty times slower per connection, and no amount of CPU fixes it, because the time is spent waiting for light to travel.\n\nConcurrency rescues throughput but not latency. With 100 connections in flight, Little's Law - which the queues lesson defined as concurrency equals throughput times latency - gives 100 / 0.082, about 1,220 commits per second. Each individual user still waits 82 ms. Group commit helps the same way: the leader batches many pending transactions into one fsync and one network round trip, so the cost is amortised across the batch. What you cannot do is make a cross-region synchronous write feel local. If your product needs both, the answer is usually to keep the synchronous pair in one region and ship asynchronously to the other, accepting a non-zero recovery point objective for a regional disaster.\n\n{{widget:be-replication-widget-1}}\n\n## Replication lag is a window, not a number\n\nLag is the distance between what the leader has committed and what a replica has applied. It is measured either in bytes of log not yet applied, or in seconds. The seconds figure is the one dashboards show and the one that lies: it is computed from the timestamp of the record currently being applied, so an idle leader shows zero lag while a replica that has stopped applying entirely can also show zero. Bytes of unapplied log is the honest signal.\n\nLag grows when apply is slower than arrival. Take 500 writes per second at 2000 bytes each: that is exactly 1 MB per second of log. If the replica applies 0.5 MB per second, the backlog grows at 0.5 MB per second, so after 60 seconds it holds 30 MB - thirty seconds of work at the arrival rate, and still growing. The cause is usually structural rather than mysterious: the leader applied writes with many parallel connections, while a naive replica replays them with one. A long-running query or a lock on the replica can also stall apply completely.\n\nThe design consequence is that you must treat lag as unbounded. Not large, not typically small - unbounded. Any correctness argument that begins with lag is usually under a second is not an argument.\n\n## The four anomalies you must design against\n\nRead-your-writes: the user submits a change and then cannot see it. Fix by routing reads of your own data to the leader, or by remembering the log position of your last write and refusing to serve from a replica that has not reached it.\n\nMonotonic reads: a user refreshes and sees time run backwards, because two reads hit two replicas at different positions. Fix by pinning a session to one replica for its duration, rather than choosing per request.\n\nConsistent prefix: an observer sees a reply before the message it replies to, because the two rows travelled through different partitions and applied in different orders. Fix by keeping causally related writes in the same partition, or by carrying a causal dependency token.\n\nWrite skew across copies: two clients read overlapping stale state and both write. This is what quorums and transactions exist to prevent, and it is why the ACID lesson stressed that consistency is your job, not the database's.\n\nNotice that none of these are fixed by making the database faster. They are fixed by routing rules and by carrying a position or a token with the request. That is application work, and it belongs in your design document.\n\n## Worked example: read-your-writes with a log position\n\nAfter a write, the leader returns its commit position - in Postgres a log sequence number. Store that value in the user's session. On the next read, ask the chosen replica for its replay position; if it is behind the stored value, either wait briefly, pick another replica, or read from the leader.\n\n```text\nwrite  -> leader commit LSN 0/16B37C8, stored in session\nread   -> replica replay LSN 0/16B2F00  (behind)  -> route to leader\nread   -> replica replay LSN 0/16B39A0  (ahead)   -> serve from replica\n```\n\nThe crude version of this is a sticky window: for five seconds after any write, send that user's reads to the leader. It costs leader capacity proportional to your write rate, and it fails if a user writes on one device and reads on another, because the session is per device. The position-based version works across devices if the position travels with the user's token. Choose deliberately; do not discover the gap in a support ticket.\n\n## Failover, split brain and the writes you lost\n\nFailover has three steps: decide the leader is dead, choose a successor, and redirect writes. Each step has a failure mode.\n\nDetection uses timeouts, and timeouts are guesses. A leader that is merely slow can be declared dead while it is still accepting writes. If it comes back and a new leader has been promoted, you have two nodes believing they are authoritative - split brain. The defence is fencing: a monotonically increasing epoch number that the storage layer checks, so a stale leader's writes are rejected outright. Killing the old leader is not sufficient, because a paused process can resume.\n\nChoosing a successor means choosing the replica with the most applied log, and even then, with asynchronous replication, some acknowledged writes existed only on the old leader. Suppose lag at the moment of failure was 200 ms at 500 writes per second: about 100 acknowledged writes are gone. That number is your recovery point objective, and it is a product decision. The recovery time objective is separate: 30 seconds of detection plus 10 seconds of promotion is 40 seconds of unavailability, and no consistency setting shortens it.\n\nThe worst variant is discarding the old leader's unreplicated log to let it rejoin as a follower. That silently deletes acknowledged data and can leave external systems - a payment provider, a search index fed by the outbox - permanently ahead of the database.\n\n## Leaderless quorums, read repair and hinted handoff\n\nWith N = 3, R = 2 and W = 2, the quorums overlap and one node can be unavailable without blocking either operation. Two mechanisms keep the copies converging. Read repair: when a read sees an older version on one node, the coordinator writes the newer value back. Hinted handoff: when a target node is down, another node accepts the write on its behalf and delivers the hint when the node returns.\n\nBoth have limits worth stating plainly. Hinted handoff is not durability - the hint lives on a node that was never part of the quorum, and if it dies the write is gone. And a sloppy quorum, where the coordinator accepts any N reachable nodes rather than the N that own the key, can satisfy R + W > N on paper while the two sets share no node at all. Ask your database which one it does before you claim strong consistency in a design review.\n\n## Conflicts: last-write-wins is a data-loss policy\n\nWhen two writes race, something must decide. Last-write-wins compares timestamps and keeps one. It is simple, and it silently discards a real write whenever clocks disagree - the wide-column lesson showed why clock skew makes this worse than it sounds. If both writes must survive, you need either a merge function that understands the data - union the items in a cart rather than picking one cart - or version vectors that expose the conflict to the application for resolution. Conflict-free replicated data types are a principled version of the merge idea, with the honest caveat that they only work for operations whose merge is well defined.\n\n{{widget:be-replication-widget-2}}\n\n## Failure modes\n\nSymptom: users report that a saved change disappears after refresh, but only sometimes and only for a few seconds. Diagnosis: reads are load-balanced across asynchronous replicas with no read-your-writes routing. Fix: route a user's reads to the leader for a window after their writes, or carry the commit position in the session and refuse stale replicas.\n\nSymptom: after a failover, a batch of orders exists in the payment provider but not in the database. Diagnosis: asynchronous replication lost acknowledged writes when the leader died, and the old leader's log was discarded on rejoin. Fix: make the order write synchronous with one same-zone replica, and reconcile against the provider from the outbox rather than assuming the database is complete.\n\nSymptom: replica lag dashboards read zero while users see minutes-old data. Diagnosis: lag is measured in seconds from the timestamp of the record being applied, and apply has stalled behind a lock. Fix: alert on unapplied log bytes and on apply rate versus arrival rate, and kill long-running queries on replicas.\n\n## Check yourself\n\n1. Why does adding read replicas do nothing for a write bottleneck?\n2. What exactly does a synchronous replica guarantee, and what does it cost per commit on an 80 ms link?\n3. Name the four consistency anomalies and the routing rule that prevents each.\n4. What is the difference between recovery point objective and recovery time objective, and which one does asynchronous replication make worse?\n\n## What this lesson does not cover\n\nSharding, the CAP theorem and the practical scaling ladder are the next two lessons in this module. Consensus protocols - how a system actually agrees on a leader without split brain - are their own subject; this lesson names fencing as the defence without teaching Raft. Vendor-specific configuration syntax, managed-service failover behaviour and the operational detail of running a replication topology are deliberately out of scope. Every latency figure here is a model with stated assumptions, not a benchmark.\n\n## Key takeaways\n\n- Replication buys availability, read capacity and locality; it is paid for in staleness and in failover complexity.\n- Synchronous versus asynchronous is the only dial that decides whether an acknowledged write can be lost.\n- Treat lag as unbounded, measure it in unapplied bytes, and design routing rules for the four anomalies.\n- Failover loses writes with asynchronous replication and loses time with every configuration; fencing, not process killing, prevents split brain.",
+        "widgets": [
+          {
+            "id": "be-replication-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Where a commit waits: sync vs async",
+                "nodes": [
+                  {
+                    "id": "write",
+                    "label": "Write arrives",
+                    "type": "input",
+                    "description": "The client sends a write. The leader is the only node that decides the order of writes in a single-leader topology."
+                  },
+                  {
+                    "id": "wal",
+                    "label": "Leader WAL fsync",
+                    "type": "process",
+                    "description": "The change is written to the write-ahead log and flushed to disk. This is the local durability step, about 1 ms in the model used here."
+                  },
+                  {
+                    "id": "mode",
+                    "label": "Sync replica?",
+                    "type": "decision",
+                    "description": "The configuration dial. Does the leader wait for a replica to confirm before acknowledging, or reply immediately and ship later?"
+                  },
+                  {
+                    "id": "wait",
+                    "label": "Wait for ack",
+                    "type": "process",
+                    "description": "Synchronous path. The leader blocks until at least one replica confirms. Cost is one round trip plus the replica fsync: 2.5 ms same-zone, 82 ms cross-region."
+                  },
+                  {
+                    "id": "now",
+                    "label": "Ack immediately",
+                    "type": "process",
+                    "description": "Asynchronous path. The leader replies after its own fsync. Fast, but the write exists on exactly one machine at the moment the client is told success."
+                  },
+                  {
+                    "id": "ack",
+                    "label": "Client sees commit",
+                    "type": "output",
+                    "description": "Both paths end here with the same success message. The difference is what that message is worth if the leader dies one millisecond later."
+                  },
+                  {
+                    "id": "lag",
+                    "label": "Stale-read window",
+                    "type": "output",
+                    "description": "Only the asynchronous path opens this window. Until the replica applies the change, reads served from it return the old value. The window is unbounded if apply stalls."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "write",
+                    "to": "wal"
+                  },
+                  {
+                    "from": "wal",
+                    "to": "mode"
+                  },
+                  {
+                    "from": "mode",
+                    "to": "wait",
+                    "label": "sync"
+                  },
+                  {
+                    "from": "mode",
+                    "to": "now",
+                    "label": "async"
+                  },
+                  {
+                    "from": "wait",
+                    "to": "ack"
+                  },
+                  {
+                    "from": "now",
+                    "to": "ack"
+                  },
+                  {
+                    "from": "now",
+                    "to": "lag",
+                    "label": "later"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-replication-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An account service in one region: 20,000 reads per second, 500 writes per second. A user who edits their profile must see the new value on the next page load. An acknowledged payment write must never be lost, even if a machine dies. Reads may be a few seconds stale for other people's profiles. Which replication configuration do you choose?",
+              "options": [
+                {
+                  "id": "async-routing",
+                  "name": "Asynchronous replicas + routing",
+                  "description": "Three asynchronous read replicas. Reads of your own data go to the leader for a window after a write; everything else is load-balanced across replicas.",
+                  "pros": [
+                    "Commit latency stays at the local fsync, about 1 ms in the model",
+                    "Read capacity scales by adding replicas",
+                    "Fixes the visible read-your-writes symptom cheaply"
+                  ],
+                  "cons": [
+                    "An acknowledged write can still be lost when the leader dies",
+                    "Failover discards or strands the unreplicated tail of the log",
+                    "The routing rule is application code you must maintain and test"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 4,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "semi-sync",
+                  "name": "Semi-synchronous in one zone",
+                  "description": "One replica in the same availability zone confirms every commit; the other replicas and the disaster-recovery region stay asynchronous.",
+                  "pros": [
+                    "A single machine loss loses no acknowledged write",
+                    "Commit costs about 2.5 ms instead of 82 ms",
+                    "The slow or distant replicas cannot block commits"
+                  ],
+                  "cons": [
+                    "A regional disaster still has a non-zero recovery point objective",
+                    "If the synchronous replica is down you must choose to block or silently downgrade",
+                    "Still needs read-your-writes routing for the asynchronous readers"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "sync-cross",
+                  "name": "Synchronous across regions",
+                  "description": "Every commit waits for a replica in a second region, 80 ms away, before the client is told success.",
+                  "pros": [
+                    "Survives the loss of an entire region with no acknowledged data loss",
+                    "The strongest durability promise you can make to a payment flow"
+                  ],
+                  "cons": [
+                    "Every commit pays about 82 ms; one connection manages about 12 writes per second",
+                    "A region or link outage blocks writes unless you downgrade the guarantee",
+                    "Throughput needs heavy concurrency and group commit to recover"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 3,
+                    "complexity": 7,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "leader-cache",
+                  "name": "One leader, cache in front",
+                  "description": "No replicas. A cache absorbs the read volume and the single database node handles everything else.",
+                  "pros": [
+                    "No staleness from replication and no routing rules to write",
+                    "Cheapest and simplest to operate today",
+                    "Read latency for cached keys is excellent"
+                  ],
+                  "cons": [
+                    "The node is a single point of failure with no automatic successor",
+                    "A cold cache sends the full 20,000 reads per second at one machine",
+                    "Recovery means restoring a backup: hours, not seconds"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 7,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                }
+              ],
+              "explanation": "Two promises are in tension. Read-your-writes is a routing problem and is solved by all the replication options plus a rule; it does not require synchronous commits. Never lose an acknowledged payment is a durability problem and cannot be solved by routing at all. Semi-synchronous replication to one same-zone replica buys that durability for about 1.5 ms per commit, which is why it is the common production answer, and it leaves an explicit, documented recovery point objective for a whole-region disaster. Synchronous cross-region is the correct choice only when a regional loss of acknowledged writes is unacceptable and the product can absorb 82 ms commits. Asynchronous-only is defensible for profile data and indefensible for money. The cache-only option is not a replication strategy: it has no failover story, and a cache flush turns it into an outage.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-sharding-cap",
+      "title": "Sharding & the CAP Theorem",
+      "description": "Choose a shard key you cannot change, compute the skew and the rebalance cost, and state CAP and PACELC precisely enough to make a partition decision on purpose.",
+      "prerequisites": [
+        "be-replication"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "sharding",
+          "shard-key",
+          "consistent-hashing",
+          "rebalancing",
+          "cap",
+          "pacelc",
+          "quorum",
+          "hot-shard"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Your database has one machine and that machine has a ceiling. Not a ceiling you can raise with a better index or a bigger instance type, but a physical one: a fixed number of disk operations per second, a fixed amount of memory, one network card. Sharding is what you do when the write volume no longer fits inside one box. It is the most consequential structural decision in this course, because unlike adding a replica or a cache, it changes what your application is allowed to ask for.\n\nThis lesson has two halves that belong together. The first is sharding: how you split data, what the split costs, and why the key you split on is nearly impossible to change later. The second is the CAP theorem, which tells you what any replicated system must give up when the network breaks. They belong together because the moment you have more than one node holding data, both questions arrive at once.\n\n## What sharding is, and what partitioning is not\n\nSharding splits the dataset across machines so that each machine holds a different subset and handles the traffic for that subset. Ten shards means roughly a tenth of the rows and a tenth of the writes per machine. That is horizontal scaling, and it is the only kind that has no fixed ceiling.\n\nTable partitioning inside one database is a different tool with a similar name. It splits one table into pieces on the same machine, which helps pruning, retention and maintenance, but every piece still competes for the same disk and the same CPU. Partitioning a 500 GB events table by month is excellent practice and does not make you distributed. Do not confuse the two in a design review; the interviewer will notice.\n\nReplication, from the previous lesson, copies the same data to more machines. Sharding and replication compose: you shard to fit the write volume, then replicate each shard so a machine loss is survivable. The lab in this lesson models both at once, because in production you never choose just one.\n\n## Choosing a shard key is the decision you cannot undo\n\nThe shard key is the field that decides which machine owns a row. Everything else follows from it. A good key has three properties: high cardinality so the split is even, stability so a row never needs to move, and alignment with your dominant query so most requests touch one shard.\n\nTenant id is the classic choice for a business application, because almost every query is already scoped to one tenant. User id works for consumer products. A timestamp is usually a terrible choice, because every write in the current second lands on the same shard - you have built a hot spot with extra steps.\n\nThe reason this is hard to reverse is that the key is baked into every query path, every join, every uniqueness assumption and every cached routing decision. Changing it means moving essentially all the data and rewriting the access layer. Choose it as if you cannot change it, because in practice you will not.\n\n## Worked example: the shard plan\n\nTake 200 million rows at 1 KB (1024 bytes) each. That is 204.8 GB of logical data, and with three replicas it is 614.4 GB on disk across the fleet. Split into four shards with an even hash, each shard holds 50 million rows and 51.2 GB. At 40,000 requests per second, an even split puts 10,000 per second on each shard.\n\nNow the number that ruins the plan. Suppose one tenant generates half the traffic. That shard receives 20,000 requests per second while its fair share is 25 percent, so it runs at twice the load of its neighbours. Adding shards makes this worse, not better: at eight shards the fair share is 12.5 percent and the same tenant is now four times the average. Sharding divides the average; it does nothing to the skew.\n\n```text\nlogical data      200,000,000 rows x 1 KB          = 204.8 GB\non disk (rf=3)    204.8 x 3                        = 614.4 GB\nper shard (4)     204.8 / 4                        = 51.2 GB\neven traffic      40,000 / 4                       = 10,000 req/s\nhot tenant 50%    40,000 x 0.50                    = 20,000 req/s  (2.00x fair)\nhot tenant at 8   fair share 12.5%                 -> 4.00x fair\n```\n\n{{widget:be-sharding-cap-widget-2}}\n\n## Range, hash, or directory\n\nHash sharding applies a hash function to the key and maps the result to a shard. It spreads load beautifully and destroys range scans: neighbouring keys land on unrelated machines, so a query for a date range must ask every shard.\n\nRange sharding keeps sorted key ranges together, so range scans stay local and efficient. It also concentrates recent writes on the last range, which is exactly the timestamp problem above. Systems that use it well split ranges dynamically when they get hot or large.\n\nDirectory sharding keeps an explicit lookup table from key to shard. It is the most flexible - you can move a single big tenant onto its own machine without touching anyone else - and it adds a lookup on every request plus a new critical component that must itself be replicated and cached. For a business application with a few whale tenants, this is often the honest answer.\n\n## Rebalancing: eighty percent versus twenty\n\nYou will add shards. What happens to the data you already have depends entirely on the mapping function.\n\nWith naive modulo hashing, a key stays on the same shard only if k mod N equals k mod (N+1). Because N and N+1 share no common factor, the Chinese remainder theorem says each pair of residues occurs exactly once per N(N+1) consecutive keys, and only N of those pairs are equal. So exactly 1/(N+1) of keys stay and N/(N+1) move. Going from four shards to five moves 80 percent of your data - 163.8 GB logically, 491.5 GB once you count all three replicas.\n\nConsistent hashing places both shards and keys on a ring and gives each key to the next shard clockwise. Adding a shard steals only that shard's arc from its neighbour, so about 1/(N+1) of keys move: 20 percent, 41.0 GB logically, 122.9 GB across the fleet. At a copy rate of 100 MB per second that is roughly 20.5 minutes instead of 81.9 minutes, and - more importantly - a quarter of the risk.\n\nYou computed this same 80/20 split for cache rings in the caching lesson. The difference here is that a cache key you misplace costs one database read, while a data key you misplace costs a lost row. Rebalancing a database is a migration with a correctness proof attached, not a cache warm-up.\n\n## What sharding costs you\n\nCross-shard joins stop being a database feature. If orders live on one shard and customers on another, the join becomes application code, a fan-out query, or a duplicated field you must keep in sync.\n\nCross-shard transactions stop being free. A single-node ACID transaction is the thing you leaned on in the transactions lesson; spanning shards needs two-phase commit, which blocks on coordinator failure, or a saga with compensating actions, which is application logic and partial-failure design.\n\nGlobal uniqueness stops being automatic. A unique index is per-shard. Enforcing a globally unique email means a separate lookup service or making email the shard key for that table.\n\nIdentifier generation needs a plan. Auto-increment collides across shards. A time-ordered 64-bit identifier - 41 bits of millisecond timestamp gives about 69.7 years, plus machine and sequence bits - is the common answer, and it leaks creation time, which is sometimes a privacy problem.\n\nSecondary indexes become fan-out. A query by a non-shard-key field must ask every shard and merge, which is the scatter-gather pattern. Ten shards at 99.9 percent availability each give 0.999 to the tenth power, about 99.0 percent for the combined call - roughly 14.3 minutes a day of failure. And if each shard has a one percent chance of being slow, a ten-shard fan-out is slow about 9.6 percent of the time. The tail is not an edge case any more; it is your normal experience.\n\n## CAP, stated correctly\n\nThe theorem is about three properties. Consistency here means linearizability: every read sees the most recent completed write, as if there were one copy. Availability here means every request to a non-failing node receives a response. Partition tolerance means the system keeps operating when messages between nodes are lost.\n\nThe result: when a partition occurs, you cannot have both linearizability and total availability. If two sides cannot talk, either they both keep answering - and their answers diverge - or one side refuses, and it is not available.\n\nTwo clarifications that most explanations skip. First, CAP's consistency is not the C in ACID; ACID's C is about your constraints holding, which the transactions lesson rightly called your job. Second, CAP's availability is a formal property of every non-failing node, not a marketing uptime percentage. A system can be 99.99 percent available in practice and still be CP in the CAP sense.\n\nAnd the popular pick-two framing is misleading. Partitions are not a design choice; cables get cut and switches fail. A distributed system that claims CA is a system that has not met a partition yet. A single node is not distributed, so it is outside the theorem entirely, which is why one machine plus a cache is a legitimate architecture and not a CAP violation.\n\n## PACELC: the half CAP leaves out\n\nCAP only describes behaviour during a partition, which is rare. PACELC adds the everyday case: if Partition, choose Availability or Consistency; Else, choose Latency or Consistency. The else branch is where you live. The previous lesson's 82 ms cross-region synchronous commit is a latency-versus-consistency choice made on a perfectly healthy network, and no amount of CAP reasoning explains it. When you evaluate a database, ask both questions: what does it do during a partition, and what does it cost per commit when nothing is wrong.\n\n## Worked example: a cart during a partition\n\nA shopper adds a jacket on their phone while the laptop session is on the other side of a partition. Both writes are accepted, because refusing to let a customer shop is a business decision nobody wants to make.\n\nWhen the partition heals, the copies disagree. Last-write-wins keeps one cart and silently deletes the other item - the customer notices at checkout, and you have lost revenue. A merge that unions the two sets keeps both items, which is what the customer expects. Deletes are the hard part: a naive union resurrects items one side removed, so you need tombstones or an observed-remove rule that only deletes what that replica actually saw.\n\nThat is the real meaning of choosing availability. It is not a database setting you flip. It is a commitment to write, test and operate a merge function for every data type you allow to diverge. Carts merge well. Account balances do not, which is why money stays on the consistent side.\n\n{{widget:be-sharding-cap-widget-1}}\n\n## Failure modes\n\nSymptom: after adding a fifth shard, four out of five requests miss and the cluster spends hours copying data. Diagnosis: the routing layer used key modulo shard count, so 80 percent of keys changed owner. Fix: use consistent hashing or an explicit directory, and treat any reshard as a migration with dual writes, a verified backfill and a controlled cutover.\n\nSymptom: one shard is at 90 percent CPU while the others idle, and adding shards made it worse. Diagnosis: a whale tenant concentrates on a single key; sharding divides the average, not the skew. Fix: give that tenant a dedicated shard through a directory entry, or split its data on a composite key such as tenant plus bucket, accepting that its queries now fan out.\n\nSymptom: during a network incident the service returned errors on writes but reads kept working, and the team called it a bug. Diagnosis: the store is CP with a write quorum of three; losing one replica left two reachable, which cannot satisfy W=3. Fix: decide the policy explicitly - lower the write quorum and accept reconciliation, or keep rejecting and show the user an honest retry message. What you must not do is discover your CAP stance during the incident.\n\n## Check yourself\n\n1. Why does adding shards make a hot tenant relatively worse rather than better?\n2. Derive the fraction of keys that move when going from N to N+1 shards under modulo hashing, and contrast it with consistent hashing.\n3. State CAP's three properties precisely, and explain why pick any two is a misleading summary.\n4. What does choosing availability commit you to build, and why is a shopping cart a better candidate than an account balance?\n\n## What this lesson does not cover\n\nThe practical order of operations - what to try before sharding, and how to run a resharding migration safely - is the next lesson in this module. Consensus and two-phase commit internals, CRDT theory, and vendor-specific sharding features are their own subjects. Every figure here is a model with stated assumptions: 1 KB rows, an even hash, a 100 MB per second copy rate, independent node failures. Real skew, correlated failures and real hardware will differ; measure yours.\n\n## Key takeaways\n\n- Sharding is the only scaling step with no fixed ceiling, and the shard key is the decision you effectively cannot reverse.\n- Sharding divides the average load, not the skew; a whale tenant gets relatively worse as you add shards.\n- Modulo routing moves N/(N+1) of your data on a reshard; consistent hashing moves 1/(N+1).\n- CAP is about behaviour during a partition, its consistency means linearizability, and choosing availability means owning a merge function.",
+        "widgets": [
+          {
+            "id": "be-sharding-cap-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A shopping cart service replicated across three nodes in two regions. During a link failure the regions cannot talk. Product says a customer must never be blocked from adding an item; finance says an order total must never be computed from a cart that silently lost items. Which stance do you take for the cart itself?",
+              "options": [
+                {
+                  "id": "cp-quorum",
+                  "name": "CP: quorum writes, reject on partition",
+                  "description": "Require a write quorum that spans both regions. If the quorum cannot be met, return an error and let the client retry.",
+                  "pros": [
+                    "One authoritative cart at all times; no merge code to write or test",
+                    "Order totals are always computed from the same cart the customer saw",
+                    "Simplest correctness story to explain to finance and to an interviewer"
+                  ],
+                  "cons": [
+                    "Customers on the minority side cannot shop during the partition",
+                    "Availability becomes the product's problem instead of the database's",
+                    "Cross-region quorum also taxes every commit on a healthy network"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "ap-lww",
+                  "name": "AP: accept writes, last-write-wins",
+                  "description": "Both sides accept writes; on heal, the copy with the later timestamp replaces the other.",
+                  "pros": [
+                    "Customers keep shopping through the partition",
+                    "No merge logic; the database resolves conflicts for you",
+                    "Cheapest available option to implement"
+                  ],
+                  "cons": [
+                    "Silently discards real items the customer added on the other side",
+                    "Clock skew can make the older write win, so the loss is not even predictable",
+                    "The customer discovers the loss at checkout, which is the worst possible moment"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 2,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "ap-merge",
+                  "name": "AP: accept writes, additive merge",
+                  "description": "Both sides accept writes; on heal, union the added items and apply observed-remove semantics for deletions.",
+                  "pros": [
+                    "Never blocks a shopper and never silently drops an added item",
+                    "Matches what customers expect from a cart across devices",
+                    "Converges without a human or a support ticket"
+                  ],
+                  "cons": [
+                    "You own the merge function, its tombstones and its tests",
+                    "Deletion semantics are subtle: a naive union resurrects removed items",
+                    "Only works because a cart is a set; the same trick does not work for a balance"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 9,
+                    "complexity": 7,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "single-node",
+                  "name": "One leader, fail fast",
+                  "description": "Keep the cart on a single node with a fast failover and no cross-region replication.",
+                  "pros": [
+                    "No partition to reason about, because there is no second writer",
+                    "Strongly consistent by construction and trivial to test",
+                    "Entirely reasonable at small scale"
+                  ],
+                  "cons": [
+                    "A node or region loss makes the cart unavailable until failover completes",
+                    "Acknowledged writes can still be lost if failover is asynchronous",
+                    "This is not a CAP choice; it is opting out of being distributed"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 7,
+                    "complexity": 1,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "The two requirements point in opposite directions, so the design must separate them. A cart is a set of intents, and sets merge: accepting writes on both sides and unioning them, with observed-remove tombstones for deletions, satisfies the product requirement without losing items. That is the additive-merge option, and its real cost is that you own the merge function and its tests forever. Last-write-wins looks like the same choice at a tenth of the effort and is actually a data-loss policy - it is the wrong answer specifically because the loss is silent and appears at checkout. The CP option is correct for the order and the payment, not for the cart: place the money on a strongly consistent store and let the cart be available. The single-node option is honest and often right at small scale, but it is not a partition-tolerance strategy; it removes the second writer instead of solving the disagreement.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "be-sharding-cap-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Shard plan and quorum lab",
+              "placeholder": "Any order, any separator: shards=8, down=2, w=3, hotpct=0 ...",
+              "initialState": "shards=4 rows=200000000 rowkb=1 rps=40000 hotpct=50 rf=3 r=2 w=2 down=1",
+              "processFunction": "function process(input) { var NL = String.fromCharCode(10); var DEF = { shards: 4, rows: 200000000, rowkb: 1, rps: 40000, hotpct: 50, rf: 3, r: 2, w: 2, down: 1 }; var LIM = { shards: [1, 1024], rows: [1, 1000000000], rowkb: [1, 1024], rps: [1, 10000000], hotpct: [0, 100], rf: [1, 7], r: [1, 7], w: [1, 7], down: [0, 7] }; var toks = []; var cur = ''; var s = String(input == null ? '' : input); for (var i = 0; i < s.length; i++) { var c = s.charAt(i); var cc = s.charCodeAt(i); if (cc <= 32 || c === ',' || c === ';' || c === ':' || c === '=') { if (cur !== '') { toks.push(cur); cur = ''; } } else { cur += c; } } if (cur !== '') toks.push(cur); var found = {}; var rejected = []; var pending = null; for (var j = 0; j < toks.length; j++) { var t = toks[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(DEF, t)) { pending = t; continue; } if (pending === null) continue; var n = Number(t); var lim = LIM[pending]; if (!isFinite(n) || Math.floor(n) !== n) { rejected.push(pending + '=' + t + ' (not an integer)'); pending = null; continue; } if (n < lim[0] || n > lim[1]) { rejected.push(pending + '=' + t + ' (allowed ' + lim[0] + '..' + lim[1] + ')'); pending = null; continue; } found[pending] = n; pending = null; } var v = {}; var missing = []; for (var k in DEF) { if (Object.prototype.hasOwnProperty.call(found, k)) { v[k] = found[k]; } else { v[k] = DEF[k]; missing.push(k); } } function grp(x) { var t = String(x); var out = ''; var c = 0; for (var q = t.length - 1; q >= 0; q--) { out = t.charAt(q) + out; c++; if (c % 3 === 0 && q > 0) out = ',' + out; } return out; } var totalgb = v.rows * v.rowkb * 1024 / 1000000000; var pergb = totalgb / v.shards; var fleetgb = totalgb * v.rf; var rowsper = Math.floor(v.rows / v.shards); var evenrps = v.rps / v.shards; var hotrps = v.rps * v.hotpct / 100; var fair = 100 / v.shards; var n1 = v.shards + 1; var modfrac = v.shards / n1; var confrac = 1 / n1; var modgb = totalgb * modfrac; var congb = totalgb * confrac; var avail = v.rf - v.down; if (avail < 0) avail = 0; var overlap = (v.r + v.w) > v.rf; var readsok = avail >= v.r; var writesok = avail >= v.w; var verdict; if (v.r > v.rf || v.w > v.rf) { verdict = 'MISCONFIGURED - a quorum larger than the replica count can never be satisfied.'; } else if (!writesok && !readsok) { verdict = 'PARTITION - reads and writes both fail. A CP system rejects; an AP system serves stale reads and accepts writes to merge later.'; } else if (!writesok) { verdict = 'CP behaviour - writes rejected while reads continue. Choosing availability here means accepting writes that must be merged later.'; } else if (!readsok) { verdict = 'Reads unavailable while writes continue - unusual; lower r.'; } else if (!overlap) { verdict = 'Available, but stale reads are possible: raise r or w so that r + w > rf.'; } else { verdict = 'Strongly consistent and available with ' + v.down + ' node(s) down.'; } var L = []; L.push('dataset: ' + grp(v.rows) + ' rows x ' + v.rowkb + ' KB = ' + totalgb.toFixed(1) + ' GB logical, ' + fleetgb.toFixed(1) + ' GB on disk at rf=' + v.rf); L.push('per shard: ' + grp(rowsper) + ' rows, ' + pergb.toFixed(1) + ' GB (even hash assumed)'); L.push('even traffic: ' + grp(v.rps) + ' / ' + v.shards + ' = ' + evenrps.toFixed(1) + ' req/s per shard'); L.push('hot shard: ' + v.hotpct + '% of traffic = ' + hotrps.toFixed(1) + ' req/s vs fair share ' + fair.toFixed(1) + '% -> ' + (v.hotpct > fair ? 'HOT (' + (hotrps / evenrps).toFixed(2) + 'x fair share)' : 'balanced')); L.push('rebalance ' + v.shards + ' -> ' + n1 + ' shards, modulo: moves ' + (modfrac * 100).toFixed(1) + '% = ' + modgb.toFixed(1) + ' GB'); L.push('rebalance ' + v.shards + ' -> ' + n1 + ' shards, consistent hashing: moves ' + (confrac * 100).toFixed(1) + '% = ' + congb.toFixed(1) + ' GB'); L.push('bytes to copy across the fleet (x rf): modulo ' + (modgb * v.rf).toFixed(1) + ' GB, consistent ' + (congb * v.rf).toFixed(1) + ' GB'); L.push('quorum: r + w = ' + (v.r + v.w) + ' vs rf = ' + v.rf + ' -> ' + ((v.r > v.rf || v.w > v.rf) ? 'IMPOSSIBLE - a quorum larger than rf can never be met' : (overlap ? 'OVERLAP - a read sees the latest acknowledged write' : 'NO OVERLAP - reads can miss the latest write'))); L.push('node loss: ' + v.down + ' of ' + v.rf + ' down, ' + avail + ' reachable; reads ' + (readsok ? 'OK' : 'UNAVAILABLE') + ', writes ' + (writesok ? 'OK' : 'UNAVAILABLE')); L.push('verdict: ' + verdict); if (rejected.length) L.push('Ignored (out of range or not an integer): ' + rejected.join('; ')); if (missing.length) L.push('Using defaults for: ' + missing.join(', ')); return L.join(NL); }"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-scaling-db",
+      "title": "Scaling Databases in Practice",
+      "description": "The scaling ladder ordered by price and reversibility, the arithmetic that tells you which rung you are on, write-path relief before sharding, and a resharding playbook.",
+      "prerequisites": [
+        "be-sharding-cap"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "scaling",
+          "pooling",
+          "vertical-scaling",
+          "read-replicas",
+          "archiving",
+          "resharding",
+          "expand-contract",
+          "capacity"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A team sees a slow endpoint and someone says the words that cost six months: we need to shard. Nobody has read a query plan. Nobody has counted how many queries one request makes. Nobody has checked whether the connection pool is the queue. They are proposing the least reversible change in the entire stack as the first move, and they are proposing it before they know what is slow.\n\nScaling a database is a ladder, not a switch. Each rung buys capacity at a price in money, complexity and reversibility, and the rungs are ordered by that price. The professional skill is not knowing every rung - it is climbing exactly one, re-measuring, and stopping when the symptom is gone. This lesson gives you the ladder, the arithmetic that tells you which rung you are on, and the migration playbook for the one rung you cannot climb casually.\n\n## The rule: measure, then climb one rung\n\nStart with a number, not a feeling. The 95th percentile - the value below which 95 percent of requests fall - for a named endpoint, under a known request rate, compared against a stated budget. Averages hide the problem; the tail is what users complain about. Write the sentence: checkout p95 is 780 ms at 4,000 requests per second, budget 300 ms.\n\nThen find where the time goes before changing anything. The query plan tells you whether the database is scanning what it should not. The query count per request tells you whether the ORM is making a hundred round trips. The pool wait time tells you whether requests are queueing for a connection rather than executing. These are three different diseases with three different cures, and they look identical from the outside.\n\n{{widget:be-scaling-db-widget-2}}\n\n## Rung one: the query and the index\n\nThis is where most incidents end, and it is free. The profiling lesson taught the signal that matters: estimated rows versus actual rows. A planner that expects 5 rows and gets 500,000 has chosen the wrong join strategy, and no amount of hardware fixes a bad plan. A missing composite index turns an index seek into a full scan; the plan lab in that lesson showed a factor of thousands, not percent.\n\nThe N+1 pattern is the other free win. A request that issues 101 queries when 2 would do is not database-bound, it is round-trip-bound. Fixing it changes the load by fifty times without touching a single machine. If you have not counted queries per request, you are not entitled to an opinion about sharding.\n\nReversibility: total. Cost: an afternoon. Do this first, always.\n\n## Rung two: connections and pooling\n\nA database connection is expensive: memory, a process or thread, and a fixed limit on the server. Little's Law - concurrency equals throughput times latency, defined in the queues lesson - turns that limit into a hard throughput ceiling. Twenty connections at 4 ms per query sustain 20 / 0.004 = 5,000 queries per second. The same twenty at 200 ms sustain 100. Nothing about the database changed; the service time did.\n\nThis is why a slow query causes an outage rather than just slow requests: it holds connections fifty times longer, the pool saturates, and every other endpoint queues behind it. A transaction-mode pooler lets many application connections share few server connections, which raises the ceiling without raising the server's memory. It also breaks session-level features - prepared statements, session variables, advisory locks - so verify what your code relies on before switching modes.\n\nReversibility: high. Cost: configuration plus a load test.\n\n## Rung three: vertical scale, the underrated rung\n\nBuying a bigger machine is treated as embarrassing and is frequently the correct engineering decision. One machine has no replication lag, no cross-shard transactions, no routing layer, no merge functions and no distributed failure modes. Every one of those is a permanent tax you avoid by staying on one box.\n\nBe honest about the limits. Vertical scaling ends at the largest instance you can buy, it usually requires a restart or a failover, and cost grows at least linearly with capacity, so it buys time rather than a new ceiling. But time is exactly what you need while you fix the query and design the shard key properly. A team that shards to avoid a two-week procurement conversation has traded a temporary problem for a permanent architecture.\n\nReversibility: high, and it is the last rung that is.\n\n## Rung four: read replicas and a cache\n\nIf reads dominate, replicas spread them and a cache removes most of them entirely. The arithmetic is unforgiving in both directions. With a 1 ms cache and a 20 ms database, a 90 percent hit ratio gives an average of 0.9 x 1 + 0.1 x 20 = 2.9 ms; at 99 percent it is 1.19 ms. That is a 2.4 times improvement from a nine percentage point change in hit ratio, which is why hit ratio is the metric to alert on.\n\nThe catch is that replicas introduce every anomaly from the replication lesson, and the cache introduces a staleness contract you must state explicitly. Adding replicas does nothing for writes: every replica applies every write. If your bottleneck is the write path, this rung is a detour.\n\nReversibility: medium. You can remove a replica easily; removing read-your-writes routing after users depend on it is a product change.\n\n## Rung five: keep less data\n\nThe cheapest database is the one holding less. Most tables are append-heavy and read-recent: an events table with three years of history where 90 percent of reads touch the last 90 days. In the model from the sharding lesson, 204.8 GB shrinks to 204.8 x 90 / 1095 = 16.83 GB of hot data - 8.2 percent of the original. Indexes shrink with it, the working set fits in memory, and the B-tree gets shallower.\n\nThree tools do this. Archiving moves cold rows to cheaper storage. Retention deletes them on a policy, which is also a privacy win. Time-based partitioning makes the drop a metadata operation instead of a giant delete that generates a storm of log. Do this before sharding: a surprising number of teams shard a table that would have fit comfortably after a retention policy.\n\nReversibility: medium. Deleted data is gone; archived data must still be queryable by whatever product surface promised it.\n\n## Rung six: move the workload, not the data\n\nSometimes the primary is fine and the workload is wrong. A dashboard running a thirty-second aggregate on the checkout database is not a scaling problem, it is a placement problem. The analytics lesson showed why a column store answers that question orders of magnitude faster, and the search lesson showed why a text query belongs in an inverted index rather than a LIKE scan.\n\nThe rule that makes this safe is the one from the NoSQL lesson: one source of truth per fact, every other copy explicitly derived, fed by an outbox or change-data-capture rather than dual writes, with a lag budget and a rehearsed rebuild. A derived store you cannot rebuild is a second source of truth nobody agreed to.\n\nReversibility: medium, and it adds a permanent pipeline to operate.\n\n## Before you shard: relieve the write path\n\nReplicas and caches do nothing for writes, so a write-bound system needs its own moves before the last rung. There are four, and they are cheap.\n\nBatch. One statement inserting 100 rows is not 100 statements. If 1,500 of the 4,000 writes per second in the example above are audit rows, batching them a hundred at a time turns 1,500 statements into 15. The leader now executes 4,000 - 1,500 + 15 = 2,515 write statements per second, a 37 percent reduction with no architectural change at all.\n\nDefer. Not every write belongs inside the request. The queues lesson showed how to move work off the request path with an outbox so the intent is committed atomically with the business change. Search-index updates, notification fan-out and analytics events are all candidates; the user does not need them synchronously, and each one you move is capacity returned to the leader.\n\nDrop indexes you do not query. Every index is a write on every insert and update - the write tax from the indexes lesson. A write-heavy table with six indexes pays six times; audit the unused ones with the database's index statistics and remove them.\n\nGroup commit. Let the leader batch many pending transactions into one log flush. Latency per transaction rises slightly under low load and throughput rises sharply under high load, which is the right trade for a write-bound system.\n\nOnly when these are exhausted does sharding become the honest next step rather than an expensive way of avoiding a batching change.\n\n## Rung seven: shard\n\nOnly now. The sharding lesson covered the key choice, the skew, the rebalance arithmetic and the CAP consequences. What it did not cover is how to get from here to there without an outage, which is the next section.\n\n## Worked example: checkout at ten times the traffic\n\nAssume traffic grows from 4,000 to 40,000 requests per second, 90 percent reads and 10 percent writes, and one leader that sustains 8,000 simple operations per second in this model. That is 36,000 reads and 4,000 writes per second.\n\nWith a cache at a 95 percent hit ratio, only 1,800 reads reach the database. Add the 4,000 writes and the leader sees 5,800 operations per second against its 8,000 ceiling - 27.5 percent headroom. The system fits, and no sharding is required.\n\nNow let the hit ratio fall to 80 percent, which is what happens after a cache flush or a deploy that changes the key format. Database reads become 7,200, total 11,200, and the leader is 40 percent over its ceiling. The architecture did not change; one number did.\n\n```text\n40,000 req/s   90% reads = 36,000   10% writes = 4,000\nhit 95%        db reads 1,800  + 4,000 writes = 5,800   (27.5% headroom)\nhit 80%        db reads 7,200  + 4,000 writes = 11,200  (40% over ceiling)\n```\n\nThat is the whole lesson in one table. The load-bearing assumption in a scaled design is usually a hit ratio or a query count, not a machine size, and it must be monitored and alerted like the critical dependency it is.\n\n## The resharding playbook\n\nResharding is a migration, so use the expand-contract discipline from the migrations lesson rather than inventing a new one.\n\nExpand: stand up the new shard layout alongside the old one. Route nothing to it yet. Backfill: copy historical data with an idempotent, restartable job, throttled so it cannot starve production. At 100 MB per second, 204.8 GB takes about 34 minutes; throttle to 25 MB per second to protect the live workload and it takes about 2.3 hours, which is the right trade. Dual-write: write new changes to both layouts, or better, publish them through the outbox so a crash cannot leave the two disagreeing. Verify: compare counts and checksums per key range, and run a shadow read that compares answers, not just row counts. Cut over: flip reads behind a flag, one percentage of traffic at a time, with the old layout still warm. Contract: only after a bake period, stop dual writes and retire the old layout.\n\nTwo rules make this survivable. Every step must be reversible until the contract step, and the verification must be able to fail loudly - a backfill that silently skips rows is worse than one that crashes.\n\n## Failure modes\n\nSymptom: the team adds a fifth shard and the outage gets longer, not shorter. Diagnosis: they were write-bound on a single hot tenant, and modulo routing moved 80 percent of the data while leaving the skew untouched. Fix: go back down the ladder - archive cold data, isolate the whale tenant with a directory entry, and only reshard with consistent hashing and a verified backfill.\n\nSymptom: p95 is fine on the database dashboard and terrible in the application. Diagnosis: time is spent waiting for a pool connection, not executing; the database measures execution only. Fix: instrument pool wait time separately, size the pool from Little's Law, and fix the slow query that is holding connections.\n\nSymptom: the system survives load tests and collapses ten minutes after a deploy. Diagnosis: the cache key format changed, so every request misses and the database receives the full read volume at once. Fix: version cache keys deliberately, warm or ramp after a format change, and alert on hit ratio as a first-class signal rather than a nicety.\n\n{{widget:be-scaling-db-widget-1}}\n\n## Check yourself\n\n1. Name the ladder in order and state the reversibility of each rung.\n2. Why does a slow query cause an outage rather than merely slow requests? Show the pool arithmetic.\n3. In the ten-times-traffic example, which single number decides whether the system fits, and what happens when it moves by fifteen points?\n4. List the resharding steps and explain why verification must compare answers and not just row counts.\n\n## What this lesson does not cover\n\nReliability patterns - timeouts, retries, circuit breakers and backpressure - are the next module, and they are what keep a scaled system alive when a dependency degrades. Capacity planning under real production traffic, vendor pricing, and the internals of distributed SQL engines are out of scope. Every figure here is a model with stated assumptions: a 1 ms cache, a 20 ms database, 8,000 operations per second on one leader, a 100 MB per second copy rate. Replace them with your measurements before quoting any of this in a design review.\n\n## Key takeaways\n\n- Climb one rung, re-measure, and stop; the ladder is ordered by price and reversibility, not by sophistication.\n- Query plans, query counts and pool waits are three different diseases that look identical from outside.\n- Vertical scaling is a legitimate engineering choice and the last cheaply reversible rung.\n- The load-bearing number in a scaled design is usually a hit ratio or a query count; monitor it like a dependency.",
+        "widgets": [
+          {
+            "id": "be-scaling-db-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Checkout grows from 4,000 to 40,000 requests per second, 90 percent reads. The p95 budget is 300 ms. A cache already serves 95 percent of reads, the leader sustains about 8,000 operations per second, and the team is four engineers in one region. Which move do you make next?",
+              "options": [
+                {
+                  "id": "vertical",
+                  "name": "Bigger primary",
+                  "description": "Move the leader to a larger instance with more memory and faster storage, keeping the architecture unchanged.",
+                  "pros": [
+                    "No new failure modes, no routing layer, no staleness contract",
+                    "Buys headroom in days rather than quarters",
+                    "Fully reversible and the last cheap rung on the ladder"
+                  ],
+                  "cons": [
+                    "Ends at the largest instance you can buy",
+                    "Usually needs a restart or failover to apply",
+                    "Cost grows at least linearly, so it buys time rather than a new ceiling"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 1,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "replicas-cache",
+                  "name": "Replicas, cache and write relief",
+                  "description": "Add read replicas with read-your-writes routing, raise the cache hit ratio, batch audit writes and move derived work to an outbox.",
+                  "pros": [
+                    "Attacks the actual numbers: 1,800 database reads plus 4,000 writes fits under 8,000",
+                    "Each piece is independently reversible and measurable",
+                    "Batching alone removes about 37 percent of write statements in the worked example"
+                  ],
+                  "cons": [
+                    "Replication introduces the four consistency anomalies and their routing rules",
+                    "The design now rests on a hit ratio that must be monitored and alerted",
+                    "Does not help if the bottleneck turns out to be a single hot key"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "shard-tenant",
+                  "name": "Shard by tenant",
+                  "description": "Split the dataset across shards keyed by tenant id, each with its own replicas, and add a routing layer.",
+                  "pros": [
+                    "The only option with no fixed ceiling on write volume",
+                    "Tenant-scoped queries stay on one shard",
+                    "Isolates a noisy tenant's blast radius"
+                  ],
+                  "cons": [
+                    "Cross-shard joins, transactions and uniqueness become application problems",
+                    "The shard key is effectively irreversible and a whale tenant still skews",
+                    "A four-person team now owns routing, rebalancing and a resharding migration"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 9,
+                    "complexity": 9,
+                    "scalability": 10
+                  }
+                },
+                {
+                  "id": "distributed-sql",
+                  "name": "Distributed SQL engine",
+                  "description": "Move to a database that shards and replicates internally while presenting a single SQL endpoint.",
+                  "pros": [
+                    "Keeps SQL, joins and transactions without writing a routing layer",
+                    "Horizontal capacity without application-owned shard logic",
+                    "Operational burden shifts partly to the vendor or the platform team"
+                  ],
+                  "cons": [
+                    "Every query now pays distributed coordination; tail latency changes shape",
+                    "Migration is a large project with its own correctness proof",
+                    "Cost and lock-in, and the team must still understand quorums and locality to tune it"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                }
+              ],
+              "explanation": "The arithmetic decides this, not the ambition. At a 95 percent hit ratio the leader sees 5,800 operations per second against an 8,000 ceiling, so the system already fits with 27.5 percent headroom; the honest next move is the cheapest one that protects that margin. Replicas plus cache discipline plus write-path relief attacks the real numbers and stays reversible, and a bigger primary is a legitimate parallel move that buys time. Sharding is premature: it is irreversible, it does not fix skew, and it hands a four-person team a permanent distributed-systems tax before the measurements justify it. Distributed SQL is a real option when the write ceiling is genuinely reached and the team wants SQL semantics, but it is a migration project, not a scaling switch. The trap in this scenario is that the headroom depends entirely on the hit ratio: at 80 percent the same architecture is 40 percent over ceiling, so whichever option you pick, alert on that number.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "be-scaling-db-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "The scaling ladder: one rung at a time",
+                "nodes": [
+                  {
+                    "id": "slow",
+                    "label": "p95 over budget",
+                    "type": "input",
+                    "description": "A measured symptom, not a feeling: the 95th percentile of a named endpoint exceeds its budget under a known load."
+                  },
+                  {
+                    "id": "plan",
+                    "label": "Read the query plan",
+                    "type": "process",
+                    "description": "EXPLAIN ANALYZE the dominant query. Compare estimated with actual rows, find the scan, check the index. Most incidents end here."
+                  },
+                  {
+                    "id": "fixed",
+                    "label": "Fixed by tuning?",
+                    "type": "decision",
+                    "description": "Did an index, a query rewrite or a pooling change bring p95 back inside budget with headroom? If yes, stop climbing."
+                  },
+                  {
+                    "id": "done",
+                    "label": "Ship the fix",
+                    "type": "output",
+                    "description": "The cheapest rung. No new machines, no new failure modes, fully reversible. Re-measure and record the new baseline."
+                  },
+                  {
+                    "id": "reads",
+                    "label": "Reads dominate?",
+                    "type": "decision",
+                    "description": "Split the load into reads and writes. Replicas and caches only help the read side; a write bottleneck needs a different rung."
+                  },
+                  {
+                    "id": "replica",
+                    "label": "Replicas and cache",
+                    "type": "process",
+                    "description": "Add read replicas and a cache with an explicit staleness contract, plus read-your-writes routing. Watch the hit ratio: it is the load-bearing assumption."
+                  },
+                  {
+                    "id": "shard",
+                    "label": "Partition the writes",
+                    "type": "process",
+                    "description": "Writes are the wall. Archive cold data, move analytical work off the primary, and only then shard on a key you cannot easily change."
+                  },
+                  {
+                    "id": "verify",
+                    "label": "Re-measure p95",
+                    "type": "output",
+                    "description": "Every rung must be verified under the same load test that exposed the problem, with the failure injection still enabled."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "slow",
+                    "to": "plan"
+                  },
+                  {
+                    "from": "plan",
+                    "to": "fixed"
+                  },
+                  {
+                    "from": "fixed",
+                    "to": "done",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "fixed",
+                    "to": "reads",
+                    "label": "no"
+                  },
+                  {
+                    "from": "reads",
+                    "to": "replica",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "reads",
+                    "to": "shard",
+                    "label": "no"
+                  },
+                  {
+                    "from": "replica",
+                    "to": "verify"
+                  },
+                  {
+                    "from": "shard",
+                    "to": "verify"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
