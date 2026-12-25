@@ -40,6 +40,32 @@ interface SettingsModalProps {
 
 type Tab = 'cloud' | 'ollama' | 'browser';
 
+/**
+ * Starting points, not a validated catalogue — providers retire ids and the docs link
+ * beside the field is authoritative. Typing a model name from memory is the most
+ * common configuration mistake, and it otherwise surfaces as a 404 mid-generation.
+ */
+const CLOUD_MODEL_SUGGESTIONS: Record<'openai' | 'groq', string[]> = {
+  openai: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini'],
+  groq: ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile'],
+};
+
+/**
+ * "localhost:11434/v1" is the most common Ollama mistake — it parses as a URL with a
+ * `localhost:` scheme, then fails at fetch with an opaque network error. Requiring an
+ * http(s) scheme turns that into a sentence the learner can act on.
+ */
+function isUsableBaseUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  try {
+    const url = new URL(trimmed);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 interface Draft {
   provider: AIProvider;
   apiKey: string;
@@ -169,7 +195,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       return d.apiKey.trim() !== '' && d.model.trim() !== '';
     }
     if (d.provider === 'ollama') {
-      return d.baseUrl.trim() !== '' && d.model.trim() !== '';
+      return isUsableBaseUrl(d.baseUrl) && d.model.trim() !== '';
     }
     if (d.provider === 'webllm') {
       // Needs no key or URL, but it must be able to run here — same rule the store
@@ -188,8 +214,12 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
       ) {
         errs.push('API Key is required.');
       }
-      if (draft.provider === 'ollama' && draft.baseUrl.trim() === '') {
-        errs.push('Base URL is required.');
+      if (draft.provider === 'ollama' && !isUsableBaseUrl(draft.baseUrl)) {
+        errs.push(
+          draft.baseUrl.trim() === ''
+            ? 'Base URL is required.'
+            : 'Base URL must start with http:// or https:// — for example http://localhost:11434/v1'
+        );
       }
       if (draft.provider === 'webllm') {
         errs.push(
@@ -209,7 +239,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   };
 
   const handleTestConnection = async () => {
-    if (draft.baseUrl.trim() === '') return;
+    if (!isUsableBaseUrl(draft.baseUrl)) return;
     setTestStatus('testing');
     setTestError('');
 
@@ -511,6 +541,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                   <input
                     id="cloud-model"
                     type="text"
+                    list="cloud-model-options"
                     value={draft.model}
                     onChange={(e) => updateDraft({ model: e.target.value })}
                     placeholder={
@@ -520,6 +551,15 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     }
                     className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 focus:border-primary/50"
                   />
+                  <datalist id="cloud-model-options">
+                    {(
+                      CLOUD_MODEL_SUGGESTIONS[
+                        draft.provider === 'groq' ? 'groq' : 'openai'
+                      ] ?? []
+                    ).map((model) => (
+                      <option key={model} value={model} />
+                    ))}
+                  </datalist>
                   <p className="mt-1.5 text-xs text-muted-foreground">
                     {draft.provider === 'groq' ? (
                       <a
@@ -602,7 +642,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                     type="button"
                     onClick={handleTestConnection}
                     disabled={
-                      testStatus === 'testing' || draft.baseUrl.trim() === ''
+                      testStatus === 'testing' || !isUsableBaseUrl(draft.baseUrl)
                     }
                     className="inline-flex items-center gap-2 rounded-md border border-border bg-background px-3.5 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >

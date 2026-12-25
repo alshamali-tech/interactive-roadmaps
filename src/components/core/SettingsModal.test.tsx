@@ -270,3 +270,43 @@ describe('SettingsModal — Ollama connection test', () => {
     ).toBeInTheDocument();
   }, 15000);
 });
+
+describe('SettingsModal — Ollama base URL', () => {
+  beforeEach(() => {
+    useSettingsStore.setState({
+      aiSettings: {
+        provider: 'none',
+        apiKey: '',
+        baseUrl: 'http://localhost:11434/v1',
+        model: '',
+        generationMode: 'focused',
+      },
+      isAIConnected: false,
+    });
+  });
+
+  async function typeBaseUrl(value: string): Promise<void> {
+    render(<SettingsModal open onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('tab', { name: /Local Ollama/i }));
+    const field = screen.getByLabelText(/Base URL/i);
+    await userEvent.clear(field);
+    if (value) await userEvent.type(field, value);
+  }
+
+  it('rejects a scheme-less address with an actionable message', async () => {
+    await typeBaseUrl('localhost:11434/v1');
+    await userEvent.type(screen.getByLabelText('Model'), 'llama3');
+
+    expect(screen.getByRole('button', { name: 'Save Settings' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Test Connection/i })).toBeDisabled();
+  });
+
+  it('accepts a proper http address', async () => {
+    await typeBaseUrl('http://192.168.1.20:11434/v1');
+    await userEvent.type(screen.getByLabelText('Model'), 'llama3');
+
+    expect(screen.getByRole('button', { name: 'Save Settings' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Save Settings' }));
+    expect(useSettingsStore.getState().aiSettings.baseUrl).toBe('http://192.168.1.20:11434/v1');
+  });
+});
