@@ -1,0 +1,267 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m10-http-apis",
+    "title": "HTTP & APIs",
+    "description": "The request/response cycle, the method and status vocabulary every tool reads, and resource-shaped REST design — the contract your entire backend speaks.",
+    "order": 10
+  },
+  "lessons": [
+    {
+      "id": "be-client-server",
+      "title": "Clients, Servers & HTTP",
+      "description": "See what really happens between typing a URL and a page appearing — the request/response cycle that powers every backend.",
+      "prerequisites": ["be-frontend-basics"],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": ["http", "client-server", "backend", "fundamentals"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Every time you open an app and something loads — your messages, your feed, the weather — a quiet conversation happened between two computers. Your device asked, and another computer answered. That conversation is the foundation of all backend development, and once you can picture it precisely, every bug you will ever debug becomes a break somewhere in a conversation you understand. The frontend lesson showed you what the browser does with the answer; this lesson shows you the conversation itself, byte by byte.\n\n## What is a client and a server?\n\nA client is the program that asks for something — usually your browser or a mobile app. A server is a program that listens for those asks and answers them, running on a computer that is on around the clock. Think of a restaurant: you (the client) read the menu and place an order; the kitchen (the server) receives the order, prepares it, and sends it back. You never see the kitchen, but nothing arrives without it. The language they speak is HTTP (HyperText Transfer Protocol), a text-based set of rules for requests and responses. The client sends a request ('give me the items list'), and the server sends back a response: a status, some headers, and usually a body of data. A server is not a special kind of machine — it is just a process bound to a port; any computer, including your laptop, can be a server while it listens.\n\n## Why does this matter?\n\nIf you do not understand this cycle, backend work feels like magic. Every bug — a slow page, a 404, a login that fails — is a break somewhere in this conversation. Knowing the shape of a request and a response lets you reason about where things go wrong instead of guessing. It also lets you read the tools: curl, DevTools, load balancer logs and monitoring dashboards all speak this same request/response language, so fluency here pays off in every layer you will ever touch.\n\n## How does it work?\n\nA request has a start line with a method (what kind of ask, like GET), a path (which resource, like /api/items), and a version; then headers (key: value lines like Host and Accept); then a blank line; then an optional body. The response mirrors it: a status line (HTTP/1.1 200 OK), headers, a blank line, and a body. Before any of this, the browser resolves the domain to an IP address via DNS — the phone book the DNS lesson walked through — and opens a TCP connection to a port, a number like 443 for HTTPS that tells the machine which program should receive the bytes. Here is a complete, minimal exchange for reading a list:\n\nGET /api/items HTTP/1.1\nHost: shop.example\nAccept: application/json\n\nHTTP/1.1 200 OK\nContent-Type: application/json\nContent-Length: 12\n\n{\"items\":[]}\n\nThe request has no body (GET reads), so it ends after the headers and the blank line. The response body {\"items\":[]} is 12 bytes, and Content-Length says exactly that so the client knows when the body is complete. If the size is not known up front — a live stream, for instance — the server uses Transfer-Encoding: chunked instead, sending the body in labelled pieces the client reassembles. Either way the client must know where the body ends: a Content-Length that is too small truncates the response, and one that is too large leaves the client waiting for bytes that never come. Follow the journey of one request below; click each node to see its job.\n\n{{widget:be-client-server-widget-1}}\n\n## Stateless by design\n\nHTTP is stateless: the server treats every request as a stranger and remembers nothing between them by default. Your second request is not automatically linked to your first. This feels like a limitation, but it is the reason the web scales — because no request depends on a specific server remembering you, any server behind a load balancer can answer any request. When an app needs memory ('who is logged in?'), it adds it explicitly: a cookie or token travels with each request so the server can reconstruct who is asking. The authentication module later in this track builds exactly that. For now, notice that headers are how context rides along: the browser sends them automatically, and your backend reads them on every single request.\n\n## Reading a real request\n\nYou do not have to imagine this conversation — your browser and curl will show it to you. Open DevTools, pick the Network tab, and reload any page: every row is one request/response pair with its method, path, status, size and timing. From a terminal, curl -v https://shop.example/api/items prints the request headers it sent (lines starting with >) and the response headers it got (lines starting with <), then the body. Add -w with a timing format and curl reports where the milliseconds went. A typical healthy local call might spend 20 ms on DNS, 30 ms on the TCP connect, 40 ms on the TLS handshake, 80 ms waiting for the server's first byte, and 10 ms downloading — 180 ms end to end, of which only 80 ms is your code. That split is the same budget the browsers lesson called TTFB, and it tells you whether to optimise your handler or the network. Type a request line in the sandbox below and watch a simulated server answer; change the method or the path and see the response change.\n\n{{widget:be-client-server-widget-2}}\n\n## When things go wrong\n\nFailures live at different layers, and knowing which layer failed tells you where to look. Symptom: curl says 'connection refused' instantly. Diagnosis: nothing is listening on that port — the server process is down, or it bound to 127.0.0.1 so only the same machine can reach it. Fix: start the process and bind to 0.0.0.0 when other machines must connect. Symptom: the request hangs and then times out with no answer at all. Diagnosis: a firewall dropped the packets, or the server is too overloaded to respond — unlike refused, something is there but silent. Fix: check the firewall/security group and the server's load, and set a client timeout so you fail fast instead of hanging. Symptom: a 404 comes back. Diagnosis: the server did answer, but has no such resource — your path or routing is wrong; this is your code, not the network. Symptom: a 500 comes back. Diagnosis: the server answered but its own handler crashed while processing; read the server logs for the stack trace. The first two are infrastructure problems; the last two are your code. Reading the failure correctly is half the fix.\n\n## Check yourself\n\nBefore reading on, answer from memory: (1) What are the three parts of an HTTP request's start line? (2) Why does statelessness let any server answer any request? (3) A request hangs then times out — is that more like 'connection refused' or like a 404, and why? If any answer is fuzzy, re-read the matching section.\n\n## What this lesson does not cover\n\nThis lesson stays at the shape of one HTTP/1.1 exchange. It does not cover HTTP/2 multiplexing or HTTP/3 framing, the TLS handshake in detail (the web-servers module later in this track does), or persistent connections and WebSockets (the realtime module does). What you should carry forward is the picture: a client asks with a method, path, headers and body; a server answers with a status, headers and body; DNS and a port come first; and the layer that failed tells you where to debug.",
+        "widgets": [
+          {
+            "id": "be-client-server-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Anatomy of an HTTPS Request",
+                "nodes": [
+                  {
+                    "id": "client",
+                    "label": "Client (browser)",
+                    "type": "input",
+                    "description": "You type a URL or tap a button. The browser builds an HTTP request: a method, a path, and headers."
+                  },
+                  {
+                    "id": "dns",
+                    "label": "DNS lookup",
+                    "type": "process",
+                    "description": "The internet's phone book: turn the domain name into an IP address so the browser knows where to connect."
+                  },
+                  {
+                    "id": "server",
+                    "label": "Web server",
+                    "type": "service",
+                    "description": "A computer listening on a port. It accepts the connection and receives the raw request bytes."
+                  },
+                  {
+                    "id": "handler",
+                    "label": "Route handler",
+                    "type": "process",
+                    "description": "Your backend code matches the method + path to a function, reads input, and decides what to do."
+                  },
+                  {
+                    "id": "db",
+                    "label": "Database",
+                    "type": "storage",
+                    "description": "The handler queries stored data — users, posts, orders — to build the answer."
+                  },
+                  {
+                    "id": "response",
+                    "label": "HTTP response",
+                    "type": "output",
+                    "description": "Status code + headers + body travel back to the client, which renders the result."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "client",
+                    "to": "dns"
+                  },
+                  {
+                    "from": "dns",
+                    "to": "server"
+                  },
+                  {
+                    "from": "server",
+                    "to": "handler"
+                  },
+                  {
+                    "from": "handler",
+                    "to": "db",
+                    "label": "query"
+                  },
+                  {
+                    "from": "handler",
+                    "to": "response",
+                    "label": "200 OK"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-client-server-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "GET /api/users HTTP/1.1",
+              "label": "Build an HTTP request",
+              "placeholder": "Try: GET /api/users HTTP/1.1",
+              "processFunction": "function process(input) {\n  var lines = input.trim().split('\\n');\n  var first = (lines[0] || '').trim();\n  var parts = first.split(/\\s+/);\n  var method = (parts[0] || '').toUpperCase();\n  var path = parts[1] || '/';\n  var known = ['GET','POST','PUT','PATCH','DELETE','HEAD','OPTIONS'];\n  if (known.indexOf(method) === -1) {\n    return '400 Bad Request\\n\\n\"' + method + '\" is not a standard HTTP method.\\nTry: GET /api/users HTTP/1.1';\n  }\n  var body = '{\"message\":\"Simulated server response.\",\"method\":\"' + method + '\",\"path\":\"' + path + '\"}';\n  return 'HTTP/1.1 200 OK\\nContent-Type: application/json\\nContent-Length: ' + body.length + '\\n\\n' + body;\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-http-methods",
+      "title": "HTTP Methods & Status Codes",
+      "description": "Use the right verb and the right status so any client, cache and monitoring tool can understand your API.",
+      "prerequisites": ["be-client-server"],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": ["http", "rest", "status-codes", "idempotency"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "The previous lesson showed that a request carries a method and a path, and a response carries a status. But which method should you use, and which status should you send back? These are not arbitrary — they are a shared vocabulary that lets any client, cache, proxy and monitoring tool understand your API without any prior agreement with you. Get them right and the whole ecosystem works for you; get them wrong and you blind every tool downstream.\n\n## What are HTTP methods and status codes?\n\nA method states the intent of a request. The common ones: GET (read, change nothing), POST (create something new), PUT (replace a whole resource), PATCH (change part of it), DELETE (remove it). A status code is a three-digit number summarising the outcome, grouped by first digit: 2xx success, 3xx redirection, 4xx the client did something wrong, 5xx the server failed. The method is what you ask for; the status is how it went. Two more methods matter for completeness: HEAD asks for the headers only (a cheap existence or size check), and OPTIONS asks what a path allows, which browsers use for CORS preflight.\n\n## Safe, idempotent, and neither\n\nTwo properties decide whether a request is safe to repeat. A method is safe if it changes nothing on the server — GET and HEAD are safe; they only read. A method is idempotent if doing it once or ten times leaves the same state — GET, PUT and DELETE are idempotent (deleting the same row twice still leaves it deleted). POST is generally neither: ten POSTs create ten resources. PATCH is not guaranteed idempotent either, because a patch like 'increment the counter by one' changes state on every call, while a patch like 'set the name to Ada' is idempotent. This is why a payment form warns you not to refresh — refreshing re-sends a non-idempotent POST. It is also why clients and load balancers feel free to retry a failed GET or PUT automatically, but must never blindly retry a POST. When you need a retryable POST (like a payment), you add an idempotency key so the server can recognise the duplicate — a pattern the reliability module later in this track builds.\n\n## PUT versus PATCH, and content negotiation\n\nPUT replaces the whole representation: you send the complete object, and any field you omit is reset or removed. PATCH applies a partial change: you send only the fields that change, and the server merges them. The difference bites in practice. If a user has a name and an email and you PUT {name: 'Ada'}, a wholesale-replace handler drops the email — a silent data-loss surprise; PATCH {name: 'Ada'} keeps it. Choose PUT when the client owns the full object, PATCH when it edits a field. Two headers carry format intent: Content-Type says what format the request body is in, and Accept says what format the client wants back. A server that ignores Accept may hand JSON to a client that asked for XML; honouring it (or honestly returning 406 Not Acceptable) is part of the contract.\n\n## Why does this matter?\n\nUsing the right method and status is what makes an API predictable to machines, not just humans. A cache knows it can safely store a GET but never a POST. A monitoring dashboard counts 5xx responses to decide whether to page someone at 2am. A retry library backs off on 503 but gives up on 400. If you return 200 for everything, you hide errors from every tool downstream — monitoring, retries, caches, and the people debugging. Honest statuses are a contract with the entire ecosystem, not just your frontend.\n\n## The status families in practice\n\nWithin 2xx: 200 OK for a normal success, 201 Created when a POST makes a new resource (pair it with a Location header pointing at it), 204 No Content for a success with nothing to return (a typical DELETE). Within 3xx: 301 Moved Permanently and 302 Found redirect the client elsewhere, and 304 Not Modified tells a cache its stored copy is still fresh. Within 4xx: 400 malformed input, 401 not authenticated (who are you?), 403 authenticated but not allowed (I know you, and no), 404 no such resource, 405 method not allowed on this path, 409 conflict (like a duplicate email), 422 well-formed but semantically invalid, 429 too many requests. Within 5xx: 500 your handler crashed, 502 an upstream returned something invalid, 503 the service is unavailable, 504 an upstream timed out. The 401-versus-403 distinction trips up every beginner: 401 means 'log in first', 403 means 'logging in will not help — you lack permission'. Teams differ on 400 versus 422; pick one convention and document it rather than mixing them.\n\n## A worked response set\n\nHere is the tiny users API the simulator below models, with the honest status for each call. POST /api/users creates a user and answers 201 Created with a Location: /api/users/3 header and the new body. GET /api/users/1 answers 200 OK with that user's JSON. GET /api/users answers 200 OK with the list. PUT /api/users/1 replaces the user and answers 200 OK with the updated representation. DELETE /api/users/1 answers 204 No Content with an empty body — there is nothing to return. POST /api/users/1 (creating under a specific id) is not allowed and answers 405 Method Not Allowed. A path the router does not know, like /api/orders, answers 404 Not Found. Notice that the same path answers different statuses depending on the method: the URL names the thing, the method names the action, and the status reports the outcome. Experiment with the simulator, then fix the handler that lies about its status.\n\n{{widget:be-http-methods-widget-1}}\n\nThe handler below returns 200 even when the user does not exist. Make it honest.\n\n{{widget:be-http-methods-widget-2}}\n\n## When things go wrong\n\nSymptom: your monitoring dashboard is green, your cache is serving stale errors, and users report failures you cannot see. Diagnosis: your API returns 200 with an error object in the body for every outcome, so no tool can tell success from failure — the mutator above is exactly this bug, returning status 200 for a missing user. Fix: return 404 when the resource is absent and reserve 200 for genuine success; let the body carry detail, but let the status carry the truth. A second classic: a client gets 403 when it expected 401. Diagnosis: you checked permission before authentication, so an anonymous caller is told 'forbidden' instead of 'log in'. Fix: authenticate first (401 if no identity), then authorise (403 if the identity lacks the right). Getting the order right makes client retry logic behave.\n\n## Check yourself\n\nBefore reading on, answer from memory: (1) Which methods are safe, and which are idempotent but not safe? (2) Why is refreshing a payment POST dangerous while refreshing a GET is not? (3) A logged-in user asks for another user's private data — 401 or 403, and why? (4) You PUT an object missing the email field — what happens to the email under a wholesale replace? If any answer is fuzzy, re-read the matching section.\n\n## What this lesson does not cover\n\nThis lesson covers the everyday vocabulary, not the full registry: it does not enumerate every 1xx informational code, the WebDAV methods, or the precise cache rules behind 304 (the caching module later in this track does). It also does not build the idempotency-key machinery itself. What you should carry forward is the discipline: choose the method by intent, choose the status by outcome, and never lie with a 200 — because every cache, retry and dashboard downstream is reading your answer.",
+        "widgets": [
+          {
+            "id": "be-http-methods-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "POST /api/users",
+              "label": "Method & status simulator",
+              "placeholder": "Try: GET /api/users/1  or  DELETE /api/users/1",
+              "processFunction": "function process(input) {\n  var parts = input.trim().split(/\\s+/);\n  var method = (parts[0] || '').toUpperCase();\n  var path = parts[1] || '';\n  var m = path.match(/^\\/api\\/users(?:\\/(\\d+))?$/);\n  if (!m) return '404 Not Found\\n\\nNo route for ' + path + '. Try /api/users or /api/users/1';\n  var id = m[1];\n  if (method === 'GET') return id ? '200 OK\\n\\n{\"id\":' + id + ',\"name\":\"User ' + id + '\"}' : '200 OK\\n\\n[{\"id\":1,\"name\":\"User 1\"},{\"id\":2,\"name\":\"User 2\"}]';\n  if (method === 'POST' && !id) return '201 Created\\nLocation: /api/users/3\\n\\n{\"id\":3,\"name\":\"New user\"}';\n  if (method === 'DELETE' && id) return '204 No Content\\n\\n(resource deleted - no body)';\n  if (method === 'PUT' && id) return '200 OK\\n\\n{\"id\":' + id + ',\"name\":\"Updated\"}';\n  return '405 Method Not Allowed\\n\\n' + method + ' is not allowed on ' + path;\n}"
+            }
+          },
+          {
+            "id": "be-http-methods-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the Lying Status Code",
+              "brokenCode": "function respond(user) {\n  if (!user) {\n    return { status: 200, body: null };\n  }\n  return { status: 200, body: user };\n}",
+              "hint": "A missing resource is not a successful lookup. Which 4xx status means \"the server could not find what was asked for\"?",
+              "testCases": [
+                "respond(null) => {\"status\": 404, \"body\": null}",
+                "respond({\"id\": 1}) => {\"status\": 200, \"body\": {\"id\": 1}}",
+                "respond(false) => {\"status\": 404, \"body\": null}",
+                "respond({\"id\": 2, \"name\": \"Ada\"}) => {\"status\": 200, \"body\": {\"id\": 2, \"name\": \"Ada\"}}"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-rest-design",
+      "title": "Designing REST APIs",
+      "description": "Shape endpoints around resources so your API is predictable, cacheable and kind to every future caller.",
+      "prerequisites": ["be-http-methods"],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": ["rest", "api-design", "graphql", "rpc"],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "You can now speak HTTP fluently: the methods lesson gave you the verbs and the statuses. The next question is how to organise your endpoints so that strangers can use your API without reading your mind. This is API design, and the dominant style on the web is called REST. It is less a technology than a set of conventions that make an API guessable.\n\n## What is REST?\n\nREST (Representational State Transfer) is a set of conventions for shaping an API around resources — the things your app manages, like users, orders, or items. Each resource gets a URL (a noun, like /users/5), and the HTTP methods from the previous lesson act on it. GET /users/5 reads user 5; DELETE /users/5 removes it. The URL names the thing; the method names the action. A collection is /users; a single member is /users/5; a sub-collection hangs off its parent, like /users/5/orders. You transfer representations of resources — usually JSON — not the resources themselves, which is the 'representational state transfer' name made plain.\n\n## Why does this matter?\n\nA consistent design makes your API guessable. Once a developer learns that /users lists users and /users/5 fetches one, they can predict /orders and /orders/9 without documentation. Inconsistent naming — /getUser, /deleteUser, /fetchAllUsers — forces everyone to memorise each endpoint and breaks every tool that assumes the conventions. Good design is a gift to every future caller, including yourself in six months. It also makes your API cacheable and compatible with the entire HTTP ecosystem, because you are riding the grain of the protocol rather than fighting it: a cache can store GET /users/5 precisely because the URL names a thing and the method is safe.\n\n## How does it work?\n\nUse plural nouns for collections (/users), keep nesting shallow (one level, like /users/5/orders, not /users/5/orders/9/items/2), and let methods carry the verbs. Put filtering, sorting and pagination in query parameters, not new paths: GET /users?role=admin&sort=created_at&limit=20&offset=40. Return a consistent JSON shape everywhere — if one endpoint returns a bare array and another wraps it in {data: ...}, every client writes special cases. Return a structured error body with the right status, like {\"error\": {\"code\": \"not_found\", \"message\": \"No user with id 5\"}}, so clients can branch on a stable code rather than parsing prose. Decide versioning early (a /v1 prefix is the simplest honest option) because changing a published contract later breaks real callers.\n\nFiltering and sorting deserve a convention too. Use the field name as the parameter (GET /items?tag=work&sort=created_at), prefix descending sort with a minus (sort=-created_at), and document which fields are filterable — a filter on an unindexed column turns into a full table scan, a cost the data module later in this track makes concrete. Keep field naming consistent across every endpoint: pick camelCase or snake_case once, pluralise collections the same way everywhere, and never mix /users with /user. Consistency is what lets a caller guess correctly; every exception is a small tax on every future integration.\n\n## Pagination: a worked example\n\nLists must be bounded. Suppose /items holds 1000 rows and you choose a page size of 50. That is 1000 / 50 = 20 pages. With offset pagination, page 1 is GET /items?limit=50&offset=0, page 2 is offset=50, and the last page (page 20) is offset=950. The server reads rows 950 through 999 and returns them with a total or a next link. Offset pagination is simple and lets a client jump to any page, but it drifts: if a new item is inserted at the top while a user is paging, every offset shifts by one and page 2 repeats the last row of page 1. Cursor pagination fixes the drift by remembering the last seen id (GET /items?limit=50&after=950) and reading strictly after it, so inserts at the top do not disturb the walk — at the cost of not being able to jump to page N. Cap the page size (say 100) so a caller cannot ask for limit=100000; an unbounded list of 100000 rows at roughly 1 KB each is a 100 MB response that will time out and exhaust memory. Choose offset for admin tables that need page numbers, cursor for feeds that must not repeat or skip.\n\n## Consistency, errors and idempotency\n\nThree habits separate a pleasant API from a painful one. First, one envelope: pick {data: ...} for success and {error: {code, message}} for failure and use them on every endpoint, so a client writes one parser. Second, stable error codes: a client should branch on not_found or conflict, never on the human-readable message, which you may reword. Third, idempotency where retries happen: the methods lesson showed POST is not idempotent, so for a create that a client might retry (a payment, an order) accept an Idempotency-Key header and return the original result on a duplicate key instead of creating a second resource. GET, PUT and DELETE are already safe to retry by their semantics.\n\n## Alternatives and when they win\n\nREST is the default for public web APIs, but it is not the only style. RPC exposes functions (/createUser) and is common internally; gRPC is its high-performance binary form, excellent for service-to-service calls where both ends are yours. GraphQL exposes one endpoint where the client asks for exactly the fields it needs, which earns its complexity when many different clients want very different slices of the same data. Choose by context, not fashion: the right question is who your callers are and what they need, not which style is trending. Weigh the styles below, then fix the verb-happy URL builder.\n\n{{widget:be-rest-design-widget-1}}\n\nThis builder puts actions in the URL. Rewrite it to name resources instead.\n\n{{widget:be-rest-design-widget-2}}\n\n## When things go wrong\n\nSymptom: items keep disappearing, and the access log shows GET /deleteItem?id=7 coming from a search-engine crawler and from browser link-prefetch. Diagnosis: you put a destructive action behind a GET, and GET is supposed to be safe — so crawlers, prefetchers and retrying proxies feel entitled to call it, deleting data as a side effect of 'reading'. Fix: never mutate on GET; model the action as DELETE /items/7 (or POST to an explicit action endpoint) so only deliberate calls mutate. A second classic: page 2 of a feed shows a row the user already saw on page 1. Diagnosis: offset pagination drifted because new rows were inserted at the top between requests. Fix: switch the feed to cursor pagination keyed on the last seen id. A third: a list endpoint times out under load. Diagnosis: no limit cap, so one caller requested the whole table. Fix: enforce a maximum page size and return 400 when it is exceeded.\n\n## Check yourself\n\nBefore reading on, answer from memory: (1) Why is /users/5 a better URL than /getUser?id=5? (2) With 1000 items and a page size of 50, what offset fetches the last page? (3) Why must a destructive action never sit behind a GET? (4) When does cursor pagination beat offset pagination? If any answer is fuzzy, re-read the matching section.\n\n## What this lesson does not cover\n\nThis lesson teaches the practical REST conventions, not the full academic constraints: it does not implement HATEOAS hypermedia links, and it does not build GraphQL or gRPC services — the API-styles module later in this track compares them properly, and the OpenAPI lesson there turns your design into a machine-readable contract. What you should carry forward is the shape: nouns in URLs, verbs in methods, query parameters for slicing, one consistent envelope, bounded lists, and no mutation behind a GET.",
+        "widgets": [
+          {
+            "id": "be-rest-design-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You are designing the public API for a new web app that many third-party clients will call. Which style do you choose?",
+              "options": [
+                {
+                  "id": "rest",
+                  "name": "REST",
+                  "description": "Resource URLs + standard HTTP methods and status codes.",
+                  "pros": [
+                    "Cacheable and web-native",
+                    "Huge tooling and familiarity",
+                    "Simple, predictable mental model"
+                  ],
+                  "cons": [
+                    "Over- or under-fetching fields",
+                    "Multiple round trips for related data",
+                    "Versioning can get awkward"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "rpc",
+                  "name": "RPC / gRPC",
+                  "description": "Call remote functions like local ones, often over HTTP/2 with protobuf.",
+                  "pros": [
+                    "Fast binary protocol",
+                    "Strong typed contracts",
+                    "Great for internal service-to-service"
+                  ],
+                  "cons": [
+                    "Not browser- or cache-friendly by default",
+                    "Tighter client-server coupling",
+                    "Less familiar to public consumers"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "graphql",
+                  "name": "GraphQL",
+                  "description": "One endpoint; the client queries exactly the fields it needs.",
+                  "pros": [
+                    "No over-fetching",
+                    "Single round trip for related data",
+                    "Strong typed schema"
+                  ],
+                  "cons": [
+                    "Caching is harder",
+                    "Server complexity and N+1 risk",
+                    "Steeper learning curve"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 8,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "For a public, cache-friendly web API, REST is the sensible default: it rides the grain of HTTP and every client already understands it. gRPC shines for internal, high-throughput service calls. GraphQL earns its complexity when many different clients need very different slices of the same data."
+            }
+          },
+          {
+            "id": "be-rest-design-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the Verb-Happy URLs",
+              "brokenCode": "function endpointFor(action, id) {\n  if (action === 'get') return '/getUser?id=' + id;\n  if (action === 'delete') return '/deleteUser?id=' + id;\n  return '/users';\n}",
+              "hint": "REST names resources (nouns), not actions (verbs). The HTTP method already says what to do — so what should the URL contain?",
+              "testCases": [
+                "endpointFor(\"get\", 5) => \"/users/5\"",
+                "endpointFor(\"delete\", 5) => \"/users/5\"",
+                "endpointFor(\"list\") => \"/users\""
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
