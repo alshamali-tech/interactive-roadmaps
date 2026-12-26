@@ -1,0 +1,324 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m24-observability",
+    "title": "Observability & Incidents",
+    "order": 24,
+    "description": "See inside a running system and act when it breaks: the three signals and their costs, instrumentation that propagates context and never leaks secrets, and an incident response and postmortem practice that restores service first and learns without blame."
+  },
+  "lessons": [
+    {
+      "id": "be-observability",
+      "title": "Logs, Metrics & Traces",
+      "description": "The three signals and the question each answers, why cardinality is the cost that melts metrics backends, RED and USE and the golden signals, histograms versus averages, and how the trace id connects logs, metrics and traces.",
+      "prerequisites": [
+        "be-chaos"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "observability",
+          "monitoring",
+          "metrics",
+          "logs",
+          "traces",
+          "cardinality",
+          "red",
+          "histograms"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "At 02:14 the checkout error rate jumps from 0.2 percent to 8 percent. You have logs, so you grep. Twenty minutes later you know that something is failing, but not which dependency, not which endpoint, not whether it is one bad pod or all of them. The pager is screaming and your tools are answering the wrong questions. This lesson is about the difference between having data and being able to ask questions of it.\n\nMonitoring tells you when a thing you already predicted goes wrong. Observability is the property of a system that lets you ask new questions about its behaviour without shipping new code to answer them. A dashboard of CPU and memory is monitoring. Being able to ask, at 02:15, which customer, which route and which downstream call accounts for the spike, and getting an answer in seconds, is observability. You build it from three kinds of telemetry, and each one answers a different question at a different price.\n\n## The three signals and the question each one answers\n\nA metric is a number aggregated over time: a counter that only goes up, a gauge that goes up and down, a histogram that records a distribution. Metrics are cheap because they throw away detail on purpose. They answer how much and how fast and is the trend getting worse. They are the right tool for alerting and for dashboards, and the wrong tool for which user, because they never stored the user.\n\nA log is a discrete event with detail: this request, at this time, with these fields, produced this outcome. Logs are expensive because they keep the detail metrics discard. They answer what exactly happened for this one request. They are the right tool for the last mile of debugging and the wrong tool for trends, because counting across millions of log lines at query time is slow and costly.\n\nA trace is the causal path of one request across every service it touches. It is a tree of spans, where a span is a timed unit of work with a parent. Traces answer where did the time go and which hop failed. They are the right tool for latency in a distributed system, where the slow part is rarely the part you suspected.\n\nYou need all three because they cover each other's blind spots. A metric tells you the error rate rose; a trace tells you which dependency caused it; a log tells you the exact exception and the request that triggered it. The connective tissue is the trace id: put it in every log line and attach exemplars to your histograms, and one click takes you from a spike on a graph to the offending request.\n\n## Cardinality is the cost you cannot ignore\n\nThe single most important number in a metrics system is cardinality: the count of distinct time series you are storing. A series is a metric name plus one specific combination of label values. Labels are the key-value dimensions you attach, like method, route and status.\n\nHere is the arithmetic that takes down metrics backends. Suppose http_requests_total carries method with 4 values, route with 120 values and status with 6 values. That is 4 x 120 x 6 = 2,880 series per service. Across 6 services, 17,280 series. That is fine; a single Prometheus instance handles millions.\n\nNow a well-meaning engineer adds a user_id label so they can slice by customer. With a million users the same metric becomes 17,280 x 1,000,000 = 17.28 billion series. Each series costs memory in the index and on disk, so the backend falls over, queries time out, and your alerting dies exactly when you need it. The rule is absolute: labels must come from a small, bounded set. Route templates, not raw paths with ids. Status class, not every header. Never user id, request id, session id or email. High-cardinality questions belong in logs and traces, where you pay per event, not per series forever.\n\n{{widget:be-observability-widget-1}}\n\n## RED, USE and the four golden signals\n\nYou do not need to invent what to measure. For a request-driven service, use RED: Rate (requests per second), Errors (failed requests per second) and Duration (the distribution of latency). Three numbers per endpoint tell you almost everything about user-facing health.\n\nFor a resource - a pool, a queue, a disk, a CPU - use USE: Utilization (fraction busy), Saturation (queued work it cannot serve yet) and Errors. Saturation is the one people forget and the one that predicts failure before errors appear.\n\nGoogle's four golden signals are the same ideas arranged slightly differently: latency, traffic, errors and saturation. The discipline that matters is to alert on symptoms a user feels - error rate and latency against an objective - and to use cause-based signals like CPU only as supporting evidence. A CPU alert pages you for a batch job that hurts nobody; an error-rate alert pages you for the thing that is actually costing money.\n\n## Counters, gauges and histograms: pick the right type\n\nA counter only increases: total requests, total errors, total bytes sent. You never alert on its raw value, because a number that has been climbing since the process started tells you nothing. You alert on its rate of change over a window, and the rate function must handle resets: when a pod restarts, its counter drops to zero, and a naive subtraction would report a huge negative spike. A correct rate calculation detects the reset and treats it as a fresh start, which is why you use the query language's rate function rather than subtracting two samples yourself.\n\nA gauge is a value that moves both ways: queue depth, memory in use, connections open. Gauges are sampled, so a brief spike between two scrapes can be invisible; if a queue fills and drains in two seconds and you scrape every fifteen, you may never see it. For things that spike, record the maximum or a histogram, not just the instantaneous gauge.\n\nA histogram records a distribution and is the only one of the three that can answer a percentile question. Reach for it whenever the question is how slow, not how many. Choosing the wrong type is a quiet mistake: a gauge where you needed a histogram means you can never compute the tail, and you discover it during the incident, not before.\n\n## Why averages lie and histograms do not\n\nThe average latency of your endpoint is 40 ms. That sentence hides the outage. If 99 percent of requests take 10 ms and 1 percent take 3 seconds, the average is about 40 ms and looks healthy, while one in a hundred users waits three seconds. The percentile p99 means 99 percent of requests are faster than this value; it is the tail your users complain about, and the average erases it.\n\nYou cannot compute a true percentile from an average, and you cannot average percentiles across instances either - the average of two p99 values is not the p99 of the combined traffic. A histogram solves this by counting observations into fixed buckets (how many under 10 ms, under 50 ms, under 100 ms, and so on). Buckets are additive across instances, so you can sum them and estimate any quantile afterwards. Choose bucket boundaries around your objectives; a histogram whose buckets are all far from your latency target cannot tell you whether you are meeting it.\n\nThere is a subtler trap called coordinated omission. If your load generator sends the next request only after the previous one returns, a slow response delays the next request too, so the slow period is under-sampled and your measured tail looks better than reality. Real users do not wait politely; they keep arriving. Measure latency from the moment a request should have started, not from when your test harness got around to sending it, or you will ship a system that passes the benchmark and fails in production.\n\n## Structured logs and what they cost\n\nA log line should be a machine-readable object, not a sentence. Emit JSON with stable field names: timestamp, level, route, status, duration_ms, trace_id. Fields let you filter and aggregate; a interpolated string forces you to parse prose with regular expressions at 3am.\n\nLogs are not free. At 2,000 requests per second and 1 KB per line, you produce 2,000 x 86,400 = 172,800,000 KB a day, about 165 GB. Turn on debug logging in production and that can become ten times as much, which is both a bill and a way to drown the signal. Sample high-volume debug logs, keep errors at full fidelity, and redact secrets and personal data with an allowlist of fields you are willing to store - never log the Authorization header or a full request body by default.\n\n## Traces, propagation and sampling\n\nA trace is built by propagating context: the W3C traceparent header carries the trace id and the current span id from one service to the next, so each hop knows its parent. If you do not propagate it across your HTTP calls and your queue messages, the trace shatters into disconnected fragments at every boundary.\n\nKeeping every trace is usually too expensive, so you sample. Head sampling decides at the root, before the work happens, and is cheap but blind: at 1 percent you keep 1 percent of errors too, so a rare failure is almost never captured. Tail sampling decides after the trace completes, so it can keep every error and every slow request plus a small fraction of healthy ones. It costs more machinery - you must buffer spans until the decision - but it keeps exactly the traces you will wish you had. The next lesson makes that trade-off concrete with numbers.\n\n{{widget:be-observability-widget-2}}\n\nAn exemplar is a trace id attached to a histogram bucket sample, so a spike on a latency graph links straight to a representative slow trace. It is the cheapest way to make the three signals feel like one tool instead of three tabs.\n\n## Worked example: one checkout request\n\nFollow the diagram. A request arrives, the handler opens a span, and as it works it increments the request counter and records latency into a histogram, and emits one structured log line carrying the trace id. Metrics and logs are kept; the trace goes through the sampling decision. If the trace is kept, you can later open it and see that of the 380 ms total, 300 ms was a single database query and 40 ms was the payment call - so the database, not the payment provider you blamed, is where the time went. That is the question you could not answer by grepping logs, answered in one click because the three signals were connected by a trace id.\n\n## Failure modes\n\nSymptom: the metrics backend runs out of memory and alerting stops during an incident. Diagnosis: someone added an unbounded label such as user_id or a raw URL with ids, exploding series cardinality. Fix: remove the label, use route templates and status classes, and move per-user questions to logs and traces.\n\nSymptom: the logging bill triples and a security review finds tokens in the log store. Diagnosis: debug logging was enabled in production and request headers were logged wholesale. Fix: log levels appropriate to production, an allowlist of fields, redaction of secrets, and sampling of high-volume debug.\n\nSymptom: the latency dashboard is green and customers are furious. Diagnosis: the dashboard shows the average, which hides a slow tail. Fix: record histograms, alert on p95 and p99 against an objective, and never average percentiles across instances.\n\n## Check yourself\n\n1. What question does each of metrics, logs and traces answer, and why do you need all three?\n2. Compute the series count for a metric with 4 methods, 120 routes and 6 statuses across 6 services, then explain what adding a user_id label does to it.\n3. Why can you not average two p99 values, and what does a histogram let you do instead?\n4. Why does head sampling at 1 percent almost never capture a rare error, and what does tail sampling change?\n\n## What this lesson does not cover\n\nHow to emit this telemetry from your code - OpenTelemetry, the collector, context propagation across queues and the sampling implementation - is the next lesson. Incident response and postmortems follow it. Specific backends (Prometheus, Loki, Tempo, Jaeger, commercial APM) are named as examples, not taught; the concepts here are vendor-neutral. Every figure is a stated model, not a measurement of your systems.\n\n## Key takeaways\n\n- Monitoring answers predicted questions; observability lets you ask new ones without shipping code.\n- Metrics are cheap aggregates, logs are expensive detail, traces are the causal path; the trace id connects them.\n- Cardinality is the cost driver: labels must be bounded, and high-cardinality questions belong in logs and traces.\n- Alert on symptoms with histograms and percentiles; averages and CPU hide the failures that cost money.",
+        "widgets": [
+          {
+            "id": "be-observability-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Telemetry cost and cardinality lab",
+              "placeholder": "Try users=1000000, or logkb=3, or sample=100",
+              "initialState": "rps=2000 logkb=1 services=6 methods=4 routes=120 statuses=6 users=0 sample=10",
+              "processFunction": "function process(input){var NL=String.fromCharCode(10);var defaults={rps:2000,logkb:1,services:6,methods:4,routes:120,statuses:6,users:0,sample:10};var limits={rps:[1,1000000],logkb:[1,100000],services:[1,1000],methods:[1,1000],routes:[1,100000],statuses:[1,1000],users:[0,1000000000],sample:[0,100]};var text=String(input==null?'':input);var tokens=[];var cur='';for(var i=0;i<text.length;i++){var code=text.charCodeAt(i);if(code===61||code===32||code===44||code===59||code===58||code===9||code===10||code===13){tokens.push(cur);cur='';}else{cur+=text.charAt(i);}}tokens.push(cur);var cfg={};var seen={};var problems=[];var k;for(k in defaults){cfg[k]=defaults[k];}var pending=null;for(var t=0;t<tokens.length;t++){var tok=tokens[t];if(tok===''){continue;}var lower=tok.toLowerCase();if(Object.prototype.hasOwnProperty.call(defaults,lower)){pending=lower;continue;}if(pending===null){continue;}var num=Number(tok);if(!isFinite(num)||Math.floor(num)!==num){problems.push(pending+': whole number required, got '+tok);pending=null;continue;}var lo=limits[pending][0];var hi=limits[pending][1];if(num<lo||num>hi){problems.push(pending+': must be '+lo+' to '+hi+', got '+num);pending=null;continue;}cfg[pending]=num;seen[pending]=true;pending=null;}var logGB=cfg.rps*cfg.logkb*86400/1048576;var base=cfg.methods*cfg.routes*cfg.statuses;var total=base*cfg.services;var withUsers=cfg.users>0?total*cfg.users:total;var spans=cfg.rps*cfg.services*86400;var kept=spans*cfg.sample/100;var lines=[];lines.push('Logs: '+cfg.rps+' req/s x '+cfg.logkb+' KB x 86400 s = '+logGB.toFixed(1)+' GB/day');lines.push('Metric series: '+cfg.methods+' x '+cfg.routes+' x '+cfg.statuses+' = '+base+' per service; x '+cfg.services+' services = '+total);if(cfg.users>0){lines.push('user_id label: '+total+' x '+cfg.users+' = '+withUsers+' series -> CARDINALITY BOMB');lines.push('Fix: remove the unbounded label; per-user questions belong in logs and traces.');}else{lines.push('No unbounded label: '+total+' series -> BOUNDED (safe for a metrics backend).');}lines.push('Traces: '+cfg.rps+' x '+cfg.services+' x 86400 = '+spans+' spans/day; '+cfg.sample+'% sampled = '+Math.round(kept)+' kept');if(logGB>200){lines.push('LOG VOLUME HIGH: sample debug, keep errors at full fidelity, redact secrets.');}else{lines.push('LOG VOLUME OK for these inputs.');}var missing=[];for(k in defaults){if(!seen[k]){missing.push(k);}}if(missing.length){lines.push('Using defaults for: '+missing.join(', '));}for(var p=0;p<problems.length;p++){lines.push('Rejected '+problems[p]);}return lines.join(NL);}"
+            }
+          },
+          {
+            "id": "be-observability-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One request, three signals",
+                "nodes": [
+                  {
+                    "id": "req",
+                    "label": "Request arrives",
+                    "type": "input",
+                    "description": "A checkout request enters the handler. Everything below is emitted as the handler runs, off the critical path."
+                  },
+                  {
+                    "id": "inst",
+                    "label": "Instrument handler",
+                    "type": "process",
+                    "description": "Open a span for this request and resolve its trace id from the incoming traceparent header."
+                  },
+                  {
+                    "id": "emit",
+                    "label": "Emit three signals",
+                    "type": "process",
+                    "description": "Increment counters and observe a latency histogram, write one structured log line with the trace id, and produce the span."
+                  },
+                  {
+                    "id": "sampled",
+                    "label": "Trace sampled?",
+                    "type": "decision",
+                    "description": "Metrics and logs are kept; the trace goes through a sampling decision. Head sampling decides now; tail sampling decides after completion."
+                  },
+                  {
+                    "id": "store",
+                    "label": "Metrics + logs",
+                    "type": "storage",
+                    "description": "Counters, histograms and structured logs are retained. Bounded metric cardinality keeps this cheap; logs are paid per event."
+                  },
+                  {
+                    "id": "keep",
+                    "label": "Trace stored",
+                    "type": "output",
+                    "description": "The trace is kept, so you can later open it and see which hop spent the time. Tail sampling keeps every error and slow trace."
+                  },
+                  {
+                    "id": "drop",
+                    "label": "Trace dropped",
+                    "type": "output",
+                    "description": "The trace is discarded to save storage. Head sampling at a low rate drops most traces, including rare errors."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "req",
+                    "to": "inst"
+                  },
+                  {
+                    "from": "inst",
+                    "to": "emit"
+                  },
+                  {
+                    "from": "emit",
+                    "to": "sampled"
+                  },
+                  {
+                    "from": "emit",
+                    "to": "store",
+                    "label": "always"
+                  },
+                  {
+                    "from": "sampled",
+                    "to": "keep",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "sampled",
+                    "to": "drop",
+                    "label": "no"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-instrumentation",
+      "title": "Instrumentation & Telemetry",
+      "description": "Emit telemetry without melting production: the OpenTelemetry API and SDK split and the collector, context propagation across queues, structured logging with an allowlist, bounded metric labels, resource attributes, and head versus tail sampling with numbers.",
+      "prerequisites": [
+        "be-observability"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "opentelemetry",
+          "instrumentation",
+          "telemetry",
+          "otel-collector",
+          "context-propagation",
+          "structured-logging",
+          "sampling",
+          "traceparent"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The previous lesson decided what to measure. This one is about how to emit it from your code without melting production, leaking secrets, or wiring yourself so tightly to one vendor that changing it costs a rewrite. Instrumentation is the code that produces telemetry; telemetry is the data it produces; and OpenTelemetry is the vendor-neutral standard that lets the two evolve independently. Get this layer wrong and every dashboard above it is built on sand.\n\n## Manual, automatic, and the API/SDK split\n\nAutomatic instrumentation hooks your frameworks and libraries so that HTTP handlers, database calls and outbound requests produce spans with no code from you. It is the fastest way to get useful traces, and it is where most teams should start. Manual instrumentation is the spans and metrics you add by hand around your own business logic - the charge step, the fraud check - which no library can know about.\n\nOpenTelemetry separates the API from the SDK on purpose. Your code calls the API: start a span, add an attribute, increment a counter. The SDK is the configured implementation that decides how those calls are sampled, batched and exported. A library you depend on can instrument against the API without forcing an SDK on the application, and the application chooses the SDK once. This is the same dependency-inversion idea as a repository interface: callers depend on the abstraction, and the concrete backend is wired at the edge.\n\n## What to instrument first\n\nYou do not instrument everything at once; you instrument the boundaries, in priority order. First, the four golden signals on every public endpoint: rate, errors, duration as a histogram, and a saturation signal such as in-flight count. That alone answers is the service healthy and which endpoint is hurting. Second, every outbound dependency call - database, cache, payment provider, internal service - as a span with its own duration and error status, because that is where distributed latency hides. Third, the queue boundaries: a span when you publish and a span when you consume, linked by propagated context. Fourth, the few business steps that are slow or risky by nature, like a fraud check or a report build.\n\nThe rule underneath the list is to instrument the seams between components, not the interior of every function. The interior you can debug with a profiler when you need to; the seams are where requests cross processes and where your blind spots live. A team that instruments its boundaries first gets a useful system in a day; a team that tries to trace every function gets noise and a bill.\n\n## The collector: decouple apps from backends\n\nTelemetry leaves your process through an exporter, usually speaking OTLP, the OpenTelemetry wire protocol. You can export straight to a vendor, but the durable pattern is to export to a collector - a separate process or sidecar that receives, processes and exports. The collector batches, retries, redacts, samples and fans out to one or more backends.\n\nThe reason is decoupling. If your apps export directly to a vendor and you change vendors, you redeploy every service. If they export to a collector, you change one configuration. The collector also absorbs backpressure: when the backend is slow, it buffers and drops on its own terms instead of blocking your request handlers. Treat the telemetry path like any other dependency - bounded buffers, a drop policy, and never let exporting a span sit on the critical path of serving a user.\n\n## Context propagation across every boundary\n\nA trace only holds together if context crosses every boundary. The W3C traceparent header carries the trace id and the current span id; your HTTP client must inject it and your server must extract it. Most frameworks do this for synchronous calls. The place it breaks is the queue: when you publish a message, the consumer runs later in a different process, and the trace shatters unless you copy the context into the message headers and restore it on the other side.\n\nThis is the same boundary the outbox pattern lives on. When you write an outbox row in the same transaction as the business change and a relay publishes it later, the relay must carry the originating trace context into the message, or the consumer's work becomes an orphan trace. Baggage - key-value pairs propagated alongside the trace - is useful for things like a tenant id, but every item rides on every downstream request, so keep it tiny and never put secrets in it.\n\n## Structured logging that survives an incident\n\nLog fields, not sentences. A line like level=error route=/orders/:id status=503 duration_ms=812 trace_id=abc is filterable; the prose version forces you to write a parser under pressure. Use levels with discipline: error for things a human should see, warn for recoverable anomalies, info for significant state changes, debug for detail you only want when chasing a problem.\n\nThree rules keep logs safe and affordable. First, an allowlist of fields: decide what you are willing to store and log only that, so a new field containing a token cannot leak by accident. Never log the Authorization header, a password, a full card number or a request body by default. Second, redact and tokenize personal data before it leaves the process, because once it is in the log store it is copied, backed up and retained. Third, make the appender asynchronous with a bounded buffer and a drop-oldest policy, so a slow log sink applies backpressure to logging, not to your handlers - the same principle as the bulkhead, applied to your own telemetry.\n\n## Metrics instrumentation and label discipline\n\nIncrement counters for events, set gauges for current state, observe histograms for distributions. The discipline that matters is on labels: every label value must come from a bounded set known ahead of time. Use the route template /orders/:id, never the raw path /orders/123. Use the status class or the exact status code, both bounded; never an error message string, which is unbounded.\n\nPre-register the label combinations you expect where your client allows it, so the first request does not pay the cost of creating series, and so a typo in a label name surfaces as a missing series rather than a silent new one. Remember the arithmetic from the previous lesson: one unbounded label multiplies your series count by the size of that set, forever. A metric is a permanent commitment of storage per distinct label combination; a log line is a one-time cost. Choose accordingly.\n\n## Resource attributes: the deployment fingerprint\n\nEvery span, metric and log line should carry a small set of resource attributes that identify where it came from: service.name, service.version, deployment.environment and the host or pod. These are bounded - one value per process - so they are cheap, and they are what lets you answer the first question of any incident: what changed. If error rate rises and every failing trace carries service.version 2.4.1 while the healthy ones carry 2.4.0, you have correlated the incident with a deploy in one query, and your mitigation is a rollback, not an hour of guessing.\n\nWithout a version attribute you are reduced to checking deploy timestamps by hand against a graph. With it, the telemetry answers the question itself. Keep these attributes on the resource, set once at startup, rather than re-attaching them to every measurement, and resist the urge to add anything unbounded here - a per-request id is not a resource attribute.\n\n## Histograms, buckets and exemplars\n\nWhen you observe a histogram you choose bucket boundaries, and that choice is a design decision. Put boundaries around your objectives: if your target is p95 under 300 ms, you need buckets near 300 ms, not a default spread that jumps from 100 ms to 1 s and cannot tell you which side of the line you are on. Attach exemplars - a trace id sampled into a bucket - so a latency spike links to a real slow trace. Buckets are additive across instances, which is exactly why you record histograms rather than computing a percentile per pod and trying to average them.\n\nSpan attributes are different from metric labels: they ride on a single event that is sampled and retained for days, not on a series stored forever, so a request id on a span is fine where it would be fatal on a metric. That asymmetry is the whole reason high-cardinality detail belongs in traces and logs.\n\n## Sampling: head versus tail, with numbers\n\nHead sampling makes the keep decision at the root, before the work, using a fixed probability. It is cheap and stateless, but it is blind to the outcome: at 1 percent you keep 1 percent of errors too, so a failure that happens in 0.1 percent of requests is captured in 0.001 percent of requests - effectively never. Tail sampling decides after the trace completes, so it can keep every error and every slow trace, plus a small fraction of healthy ones for a baseline. It needs to buffer spans until the decision and to route all spans of a trace to the same decision point, which is more machinery.\n\nThe lab below makes the trade-off concrete. At 2,000 requests per second over a minute with a 0.1 percent error rate, head sampling at 1 percent keeps about one of the 120 error traces; tail sampling keeps all 120 plus roughly 1,200 healthy spans, for a comparable storage bill and a hundredfold better chance of seeing the failure you are hunting.\n\n{{widget:be-instrumentation-widget-1}}\n\n## Worked example: the log line you must fix\n\nThe mutator below builds one structured log line. As shipped it has three defects, and four of its five tests fail. The one that passes is the boring case: a health check, status 200, no parameters in the path, no credentials. That is exactly the case a quick review signs off. The defects are the ones that matter in production: it logs the raw URL with ids instead of the route template, so it feeds a cardinality bomb; it copies the Authorization header into the log, leaking a bearer token into your log store; and it hard-codes the level to info, so a 503 is logged at the same severity as a healthy ping and never stands out. Fix all three and the failing tests go green.\n\n{{widget:be-instrumentation-widget-2}}\n\n## Failure modes\n\nSymptom: traces arrive as disconnected single-span fragments, one per service. Diagnosis: context is not propagated across an HTTP client or a queue boundary. Fix: inject and extract traceparent on every outbound call and copy trace context into message headers, restoring it in the consumer.\n\nSymptom: a security review finds bearer tokens and card numbers in the log store. Diagnosis: headers and bodies were logged wholesale with no allowlist. Fix: log only an allowlisted set of fields, redact secrets and personal data before export, and add a test that asserts a token never appears in a log line.\n\nSymptom: exporting telemetry adds latency to user requests and a backend outage takes the service down with it. Diagnosis: spans and logs are exported synchronously on the request path with an unbounded buffer. Fix: export asynchronously through a collector with bounded buffers and a drop policy, so the telemetry path cannot block or sink the serving path.\n\n## Check yourself\n\n1. Why does OpenTelemetry separate the API from the SDK, and what does the collector buy you?\n2. Where does trace context most often break, and how do you carry it across that boundary?\n3. Name three rules that keep logs safe and affordable, and explain why the appender should be asynchronous and bounded.\n4. Why must every metric label come from a bounded set, and what is the storage difference between a metric and a log line?\n\n## What this lesson does not cover\n\nIncident response and postmortems - how you act on this telemetry when something breaks - are the next lesson. Specific SDK configuration for each language, the internals of OTLP, and vendor pricing are named, not taught. The sampling and volume figures are stated models, not measurements of your systems, and the mutator grades a single log-line function, not a full logging pipeline.\n\n## Key takeaways\n\n- Instrument against a vendor-neutral API, export through a collector, and keep telemetry off the request's critical path.\n- Propagate trace context across every boundary, especially queues, or your traces shatter.\n- Log an allowlist of fields asynchronously with a bounded buffer; never leak secrets, never block handlers.\n- Every metric label must be bounded; sample traces with intent, and prefer tail sampling when you must catch rare failures.",
+        "widgets": [
+          {
+            "id": "be-instrumentation-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Head vs tail sampling lab",
+              "placeholder": "Try headpct=100, or errpct=2, or window=300",
+              "initialState": "rps=2000 errpct=0.1 headpct=1 tailbase=1 window=60",
+              "processFunction": "function process(input){var NL=String.fromCharCode(10);var defaults={rps:2000,errpct:0.1,headpct:1,tailbase:1,window:60};var limits={rps:[1,1000000],errpct:[0,100],headpct:[0,100],tailbase:[0,100],window:[1,86400]};var text=String(input==null?'':input);var tokens=[];var cur='';for(var i=0;i<text.length;i++){var code=text.charCodeAt(i);if(code===61||code===32||code===44||code===59||code===58||code===9||code===10||code===13){tokens.push(cur);cur='';}else{cur+=text.charAt(i);}}tokens.push(cur);var cfg={};var seen={};var problems=[];var k;for(k in defaults){cfg[k]=defaults[k];}var pending=null;for(var t=0;t<tokens.length;t++){var tok=tokens[t];if(tok===''){continue;}var lower=tok.toLowerCase();if(Object.prototype.hasOwnProperty.call(defaults,lower)){pending=lower;continue;}if(pending===null){continue;}var num=Number(tok);if(!isFinite(num)){problems.push(pending+': number required, got '+tok);pending=null;continue;}var lo=limits[pending][0];var hi=limits[pending][1];if(num<lo||num>hi){problems.push(pending+': must be '+lo+' to '+hi+', got '+num);pending=null;continue;}if((pending==='rps'||pending==='window')&&Math.floor(num)!==num){problems.push(pending+': whole number required');pending=null;continue;}cfg[pending]=num;seen[pending]=true;pending=null;}var total=cfg.rps*cfg.window;var errors=total*cfg.errpct/100;var healthy=total-errors;var headKept=total*cfg.headpct/100;var headErr=errors*cfg.headpct/100;var tailHealthy=healthy*cfg.tailbase/100;var tailKept=errors+tailHealthy;var lines=[];lines.push('Window: '+cfg.rps+' req/s x '+cfg.window+' s = '+Math.round(total)+' requests; '+cfg.errpct+'% errors = '+Math.round(errors));lines.push('Head sampling at '+cfg.headpct+'%: keep '+Math.round(headKept)+' spans, including '+Math.round(headErr)+' of '+Math.round(errors)+' error traces (miss '+Math.round(errors-headErr)+')');lines.push('Tail sampling: keep all '+Math.round(errors)+' errors + '+Math.round(tailHealthy)+' healthy = '+Math.round(tailKept)+' spans');lines.push('Storage: head '+Math.round(headKept)+' vs tail '+Math.round(tailKept)+' spans; error coverage '+Math.round(headErr)+' vs '+Math.round(errors));if(Math.round(headErr)<Math.round(errors)){lines.push('HEAD MISSES RARE ERRORS: tail keeps all '+Math.round(errors)+' at a comparable storage bill.');}else{lines.push('Head already keeps every error at this rate.');}var missing=[];for(k in defaults){if(!seen[k]){missing.push(k);}}if(missing.length){lines.push('Using defaults for: '+missing.join(', '));}for(var p=0;p<problems.length;p++){lines.push('Rejected '+problems[p]);}return lines.join(NL);}"
+            }
+          },
+          {
+            "id": "be-instrumentation-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the log line",
+              "brokenCode": "function logLine(req, res, ms) {\n  return {\n    level: 'info',\n    route: req.url,\n    status: res.status,\n    ms: ms,\n    auth: req.headers.authorization || 'none',\n    traceId: req.traceId\n  };\n}",
+              "hint": "Three defects hide here. The route should be the template (/orders/:id), not the raw URL with ids, or you feed a cardinality bomb. The Authorization header must never reach the log store - redact it. And the level should reflect the status: 5xx is error, 4xx is warn, everything else info.",
+              "testCases": [
+                "logLine({ url: '/health', route: '/health', headers: {}, traceId: 't1' }, { status: 200 }, 12) => { level: 'info', route: '/health', status: 200, ms: 12, auth: 'none', traceId: 't1' }",
+                "logLine({ url: '/orders/123', route: '/orders/:id', headers: {}, traceId: 't2' }, { status: 200 }, 20) => { level: 'info', route: '/orders/:id', status: 200, ms: 20, auth: 'none', traceId: 't2' }",
+                "logLine({ url: '/orders/123', route: '/orders/:id', headers: {}, traceId: 't3' }, { status: 503 }, 812) => { level: 'error', route: '/orders/:id', status: 503, ms: 812, auth: 'none', traceId: 't3' }",
+                "logLine({ url: '/orders/9', route: '/orders/:id', headers: {}, traceId: 't4' }, { status: 404 }, 5) => { level: 'warn', route: '/orders/:id', status: 404, ms: 5, auth: 'none', traceId: 't4' }",
+                "logLine({ url: '/orders/1', route: '/orders/:id', headers: { authorization: 'Bearer secret' }, traceId: 't5' }, { status: 200 }, 15) => { level: 'info', route: '/orders/:id', status: 200, ms: 15, auth: '[redacted]', traceId: 't5' }"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-incidents",
+      "title": "Incident Response & Postmortems",
+      "description": "Declare on suspicion, mitigate before you diagnose, and run a single incident commander; communicate on a cadence, price the outage against the error budget, and turn every incident into owned, dated, verified action items in a blameless postmortem.",
+      "prerequisites": [
+        "be-instrumentation"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "incident-response",
+          "on-call",
+          "postmortem",
+          "error-budget",
+          "severity",
+          "mitigation",
+          "blameless",
+          "alerting"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "At 02:14 a deploy reaches production and the checkout error rate climbs from 0.2 percent to 30 percent. Two teams can face that exact graph. One restores service in twenty-two minutes because it has a practiced protocol; the other is still arguing about whose fault it is at 03:40. Incident response is the difference. It is a rehearsed way to restore a degraded service under uncertainty, and a postmortem is the rehearsed way to learn from it so the same outage does not return next month. This lesson is about both, because detecting a failure (the previous two lessons) is only half the job; acting on it well is the other half.\n\n## What counts as an incident, and how severe\n\nAn incident is an event that degrades the service below its objective, or threatens to, and needs a coordinated human response. A single failed request that a retry absorbs is not an incident; a sustained error rate that burns your error budget is. Severity is a shared shorthand for how much coordination and urgency the event deserves, so that everyone from the on-call engineer to support knows what to do without a meeting. A workable ladder has three rungs. SEV1 is user-facing damage happening now: checkout is failing, data is being lost or exposed, or a whole region is down - all hands, drop everything, continuous updates. SEV2 is serious but contained: one non-critical feature is broken, or latency is badly degraded for a subset, with a workaround - respond during the day, assign an owner. SEV3 is minor or cosmetic with no meaningful user impact - ticket it, fix it in normal work. The exact labels matter less than having them written down before the pager goes off.\n\nThe declaration rule that saves the most time is: declare on suspicion, downgrade later. The costs are wildly asymmetric. A false alarm costs someone fifteen minutes of sleep and a short stand-down. A missed SEV1 costs an hour of outage while everyone waits to be sure. The chaos lesson priced a month of 99.9 percent availability at 43.2 minutes of error budget; a single forty-minute SEV1 spends almost all of it. When in doubt, declare. It is far cheaper to stand down than to catch up.\n\n## The first ten minutes\n\nThe first ten minutes set the shape of the whole incident, so they follow a protocol rather than improvisation. Acknowledge the page so the escalation chain knows a human is on it. Declare the incident and its severity. Assign an incident commander, open a dedicated channel, and start a single incident document that will become the timeline. Then ask the one question that resolves more incidents than any other: what changed? Deploys, feature flags, config edits and traffic spikes cause the large majority of incidents, and the instrumentation lesson showed how a service.version attribute on every span lets you answer that in one query instead of an hour of guessing.\n\nThe incident commander, or IC, is the person who coordinates - and, crucially, does not debug. The IC owns decisions and delegation: who investigates, what mitigation to try, when to escalate, when to communicate. A separate technical lead does the hands-on investigation, and a communications lead writes updates. On a small team one person may wear two hats, but the roles stay distinct. The reason for a single commander is decision latency and conflicting changes: five engineers each trying their own fix in parallel is how a recoverable incident becomes a compounding one. One person decides, the rest execute, and every action is announced in the channel so nobody rolls back a change someone else is relying on.\n\n## Mitigation before diagnosis\n\nThe most expensive habit in incident response is debugging while the service burns. Finding the true root cause can take hours; restoring service usually takes minutes. The rule is to mitigate first and diagnose after, because the user does not care why checkout is broken, only that it works again. If a deploy is the suspect, roll it back - the CI/CD lesson made rollback a one-step, rehearsed operation precisely for this moment. If a feature flag gates the failing path, turn it off. If load is the cause, shed or throttle it, the levers from the degradation lesson. If a dependency is down, fail over or degrade gracefully around it. Restarting a process is a last resort: it sometimes clears the symptom but destroys the in-memory evidence you will want for the postmortem.\n\nMitigation is not a confession that you failed to understand the bug; it is the professional move. You can roll back at 02:26, confirm recovery, and then read the code calmly at 10:00 with coffee and a clear head. The telemetry you built is already externalized - logs, metrics and traces live outside the process - so rolling back does not erase the evidence. Preserve what you can (a heap dump, the failing trace ids, the deploy diff), restore the service, and investigate on a system that is no longer on fire.\n\n## Communication is part of the repair\n\nSilence during an incident is not neutral; it generates work. When users and support cannot see what is happening, they open tickets, ping engineers, and retry aggressively, all of which adds load and interrupts the people trying to fix it. The communications lead exists so the IC and the investigators are not the ones answering questions. Internally, post a short update on a fixed cadence - every fifteen to thirty minutes for a SEV1 - even if the update is just 'still investigating, next update at 03:00', because a predictable rhythm stops the 'any update?' pings. Externally, a status page with the impact in plain language ('checkout is failing for some users; we are rolling back a change') does more to reduce panic than any technical detail.\n\nGood incident communication states impact and action, not blame and not speculation. Say what users experience, what you are doing about it, and when you will speak next. Do not name a culprit, do not promise a fix time you cannot keep, and do not go quiet to avoid admitting you do not yet know the cause. 'We have identified a bad deploy and are rolling it back' is honest and useful; 'we think it might be the database, or maybe the cache' is neither. After resolution, a brief all-clear closes the loop so support can stand down.\n\n## Worked example: a twenty-two minute incident\n\nHere is the timeline, minute by minute, of the opening scenario handled well. 02:14 - a deploy reaches production; user impact begins. 02:16 - a multiwindow burn-rate alert fires on checkout error rate (detection: 2 minutes). 02:19 - the on-call acknowledges (3 minutes to ack). 02:21 - SEV1 declared, IC assigned, channel and incident doc opened (2 minutes to organize). 02:24 - a query on service.version shows every failing trace carries 2.4.1 while healthy ones carry 2.4.0. 02:26 - rollback initiated (5 minutes from declaration to decision). 02:31 - rollback complete (5 minutes). 02:36 - error rate back to baseline and verified (5 minutes). 02:40 - incident resolved, all-clear sent. The user-impact window is 02:14 to 02:36: twenty-two minutes, and the decomposition is 2 + 3 + 2 + 5 + 5 + 5 = 22.\n\nNow price it against the error budget, stating the model honestly. Assume uniform traffic and that during those twenty-two minutes 30 percent of checkout requests fail instead of the baseline 0.1 percent. That is 0.30 x 22 = 6.6 equivalent minutes of total failure. Against the 43.2-minute monthly budget from a 99.9 percent objective, one such incident spends 6.6 / 43.2 = 15.3 percent of the month. Roughly six incidents like this exhaust the budget entirely. That single number is why mitigation speed is an engineering priority and not a soft skill: every minute you shave off the rollback is budget you keep for the rest of the month. It is also why the two-minute detection and three-minute ack are worth investing in - they are a third of the window.\n\n## The postmortem: learning without blame\n\nA postmortem is a written record of an incident - the timeline, the impact, the causes, and the actions that will prevent recurrence - produced after the service is restored. Its purpose is learning, not punishment, and the word that matters is blameless. A blameless postmortem assumes every person acted reasonably given the information and tools they had at the time; if a competent engineer made a mistake, the question is what about the system made that mistake possible or invisible, not who to fire. This is not softness. It is the only stance under which people tell the truth about what happened, and you cannot fix a system you are being lied to about. The moment a postmortem becomes a blame document, engineers hide details, and the next incident gets the same root cause.\n\nWrite the timeline from the incident doc and the telemetry, with timestamps. Quantify impact in user and business terms - requests failed, orders lost, minutes of budget spent - not just 'it was down'. Then separate the root cause from the contributing factors. Real incidents are rarely one bug; they are a chain: a missing test allowed a bad comparison to ship, a canary was too short to catch it, the alert threshold was too slow, and the runbook did not mention the rollback flag. Each link is a place to intervene. 'Five whys' is a useful prompt for drilling past the first answer, but stop at the system, not at a person: 'why did the deploy go out without a test' is a better terminal question than 'why was the engineer careless'.\n\n## Action items that actually ship\n\nThe most common postmortem failure is not a bad analysis; it is action items that are written and then never done, so the same incident recurs on a schedule. An action item without an owner, a due date, and a way to verify it is a wish, not a plan. Every item gets all three: a named person, a date, and a check ('add the missing comparison test - Ada - Friday - CI fails on the old code'). Track completion as a first-class metric, and treat postmortem work as scheduled engineering time, not something to fit in after the roadmap. The economics justify it: an action item that stops a quarterly twenty-two-minute incident saves about 4 x 6.6 = 26 equivalent outage-minutes a year, more than half a month's budget, for what is often a day of work.\n\nPrefer systemic fixes over 'be more careful'. 'Add a regression test', 'make the canary wait for the burn-rate alert', 'put the rollback flag in the runbook', 'alert on the symptom instead of the cause' - these change the system so the next human does not have to be perfect. Distinguish preventive items (stop it happening) from detective items (notice it faster) and mitigative items (reduce the blast radius when it does happen); a good postmortem usually has at least one of each, because you will not prevent everything.\n\n## On-call that humans can survive\n\nNone of this works if the on-call rotation burns people out, because a tired engineer acknowledges slowly and decides badly. The foundation is alert quality: every page must be actionable and tied to user impact, which is exactly the symptom-based alerting the observability lesson argued for. Cause-based pages - CPU above 80 percent, a nightly batch job, a single 5xx - are how rotations die. If twenty pages a week arrive and sixteen are non-actionable, the on-call learns to ignore the pager, and the one real SEV1 waits. Delete or downgrade non-actionable alerts to tickets, give every remaining alert a runbook link, and set an escalation policy so an unacknowledged page reaches a second human automatically.\n\nThen make the rotation fair and sustainable: a reasonable number of primary shifts per person, a real secondary who can take over, and compensation or time off for interrupted nights. Two incidents a week at forty-five minutes each is an hour and a half of broken sleep weekly - survivable occasionally, corrosive if it is the norm. Track page volume and off-hours interruptions as a health metric of the team, and treat a rising trend as a defect to fix, not a badge of honor. Game days, from the chaos lesson, are where you rehearse the protocol so that the real 02:14 page is familiar rather than terrifying.\n\n{{widget:be-incidents-widget-1}}\n\n## Failure modes\n\nSymptom: incidents routinely run past an hour while the team debugs. Diagnosis: diagnosis-before-mitigation, no single incident commander, and several people changing things at once. Fix: mitigate first (rollback, flag off, shed load), appoint one IC who coordinates rather than debugs, announce every action in the channel, and investigate after the service is restored.\n\nSymptom: the same incident recurs every few weeks. Diagnosis: postmortem action items were written but never owned, scheduled, or verified, so nothing actually changed. Fix: give every item an owner, a due date and a verification check, track completion as a metric, and schedule the work as real engineering time; prefer systemic fixes over 'be more careful'.\n\nSymptom: the on-call misses a real SEV1 after a week of noisy pages. Diagnosis: non-actionable cause-based alerts created alert fatigue, so the pager was tuned out. Fix: alert on user-facing symptoms against the SLO, downgrade noise to tickets, attach a runbook to every alert, and add automatic escalation for unacknowledged pages.\n\n## Check yourself\n\n1. Why is 'declare on suspicion, downgrade later' the right default, and what are the two asymmetric costs it trades between?\n\n2. Why does the incident commander coordinate instead of debug, and what goes wrong when five engineers each try their own fix?\n\n3. Compute the error-budget cost of a twenty-two-minute window at 30 percent checkout failure against a 43.2-minute monthly budget, and say how many such incidents exhaust it.\n\n4. What three things must every postmortem action item have, and why is 'be more careful' not an acceptable fix?\n\n## What this lesson does not cover\n\nSpecific paging and status-page vendors, the legal and compliance duties around breach notification, and multi-region or multi-team incident coordination are named, not taught. The human and organizational side - compensation policy, hiring an on-call rotation, psychological safety - is deeper than one lesson. The interview widget below is a mock incident-command exercise and needs a connected AI provider to run. Every figure here is a stated model with its assumptions, not a measurement of your systems; the twenty-two-minute timeline is an illustration of the protocol, not a claim about a real outage.\n\n{{widget:be-incidents-widget-2}}\n\n## Key takeaways\n\n- Incident response restores service under uncertainty; mitigate first, diagnose after, and declare on suspicion because a missed SEV1 costs far more than a false alarm.\n\n- One incident commander coordinates while others investigate; communication on a fixed cadence is part of the repair, not an interruption of it.\n\n- Speed is budget: a twenty-two-minute incident at 30 percent failure spends 15.3 percent of a 43.2-minute monthly error budget, so detection, ack and rollback speed are engineering priorities.\n\n- Blameless postmortems with owned, dated, verified action items are how an incident becomes a permanent fix instead of a recurring appointment; on-call survives only on actionable, symptom-based alerts.",
+        "widgets": [
+          {
+            "id": "be-incidents-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You are designing the paging policy for a six-person team running a checkout service with a 99.9 percent SLO. Which policy do you choose, and what does it cost the humans who carry the pager?",
+              "options": [
+                {
+                  "id": "thresholds",
+                  "name": "Page on every threshold",
+                  "description": "Any cause-based threshold - CPU above 80 percent, memory, a single 5xx - pages the on-call immediately.",
+                  "pros": [
+                    "Nothing is missed",
+                    "Trivial to set up"
+                  ],
+                  "cons": [
+                    "Most pages are non-actionable",
+                    "Alert fatigue slows real acknowledgements",
+                    "3 AM pages for batch jobs that hurt nobody"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 4,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "symptom-slo",
+                  "name": "Page on SLO burn-rate",
+                  "description": "Page only when user-facing error rate or latency burns the error budget fast, using a multiwindow burn-rate alert.",
+                  "pros": [
+                    "Every page is actionable and user-facing",
+                    "Few, meaningful pages protect sleep",
+                    "Ties paging directly to the error budget"
+                  ],
+                  "cons": [
+                    "Requires good SLIs and an agreed SLO",
+                    "Misses slow-burn issues unless you add a ticket tier"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "symptom-business",
+                  "name": "Symptoms plus business metrics",
+                  "description": "Burn-rate pages plus a few business steady-state signals such as orders per minute and signups per minute.",
+                  "pros": [
+                    "Catches broken flows that still return 200s",
+                    "Still few, actionable pages"
+                  ],
+                  "cons": [
+                    "More signals to define and tune",
+                    "Business metrics can be noisy with seasonality"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 9,
+                    "complexity": 7,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "morning-review",
+                  "name": "No pages, morning review",
+                  "description": "Nothing pages overnight; the team reviews dashboards each morning.",
+                  "pros": [
+                    "Perfect sleep",
+                    "Zero alert fatigue"
+                  ],
+                  "cons": [
+                    "Overnight SEV1s run for hours",
+                    "Error budget burned before anyone looks"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 1,
+                    "complexity": 1,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "For a service with a real SLO, burn-rate paging is the durable default: every page is actionable and tied to user impact, which protects the on-call and keeps acknowledgement fast. Add a few business steady-state signals when a broken flow can still return 200s. Threshold paging trades sleep for noise and slows real responses; morning-only review is acceptable only for genuinely non-critical systems. Metric direction: cost and complexity are burdens (higher is worse); performance is detection speed and scalability is how well the policy holds as you grow (higher is better).",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "be-incidents-widget-2",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "interview",
+              "topic": "Incident Response & Postmortems",
+              "difficulty": "senior",
+              "timeLimit": 30,
+              "maxQuestions": 6
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
