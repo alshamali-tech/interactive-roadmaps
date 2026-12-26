@@ -1,0 +1,455 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m25-system-design",
+    "title": "System Design Practice",
+    "order": 25,
+    "description": "Turn everything in this track into a design you can defend: a repeatable framework driven by requirements and arithmetic, a full worked case study of a social feed, and a graded capstone brief where every choice must point at a number."
+  },
+  "lessons": [
+    {
+      "id": "be-design-framework",
+      "title": "A System Design Framework",
+      "description": "A six-step process for turning a vague request into a defensible design: clarify and scope, estimate with arithmetic, define the API and access patterns, draw the high-level design, deep-dive the risk the numbers exposed, then price the failures and the operations.",
+      "prerequisites": [
+        "be-incidents"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "system-design",
+          "estimation",
+          "capacity",
+          "requirements",
+          "interview",
+          "trade-offs",
+          "url-shortener"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Two candidates leave the same system design interview. Both know what a cache is, both have heard of sharding, both can name a message queue. One is rated strong and one is rated weak, and the difference is not knowledge. The weak candidate spent forty minutes drawing boxes and naming technologies. The strong one spent five minutes asking questions, five minutes doing arithmetic on a napkin, and then made every box earn its place by pointing at a number. A system design question is not a trivia quiz about tools. It is a test of whether you can turn a vague request into a design you can defend, under constraints, out loud, in forty-five minutes.\n\nThis lesson gives you a repeatable process for that, and one rule that makes the whole thing work: every design decision must trace back to a stated requirement or a computed number. If you cannot say which requirement or which number forced a choice, you are guessing, and an experienced interviewer can hear it immediately.\n\n## What the question is actually testing\n\nInterviewers are not checking whether you have memorised the architecture of a famous product. They are checking four things. Can you find the ambiguity in a one-sentence request and resolve it by asking rather than assuming? Can you size the problem with arithmetic simple enough to do while talking? Can you pick a design that fits that size, including the discipline to choose something boring when the numbers are small? And can you say what breaks, what it costs, and what you would do about it?\n\nNotice that none of those four is a list of technologies. Naming a queue is worth nothing on its own. Saying that the write path must not block on a slow third party, that the third party fails one request in a thousand, and that therefore the work moves onto a queue with an idempotent consumer - that is worth a great deal, because it is a decision with a reason attached. The framework below is just a way to make sure you produce several of those per interview instead of one lucky one.\n\n{{widget:be-design-framework-widget-1}}\n\n## Step 1: clarify requirements and scope\n\nA request like design a URL shortener is deliberately underspecified. The first move is not to draw. It is to write two short lists and say them out loud.\n\nFunctional requirements are what the system must do. For a shortener: create a short link from a long URL; redirect a short link to its target; let a link expire. Non-functional requirements are how well it must do it, and these are the ones that actually shape the architecture: how many links per month, what read-to-write ratio, what latency target for the redirect, how long links live, whether a link may ever be lost, and whether the same long URL must always produce the same short key.\n\nThen write the third list, which most candidates skip: out of scope. Analytics, custom aliases, user accounts, link previews, abuse scanning. Naming what you are not building is not a weakness; it is how you buy fifteen minutes of depth instead of forty minutes of shallow breadth. If the interviewer wants one of those, they will say so, and you have just turned an assumption into a requirement.\n\nFor the rest of this lesson, freeze these numbers: 100 million new links per month, ten reads per write, redirects at a p99 under 100 ms, links kept for five years, and losing a link is unacceptable. Analytics and custom aliases are out of scope.\n\n## Step 2: estimate before you draw\n\nEstimation is the step that separates a defensible design from a fashionable one, and it is only four conversions. Users become requests per second. Records become bytes. Retention becomes total storage. Requests become concurrent work.\n\nDo it in round numbers and say your assumptions. A month is about 2.6 million seconds, so 100 million writes a month is roughly 39 writes per second. Ten reads per write makes 386 reads per second, and a peak factor of three makes about 1,157 reads per second at the busy hour. A link record of 500 bytes makes 50 GB a month, and sixty months makes 3 TB. Those four numbers already decide most of the design.\n\n{{widget:be-design-framework-widget-2}}\n\nLook at what the lab just told you. Peak load is around a thousand requests per second and the hot set is well under a gigabyte. A single modest application instance and one small cache node cover that with room to spare. So the honest answer to do we need to shard is no - and saying so, with the arithmetic, is a stronger signal than drawing a sharded cluster you cannot justify. Over-engineering is not a safe default in an interview; it reads as an inability to size a problem.\n\nTwo more conversions are worth carrying in your head. Concurrency is arrival rate times time in the system, so 1,157 requests per second at 20 ms each is about 23 requests in flight - that is how you size a worker pool, not by guessing. And a cache does not reduce load by its hit ratio, it reduces it by the miss ratio: going from 99 percent hits to 90 percent hits multiplies the load on your database by ten, from 12 to 116 reads per second. That single sentence explains most cache-related outages.\n\n## Step 3: define the API and the data model\n\nNow name the interface, because the interface is a contract and contracts expose misunderstandings early. Two endpoints carry the whole product: POST /links with a body containing the long URL returns 201 with the key and the short URL; GET /{key} returns 302 with a Location header. Add DELETE /links/{key} if expiry and removal are in scope. Say the status codes out loud - a redirect is not a 200 with a body, and a create is not a 200 either.\n\nThen the entity: a link has a key, a target URL, a created timestamp, an optional expiry, and an owner if accounts exist. But the entity diagram is not what chooses your database. The access patterns do. Write them down: look up one link by its exact key, very often; insert one link, rarely; delete by key; never join, never range-scan, never aggregate. A workload that is exclusively single-key lookup and insert is the textbook shape for a key-value store, and it is also perfectly servable by a relational table with a primary key. Both are defensible. What is not defensible is choosing a store before you have written the access patterns down.\n\nHere is the whole schema for the version we scoped, and its brevity is the point:\n\n```sql\nCREATE TABLE links (\n  key         CHAR(7) PRIMARY KEY,\n  target_url  TEXT NOT NULL,\n  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),\n  expires_at  TIMESTAMPTZ\n);\n```\n\nOne primary key, one required column, two timestamps. There is no secondary index because no access pattern asks for one, and an index you cannot justify is a write tax you pay forever.\n\n## Step 4: draw the high-level design\n\nOnly now do you draw, and you draw a path, not a catalogue. Follow a create request from the client through the service to storage, then follow a redirect request through the cache and back. Five or six boxes with arrows labelled by what flows along them beats twenty boxes with no direction.\n\nFor the shortener the create path is client to service to key generator to store. The read path is client to service to cache, and on a miss to the store, then a 302 back to the client. Notice that the diagram contains no queue, no search cluster and no stream processor, because nothing in the requirements asked for asynchronous work, full-text search or event replay. Every box you add is a box you must operate, monitor and pay for, and a box you will be asked to defend.\n\nThe decision node in the framework diagram is the hinge of the whole lesson. The estimates decide whether you are on the simple branch or the scale-out branch. You do not get to pick the branch you find more interesting.\n\n## Step 5: deep-dive the risk the numbers exposed\n\nBreadth earns you a pass; depth earns you the offer. Pick the one or two places where the design could actually be wrong and go there. For a shortener the interesting question is key generation, because it is the only place where correctness and scale collide: keys must be unique, short, and cheap to produce at 39 writes per second, and they must not be trivially enumerable if links are private.\n\nHere is the arithmetic that makes the choice concrete. Seven characters of base62 - the ten digits plus twenty-six lower-case and twenty-six upper-case letters, so 62 symbols - give 62 to the power 7, which is about 3.52 trillion keys. Six billion links over five years occupies 0.17 percent of that space, so a random seven-character key collides about once in 587 inserts - cheap to handle with a unique index and a retry. Six characters give only 56.8 billion keys, which is 10.6 percent occupancy, roughly one collision in nine inserts. That is the difference between a rounding error and a hot retry loop, and it is why the answer is seven characters, not six.\n\n{{widget:be-design-framework-widget-3}}\n\nWhen you present a decision like this, use the same three-part shape every time: the options, the criterion the requirements gave you, and the choice with its cost. At 39 writes per second a single auto-incrementing primary is the simplest correct answer and you should say so. Random keys become attractive when you need several independent writers. A pre-generated key pool is real machinery that earns its keep at much higher write rates. Choosing the boring option and naming the threshold at which you would change your mind is exactly the judgement being tested.\n\n## Step 6: failure, operations and cost\n\nFinish by attacking your own design, because the interviewer will. What happens when the cache is empty after a restart? At 1,157 peak reads per second and a cold cache, every read hits the store at once - that is the stampede the caching module fixed with single-flight and jittered expiry. What happens when a link goes viral? One key absorbs most of the traffic, so a small in-process cache in front of the shared cache is the cheap answer. What happens when the store is down? Redirects are reads, so serve stale from the cache and degrade creations with a clear error rather than pretending they succeeded.\n\nThen say how you would know it is broken: redirect p99 and error rate against the 100 ms objective, cache hit ratio, and key-generation retry rate. Those are user-facing symptoms, not CPU. And give a rough cost: one application instance, one small cache node, one primary with a replica, 3 TB of storage. A design with no price tag is a design nobody can approve.\n\n## Worked example: the whole shortener on one page\n\nRequirements: 100 million links a month, ten reads per write, p99 redirect under 100 ms, five-year retention, no link loss. Estimates: 39 writes per second, 386 reads per second, 1,157 at peak, 50 GB a month, 3 TB total, hot set 0.67 GB, 23 requests in flight. API: POST /links returns 201, GET /{key} returns 302. Data: one link table keyed by a seven-character base62 key; access is single-key lookup and insert only. Design: one service, one cache node, one primary plus a replica; no sharding, no queue. Deep dive: auto-increment plus base62 today, random seven-character keys with a unique index if we add writers, collision retry about one in 587. Failure: cold-cache stampede handled by single-flight, hot key handled by an in-process cache, store outage degrades creates and serves stale reads. Cost: three small machines and 3 TB.\n\nEvery clause there points at a requirement or a number. That is the whole trick.\n\n## Spending the forty-five minutes\n\nA workable budget is five minutes clarifying, five estimating, five on the API and data model, ten on the high-level design, fifteen on the deep dive, and five on failure and cost. That sums to forty-five. The common failure is spending twenty-five minutes on the high-level diagram and leaving five for depth, which produces a wide shallow answer with no defensible decisions in it. If you are running out of time, cut breadth, never depth.\n\n## Failure modes\n\nSymptom: the interviewer keeps redirecting you with phrases like but what if the scale is smaller. Diagnosis: you drew a sharded, queued, multi-store architecture without estimating, and none of it is justified by the load. Fix: go back to requirements and arithmetic, then choose the simplest design that fits and name the threshold that would change it.\n\nSymptom: you are thirty minutes in and cannot answer a question about your own data model. Diagnosis: you started from components instead of access patterns, so the store was chosen before the queries were known. Fix: write the access patterns first and let them select the store; be ready to say a plain primary-key table is enough.\n\nSymptom: the design is complete but the interviewer asks what breaks and you have nothing. Diagnosis: you treated the happy path as the deliverable. Fix: reserve the last five minutes for a cold cache, a hot key, a dependency outage, and the symptom-based alerts that would tell you.\n\n## Check yourself\n\n1. Convert 100 million writes a month into writes per second, then into peak reads per second at ten reads per write and a peak factor of three.\n2. Why does dropping from a 99 percent cache hit ratio to 90 percent multiply database load by ten rather than reduce it by nine percent?\n3. Compute the occupancy of a six-character and a seven-character base62 key space after six billion links, and say which one you would ship.\n4. Your estimates say one node is enough. What exactly do you say to the interviewer, and what threshold would make you change the design?\n\n## What this lesson does not cover\n\nThe next lesson runs this framework end to end on a much larger system - a social feed - where the estimates really do force fan-out decisions, caching tiers and a hybrid write path. The capstone after it is a graded brief you complete yourself. Ranking algorithms, media pipelines and specific vendor products are named as examples, not taught. Every figure here is a stated model with round assumptions, not a measurement of a real service.\n\n## Key takeaways\n\n- Every box must point at a requirement or a computed number; unjustified complexity is a negative signal, not a safe one.\n- Clarify and scope first, estimate second, draw third - the order is the framework.\n- Access patterns choose the store; entity diagrams do not.\n- Cache load falls with the miss ratio, so a small hit-ratio drop is a large load increase.\n- Depth on one risky component beats breadth across ten, and failure plus cost is part of the design, not an appendix.",
+        "widgets": [
+          {
+            "id": "be-design-framework-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "The design conversation, in order",
+                "nodes": [
+                  {
+                    "id": "ask",
+                    "label": "Clarify requirements",
+                    "type": "input",
+                    "description": "Write down functional and non-functional requirements, the scale numbers, and what is explicitly out of scope. Ambiguity you do not remove here becomes a wrong design later."
+                  },
+                  {
+                    "id": "estimate",
+                    "label": "Estimate the load",
+                    "type": "process",
+                    "description": "Convert users to requests per second, records to bytes, and retention to total storage. Round aggressively; you need the order of magnitude, not precision."
+                  },
+                  {
+                    "id": "api",
+                    "label": "API + data model",
+                    "type": "process",
+                    "description": "Name the endpoints and the entities, then list the access patterns. The access patterns, not the entity diagram, decide which store you need."
+                  },
+                  {
+                    "id": "fits",
+                    "label": "One node enough?",
+                    "type": "decision",
+                    "description": "Compare peak requests per second and hot-set size against what one machine and one cache node can serve. Let the arithmetic, not fashion, choose the branch."
+                  },
+                  {
+                    "id": "simple",
+                    "label": "One node + replica",
+                    "type": "process",
+                    "description": "A single primary with a replica for failover and a small cache. Cheapest to build and operate, and correct when the estimates say the load fits."
+                  },
+                  {
+                    "id": "scale",
+                    "label": "Shard and cache",
+                    "type": "process",
+                    "description": "Partition the data, add a cache tier and a queue for slow work. Pay this complexity only when the numbers demand it."
+                  },
+                  {
+                    "id": "deep",
+                    "label": "Deep dive one risk",
+                    "type": "process",
+                    "description": "Pick the one or two components the estimates exposed as risky and design them properly: correctness, hot spots, failure behaviour."
+                  },
+                  {
+                    "id": "answer",
+                    "label": "Defensible design",
+                    "type": "output",
+                    "description": "A design whose every choice traces back to a stated requirement or a computed number, with its failure modes and costs named."
+                  }
+                ],
+                "edges": [
+                  { "from": "ask", "to": "estimate" },
+                  { "from": "estimate", "to": "api" },
+                  { "from": "api", "to": "fits" },
+                  { "from": "fits", "to": "simple", "label": "yes" },
+                  { "from": "fits", "to": "scale", "label": "no" },
+                  { "from": "simple", "to": "deep" },
+                  { "from": "scale", "to": "deep" },
+                  { "from": "deep", "to": "answer" }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-design-framework-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Back-of-the-envelope capacity lab",
+              "placeholder": "Try readratio=100, then links=1000000000 readratio=100 peak=5",
+              "initialState": "links=100000000 readratio=10 peak=3 bytes=500 years=5 readsperlink=5 hotpct=20 latencyms=20",
+              "processFunction": "function process(input) { var NL = String.fromCharCode(10); var def = { links: 100000000, readratio: 10, peak: 3, bytes: 500, years: 5, readsperlink: 5, hotpct: 20, latencyms: 20 }; var lim = { links: [1, 1000000000], readratio: [1, 1000], peak: [1, 100], bytes: [1, 10000], years: [1, 30], readsperlink: [1, 1000], hotpct: [1, 100], latencyms: [1, 10000] }; function isNum(s) { var dots = 0; if (s.length === 0) { return false; } if (s.charAt(0) === '.' || s.charAt(s.length - 1) === '.') { return false; } for (var j = 0; j < s.length; j++) { var c = s.charAt(j); if (c === '.') { dots++; } else if (c < '0' || c > '9') { return false; } } return dots <= 1; } var cfg = {}; var k; for (k in def) { cfg[k] = def[k]; } var toks = String(input == null ? '' : input).toLowerCase().split(/[^a-z0-9.]+/); var pending = null; var used = {}; var bad = []; for (var i = 0; i < toks.length; i++) { var t = toks[i]; if (t === '') { continue; } if (Object.prototype.hasOwnProperty.call(def, t)) { pending = t; continue; } if (pending === null) { continue; } if (!isNum(t)) { bad.push(pending + '=' + t + ' is not a number'); pending = null; continue; } if (t.indexOf('.') >= 0) { bad.push(pending + ' must be a whole number'); pending = null; continue; } var v = Number(t); var lo = lim[pending][0]; var hi = lim[pending][1]; if (v < lo || v > hi) { bad.push(pending + ' must be ' + lo + '..' + hi); pending = null; continue; } cfg[pending] = v; used[pending] = true; pending = null; } var secMonth = 2592000; var wps = cfg.links / secMonth; var rps = wps * cfg.readratio; var peakRps = rps * cfg.peak; var monthGB = cfg.links * cfg.bytes / 1000000000; var totalTB = cfg.links * 12 * cfg.years * cfg.bytes / 1000000000000; var readKBs = rps * cfg.bytes / 1000; var writeKBs = wps * cfg.bytes / 1000; var dailyReads = rps * 86400; var distinct = dailyReads / cfg.readsperlink; var hotKeys = distinct * cfg.hotpct / 100; var cacheGB = hotKeys * cfg.bytes / 1000000000; var inFlight = peakRps * cfg.latencyms / 1000; var o99 = peakRps * 0.01; var o90 = peakRps * 0.1; var lines = []; lines.push('writes/s: ' + wps.toFixed(1) + '   reads/s: ' + rps.toFixed(1) + '   peak reads/s: ' + peakRps.toFixed(1)); lines.push('storage: ' + monthGB.toFixed(1) + ' GB/month, ' + totalTB.toFixed(2) + ' TB over ' + cfg.years + ' years'); lines.push('bandwidth: ' + readKBs.toFixed(1) + ' KB/s out, ' + writeKBs.toFixed(1) + ' KB/s in'); lines.push('daily reads: ' + Math.round(dailyReads) + '   distinct links/day: ' + Math.round(distinct)); lines.push('cache the hot ' + cfg.hotpct + ' percent: ' + Math.round(hotKeys) + ' keys, ' + cacheGB.toFixed(2) + ' GB'); lines.push('in flight at peak (' + cfg.latencyms + ' ms each): ' + inFlight.toFixed(1) + ' concurrent requests'); lines.push('origin reads/s at 99 percent hit: ' + o99.toFixed(1) + '   at 90 percent hit: ' + o90.toFixed(1)); var verdict; if (peakRps <= 5000 && cacheGB <= 8) { verdict = 'ONE NODE PLUS CACHE IS PLAUSIBLE - do not shard yet.'; } else if (peakRps <= 50000 && cacheGB <= 64) { verdict = 'SCALE OUT - replicas plus a bigger cache tier.'; } else { verdict = 'SHARD AND PARTITION - one node cannot hold this.'; } lines.push('verdict: ' + verdict); if (cacheGB > 8) { lines.push('note: the hot set does not fit an 8 GB cache node.'); } if (bad.length > 0) { lines.push('Rejected: ' + bad.join('; ')); } var missing = []; for (k in def) { if (!used[k]) { missing.push(k); } } if (missing.length > 0) { lines.push('Using defaults for: ' + missing.join(', ')); } return lines.join(NL); }"
+            }
+          },
+          {
+            "id": "be-design-framework-widget-3",
+            "type": "trade-off",
+            "props": {
+              "scenario": "The shortener needs unique short keys at 39 writes per second today, with six billion links over five years. Links may be private, so keys should not be trivially enumerable. Which key-generation strategy do you defend, and at what threshold would you switch?",
+              "options": [
+                {
+                  "id": "db-autoincrement",
+                  "name": "Auto-increment id, base62 encoded",
+                  "description": "One primary hands out a monotonic integer; encode it in base62 to get the short key. Uniqueness is guaranteed by the database.",
+                  "pros": [
+                    "Zero collisions by construction",
+                    "Shortest possible keys for the volume",
+                    "Trivial to implement and reason about"
+                  ],
+                  "cons": [
+                    "One writer, so it caps horizontal write scaling",
+                    "Sequential keys are enumerable, which leaks private links",
+                    "A database round trip on every create"
+                  ],
+                  "metrics": { "cost": 3, "performance": 6, "complexity": 2, "scalability": 4 }
+                },
+                {
+                  "id": "random-base62",
+                  "name": "Random seven-character base62 key",
+                  "description": "Generate a random key in a 3.52 trillion key space and rely on a unique index plus a retry to resolve the rare collision.",
+                  "pros": [
+                    "Any number of independent writers, no coordination",
+                    "Unguessable keys, so private links are not enumerable",
+                    "Collision retry is about one insert in 587 at five-year volume"
+                  ],
+                  "cons": [
+                    "Needs a unique index and a retry loop to be correct",
+                    "Collision rate grows as the key space fills",
+                    "Six characters would collide one time in nine - length matters"
+                  ],
+                  "metrics": { "cost": 4, "performance": 7, "complexity": 3, "scalability": 7 }
+                },
+                {
+                  "id": "hash-truncate",
+                  "name": "Truncated hash of the long URL",
+                  "description": "Hash the target URL and take the first seven base62 characters, so the same URL always yields the same key.",
+                  "pros": [
+                    "Natural deduplication of identical URLs",
+                    "No counter and no coordination between writers"
+                  ],
+                  "cons": [
+                    "Different URLs can hash to the same key, so you still need collision resolution",
+                    "Deduplication conflicts with per-user expiry and deletion",
+                    "Keys are derivable by anyone who knows the URL"
+                  ],
+                  "metrics": { "cost": 3, "performance": 5, "complexity": 5, "scalability": 5 }
+                },
+                {
+                  "id": "key-pool",
+                  "name": "Pre-generated key pool",
+                  "description": "A separate service generates unused keys in bulk into a pool; a create pops one and marks it used. No collision check on the hot path.",
+                  "pros": [
+                    "Create is a pop, so the hot path is fast and predictable",
+                    "Keys are unguessable and writers are independent",
+                    "Collision handling moves off the request path entirely"
+                  ],
+                  "cons": [
+                    "An extra service and storage for keys nobody has used",
+                    "Pool refill, exhaustion and crash-after-pop are new failure modes",
+                    "Hard to justify at 39 writes per second"
+                  ],
+                  "metrics": { "cost": 6, "performance": 9, "complexity": 7, "scalability": 8 }
+                }
+              ],
+              "explanation": "Let the estimate choose. At 39 writes per second a single auto-increment primary is the simplest correct answer, and saying so with the number is a stronger signal than building a key service. If links must not be enumerable, or you need several independent writers, random seven-character keys with a unique index and a retry are the right default: 0.17 percent occupancy means about one retry in 587 inserts. A pre-generated pool buys hot-path latency you do not yet need and adds a service you must operate; revisit it when write rate or tail latency, not fashion, demands it. Metric direction: cost and complexity are burdens (higher is worse); performance is create-path speed and scalability is how well the strategy holds as writers and volume grow (higher is better).",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-design-case",
+      "title": "Case Study: Design a Feed",
+      "description": "The framework applied end to end to a social feed at 100 million daily users: requirements, the arithmetic that forces the decision, API and data model, write and read paths, fan-out on write versus read versus hybrid, the celebrity problem, and the correctness details that interviews probe.",
+      "prerequisites": [
+        "be-design-framework"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "system-design",
+          "feed",
+          "fan-out",
+          "caching",
+          "timeline",
+          "case-study",
+          "interview"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A feed looks like the simplest feature in the product: show the newest posts from the people you follow. At small scale it is one database query. At a hundred million daily users it becomes a fight between two costs, and almost every candidate loses that fight by picking a side before doing the arithmetic. This lesson runs the framework from the previous lesson end to end on that problem, so you can watch a vague request turn into a design where each choice is forced by a number rather than by taste.\n\nThe interesting part is not the boxes. It is that the write path and the read path have opposite economies, and the ratio between them decides the architecture.\n\n## Step 1: requirements and scope\n\nFunctional: a user can publish a post; a user can follow another user; a user opens a feed and sees recent posts from the people they follow, newest first, twenty at a time, with pagination. Non-functional, stated as numbers so they can be tested: 100 million daily active users, each opening the feed five times a day; 10 percent of users publish one post a day; the average user follows 200 accounts; feed p99 under 200 ms; a post must appear in the author's own feed immediately; a follower may see it a few seconds late.\n\nOut of scope, said out loud: ranked or personalised ordering, media transcoding, direct messages, notifications, ads. That last list matters more here than in the shortener, because a feed can absorb an entire interview in ranking alone. Reverse chronological is the version we design.\n\nOne requirement deserves special attention because it is a correctness constraint, not a performance target: read-your-own-writes. If you post and your own feed does not show it, users conclude the product is broken. That single sentence will force a design detail later.\n\n## Step 2: the arithmetic that forces the decision\n\nFeed reads: 100 million users times five opens is 500 million reads a day, and a day is 86,400 seconds, so about 5,787 reads per second, or 11,574 at a peak factor of two. Posts: 10 percent of 100 million is 10 million posts a day, about 116 writes per second, or 347 at a peak factor of three. So the system is read-heavy by roughly fifty to one.\n\nNow price the two strategies.\n\nFan-out on write means that when someone posts, you insert the post id into every follower's stored timeline. Ten million posts times 200 followers is 2 billion timeline inserts a day, about 23,148 per second. Reads become trivial: one lookup of a pre-built list.\n\nFan-out on read means you store nothing per follower and assemble the feed at request time from the accounts the user follows. That is 5,787 reads per second times 200 followees, about 1,157,407 lookups per second, followed by a merge to pick the newest twenty. Writes become trivial; reads become a scatter-gather storm.\n\nStorage: keeping 500 entries per user at 16 bytes an entry is 100 million times 500 times 16, which is 800 GB of timeline index. Posts themselves at 1 KB each are 10 GB a day, about 10.95 TB over three years. And the payload matters: twenty items at 1 KB is 20 KB per feed response, which at 5,787 reads per second is about 116 MB per second leaving your servers. That number is why media goes to a CDN and the feed API returns metadata and URLs, not images.\n\n## Step 3: API and data model\n\nThree endpoints: POST /posts with a body returns 201 and the post id; GET /feed?cursor=... returns twenty items and a next cursor; GET /users/{id}/posts serves profile pages and the read-fan-out path. Cursor pagination, not offset, because a feed is a stream that keeps moving under the reader - an offset window silently skips or repeats items when new posts arrive.\n\nThree entities: posts keyed by post id with author, timestamp, body and media references; follows as a pair of user ids, indexed in both directions because you need both followers of a user and followees of a user; and timelines as a per-user ordered list of post ids, capped at 500 entries.\n\nThe access patterns decide the stores. Feed read is a single-key lookup of a capped ordered list - a cache-native shape. Post hydration is a batch lookup by ids. Follows is a relationship lookup in both directions, which a relational table with two indexes handles cleanly. Nothing here needs a distributed transaction across all three, and noticing that is worth saying.\n\n## Step 4: the two paths\n\nWrite path: the post service writes the post to the posts store, returns 201 to the author, and emits a post-created event. Fan-out workers consume that event, read the author's followers, and append the post id to each follower's timeline list, trimming to the cap. The author's own timeline is updated synchronously before the response, which is how read-your-own-writes is satisfied without waiting for two billion inserts.\n\nRead path: the feed service looks up the caller's timeline list, takes the first twenty ids after the cursor, hydrates those posts - fetches the full record for each id - from a post cache backed by the posts store, and returns metadata plus media URLs. One list lookup plus one batch hydration - that is the whole read, and it is why fan-out on write is so attractive for a read-heavy product.\n\nThe queue between the post service and the fan-out workers is not decoration. It is what keeps a slow follower lookup or a celebrity post from turning into a slow POST /posts, and it is where retries live. Because a retry can deliver the same event twice, the timeline append must be idempotent: the post id is the natural deduplication key, so a repeated append is a no-op rather than a duplicate entry.\n\nA sorted set per user makes that concrete, because adding the same member twice updates its score instead of creating a duplicate:\n\n```text\nZADD timeline:{user_id} {timestamp_ms} {post_id}\nZREMRANGEBYRANK timeline:{user_id} 0 -501\nZREVRANGEBYSCORE timeline:{user_id} ({cursor_score} -inf LIMIT 0 20\n```\n\nThe first line is the idempotent append, the second keeps only the newest 500 entries, and the third reads one page below an exclusive cursor score. A plain list would need a separate deduplication check. Equal scores are the one trap: a score-only cursor can skip a tie, so carry the post id in the cursor as well.\n\n## Step 5: the deep dive, and the celebrity problem\n\nEverything above works until you look at the distribution of follower counts. The average is 200, but the tail is enormous. Suppose a thousand accounts average a million followers and post twice a day. That is 2,000 posts a day, two hundredths of one percent of all posts - and 2,000 times a million is another 2 billion inserts a day. Pushing everything therefore doubles the write load to 4 billion inserts a day, about 46,296 per second, because of 0.02 percent of posts.\n\nWorse, it arrives in spikes. One post to ten million followers, at a worker fleet doing 50,000 inserts per second, occupies the entire fleet for 200 seconds. During those three minutes every ordinary user's post is stuck behind a celebrity, which is a fairness bug your users experience as the app being broken.\n\n{{widget:be-design-case-widget-1}}\n\nThe hybrid is the answer the numbers point to. Push for ordinary accounts; for accounts above a follower threshold - say 100,000 - do not push at all, and instead pull their recent posts at read time and merge. If a user follows five such accounts, that is five extra cache lookups per feed read, about 28,935 per second across the fleet. Compare that with the 23,148 inserts per second you just stopped doing, and note that the extra work lands on the cheap, horizontally scalable read path instead of the spiky write path.\n\nThe threshold is a dial, not a law. Lower it and you save more writes but add more read-time merging; raise it and the write spikes return. Say that out loud, because the interviewer is testing whether you know you are tuning a trade-off rather than reciting a pattern.\n\n## Correctness details the interviewer will probe\n\nRead-your-own-writes is handled by updating the author's timeline synchronously and, for extra safety, merging the author's own recent posts at read time. Followers accept eventual consistency of a few seconds, which is exactly the licence that makes asynchronous fan-out legal.\n\nCache eviction is the quiet killer. Timelines live in a cache, and a cache is not a database: if a user's list is evicted, the read path must be able to rebuild it, either by falling back to read fan-out for that user or by rebuilding from the posts store. A design where an evicted timeline means an empty feed is a design that fails during a cache restart, when thousands of lists vanish at once.\n\nCursor stability needs a tiebreaker. Ordering by timestamp alone is not deterministic when two posts share a millisecond, so order by the pair of timestamp and post id. Without it, pagination can repeat or skip an item at a page boundary.\n\nAnd deleting a post must remove it from feeds. With fan-out on write the id is already in millions of lists, so the practical answer is a tombstone check at hydration time: the id is still in the list, but hydration drops it. That is cheaper than rewriting millions of lists, and it is honest about the window in which a stale id exists.\n\n## Step 6: failure, operations and cost\n\nAttack it. A celebrity post swamps the workers - fixed by the hybrid plus per-author concurrency limits so one author cannot consume the fleet. The timeline cache restarts cold - fixed by a read-fan-out fallback and jittered rebuild, not by hammering the posts store. A fan-out worker retries and duplicates entries - fixed by idempotent append keyed on post id. The posts store is slow - the read path still serves cached timelines and cached posts, and only hydration of cold posts degrades.\n\nSay what you would watch: feed p99 against the 200 ms objective, fan-out lag from post-created to timeline-visible, timeline cache hit ratio, and posts per minute as a business steady state. Fan-out lag is the signal that matters most, because it is the one that tells you followers are seeing the past.\n\nCost, roughly: 800 GB of timeline index, of which caching the hottest 20 percent of daily users is about 160 GB; 10.95 TB of posts over three years; a worker fleet sized to 23,148 inserts per second; and a CDN in front of media so the 116 MB per second of payload does not come out of your application servers.\n\n{{widget:be-design-case-widget-2}}\n\n## Failure modes\n\nSymptom: ordinary users' posts appear minutes late, always shortly after a famous account posts. Diagnosis: fan-out on write with a shared worker fleet, so one post to ten million followers occupies the fleet for 200 seconds. Fix: stop pushing for accounts above a follower threshold, pull those at read time, and cap per-author worker concurrency.\n\nSymptom: after a cache node restarts, a slice of users see an empty feed and the posts store load spikes. Diagnosis: timelines existed only in the cache, with no rebuild path, so eviction was treated as deletion. Fix: a read-fan-out fallback plus jittered rebuild, and single-flight so a thousand simultaneous rebuilds of the same list become one.\n\nSymptom: some feeds show the same post twice, and page two sometimes repeats an item from page one. Diagnosis: non-idempotent fan-out on retry, and a cursor ordered by timestamp alone. Fix: deduplicate on post id at append, and order by timestamp plus post id so the cursor is total and stable.\n\n## Check yourself\n\n1. Derive feed reads per second and posts per second from 100 million daily users, five opens a day and a 10 percent posting rate.\n2. Compute daily timeline inserts for fan-out on write at 200 followers, then recompute it after adding a thousand accounts with a million followers each. What fraction of posts caused the increase?\n3. Why does the hybrid move work onto the read path rather than simply reducing total work, and why is that a good trade here?\n4. A user posts and their own feed does not show it. Which requirement did the design violate, and what are the two mechanisms that satisfy it?\n\n## What this lesson does not cover\n\nRanking and personalisation, media pipelines, notification fan-out and ads are deliberately out of scope; each is a design problem of its own. The realtime delivery mechanisms behind live updates were covered in the realtime and brokers module, and the cache, queue and sharding mechanics used here come from earlier modules in this track. Every number is a stated model with round assumptions, not a measurement of any real product.\n\n## Key takeaways\n\n- A feed is a fight between write fan-out and read fan-out; the read-to-write ratio decides which one you can afford.\n- Follower counts have a heavy tail: 0.02 percent of posts can produce half your timeline writes, so push for the many and pull for the few.\n- Timelines in a cache need a rebuild path, because eviction is not deletion.\n- Read-your-own-writes is a correctness requirement, satisfied synchronously for the author while followers stay eventually consistent.\n- Idempotent append and a total cursor ordering are what make retries and pagination safe.",
+        "widgets": [
+          {
+            "id": "be-design-case-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "100 million daily users, 5,787 feed reads per second, 116 posts per second, average 200 followers, and a thousand accounts averaging a million followers. Pushing every post would mean 4 billion timeline inserts a day. How do you build the timeline?",
+              "options": [
+                {
+                  "id": "fanout-write",
+                  "name": "Fan-out on write for everyone",
+                  "description": "On publish, append the post id to every follower's stored timeline. Reads look up one pre-built list.",
+                  "pros": [
+                    "Feed read is one list lookup plus hydration, so p99 is easy to hit",
+                    "Read cost is independent of how many accounts you follow",
+                    "Simple read path to operate and cache"
+                  ],
+                  "cons": [
+                    "4 billion inserts a day once celebrity accounts are included",
+                    "One post to ten million followers occupies the fleet for 200 seconds",
+                    "Wasted work for inactive users who never open the feed"
+                  ],
+                  "metrics": { "cost": 7, "performance": 9, "complexity": 4, "scalability": 4 }
+                },
+                {
+                  "id": "fanout-read",
+                  "name": "Fan-out on read for everyone",
+                  "description": "Store no per-user timeline. At read time, fetch recent posts from every followed account and merge the newest twenty.",
+                  "pros": [
+                    "Publish is one write, with no fan-out spikes at all",
+                    "No storage or wasted work for inactive users",
+                    "Deleting a post removes it from every feed immediately"
+                  ],
+                  "cons": [
+                    "About 1,157,407 lookups per second plus a merge on the hot path",
+                    "Feed latency depends on follower count, so heavy users are slowest",
+                    "Scatter-gather makes tail latency and partial failure much harder"
+                  ],
+                  "metrics": { "cost": 5, "performance": 3, "complexity": 6, "scalability": 5 }
+                },
+                {
+                  "id": "hybrid",
+                  "name": "Hybrid: push ordinary, pull celebrities",
+                  "description": "Push for accounts under a follower threshold; for accounts above it, pull their recent posts at read time and merge into the pushed list.",
+                  "pros": [
+                    "Removes about 23,148 spiky inserts per second from the write path",
+                    "Adds only about 28,935 cheap cache lookups per second on the read path",
+                    "Ordinary users keep the fast pre-built list; the tail is bounded"
+                  ],
+                  "cons": [
+                    "Two code paths and a merge step to keep correct",
+                    "The threshold is a dial you must tune and monitor",
+                    "Crossing the threshold changes behaviour for that author's followers"
+                  ],
+                  "metrics": { "cost": 5, "performance": 8, "complexity": 7, "scalability": 8 }
+                },
+                {
+                  "id": "batch-rebuild",
+                  "name": "Periodic batch rebuild",
+                  "description": "Rebuild every user's timeline on a schedule, for example every five minutes, and serve the last built version.",
+                  "pros": [
+                    "Predictable, smoothable background load with no spikes",
+                    "Very cheap read path"
+                  ],
+                  "cons": [
+                    "Up to five minutes of staleness, which breaks the stated requirement",
+                    "Rebuilds timelines for users who never read them",
+                    "Read-your-own-writes needs a separate synchronous path anyway"
+                  ],
+                  "metrics": { "cost": 6, "performance": 4, "complexity": 3, "scalability": 3 }
+                }
+              ],
+              "explanation": "The ratio decides it. At roughly fifty reads per write you want the cheap read path, so push - but the follower distribution has a heavy tail, and pushing for a thousand accounts with a million followers each doubles total inserts to 4 billion a day from 0.02 percent of posts. The hybrid keeps the fast pre-built list for ordinary users and moves the celebrity work onto the horizontally scalable read path, where five extra lookups per read is about 28,935 per second. Pure read fan-out pays 1.16 million lookups per second on the hot path and makes latency depend on follower count. Batch rebuild is cheap but violates the freshness requirement outright. Metric direction: cost and complexity are burdens (higher is worse); performance is feed read latency and scalability is how well the choice holds as the follower tail grows (higher is better).",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "be-design-case-widget-2",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "interview",
+              "topic": "Design a Social Feed",
+              "difficulty": "senior",
+              "timeLimit": 45,
+              "maxQuestions": 6
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-capstone-scale",
+      "title": "Capstone: Design for Scale",
+      "description": "The Phase B exit exam: two timed design drills, a distributed rate limiter and a chat system, chosen to stress opposite axes. Requirements as numbers, the arithmetic that forces each decision, the algorithm and data-model deep dives, three failure modes per drill, and the rubric an interviewer scores you against.",
+      "prerequisites": [
+        "be-design-case"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "system-design",
+          "capstone",
+          "rate-limiter",
+          "chat",
+          "interview",
+          "fan-out",
+          "idempotency"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "This is the exit exam for the scale half of the track. Two design drills, twenty-five minutes each, done out loud against a timer: a distributed rate limiter and a chat system. They are chosen because they stress opposite axes. A rate limiter is a tiny amount of state under an enormous request rate, where the hard part is being correct across many machines at fifty thousand requests a second. A chat system is an enormous amount of connection state under a modest message rate, where the hard part is ordering, delivery and reconnect. If you can defend both, you can defend most backend designs, because almost every other problem is a mixture of these two.\n\nRun each drill the way the framework lesson taught: clarify and scope, estimate before drawing, let the access patterns choose the store, deep-dive the risk the numbers exposed, then attack your own design. The rubric at the end is how an interviewer scores you. Do not read this lesson once and nod. Set a timer, talk to an empty room, and notice where you reach for a technology before you have a number.\n\n## Drill 1: a distributed rate limiter\n\nRequirements, stated as numbers so they can be tested. Protect an API that serves 50,000 requests a second fleet-wide. Each API key may send 1,000 requests a minute, with a small burst allowance. Over the limit, return 429 with a Retry-After header. The limiter itself must add under a millisecond at p99, and it must keep working when its own store is down. Out of scope: billing, quota tiers per plan, a dashboard. Say that list out loud; it buys you depth.\n\nEstimate first. Every request needs a counter touch. The naive implementation is two Redis operations - INCR then EXPIRE - so 50,000 requests a second becomes 100,000 operations a second, which saturates a single Redis node at roughly 100,000 operations a second. One atomic Lua call halves that to 50,000. Now price the exact algorithm: a sliding log stores one timestamp per request, so 1,000 requests a minute across a million keys is a billion entries, and at about 100 bytes an entry that is 100 GB of hot state. The log is exact and it is also disqualifying at this scale. Two numbers, two decisions: one atomic call, and no per-request log.\n\nThe four algorithms differ in what they store and how they fail. Fixed window keeps one counter per key per window. Sliding log keeps every timestamp. Sliding counter keeps two counters and a weight. Token bucket keeps a token count and a last-refill time. The degradation lesson already priced the fixed-window failure: 100 requests at 12:00:59.9 and 100 more at 12:01:00.1 are both legal, so 200 requests pass in 0.2 seconds - an instantaneous 1,000 a second against a sustained 1.67, a 600-fold leak. The capstone question is not whether that leak exists but which algorithm you choose to plug it and what you pay.\n\n```text\nalgorithm        state per key        boundary behaviour\nfixed window     1 counter            leaks up to 2x at the edge\nsliding log      1 entry per request  exact, but 100 GB here\nsliding counter  2 counters + weight  approximate, bounded error\ntoken bucket     tokens + timestamp   explicit burst, smooth rate\n```\n\nThe sliding counter weights the previous window by the fraction still inside the rolling view. Fifteen seconds into a 60-second window, with 80 requests in the previous window and 30 in the current one, the estimate is 80 times 45/60 plus 30, which is 90 - so ten more are admitted against a limit of 100. It assumes the previous window's requests were spread evenly, which is the bounded error you accept for two counters. The token bucket makes burst a feature instead of a bug: at rate 10 a second and burst 20, five idle seconds refill the bucket to 20 tokens, so a client may send 20 at once and then 10 a second forever.\n\n{{widget:be-capstone-scale-widget-1}}\n\nRun the lab at its defaults and watch the fixed window admit 200 requests in 0.2 seconds. Switch algo to sliding and the second burst is blocked, because 0.1 seconds into the new window the previous 100 still weighs 99.83. Switch to token and 22 of the 200 pass - 20 tokens plus 2 refilled during the burst - and 178 are rejected. That is the whole algorithm debate in three keystrokes.\n\nNow make it distributed, because a limiter that only works on one machine is a toy. The cheap option is a local bucket per instance with the limit divided by the instance count: 1,000 a minute across 12 instances is 83 each. That is approximate, and it breaks when the balancer is uneven - a key pinned to one instance gets 83, not 1,000. The exact option is a central counter, which adds a network hop and a new failure domain. The classic bug is forgetting to divide at all: twelve instances each allowing 1,000 gives a key 12,000 a minute.\n\nThe central counter has its own trap. INCR creates the key; EXPIRE sets its lifetime. If the process dies between the two calls, the key lives forever, the counter never resets, and that key is locked out permanently. The fix is to make the two operations one atomic script:\n\n```lua\nlocal c = redis.call('INCR', KEYS[1])\nif c == 1 then\n  redis.call('PEXPIRE', KEYS[1], ARGV[1])\nend\nreturn c\n```\n\nOne round trip, no race, and the TTL is set in the same atomic step as the first increment. When you reject, return 429 with Retry-After set to the seconds until the window resets - at 59.9 seconds into a 60-second window that is one second, rounded up - and include the remaining quota so a well-behaved client can pace itself.\n\nFinally, decide what happens when Redis is down, because it will be. Fail-open means the limiter steps aside and traffic flows, protecting availability but exposing the origin. Fail-closed means everything gets 429, protecting the origin but taking the product down with the limiter. Neither is universally right: a public read endpoint usually fails open with a conservative local bucket, while a payments endpoint fails closed. The decision is per endpoint class, and saying so is the senior answer.\n\n{{widget:be-capstone-scale-widget-2}}\n\nFailure modes. Symptom: an entire office is throttled as if it were one user. Diagnosis: the limiter keys by IP, and the office sits behind one NAT address - carrier-grade NAT does the same to whole neighbourhoods. Fix: key by the authenticated principal, and fall back to IP only for anonymous traffic. Symptom: one key is permanently locked out after a deploy. Diagnosis: the INCR/EXPIRE race left a counter with no TTL. Fix: the atomic script above, plus an audit for counter keys missing a TTL. Symptom: a Redis blip becomes a full outage. Diagnosis: the limiter fails closed everywhere. Fix: classify endpoints, fail open with a local fallback bucket where availability matters more than strict protection.\n\n## Drill 2: a chat system\n\nRequirements. Fifty million daily active users; one-to-one conversations and groups up to 500 members; text messages up to 4 KB; delivery to an online recipient in under 500 ms at p95; offline users catch up on reconnect; multiple devices per user; read receipts. Out of scope, said out loud: end-to-end encryption key management, media transcoding, search, voice and video calls. Each of those is its own design problem.\n\nEstimate. Fifty million users sending 40 messages a day is 2 billion messages a day, about 23,148 a second on average and 69,444 at a peak factor of three. At an average of 300 bytes a message that is 600 GB a day, 219 TB a year, and 657 TB at three replicas - a retention and tiering decision, not a footnote. Connections are the other axis: if a fifth of daily users are online at once, that is 10 million concurrent sockets. At 20 KB of buffer per socket that is 200 GB of memory across the fleet, so a thousand gateway machines holding 10,000 sockets each. A 30-second heartbeat across 10 million sockets is 333,333 heartbeats a second fleet-wide, 333 per gateway - cheap, but it must be budgeted.\n\nThe realtime module already covered the transport, so do not re-teach the WebSocket upgrade here; cite it and move on. The path is: client to gateway over a WebSocket; gateway to the message service; the service persists the message, looks up which gateway holds the recipient's socket in a connection registry, and pushes. The sender is acknowledged after the persist, not after the delivery - those are different states. If the recipient is offline, the message waits in the store and a push notification goes out; the authoritative catch-up happens on reconnect. The connection is authenticated at upgrade, the minimum the production capstone defined.\n\nThe data model is where interviews probe. Messages are keyed by conversation and ordered by a per-conversation sequence number, so the store is a wide row per conversation, bucketed by time so a hot conversation does not grow an unbounded partition - the partition-sizing rule from the NoSQL module. A busy conversation at one message a second and 300 bytes is 25.92 MB a day, 777.6 MB a month, so monthly buckets are too big and daily buckets fit. The client generates a message id before sending, so a retry after a timeout is deduplicated rather than delivered twice - the idempotency-key pattern from the reliability module, applied to chat.\n\n```sql\nCREATE TABLE messages (\n  conversation_id uuid,\n  bucket          int,\n  seq             bigint,\n  client_msg_id   uuid,\n  sender_id       uuid,\n  body            text,\n  sent_at         timestamp,\n  PRIMARY KEY ((conversation_id, bucket), seq)\n);\n```\n\nOrdering and delivery are separate guarantees and you must say which is which. The server assigns the sequence at persist time, so every device sees the same total order per conversation; clients sort by it. Delivery is at-least-once, because a push can be lost and retried, so the client deduplicates by client_msg_id and renders by it. The guarantee that makes offline correct is not the push - it is the sync: on reconnect the client sends its last sequence per conversation and the server streams the gap. Push is an optimization; sync is the contract. A design where a missed push means a lost message is a design that loses messages every time a phone sleeps.\n\nGroups are the feed problem in disguise. A 500-member group turns one message into 500 pushes; if every message at peak were a group message, that is 34.7 million pushes a second, so delivery needs batching and per-conversation workers. Very large channels - think broadcast, not conversation - should not push at all; they should pull at read time, exactly the push-for-the-many, pull-for-the-few hybrid the feed case chose. Presence is a heartbeat with a 90-second TTL - three missed beats - and last-writer-wins with timestamps; do not fan a presence change out to every contact naively, because that is a fan-out storm of its own.\n\nFailure modes. Symptom: a message appears twice after a reconnect. Diagnosis: at-least-once push plus a client retry with no deduplication. Fix: the client-generated message id, deduplicated at the server and rendered by id at the client. Symptom: a user offline for a weekend is missing messages. Diagnosis: delivery was push-only, with no cursor sync. Fix: last-sequence sync on reconnect; the push is only a hint. Symptom: one huge group degrades the whole store. Diagnosis: an unbounded partition and a fan-out storm from a conversation that outgrew the group cap. Fix: cap group size, bucket partitions by time, and move broadcast-sized audiences to the pull model.\n\n{{widget:be-capstone-scale-widget-3}}\n\n## The rubric: how you are actually scored\n\nTwenty-five minutes a drill: four clarifying, four estimating, four on the API and data model, nine on the deep dive, four on failure and cost. That sums to twenty-five, and two drills is fifty minutes of deliberate practice. The red flags are the ones the framework lesson named: no numbers, sharding a problem that fits on one node, claiming exactly-once delivery, and ignoring the limiter's own outage or the chat system's reconnect. Score yourself against six gates: did you state requirements as numbers; did you estimate before drawing; did the access patterns choose the store; did you deep-dive the one risky component; did you name three failure modes with fixes; did you price the design. Five of six is a pass. Six of six, out loud, under time, is the bar.\n\n## Check yourself\n\n1. Why does a sliding log cost 100 GB at a million keys and a thousand requests a minute, and which two algorithms keep state to a few bytes per key instead?\n2. Derive the fixed-window boundary leak: 100 requests at the end of one window and 100 at the start of the next. What instantaneous rate does that admit against a 100-a-minute contract?\n3. In chat, why is the push not the delivery guarantee, and what is? Which id makes a retried send safe?\n4. A 500-member group and a 10-million-follower channel both need fan-out. Why does the same push strategy fail for the second, and what do you do instead?\n\n## What this capstone does not cover\n\nEnd-to-end encryption and key rotation, media storage and transcoding, message search, multi-region consistency and calls are deliberately out of scope; each deserves its own design session. The transport, queue, idempotency, partitioning and fan-out mechanics used here come from earlier modules in this track, and every figure is a stated model with round assumptions, not a measurement of any real product. Phase C turns to AI-era backend work, and the guided projects in Phase D are where you build, rather than design, systems like these.\n\n## Key takeaways\n\n- A rate limiter is tiny state under huge request rate; a chat system is huge connection state under modest message rate - opposite axes, same framework.\n- Estimate before choosing: two Redis ops per request saturate a node, and a per-request log is 100 GB at this scale.\n- Fixed window leaks at the boundary; sliding counter and token bucket plug it with a few bytes per key; make the counter-and-TTL one atomic script.\n- In chat, the server-assigned sequence gives order, the client message id gives deduplication, and cursor sync - not push - gives the offline guarantee.\n- Push for the many, pull for the few; and decide fail-open versus fail-closed per endpoint class, out loud.",
+        "widgets": [
+          {
+            "id": "be-capstone-scale-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Rate-limit policy lab",
+              "placeholder": "Try algo=sliding, then algo=token, then redis=down mode=closed",
+              "initialState": "algo=fixed limit=100 window=60 rate=10 burst=20 n1=100 n2=100 rps=50000 redis=up mode=open",
+              "processFunction": "function process(input) { var NL = String.fromCharCode(10); var def = { algo: 'fixed', limit: 100, window: 60, rate: 10, burst: 20, n1: 100, n2: 100, rps: 50000, redis: 'up', mode: 'open' }; var lim = { limit: [1, 1000000], window: [1, 3600], rate: [1, 100000], burst: [1, 1000000], n1: [0, 1000000], n2: [0, 1000000], rps: [1, 10000000] }; var enums = { algo: ['fixed', 'sliding', 'token'], redis: ['up', 'down'], mode: ['open', 'closed'] }; function isNum(s) { var dots = 0; if (s.length === 0) { return false; } if (s.charAt(0) === '.' || s.charAt(s.length - 1) === '.') { return false; } for (var j = 0; j < s.length; j++) { var c = s.charAt(j); if (c === '.') { dots++; } else if (c < '0' || c > '9') { return false; } } return dots <= 1; } var cfg = {}; var k; for (k in def) { cfg[k] = def[k]; } var toks = String(input == null ? '' : input).toLowerCase().split(/[^a-z0-9.]+/); var pending = null; var used = {}; var bad = []; for (var i = 0; i < toks.length; i++) { var t = toks[i]; if (t === '') { continue; } if (Object.prototype.hasOwnProperty.call(def, t)) { pending = t; continue; } if (pending === null) { continue; } if (Object.prototype.hasOwnProperty.call(enums, pending)) { if (enums[pending].indexOf(t) < 0) { bad.push(pending + ' must be ' + enums[pending].join('|')); } else { cfg[pending] = t; used[pending] = true; } pending = null; continue; } if (!isNum(t)) { bad.push(pending + '=' + t + ' is not a number'); pending = null; continue; } if (t.indexOf('.') >= 0) { bad.push(pending + ' must be a whole number'); pending = null; continue; } var v = Number(t); var lo = lim[pending][0]; var hi = lim[pending][1]; if (v < lo || v > hi) { bad.push(pending + ' must be ' + lo + '..' + hi); pending = null; continue; } cfg[pending] = v; used[pending] = true; pending = null; } var prev = Math.min(cfg.n1, cfg.limit); var a2 = 0; var total = 0; var verdict = ''; var detail = ''; if (cfg.algo === 'fixed') { a2 = Math.min(cfg.n2, cfg.limit); total = prev + a2; if (total > cfg.limit) { verdict = 'BURST LEAK'; detail = total + ' requests admitted in 0.2 s against a ' + cfg.limit + '/min contract.'; } else { verdict = 'WITHIN LIMIT'; detail = total + ' requests admitted across the boundary.'; } } else if (cfg.algo === 'sliding') { var windowMs = cfg.window * 1000; var estMilli = Math.floor(prev * (windowMs - 100) * 1000 / windowMs); var head = cfg.limit * 1000 - estMilli; a2 = Math.max(0, Math.floor(head / 1000)); a2 = Math.min(a2, cfg.n2); total = prev + a2; verdict = 'PROTECTED (approximate)'; detail = 'previous window still weighs ' + (estMilli / 1000).toFixed(2) + ', so ' + a2 + ' of the second burst admitted.'; } else { var tokens = Math.min(cfg.burst, cfg.rate * 5); var refill = Math.floor(cfg.rate * 200 / 1000); total = Math.min(cfg.n1 + cfg.n2, tokens + refill); verdict = 'PROTECTED (burst capped)'; detail = tokens + ' tokens plus ' + refill + ' refilled during the burst; ' + (cfg.n1 + cfg.n2 - total) + ' rejected.'; } var instant = total * 5; var sustained = cfg.algo === 'token' ? cfg.rate : cfg.limit / cfg.window; var ops2 = cfg.rps * 2; var ops1 = cfg.rps; var nodes2 = Math.ceil(ops2 / 100000); var nodes1 = Math.ceil(ops1 / 100000); var util2 = Math.round(ops2 / (nodes2 * 100000) * 100); var util1 = Math.round(ops1 / (nodes1 * 100000) * 100); var lines = []; lines.push('algorithm: ' + cfg.algo + '   contract: ' + (cfg.algo === 'token' ? cfg.rate + '/s, burst ' + cfg.burst : cfg.limit + ' per ' + cfg.window + ' s')); lines.push('boundary burst: ' + cfg.n1 + ' at window end + ' + cfg.n2 + ' just after'); lines.push('admitted in 0.2 s: ' + total + '   instantaneous: ' + instant + ' req/s   sustained: ' + sustained.toFixed(2) + ' req/s'); lines.push('redis ops/s: ' + ops2 + ' with INCR+EXPIRE (' + nodes2 + (nodes2 === 1 ? ' node' : ' nodes') + ' at ' + util2 + ' percent) vs ' + ops1 + ' with one Lua call (' + nodes1 + (nodes1 === 1 ? ' node' : ' nodes') + ' at ' + util1 + ' percent)'); if (cfg.redis === 'down') { if (cfg.mode === 'open') { lines.push('store outage: fail-OPEN - local fallback bucket per instance, approximate but available.'); } else { lines.push('store outage: fail-CLOSED - 429 for everything, origin protected, availability zero.'); } } lines.push('verdict: ' + verdict + ' - ' + detail); if (ops2 >= 100000) { lines.push('note: two round trips per request saturate one Redis node at this rate - use one atomic Lua call or shard by key.'); } if (bad.length > 0) { lines.push('Rejected: ' + bad.join('; ')); } var missing = []; for (k in def) { if (!used[k]) { missing.push(k); } } if (missing.length > 0) { lines.push('Using defaults for: ' + missing.join(', ')); } return lines.join(NL); }"
+            }
+          },
+          {
+            "id": "be-capstone-scale-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Protect an API at 50,000 requests a second. Each key may send 1,000 a minute with a small burst. A per-request sliding log would cost about 100 GB of hot state at a million keys, and a fixed window leaks 200 requests in 0.2 seconds at the boundary. Which algorithm do you defend, and what do you pay for it?",
+              "options": [
+                {
+                  "id": "fixed-window",
+                  "name": "Fixed window counter",
+                  "description": "One counter per key per time window, reset at the boundary. INCR plus a TTL, one atomic Lua call.",
+                  "pros": [
+                    "Smallest possible state: one counter per key",
+                    "One atomic round trip, trivially sharded by key",
+                    "Simplest to implement and reason about"
+                  ],
+                  "cons": [
+                    "Leaks up to 2x the limit across a boundary: 200 in 0.2 s",
+                    "Synchronized resets can stampede the store",
+                    "Coarse: no true rolling-minute guarantee"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 2,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "sliding-log",
+                  "name": "Sliding window log",
+                  "description": "Store a timestamp per request in a sorted set and count those inside the rolling window. Exact.",
+                  "pros": [
+                    "Exact rolling-window count, no boundary leak",
+                    "Per-request audit trail for free"
+                  ],
+                  "cons": [
+                    "About 100 GB of hot state at a million keys and 1,000/min",
+                    "Memory and trim cost grow with request rate",
+                    "Hot keys become huge sorted sets"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 4,
+                    "complexity": 6,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "sliding-counter",
+                  "name": "Sliding window counter",
+                  "description": "Two counters plus a weight: estimate the previous window's contribution by the fraction still in view.",
+                  "pros": [
+                    "A few bytes per key, like fixed window",
+                    "Plugs most of the boundary leak",
+                    "One atomic update per request"
+                  ],
+                  "cons": [
+                    "Assumes the previous window was uniform, a bounded error",
+                    "Can wrongly admit or block near the edge",
+                    "Slightly more logic than a bare counter"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "token-bucket",
+                  "name": "Token bucket",
+                  "description": "A token count and a last-refill time; tokens accrue at a rate up to a burst cap, and each request spends one.",
+                  "pros": [
+                    "Two fields per key, cheap and sharded",
+                    "Burst is an explicit, tunable policy",
+                    "Smooth sustained rate with controlled bursts"
+                  ],
+                  "cons": [
+                    "Refill clock per key needs care under distribution",
+                    "Distributed version still needs an atomic script",
+                    "The burst cap is a product decision, not a free default"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "The numbers decide it. At a million keys the log's 100 GB is disqualifying, and the fixed window's 200-in-0.2-second leak violates a rolling-minute contract. Sliding counter and token bucket both keep state to a few bytes per key and one atomic update, so they are the defensible pair: choose sliding counter when the contract is N per rolling minute, and token bucket when burst is a feature you want to expose. Whichever you pick, make the counter-and-TTL one atomic Lua call so a crash cannot leave a key locked out forever, and decide fail-open versus fail-closed per endpoint class. Metric direction: cost and complexity are burdens (higher is worse); performance is per-request overhead and scalability is how well the choice holds as keys and rate grow (higher is better).",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "be-capstone-scale-widget-3",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "interview",
+              "topic": "Design a Chat System",
+              "difficulty": "senior",
+              "timeLimit": 30,
+              "maxQuestions": 6
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
