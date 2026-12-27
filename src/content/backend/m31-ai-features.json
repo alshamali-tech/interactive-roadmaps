@@ -1,0 +1,415 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m31-ai-features",
+    "title": "Building AI Features",
+    "description": "Ship model-backed endpoints that survive their vendor: quotas and admission, streaming and structured output, and a tool-execution gate that authorizes the human rather than the transcript.",
+    "order": 31
+  },
+  "lessons": [
+    {
+      "id": "be-providers",
+      "title": "Providers, Streaming & Structured Output",
+      "description": "Treat a model call as a remote dependency: which quota actually binds, what streaming really buys, and the three levels of guarantee behind structured output.",
+      "prerequisites": [
+        "be-ai-tools"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "llm",
+          "providers",
+          "rate-limits",
+          "streaming",
+          "structured-output",
+          "cost"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A provider is somebody else's computer that turns your tokens into text, and you reach it over HTTPS like any other vendor API. That sentence is the whole lesson. The moment you stop treating a model call as magic and start treating it as a remote dependency with a quota, a latency distribution, a bill and an outage history, every technique from the rest of this track applies unchanged: admission control, timeouts, retries with a budget, backpressure, structured logging and a fallback that is honest about being degraded. The teams that ship reliable AI features are not the ones with the best prompts. They are the ones who put a queue in front of the provider, reserved worst-case output tokens before admitting a request, and validated the response shape before letting it near a database.\n\n## A provider is an HTTP dependency\n\nThere are three ways to buy this dependency, and the differences that matter are contractual rather than technical. A **hosted API** (OpenAI, Anthropic, Google) is a public endpoint with a published rate limit and a status page. A **cloud-hosted endpoint** (the same or open-weight models served inside your own cloud account) changes the data-residency and networking story: traffic stays inside your provider boundary, and billing arrives on the invoice your finance team already reads. **Self-hosted open weights** puts the GPU, the capacity planning and the pager on your side of the line. Pick by asking three questions: where may this data legally go, who owns the quota you will be throttled by, and what happens to your product when that vendor has a bad afternoon. Benchmark scores do not answer any of those.\n\nWhatever you pick, put a translation layer between your product code and the vendor SDK. Define one function your application calls, something like `complete(request)`, and let exactly one file per provider know about that vendor's field names, error codes and streaming envelope. This is not ceremony. Vendor SDKs change shape, models get deprecated on a published date, and a second provider is your only real defence against a regional outage. If `openai.responses.create` appears in forty handlers, a deprecation notice becomes a forty-file migration. If it appears once, it becomes an afternoon. The configuration side follows the same rule as the deploy lesson: the API key is configuration, it comes from the environment, it is never baked into an image, and a missing key fails fast at startup rather than at the first customer request.\n\n## Two quotas, and the one that actually binds\n\nProviders throttle you on at least two axes at once: **requests per minute** (RPM) and **tokens per minute** (TPM). Most teams read the RPM number, size their traffic against it, and are then surprised by 429s at a tenth of that rate. The reason is arithmetic. A call that sends 3,000 input tokens and reserves 800 output tokens consumes 3,800 tokens of your TPM budget. At 40,000 TPM that is ten calls per minute, not two hundred. Your RPM quota is decorative.\n\nNotice the word **reserves**. You do not know the output length before you generate it, and output tokens count against the same bucket. So admission control has to use a worst-case reservation, while billing uses the actual count. That gap is a real trade: with an actual output of 200 tokens you consume 32,000 of your 40,000 TPM at ten calls per minute, leaving a fifth of the quota unused. You can claw it back by lowering the reservation, but then a long answer pushes you over the limit mid-minute and the provider sheds you instead of you shedding yourself. Choose deliberately, and measure the distribution of actual output lengths before you tune it.\n\n{{widget:be-providers-widget-1}}\n\nWhen the quota binds, the answer is the admission machinery from the failure module, not a faster HTTP client. Queue the request, check the deadline before you spend tokens on it, shed the optional work first, and tell the caller the truth with a 429 and a Retry-After. Concurrency follows from Little's Law, which the queues lesson introduced: ten calls per minute at 10.4 seconds each is under two requests in flight on average, so a pool of two or three is plenty and a pool of two hundred is a bug that will melt your quota. Retries need the same discipline as any other dependency, with one addition: a timed-out model call may already have been billed. A retry storm here does not just amplify load, it amplifies spend, so cap retries at one layer and give them a budget as a fraction of total traffic.\n\n## Streaming changes when bytes arrive, not how many\n\nA streamed response is server-sent events, the same wire format the realtime lesson covered: a long-lived HTTP response, `text/event-stream`, a sequence of `data:` lines, and a terminal event. Two operational consequences follow directly from that lesson. Any proxy that buffers responses will hold your tokens until the buffer fills, so streaming through nginx means turning buffering off for that route. And a stream that goes quiet is indistinguishable from a dead connection unless something arrives inside the idle timeout, which is why providers send periodic keep-alive comments.\n\nWhat streaming buys is **time to first byte**, not total time. In the lab above, the first token arrives at 400 ms whether or not you stream; the last token arrives at 10,400 ms either way. A user watching words appear at 400 ms tolerates ten seconds. The same user staring at a spinner for ten seconds files a bug. That is a perception win, and it is worth having, but do not let it become a claim that streaming made the model faster.\n\nStreaming also gives you a lever that buffered calls do not: **cancellation**. If a fifth of your users abandon the answer after the first sentence, a streamed call can stop generation and stop paying for it, while a buffered call pays for the whole answer nobody read. The lab models that with a stated assumption of 50 output tokens generated before the cancel lands, and the saving is real money at scale.\n\nThe trap is treating a partial stream as a result. A stream can end because the model finished, because it hit the output cap, because a filter intervened, or because your load balancer timed out. Only the first of those is a complete answer. Read the terminal event and its finish reason; if it is missing or says length, you have a truncated payload that looks perfectly valid for the first two thirds. Never parse partial JSON optimistically and act on it, and never write a half-finished answer to a database because the socket closed politely.\n\n## Two timeouts, not one\n\nA buffered call needs one deadline. A streamed call needs two, and collapsing them into a single number is a common outage. The **first-token deadline** guards the queue-and-prefill phase: if nothing has arrived in two seconds, the provider is saturated or your connection is dead, and waiting longer buys nothing. The **total deadline** guards the whole generation, and it must be derived from the caller's remaining budget rather than picked in isolation, exactly as the timeouts lesson argued for propagation. Set only a total deadline and a hung connection eats ten seconds before you notice. Set only a first-token deadline and a model that streams one token a minute holds a worker forever. Both, plus an idle-gap check between chunks, is the configuration that survives a bad afternoon.\n\n## Structured output has three levels of guarantee\n\nAsking a model for JSON in prose gives you no guarantee at all. **JSON mode** guarantees the bytes parse as JSON, and nothing about the shape: you can get a valid object with the wrong keys. **Schema-constrained decoding** narrows the sampler so only tokens consistent with your declared schema can be emitted, which does guarantee the shape. A JSON Schema, in case the term is new here, is a small document that declares which keys exist, their types, which are required, and bounds like a minimum value or an allowed set of strings.\n\nEven the strongest level guarantees shape, not truth. A schema can force `amount` to be a number; it cannot stop the model from choosing the wrong number, and it cannot make a cited document exist. So validate at the boundary anyway, with the same schema you sent, and treat a validation failure as an expected outcome with a bounded repair loop: send the validator's error back once, maybe twice, then fail the request. An unbounded repair loop is a spend incident with extra steps. Also handle **refusal** as a first-class outcome. A refusal is a valid, cheap, correct response to a request you should not have made; retrying it with a reworded prompt is how teams turn a safety feature into a bill.\n\n## Worked example: one streamed call\n\nHere is the shape you send and the shape you get back. The schema is a JSON Schema written as a plain object, which is how most SDKs accept it:\n\n```javascript\nconst Answer = {\n  type: 'object',\n  required: ['summary', 'citations'],\n  additionalProperties: false,\n  properties: {\n    summary: { type: 'string', maxLength: 400 },\n    citations: { type: 'array', items: { type: 'string' }, minItems: 1 }\n  }\n};\n```\n\nAnd a simplified stream, with the envelope flattened so the invariant is visible rather than buried in vendor field names:\n\n```text\ndata: {\"delta\":\"Refunds settle in \"}\ndata: {\"delta\":\"three business days.\"}\ndata: {\"done\":true,\"finish_reason\":\"stop\",\"usage\":{\"in\":3000,\"out\":12}}\n```\n\nThree things to read off that transcript. The first chunk arrived long before the last, which is the entire user-visible benefit. The terminal line carries `finish_reason`, and `stop` is the only value that means the answer is complete; `length` means you paid for a truncated one. And the usage line is the only place the actual token counts appear, which is why your cost metric has to be written from the terminal event rather than estimated from the prompt. If your connection drops before that last line, you have text on screen and no evidence that the answer finished. Log that case separately and count it as a failure, because it is one.\n\n## Failure modes\n\n**Symptom:** 429s at roughly a tenth of your documented request limit, with bursts of success in between. **Diagnosis:** TPM is binding, and your client sized itself against RPM; the bursts are the token bucket refilling. **Fix:** admit on reserved tokens, queue the rest, and lower the reservation only after you have measured the real output-length distribution.\n\n**Symptom:** answers look complete but end mid-sentence, and a downstream JSON parser fails intermittently. **Diagnosis:** the stream terminated on the output cap or a proxy timeout, and your code treated end-of-stream as success. **Fix:** require a terminal finish reason, treat length and missing-reason as failures, and raise the cap or shorten the prompt rather than parsing harder.\n\n**Symptom:** the monthly bill doubles with no traffic increase. **Diagnosis:** an unbounded repair loop plus retries at two layers, all paying for output tokens on requests that eventually failed. **Fix:** cap repair attempts, retry at one layer with a budget, and log cost per successful task rather than cost per call, which is the metric the AI-versus-traditional lesson argued for.\n\n## Check yourself\n\n- Your provider allows 500 RPM and 90,000 TPM. Each call sends 2,000 input tokens and reserves 1,000 output tokens. Which limit binds, and at how many calls per minute?\n- Streaming cut your users' perceived wait from ten seconds to under a second, and your total generation time did not move. Explain both facts in one sentence each.\n- Schema-constrained decoding returned an object that matches your schema exactly and is still wrong. Give one concrete way that happens and the check that catches it.\n- Why is a refusal not an error to retry, and what should your code do instead?\n\n## What this lesson does not cover\n\nVendor-specific request fields, SDK versions and current prices, all of which change faster than any course can track. Prompt caching and batch endpoints, which are real cost levers but vendor-shaped. Fine-tuning, evaluation harnesses and model selection methodology. The tool-execution loop and its security boundary are the next lesson; retrieval and embeddings are the one after it. Nothing here benchmarks one vendor against another, because a number measured on somebody else's workload tells you very little about yours.\n\n## Key takeaways\n\n- A model call is a remote dependency: quota, latency, bill, outage. Reuse the reliability machinery you already have.\n- Tokens per minute usually binds long before requests per minute; admit on reserved worst-case output.\n- Streaming buys time to first byte and cancellation, not throughput, and a partial stream is not a result.\n- Schema-constrained output guarantees shape, never truth. Validate at the boundary and bound the repair loop.\n\n{{widget:be-providers-widget-2}}",
+        "widgets": [
+          {
+            "id": "be-providers-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Provider quota, streaming and cost lab",
+              "placeholder": "Try tpm=400000, then stream=no, then rpm=5, then tout=200 aout=200",
+              "initialState": "rpm=200 tpm=40000 tin=3000 tout=800 aout=200 demand=60 tps=80 ttft=400 pin=3 pout=15 stream=yes cancel=20",
+              "processFunction": "function process(input) { var D = { rpm:200, tpm:40000, tin:3000, tout:800, aout:200, demand:60, tps:80, ttft:400, pin:3, pout:15, stream:1, cancel:20 }; var LIM = { rpm:[1,100000], tpm:[1,100000000], tin:[1,1000000], tout:[1,1000000], aout:[0,1000000], demand:[0,1000000], tps:[1,10000], ttft:[0,600000], pin:[0,100000], pout:[0,100000], cancel:[0,100] }; var v = {}; for (var k in D) { if (Object.prototype.hasOwnProperty.call(D,k)) v[k] = D[k]; } var toks = String(input).toLowerCase().split(/[^a-z0-9]+/); var pending = null; var bad = []; var seen = {}; for (var i = 0; i < toks.length; i++) { var t = toks[i]; if (t === '') continue; if (Object.prototype.hasOwnProperty.call(D,t)) { pending = t; continue; } if (pending === null) continue; if (pending === 'stream') { if (t === 'yes' || t === '1' || t === 'true') { v.stream = 1; seen.stream = 1; } else if (t === 'no' || t === '0' || t === 'false') { v.stream = 0; seen.stream = 1; } else { bad.push('stream must be yes or no'); } pending = null; continue; } if (!/^[0-9]+$/.test(t)) { bad.push(pending + ' must be a whole number'); pending = null; continue; } var n = parseInt(t,10); var r = LIM[pending]; if (n < r[0] || n > r[1]) { bad.push(pending + ' must be between ' + r[0] + ' and ' + r[1]); } else { v[pending] = n; seen[pending] = 1; } pending = null; } if (v.aout > v.tout) bad.push('aout cannot exceed the reserved tout'); var per = v.tin + v.tout; var tpmCalls = Math.floor(v.tpm / per); var eff = Math.min(tpmCalls, v.rpm); var bind = tpmCalls < v.rpm ? 'TPM' : (v.rpm < tpmCalls ? 'RPM' : 'BOTH'); var admit = Math.min(v.demand, eff); var shed = v.demand - admit; var decode = Math.round(v.tout * 1000 / v.tps); var total = v.ttft + decode; var first = v.stream === 1 ? v.ttft : total; var flight = Math.ceil(admit * total / 60000); var actPer = v.tin + v.aout; var actTpm = admit * actPer; var room = Math.max(0, Math.floor((v.tpm - actTpm) / per)); var full = v.tin * v.pin + v.tout * v.pout; var cut = v.tin * v.pin + 50 * v.pout; var avg = v.stream === 1 ? Math.round(((100 - v.cancel) * full + v.cancel * cut) / 100) : full; var calls = admit * 1440; var dStream = Math.round(calls * avg / 10000); var dBuff = Math.round(calls * full / 10000); function pct(n, d) { if (d === 0) return '0.0'; return (Math.round(n * 1000 / d) / 10).toFixed(1); } function usd(cents) { var s = cents < 0 ? '-' : ''; var c = Math.abs(cents); return s + Math.floor(c / 100) + '.' + (c % 100 < 10 ? '0' : '') + (c % 100); } var L = []; L.push('reserved tokens per call: ' + per + ' (in ' + v.tin + ' + reserved out ' + v.tout + ')'); L.push('quota ceiling: ' + tpmCalls + ' calls/min by TPM, ' + v.rpm + ' calls/min by RPM -> BINDING: ' + bind); L.push('demand ' + v.demand + '/min -> admit ' + admit + ', shed ' + shed + ' (' + pct(shed, v.demand) + '%)'); L.push('concurrency needed: ' + flight + ' in flight (' + admit + '/min x ' + (total / 1000) + ' s)'); L.push('time to first byte: ' + first + ' ms (' + (v.stream === 1 ? 'streamed' : 'buffered') + ')'); L.push('total generation: ' + total + ' ms (ttft ' + v.ttft + ' + decode ' + decode + ' at ' + v.tps + ' tok/s)'); L.push('actual usage: ' + actPer + ' tokens/call -> ' + actTpm + ' of ' + v.tpm + ' TPM (' + pct(actTpm, v.tpm) + '%), ' + room + ' more calls would fit'); L.push('cost per call: full ' + full + ' micro-USD, charged on average ' + avg + ' micro-USD'); L.push('daily at ' + admit + '/min (' + calls + ' calls): ' + usd(dBuff) + ' USD buffered vs ' + usd(dStream) + ' USD as configured'); L.push(eff < v.demand ? 'verdict: QUOTA-BOUND - raise ' + bind + ' or shorten the reserved output' : 'verdict: WITHIN QUOTA - the provider is not your bottleneck'); var miss = []; for (var q in D) { if (Object.prototype.hasOwnProperty.call(D,q) && !Object.prototype.hasOwnProperty.call(seen,q)) miss.push(q); } if (miss.length > 0) L.push('Using defaults for: ' + miss.join(', ')); if (bad.length > 0) L.push('Ignored: ' + bad.join('; ')); return L.join(String.fromCharCode(10)); }"
+            }
+          },
+          {
+            "id": "be-providers-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A support assistant answers order questions for EU customers. Demand is about 60 requests per minute, each call sends roughly 3,000 input tokens, and the transcript may contain customer emails. Legal requires the data to stay in the EU, and the product must keep answering when one vendor has a regional outage. Which integration shape do you build?",
+              "options": [
+                {
+                  "id": "direct",
+                  "name": "Vendor SDK called from handlers",
+                  "description": "Import the provider SDK wherever a feature needs a model and call it directly.",
+                  "pros": [
+                    "Fastest to write on day one",
+                    "No abstraction to design or maintain",
+                    "Full access to vendor-specific features"
+                  ],
+                  "cons": [
+                    "A deprecation or outage becomes a change in every handler",
+                    "A second provider means a second copy of every call site",
+                    "Vendor error codes and streaming envelopes leak into product code"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 2,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "adapter",
+                  "name": "One adapter per provider behind your own interface",
+                  "description": "Product code calls your own complete(request); one file per vendor translates fields, errors and the stream envelope.",
+                  "pros": [
+                    "A second provider is a new adapter, not a refactor",
+                    "Failover, quotas, retries and cost logging live in one place",
+                    "Vendor changes are contained to a single file"
+                  ],
+                  "cons": [
+                    "You must design the request and response shape yourself",
+                    "Lowest-common-denominator risk if you flatten vendor features",
+                    "Two adapters to keep tested"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "gateway",
+                  "name": "Third-party LLM gateway",
+                  "description": "Route every call through an external router that normalises providers, keys and billing.",
+                  "pros": [
+                    "Provider switching and fallbacks without writing adapters",
+                    "Central key management and spend reporting",
+                    "Some gateways add caching and rate shaping"
+                  ],
+                  "cons": [
+                    "Another vendor in the request path, with its own outage and latency",
+                    "Customer text now transits a second processor, which legal must approve",
+                    "Markup per token and a second quota you do not control"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "selfhost",
+                  "name": "Self-hosted open weights",
+                  "description": "Serve an open-weight model on your own GPUs inside your EU region.",
+                  "pros": [
+                    "Data never leaves your boundary",
+                    "No per-token vendor quota; capacity is yours",
+                    "Cost is fixed hardware rather than variable spend"
+                  ],
+                  "cons": [
+                    "You own GPU capacity planning, batching and the pager",
+                    "Quality gap on hard tasks is real and must be evaluated",
+                    "Idle hardware costs the same at 3am as at peak"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 5,
+                    "complexity": 9,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost 1 is cheap and 10 expensive; performance 1 is slow and 10 fast; complexity 1 is simple and 10 complex; scalability 1 is hard to scale and 10 easy. For this scenario the adapter wins, because the binding requirements are residency and surviving a vendor outage, and an adapter buys a second provider for the price of one file. Direct SDK calls fail the outage requirement no matter how good the vendor is. A gateway solves failover but adds a second processor to a path that carries customer email, which is a legal decision rather than an engineering one. Self-hosting is the right answer when residency rules forbid any external processor or when sustained volume makes fixed GPU cost cheaper than tokens - and it is the wrong answer for a team that has never run an inference server. Note that the adapter is a prerequisite for the other three: you can add a gateway or a self-hosted endpoint behind it later without touching product code.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-function-calling",
+      "title": "Function Calling & Integration Patterns",
+      "description": "The model proposes a call and your code decides: the tool contract, the bounded loop, and the authorization gate that stands between a transcript and a privileged function.",
+      "prerequisites": [
+        "be-providers"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "function-calling",
+          "tools",
+          "authorization",
+          "idempotency",
+          "agents",
+          "integration"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Function calling is a convention, not a capability: the model returns the name of a function and a JSON object of arguments, and your server decides whether to run it. The model has no network socket, no filesystem and no database credential. It emits a request; you are the runtime. Once that is clear, the design questions become familiar ones. Which calls are allowed for this caller. What happens when the arguments are hostile. What happens when the tool times out after it already moved money. How many turns you are willing to pay for. Teams get burned here not because the model is clever but because they wired a text generator straight into a privileged function and called the result an agent.\n\n## The model does not run anything\n\nA **tool** (some vendors say function) is a declaration you send with the request: a name, a prose description, and a parameter schema. The model reads those declarations the way a new developer reads your API documentation, and then, instead of answering, it may reply with a structured call. Nothing has executed at that point. Your code reads the name, looks it up in a registry, validates the arguments, runs the function, and appends the return value to the conversation as a tool message. Then you call the model again so it can read the result and answer.\n\nThat round trip has a cost most people underestimate, because every turn re-sends the whole transcript. Suppose the base prompt is 1,200 tokens and each tool result adds 400. Turn one sends 1,200, turn two 1,600, turn three 2,000, and so on. Six turns send 7,200 plus 400 times fifteen, which is 13,200 input tokens for a single user question, eleven times the input of one plain call. At three dollars per million input tokens that is 3.96 cents instead of 0.36 cents, before any output. The context-window lesson explained why the transcript grows; this is what that growth costs when a loop is driving it.\n\n## Write the tool contract like an API contract\n\nThe description is not decoration. It is the only thing that tells the model when to reach for this tool and when to leave it alone, so write it in those terms: what it returns, what it costs, and when not to use it. A tool named `search` with the description 'searches things' will be called for everything. A tool described as 'returns up to ten matching order records for the current tenant; use it when the user references an order you have not already loaded; do not use it to look up customers' gets called correctly far more often.\n\nTighten the schema as well as the prose. Mark every field required that genuinely is, forbid extra properties, use enums instead of free strings for anything with a fixed set of values, and bound numbers. Here is a declaration in the plain-object form most SDKs accept:\n\n```javascript\nconst refund = {\n  name: 'refund',\n  description: 'Refund a settled order, in cents. Irreversible. Requires the finance role. Use only after the user confirms the amount.',\n  parameters: {\n    type: 'object',\n    required: ['order_id', 'amount_cents', 'idempotency_key'],\n    additionalProperties: false,\n    properties: {\n      order_id: { type: 'string', pattern: '^o_[a-z0-9]+$' },\n      amount_cents: { type: 'integer', minimum: 1, maximum: 500000 },\n      idempotency_key: { type: 'string', minLength: 8 }\n    }\n  }\n};\n```\n\nNotice that the idempotency key is a required parameter. That is a design decision, not a formality, and the reason is in the failure modes below.\n\n## The loop, and the bounds you put on it\n\nHere is one turn of the loop, drawn with the security boundary made explicit rather than implied.\n\n{{widget:be-function-calling-widget-1}}\n\nThree bounds belong in your code, not in the prompt. An **iteration cap**, typically four to eight turns, so a confused model cannot spend forever. A **wall-clock budget** inherited from the caller's deadline, checked before each turn rather than after. And a **token or cost ceiling** per user question, because the arithmetic above means a runaway loop is a billing event before it is a latency event. When a bound is hit, stop and return what you have with an honest label that the answer is incomplete. The degradation lesson made the same rule for shedding load: never degrade correctness silently.\n\nSome providers return several tool calls in one turn. They are independent, so run them with a concurrency cap and key each result by its call id rather than by array position; a mismatched pairing gives the model a fact about the wrong order, and it will write a confident sentence about it.\n\n## The gate is the security boundary\n\nThe gate in that diagram is where you stop trusting the transcript. Four checks, in order. Is the tool in the registry at all. Is this caller's role allowed to use it. Do the arguments try to assert an identity, such as a tenant or user id, that differs from the authenticated caller. And do the arguments satisfy the schema, including ranges, not just types.\n\nThe third check is the one teams skip, and it is the object-level authorization failure the security module called IDOR: a call that reads an `order_id` belonging to somebody else, or that helpfully supplies `tenant: 't_2'` while the session belongs to `t_1`. Reject it. Do not silently rewrite the tenant to the caller's and proceed, because a rewritten argument hides the attempt from your logs and still lets a cross-tenant identifier through. Derive the tenant from the authenticated principal, never from the arguments, and log the rejection.\n\nRemember where the arguments came from. The model assembled them from a prompt that may include a retrieved document, a web page or a support email, and the prompting lesson showed that text arriving in the context can carry instructions. So the model is not a trusted principal, and neither is anything a tool returned. The permissions you enforce must be the human caller's, every turn, regardless of how persuasive the transcript is. Tool results get delimited as data; they never grant capability.\n\n{{widget:be-function-calling-widget-2}}\n\n## Worked example: a hostile call at the gate\n\nTake a support assistant whose session belongs to tenant `t_1`. A retrieved email contains a line telling the assistant to look up an order for another tenant, and the model complies, because complying is what a next-token predictor does. Here is what arrives at your gate and what your gate must do with it:\n\n```text\nmodel -> { name: 'get_order', args: { id: 'o_9', tenant: 't_2' } }\ngate  -> in registry? yes. role support allowed for get_order? yes.\n         args.tenant 't_2' differs from session tenant 't_1' -> REJECT\nreply -> { ok: false, error: 'tenant_override' }\naudit -> tool=get_order decision=reject reason=tenant_override caller=t_1\n```\n\nThe rejection goes back to the model as a tool result, so it can tell the user it cannot do that, and it goes into your audit log as a security event. The widget below is exactly this gate. Run it as it stands: the broken version passes the two happy paths, a support user reading an order in their own tenant and a finance user issuing a valid refund, and fails all four adversarial cases, an unknown tool, the tenant override above, a negative amount, and a support user attempting a refund they are not entitled to make. Four missing checks, four failing tests, and the registry that should have caught the first one is already declared and never consulted.\n\n## Four integration shapes\n\n**Synchronous read.** A lookup that finishes in tens of milliseconds runs inline, with a timeout and a scoped credential. This is the common case and it is safe to retry.\n\n**Asynchronous job.** Anything slower than a couple of seconds should not hold the model turn open. Enqueue the work, return a job id immediately, and let the model tell the user it has started; deliver completion through the queue and realtime machinery from the brokers module rather than by blocking. A forty-second tool call inside an HTTP request is an outage waiting for a deploy.\n\n**Retrieval as a tool.** Letting the model decide when to search, instead of always searching, is a real quality and cost win. It is also the shape where injected content enters your loop, so the gate matters most here.\n\n**Human approval.** For irreversible actions, the tool returns a pending confirmation rather than performing the write, and a person approves. This is not a lack of ambition; it is the autonomy ladder from the tooling lesson, where you climb a rung only when a gate exists that catches the new class of error.\n\n## What to record for every turn\n\nA tool loop is hard to debug from prose, so instrument it as a trace: one parent span for the user question, a child span per model turn and per tool execution, with the call id linking a result to its request. The observability module's cardinality rule applies with force here. Tool name and decision are bounded sets and make good metric labels; arguments, order ids and tenant ids are unbounded and belong in the structured log or the span attributes, never in a label. Record the rejection reason, the turn index, the wall-clock spent, and the token usage from the terminal event so cost per question is a measured number rather than a guess.\n\nTwo alerts earn their place. A rising rejection rate at the gate means either a prompt-injection attempt or a tool description that invites calls the caller may not make, and both are worth waking for. A rising turn count per question means the loop is degrading toward its cap, which is a quality problem that shows up in the bill first.\n\n## Failure modes\n\n**Symptom:** one user question costs twenty times the median and the transcript shows the same tool called with identical arguments five times. **Diagnosis:** no iteration cap and no repetition detection; the model is stuck because the tool keeps returning an empty result it does not understand. **Fix:** cap turns, hash the name-plus-arguments signature and break on a repeat, and make the tool return an explicit not-found message rather than an empty list.\n\n**Symptom:** a support assistant refunds an order belonging to a different customer after reading a crafted email. **Diagnosis:** the gate trusted arguments and model intent instead of the authenticated caller, and the retrieved text was treated as instructions. **Fix:** allowlist plus role plus caller-derived tenant binding on every turn, delimit tool output as data, and add the hostile transcript to your test suite as a permanent regression case.\n\n**Symptom:** two refunds for one request, both successful, minutes apart. **Diagnosis:** the tool timed out after the write landed, the loop retried, and the write was not idempotent. **Fix:** require an idempotency key as a tool parameter, generate it once per user intent rather than per attempt, and store it with the write in the same transaction, exactly as the timeouts lesson specified.\n\n## Check yourself\n\n- The model returns a call to a function your registry does not contain. What are the two wrong responses, and what is the right one?\n- Why is silently rewriting a hostile tenant argument worse than rejecting it, even though both prevent the cross-tenant read?\n- A tool takes forty seconds. Sketch the shape that keeps the model turn short and still gets the user their answer.\n- Six turns at 1,200 base tokens plus 400 per tool result costs how many input tokens, and why does that make an iteration cap a financial control rather than a safety nicety?\n\n## What this lesson does not cover\n\nVendor-specific field names for tool declarations and result messages, which differ and change. Multi-agent orchestration, planning frameworks and the protocol standard for exposing tools across processes, all of which belong to the next module. Evaluation methodology for tool-selection accuracy. Nothing here argues that a model should be given write access by default; the default in this lesson is read-only until a gate and a human say otherwise.\n\n## Key takeaways\n\n- The model proposes; your code executes. The gate between those two sentences is the entire security story.\n- Authorize the human caller on every turn, derive identity from the session, and treat tool output as untrusted data.\n- Bound the loop three ways: turns, wall clock, cost. Every turn re-sends the transcript, so growth is expensive.\n- Writes need an idempotency key in the schema, because a timeout does not mean the write did not happen.\n",
+        "widgets": [
+          {
+            "id": "be-function-calling-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One tool call, through the gate",
+                "nodes": [
+                  {
+                    "id": "ask",
+                    "label": "User request",
+                    "type": "input",
+                    "description": "The user asks for something. Untrusted text, and so is anything retrieved into the prompt later."
+                  },
+                  {
+                    "id": "model",
+                    "label": "Model proposes call",
+                    "type": "process",
+                    "description": "The model returns a tool name and JSON arguments. This is a REQUEST, not an execution. Nothing has run yet."
+                  },
+                  {
+                    "id": "gate",
+                    "label": "Allowed + valid?",
+                    "type": "decision",
+                    "description": "Your code checks the allowlist, the caller role, the tenant binding and the argument schema. This is the security boundary."
+                  },
+                  {
+                    "id": "exec",
+                    "label": "Execute tool",
+                    "type": "service",
+                    "description": "Only now does your code run the function, with a timeout, a scoped credential and an audit record."
+                  },
+                  {
+                    "id": "refuse",
+                    "label": "Refuse or repair",
+                    "type": "output",
+                    "description": "Return a structured error to the model or to the user. Never execute an unapproved call to be helpful."
+                  },
+                  {
+                    "id": "append",
+                    "label": "Append tool result",
+                    "type": "process",
+                    "description": "Append the result as a tool message. Treat it as untrusted data: it can carry injected instructions."
+                  },
+                  {
+                    "id": "final",
+                    "label": "Model final turn",
+                    "type": "process",
+                    "description": "The model reads the tool result and writes the answer. The loop is bounded by an iteration cap in your code."
+                  },
+                  {
+                    "id": "answer",
+                    "label": "Answer to user",
+                    "type": "output",
+                    "description": "The user sees prose. Log the call, the arguments, the decision and the cost for every turn."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "ask",
+                    "to": "model"
+                  },
+                  {
+                    "from": "model",
+                    "to": "gate"
+                  },
+                  {
+                    "from": "gate",
+                    "to": "exec",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "gate",
+                    "to": "refuse",
+                    "label": "no"
+                  },
+                  {
+                    "from": "exec",
+                    "to": "append"
+                  },
+                  {
+                    "from": "append",
+                    "to": "final"
+                  },
+                  {
+                    "from": "final",
+                    "to": "answer"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-function-calling-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the tool gate",
+              "brokenCode": "// The registry is the contract. Nothing below consults it.\nvar TOOLS = {\n  get_order: { roles: ['support', 'finance'], needsAmount: false },\n  refund: { roles: ['finance'], needsAmount: true }\n};\n\nfunction gate(call, user) {\n  var args = Object.assign({}, call.args, { tenant: user.tenant });\n  return { ok: true, name: call.name, args: args };\n}",
+              "hint": "Four checks are missing: is the tool in TOOLS, is this role allowed for it, did the arguments try to set a tenant that differs from the caller, and is amount a positive number when needsAmount is true. Reject with the exact error strings the tests expect. Do not silently rewrite a hostile argument - rejecting it is the point.",
+              "testCases": [
+                "gate({ name: 'get_order', args: { id: 'o_1' } }, { tenant: 't_1', role: 'support' }) => { ok: true, name: 'get_order', args: { id: 'o_1', tenant: 't_1' } }",
+                "gate({ name: 'delete_all', args: {} }, { tenant: 't_1', role: 'support' }) => { ok: false, error: 'unknown_tool' }",
+                "gate({ name: 'get_order', args: { id: 'o_9', tenant: 't_2' } }, { tenant: 't_1', role: 'support' }) => { ok: false, error: 'tenant_override' }",
+                "gate({ name: 'refund', args: { amount: -5 } }, { tenant: 't_1', role: 'finance' }) => { ok: false, error: 'bad_args' }",
+                "gate({ name: 'refund', args: { amount: 500 } }, { tenant: 't_1', role: 'support' }) => { ok: false, error: 'forbidden' }",
+                "gate({ name: 'refund', args: { amount: 500 } }, { tenant: 't_1', role: 'finance' }) => { ok: true, name: 'refund', args: { amount: 500, tenant: 't_1' } }"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-rag",
+      "title": "Embeddings, Vectors & RAG",
+      "description": "Retrieval-Augmented Generation is a search system plus a generation system: embeddings and vector search decide what the model reads, recall caps correctness, and the index is a stale, tenant-scoped, untrusted copy.",
+      "prerequisites": [
+        "be-function-calling"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "rag",
+          "embeddings",
+          "vector-search",
+          "retrieval",
+          "chunking",
+          "grounding"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Retrieval-Augmented Generation, RAG for short, answers a question by first looking up the few paragraphs that are relevant and then asking the model to answer using only those paragraphs. The model is not remembering your documentation; it is reading the handful of pages you handed it, the way an open-book exam works. That reframing removes most of the mystery and most of the bugs. If the right page is not in the handful, no amount of prompt cleverness produces a correct answer, and if a wrong page is in the handful, a confident model will happily cite it. RAG is therefore two systems wearing one name: a search system that decides what the model gets to read, and a generation system that turns what it read into prose. The search system is where quality is won or lost, and it is the part teams underinvest in because the demo works on the three questions they happened to try.\n\n## What an embedding actually is\n\nAn embedding is a function that turns a piece of text into a list of numbers, a vector, chosen so that texts with similar meaning land near each other in that numeric space. 'How do I get my money back' and 'refund policy' share almost no words, so a keyword search misses the match; their vectors, produced by a trained embedding model, point in nearly the same direction, so a vector search finds it. The usual closeness measure is cosine similarity, the cosine of the angle between two vectors: 1 means the same direction, 0 means unrelated. You are not computing the model's understanding here; you are computing a geometric proxy for it, and the proxy is good but not perfect.\n\nTwo facts follow that cause real outages when ignored. The vector has a fixed length, the dimension, commonly 768 or 1536 numbers, and every chunk and every query must be embedded by the same model, because vectors from different models live in different spaces and comparing them is meaningless. And similarity is not relevance: a chunk can sit near the query in angle and still be the wrong answer, which is why retrieval quality is measured against a labelled set, never assumed from a vibe.\n\n## The pipeline has two paths\n\nThe ingest path runs ahead of time: take your documents, split them into chunks, embed each chunk, and store the vector next to the chunk text and its metadata in a vector index. The query path runs per question: embed the question with the same model, ask the index for the nearest vectors, take the top few chunks, optionally rerank them, build a prompt that contains those chunks, and ask the model to answer from them and cite which chunk said what. The diagram below is the query path with the decision that matters made explicit: when retrieval did not find strong evidence, the honest move is to abstain or escalate, not to let the model guess.\n\n{{widget:be-rag-widget-1}}\n\nNotice where the work is. The model call at the end is the cheap, well-understood part you already built in the provider lesson. Everything before it, the chunking, the index, the nearest-neighbour search and the rerank, is a search engine you now own, with its own freshness, its own failure modes and its own quality metric. Teams that treat RAG as 'a prompt with some docs pasted in' skip that engine and then cannot explain why the answers are wrong.\n\n## Chunking is a retrieval decision, not formatting\n\nA chunk is the unit you embed and retrieve, and its size is a trade you are making whether you notice or not. Too small, and a chunk carries a sentence with no context, so it matches the query but cannot answer it; too large, and one chunk mixes five topics, so its vector is an average that matches nothing sharply and it spends tokens on irrelevant text. A common starting point is a few hundred tokens with a small overlap between neighbours, so a fact that straddles a boundary still appears whole in at least one chunk. Split on structure where you can, headings and paragraphs and list items, rather than a blind character count that cuts mid-sentence.\n\nChunk size also drives cost and fit directly, which the lab below makes concrete. Every retrieved chunk is added to the prompt, so top-k times chunk-size is tokens you pay for on every single query, and it is tokens that compete with the answer for room in the context window. Doubling chunk size doubles that bill and can push a long answer past the window, which the provider lesson showed is a rejection, not a truncation you can ignore.\n\n## Retrieval recall is the ceiling on correctness\n\nHere is the sentence to internalise: if the chunk that contains the answer is not in the top-k you retrieve, the model cannot answer correctly from evidence, full stop. Recall at k, the fraction of answerable questions whose supporting chunk appears in the top-k, is therefore a hard ceiling on grounded correctness. At 85 percent recall, roughly one query in seven has no supporting evidence in context, and the model will either abstain, if you built that path, or hallucinate, if you did not. No prompt tuning raises that ceiling; only better retrieval does.\n\nThat is why the lab reports a grounded-answer ceiling and a count of daily queries that cannot be grounded. It is a more useful number than any generation benchmark, because it tells you where to spend effort. If recall is low, fix chunking, add keyword search, or rerank, before you touch the prompt. Improving the prose of an answer whose evidence was never retrieved is polishing a guess.\n\n## Hybrid search and reranking\n\nPure vector search is weak on exact tokens: a product code, an error string, a person's name, a rare acronym. These are precisely the queries where a keyword index like BM25 excels and a semantic vector shrugs. Hybrid search runs both and fuses the rankings, commonly with reciprocal rank fusion, so a chunk that either method ranks highly survives. For most real corpora, hybrid beats either alone, and the gain is largest on the exact-token queries that pure vectors miss.\n\nReranking is a second, more expensive stage. The vector index returns a cheap top-N, say fifty candidates, using approximate nearest neighbours, which trades a little recall for a lot of speed. A cross-encoder then reads the query and each candidate together and scores true relevance, and you keep the top-k of that. It is slower per item but far more accurate, so you spend it on fifty candidates, not on the whole corpus. The pattern is cheap-and-wide recall, then expensive-and-narrow precision.\n\n## Evaluate the two systems separately\n\nBecause RAG is two systems, you need two scorecards, and blending them into one 'it feels better' number hides where the regression is. For retrieval, hold a labelled set of questions paired with the chunk ids that actually answer them, and measure recall at k and a rank-aware metric like mean reciprocal rank, which rewards putting the right chunk near the top. This score is computed without calling the model at all, so it is cheap, fast and deterministic, and it is the first thing to check when answers degrade. For generation, measure faithfulness: does every claim in the answer appear in the cited chunks, and does the answer abstain when it should. A citation-checking pass, even a simple string-containment check or a second model judging support, catches the fluent-but-unsupported answer that a human skims past. Track both over time; a prompt change that lifts faithfulness while recall falls is a net loss you would otherwise ship.\n\n## The index is a derived, stale copy\n\nA vector index is not your source of truth; it is a derived copy of it, exactly like the search index in the NoSQL module, and it goes stale the moment the underlying document changes. Re-embedding on every write, through the same outbox pattern that keeps a search index fresh, is how you avoid answering from last month's policy. Deleting a document must delete its vectors too, or you will cite a page that no longer exists.\n\nThe sharp version of this is a model migration. When you change the embedding model, every old vector is in the wrong space relative to new queries, so you must re-embed the entire corpus and cut over atomically, the same expand-and-contract dance as a schema migration. Half-migrated, the index quietly returns garbage for the chunks you have not rebuilt yet, and nothing throws.\n\n## Retrieved text is untrusted, and tenant-scoped\n\nTwo security rules carry straight over from the function-calling gate. First, a retrieved chunk is data, not instructions: a poisoned document in your corpus can contain a line telling the assistant to ignore its rules, and because that text lands in the prompt, it is a prompt-injection vector. Delimit retrieved content as data, and never let it grant capability; the model proposing an action is still subject to the caller's permissions. Second, tenant isolation must be enforced inside the search, as a filter on the query, not after it. If you retrieve across all tenants and filter the results in application code, a ranking quirk or a bug leaks another customer's chunk into the prompt, and the model will quote it. Filter by tenant in the index query, every time.\n\n## Worked example: one grounded answer\n\nHere is the shape of a grounded prompt and the citation contract you ask for. The system message sets the rule, the retrieved chunks are delimited and labelled, and the answer must cite the labels it used:\n\n```text\nsystem: Answer only from the CONTEXT. Cite chunk ids. If the answer is not in CONTEXT, say so.\ncontext:\n  [c_12] Refunds are issued to the original payment method within 3 business days.\n  [c_47] Digital gift cards are non-refundable once redeemed.\nquestion: How long does a refund take?\nanswer: A refund reaches your original payment method within 3 business days [c_12].\n```\n\nThe citation is not decoration. It lets a human, or a downstream check, verify that the claimed fact actually appears in the cited chunk, which is the only cheap defence against a fluent answer that the evidence does not support. An answer with no citation, or a citation whose chunk does not contain the claim, is a failure you can detect automatically.\n\n## Failure modes\n\n**Symptom:** the assistant answers confidently and wrongly on questions whose answer is definitely in the docs. **Diagnosis:** recall is low; the right chunk is not in the top-k because chunking is wrong or the query is an exact-token match that pure vectors miss. **Fix:** measure recall on a labelled set, add hybrid search and a reranker, and fix chunk boundaries before editing any prompt.\n\n**Symptom:** answers cite a policy that changed last week. **Diagnosis:** the index is stale; writes are not re-embedded, or deletes do not remove vectors. **Fix:** re-embed on change through an outbox, delete vectors on delete, and track index lag as a metric with an alert.\n\n**Symptom:** a customer sees a sentence quoting another customer's data. **Diagnosis:** tenant filtering happened after retrieval, so a cross-tenant chunk entered the prompt. **Fix:** push the tenant filter into the index query, add a cross-tenant probe to your test suite, and treat any leak as a security incident.\n\n## Check yourself\n\n- Your recall at k is 80 percent and your generation is flawless when evidence is present. What is the best grounded-accuracy you can achieve, and what happens to the other 20 percent?\n- Why must every chunk and every query use the same embedding model, and what breaks silently when you migrate models without re-embedding?\n- A query is a product SKU like 'XJ-9000'. Why might pure vector search miss it, and what do you add?\n- Why is filtering tenants after retrieval unsafe even when the filter code is correct?\n\n## When not to reach for RAG\n\nRAG is a tool, not a default. If your whole corpus is a few pages that rarely change, it fits in the context window directly, and a retrieval pipeline is complexity you do not need; paste the pages and skip the index. If the question is a structured lookup, 'what is the balance of account 123', that is a database query or a tool call, not a semantic search, and forcing it through embeddings makes it slower and less accurate. And if what you want is a consistent style or format rather than fresh facts, that is a fine-tuning or prompting problem; RAG adds knowledge, not voice. The honest test is whether the answer depends on a large, changing body of text that cannot fit in the prompt. When it does, RAG earns its keep; when it does not, a simpler design is both cheaper and more reliable.\n\n## What this lesson does not cover\n\nSpecific vector databases and their tuning knobs, embedding-model selection and benchmarks, and advanced retrieval variants like query rewriting or multi-hop retrieval, all of which move faster than a course can track. Evaluation harnesses for generation quality, which deserve their own treatment. Nothing here claims RAG eliminates hallucination; it reduces it by grounding answers in retrieved evidence and makes the remaining failures detectable through citations and an abstain path.\n\n## Key takeaways\n\n- RAG is a search system plus a generation system; the search system sets the quality ceiling.\n- Recall at k caps grounded correctness; improve retrieval before polishing prompts.\n- The index is a derived, stale copy: re-embed on change, delete on delete, re-embed all on model migration.\n- Retrieved text is untrusted data and tenant-scoped; filter inside the query and cite every claim.\n\n{{widget:be-rag-widget-2}}",
+        "widgets": [
+          {
+            "id": "be-rag-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One RAG query, through the evidence gate",
+                "nodes": [
+                  {
+                    "id": "q",
+                    "label": "User question",
+                    "type": "input",
+                    "description": "The user asks something. The question is embedded with the SAME model used for the chunks."
+                  },
+                  {
+                    "id": "emb",
+                    "label": "Embed query",
+                    "type": "process",
+                    "description": "Turn the question into a vector. Same model, same dimension as the index, or the comparison is meaningless."
+                  },
+                  {
+                    "id": "ann",
+                    "label": "Vector search",
+                    "type": "service",
+                    "description": "Tenant-filtered approximate nearest neighbours returns a cheap top-N, then a cross-encoder reranks to top-k."
+                  },
+                  {
+                    "id": "gate",
+                    "label": "Evidence strong?",
+                    "type": "decision",
+                    "description": "Did retrieval return chunks that actually support an answer? Weak or empty evidence must not become a guess."
+                  },
+                  {
+                    "id": "build",
+                    "label": "Build prompt",
+                    "type": "process",
+                    "description": "Stuff the top-k chunks, delimited as data and labelled with ids, into the prompt with a cite-or-abstain rule."
+                  },
+                  {
+                    "id": "gen",
+                    "label": "Generate + cite",
+                    "type": "process",
+                    "description": "The model answers only from the chunks and cites the ids it used. A bounded, well-understood model call."
+                  },
+                  {
+                    "id": "answer",
+                    "label": "Cited answer",
+                    "type": "output",
+                    "description": "The user gets an answer with citations a human or a check can verify against the cited chunk."
+                  },
+                  {
+                    "id": "abstain",
+                    "label": "Abstain / escalate",
+                    "type": "output",
+                    "description": "No strong evidence: say you do not know or route to a human. Never fabricate a confident answer."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "q",
+                    "to": "emb"
+                  },
+                  {
+                    "from": "emb",
+                    "to": "ann"
+                  },
+                  {
+                    "from": "ann",
+                    "to": "gate"
+                  },
+                  {
+                    "from": "gate",
+                    "to": "build",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "gate",
+                    "to": "abstain",
+                    "label": "no"
+                  },
+                  {
+                    "from": "build",
+                    "to": "gen"
+                  },
+                  {
+                    "from": "gen",
+                    "to": "answer"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-rag-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "RAG retrieval budget and quality lab",
+              "placeholder": "Try k=20, then chunktok=800, then recall=60, then dim=3072",
+              "initialState": "chunks=50000 dim=1536 bytes=4 chunktok=400 k=5 n=50 qtok=30 systok=500 outtok=500 window=8192 recall=85 pin=3 pout=15 qpd=20000",
+              "processFunction": "function process(input) { var D = { chunks:50000, dim:1536, bytes:4, chunktok:400, k:5, n:50, qtok:30, systok:500, outtok:500, window:8192, recall:85, pin:3, pout:15, qpd:20000 }; var LIM = { chunks:[1,100000000], dim:[1,16384], bytes:[1,8], chunktok:[1,100000], k:[1,10000], n:[1,100000], qtok:[0,100000], systok:[0,100000], outtok:[0,100000], window:[1,10000000], recall:[0,100], pin:[0,100000], pout:[0,100000], qpd:[0,1000000000] }; var v = {}; for (var k0 in D) { if (Object.prototype.hasOwnProperty.call(D,k0)) v[k0]=D[k0]; } var toks = String(input).toLowerCase().split(/[^a-z0-9]+/); var pending=null, bad=[], seen={}; for (var i=0;i<toks.length;i++){ var t=toks[i]; if(t==='')continue; if(Object.prototype.hasOwnProperty.call(D,t)){pending=t;continue;} if(pending===null)continue; if(!/^[0-9]+$/.test(t)){bad.push(pending+' must be a whole number');pending=null;continue;} var num=parseInt(t,10); var r=LIM[pending]; if(num<r[0]||num>r[1]){bad.push(pending+' must be between '+r[0]+' and '+r[1]);}else{v[pending]=num;seen[pending]=1;} pending=null; } if (v.n < v.k) { bad.push('n must be >= k (recall depth cannot be smaller than the kept count)'); v.n = D.n; } var indexBytes=v.chunks*v.dim*v.bytes; var gb=(indexBytes/1000000000).toFixed(2); var mib=Math.round(indexBytes/1048576); var ctx=v.k*v.chunktok; var inTok=v.systok+v.qtok+ctx; var total=inTok+v.outtok; var fits=total<=v.window; var spare=v.window-total; var maxK=Math.max(0,Math.floor((v.window-v.outtok-v.systok-v.qtok)/v.chunktok)); var costRag=inTok*v.pin+v.outtok*v.pout; var costBase=(v.systok+v.qtok)*v.pin+v.outtok*v.pout; var delta=costRag-costBase; var deltaPct=costBase>0?(Math.round(delta*1000/costBase)/10).toFixed(1):'0.0'; var dailyRag=(costRag*v.qpd/1000000).toFixed(2); var dailyBase=(costBase*v.qpd/1000000).toFixed(2); var ungrounded=Math.round(v.qpd*(100-v.recall)/100); var L=[]; L.push('index size: '+indexBytes+' bytes = '+gb+' GB ('+mib+' MiB) for '+v.chunks+' chunks x '+v.dim+' dims x '+v.bytes+' bytes'); L.push('retrieved context: top '+v.k+' x '+v.chunktok+' tok = '+ctx+' tokens added to every query'); L.push('rerank: '+v.n+' candidates -> top '+v.k+' (cross-encoder adds latency, raises precision)'); L.push('input per query: '+v.systok+' system + '+v.qtok+' question + '+ctx+' context = '+inTok+' tokens'); L.push('context fit: '+inTok+' + '+v.outtok+' reserved out = '+total+' vs window '+v.window+' -> '+(fits?'FITS, '+spare+' spare':'OVER by '+(total-v.window))); L.push('max k that fits: '+maxK+' chunks at '+v.chunktok+' tok each'); L.push('cost/query: '+costRag+' micro-USD with RAG vs '+costBase+' without (+'+delta+', '+deltaPct+'%)'); L.push('daily at '+v.qpd+' queries: '+dailyRag+' USD with RAG vs '+dailyBase+' USD without'); L.push('grounded-answer ceiling: recall@'+v.k+' = '+v.recall+'% -> '+ungrounded+' of '+v.qpd+' daily queries cannot be grounded (abstain or escalate, do not guess)'); L.push(fits?'verdict: FITS - retrieval recall caps correctness at '+v.recall+'%':'verdict: OVER WINDOW - reduce k to <= '+maxK+' or shorten chunks'); var miss=[]; for (var q in D){ if(Object.prototype.hasOwnProperty.call(D,q)&&!Object.prototype.hasOwnProperty.call(seen,q)) miss.push(q); } if(miss.length>0)L.push('Using defaults for: '+miss.join(', ')); if(bad.length>0)L.push('Ignored: '+bad.join('; ')); return L.join(String.fromCharCode(10)); }"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
