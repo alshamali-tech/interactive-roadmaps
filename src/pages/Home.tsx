@@ -15,6 +15,7 @@ import {
   BookOpen,
   Clock,
   ArrowRight,
+  ArrowLeft,
   CheckCircle2,
   Flame,
   Hash,
@@ -50,6 +51,17 @@ export function Home() {
 
   return (
     <div className="max-w-5xl mx-auto space-y-8">
+      {trackId && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => navigate('/')}
+          className="-ml-2 text-muted-foreground"
+        >
+          <ArrowLeft className="size-4 mr-1" />
+          All tracks
+        </Button>
+      )}
       {/* Hero */}
       <div className="space-y-3">
         <Badge variant="secondary" className="text-xs font-medium">
@@ -61,7 +73,7 @@ export function Home() {
         <p className="text-muted-foreground text-lg">
           {trackId
             ? displayTracks[0]?.description ?? ''
-            : 'Choose a track to begin your journey through the curriculum. Lessons unlock as you complete prerequisites.'}
+            : 'Choose a track — or jump straight to any lesson. Every lesson is open: prerequisites are recommendations, not locks, and no lesson needs an AI provider.'}
         </p>
       </div>
 
@@ -218,14 +230,19 @@ export function Home() {
                 </div>
 
                 <div className="space-y-2">
-                  {track.modules.map((mod) => {
+                  {(trackId ? track.modules : track.modules.slice(0, 5)).map((mod) => {
                     const modCompleted = mod.lessons.filter(
                       (l) => completedLessons.includes(l.id)
                     ).length;
                     return (
-                      <div
+                      <button
                         key={mod.id}
-                        className="text-xs text-muted-foreground bg-muted/50 rounded-md px-3 py-2 flex items-center justify-between"
+                        type="button"
+                        onClick={() =>
+                          mod.lessons[0] && navigate(`/lesson/${mod.lessons[0].id}`)
+                        }
+                        title={`Open ${mod.title}`}
+                        className="w-full text-left text-xs text-muted-foreground bg-muted/50 hover:bg-muted rounded-md px-3 py-2 flex items-center justify-between transition-colors"
                       >
                         <div>
                           <span className="font-medium text-foreground">{mod.title}</span>
@@ -236,9 +253,20 @@ export function Home() {
                             {modCompleted}/{mod.lessons.length}
                           </span>
                         )}
-                      </div>
+                      </button>
                     );
                   })}
+                  {!trackId && track.modules.length > 5 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="w-full text-xs text-muted-foreground"
+                      onClick={() => navigate(`/track/${track.id}`)}
+                    >
+                      View all {track.modules.length} modules
+                      <ArrowRight className="size-3 ml-1" />
+                    </Button>
+                  )}
                 </div>
               </CardContent>
               <CardFooter>
