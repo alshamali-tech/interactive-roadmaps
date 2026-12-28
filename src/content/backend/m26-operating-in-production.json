@@ -1,0 +1,466 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m26-operating-in-production",
+    "title": "Operating in Production",
+    "order": 26,
+    "description": "The unglamorous work that keeps a service alive: backups you have actually restored, secrets that do not leak, orchestration that survives a node dying, and infrastructure you can reproduce. Each lesson is built around a failure you can rehearse before it happens to you."
+  },
+  "lessons": [
+    {
+      "id": "be-backups-dr",
+      "title": "Backups, Restore & Disaster Recovery",
+      "description": "Why a replica is not a backup, how base backups plus WAL archiving give point-in-time recovery, and how to prove with arithmetic and a timed restore drill that your RPO and RTO are real.",
+      "prerequisites": [
+        "be-scaling-db"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "backups",
+          "restore",
+          "pitr",
+          "disaster-recovery",
+          "rpo",
+          "rto",
+          "wal",
+          "operations"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The most important question in any backup strategy is not how you back up. It is when you last restored. A team can run a nightly backup job for a year, watch it report success every morning, and still lose everything on the day it matters, because the one thing they never did was prove the backup could become a working database again. A backup you have not restored is a hope, not a backup. This lesson is about turning that hope into a measured, rehearsed capability, and about the arithmetic that tells you whether your recovery is fast enough and loses little enough to keep the promises you made.\n\nStart with a distinction that the replication lesson set up and that people still get wrong under pressure: a replica is not a backup. A streaming replica copies every write, including the bad ones. When someone runs DROP TABLE on the primary, the replica applies it within milliseconds. When a bug corrupts a million rows, the corruption replicates too. Replication buys you availability and read scaling; it does not buy you a way to go back in time. A backup is a separate, point-in-time copy that the live system cannot reach into and ruin. You need both, and they do different jobs.\n\n{{widget:be-backups-dr-widget-1}}\n\n## What a backup has to survive\n\nBefore choosing tools, write down the threats. A backup exists to recover from accidental deletion by an operator, a bad migration or application bug that corrupts data, ransomware or an attacker who encrypts or destroys the primary, loss of an entire machine or region, and a failed upgrade. Notice that most of these are not hardware failures. The disk dying is the easy case, because a replica already covers it. The hard cases are the ones where the data itself is wrong and every live copy agrees on the wrongness. Only a copy that is isolated from the live write path, and ideally immutable for a retention window, survives those.\n\nThis is why the rule of thumb is three copies, on two different media or providers, with one off-site. Three copies means a single corrupted or deleted copy is not fatal. Two media means a bug or an attack that targets one storage layer does not reach the other. One off-site means a region fire or a provider-wide incident does not take all of them. The off-site copy should use separate credentials, so that compromising the production account does not also hand the attacker your backups.\n\n## RPO and RTO, made concrete\n\nThe replication lesson defined these; here we turn them into numbers you can test. Recovery point objective, RPO, is how much data you can afford to lose, measured in time. An RPO of five minutes means that after a disaster, the recovered database may be missing at most the last five minutes of writes. Recovery time objective, RTO, is how long you can afford to be down. An RTO of one hour means the service must be serving again within an hour of the failure.\n\nThese two numbers drive every design choice. A low RPO forces frequent capture of changes, which for a database means continuous archiving of its write-ahead log. A low RTO forces a restore path that is fast and rehearsed, because a restore you are doing for the first time under pressure is never fast. Write the targets down before you pick a tool, then let the lab below tell you whether your chosen configuration actually meets them.\n\n## Logical versus physical backups\n\nThere are two families, and they trade off portability against speed and capability. A logical backup, like pg_dump, exports the database as SQL statements or a custom archive of rows and schema. It is portable across versions and platforms, it is easy to inspect, and it can back up a single table. But restoring it means replaying inserts and rebuilding indexes, which is slow for large databases, and on its own it gives you no way to recover to an arbitrary moment between dumps.\n\nA physical backup copies the actual data files, like pg_basebackup does for PostgreSQL. Combined with continuous archiving of the write-ahead log, the WAL, it lets you restore to any point in time, not just to the moment of a dump. The WAL is the record of every change the database makes; the transactions lesson covered how it is written and fsynced for durability. Archiving it off the machine as it is produced is what turns a single base backup into a continuous recovery capability. The cost is that physical backups are tied to the database engine and major version, and the restore process is more involved.\n\nFor anything beyond a toy, the answer is usually both: periodic physical base backups plus continuous WAL archiving for point-in-time recovery, and an occasional logical dump for portability and for the day you need to extract one table.\n\n## Point-in-time recovery, mechanically\n\nPoint-in-time recovery, PITR, works in three pieces. You have a base backup taken at some known time. You have an unbroken chain of WAL segments from that base backup forward. And you have a target moment you want to reach. To restore, you lay down the base backup, configure the database to replay archived WAL via a restore_command, and set a recovery_target_time. The database replays WAL until it reaches that timestamp, then stops and opens for business. You can recover to five seconds before the DROP TABLE, which is exactly the capability a replica cannot give you.\n\nTwo details decide whether this works on the day. The WAL chain must be complete: a single missing segment breaks recovery at that point, so archiving must be monitored, not assumed. And the target time must be expressed correctly, in UTC, because a recovery target interpreted in the wrong timezone lands you hours away from where you intended. The time-and-encoding lesson later in this expansion treats that class of bug in depth; here, just know that recovery_target_time is a timestamp with a timezone and you should always write it explicitly.\n\n## Worked example: does this configuration meet the targets?\n\nFreeze a scenario. The database is 200 GB. Restoring the base backup runs at 250 MB per second. Replaying WAL runs at 20 MB per second. Since the last base backup, 18 GB of WAL has accumulated. Provisioning a replacement machine takes five minutes, and post-restore verification takes five minutes. WAL is archived every 60 seconds. The targets are RTO one hour and RPO five minutes.\n\nThe restore itself is 200 GB at 250 MB per second, which is 800 seconds. WAL replay is 18 GB at 20 MB per second, which is 900 seconds. Provisioning and verification add 600 seconds. Total recovery time is 2300 seconds, about 38.3 minutes, inside the one-hour RTO. The worst-case data loss is the archive interval, 60 seconds, because the most recent unarchived WAL is what you lose; that is one minute, inside the five-minute RPO. Both targets are met, and now you know it by arithmetic rather than by optimism. Change the restore throughput to 50 MB per second in the lab and watch the RTO fail: the same plan that looked fine becomes a 91-minute recovery.\n\n{{widget:be-backups-dr-widget-2}}\n\n## The restore drill\n\nThe arithmetic above is a model. The only thing that proves it is a drill. Once a quarter, take a real backup, restore it into a scratch environment that is not production, time every phase, and verify the result. Verification is not just that the database starts. It is row counts on the critical tables matching expectations, a checksum or sample of recent rows, and a smoke query that the application actually runs. Record the measured RTO and RPO next to the targets. If the measured numbers miss, you have found the gap on a calm Tuesday instead of during an incident, and you fix it then.\n\nThe drill also catches the failures that monitoring misses: a backup that completes but is subtly corrupt, a restore_command that references a path that no longer exists, a credentials rotation that silently broke archiving three weeks ago. None of these show up in a green checkmark on the backup job. They show up when you try to restore.\n\n## Encrypt, isolate, and make immutable\n\nA backup is a complete copy of your data, which makes it a target. Encrypt backups at rest, and manage the keys separately from the backup storage so that stealing the backup files does not hand over the plaintext. Restrict who can read and, more importantly, who can delete backups. Against ransomware, use immutability: object-lock or write-once retention that prevents deletion or modification for a fixed window, even by an administrator. If an attacker with production credentials cannot delete the backups, the worst case becomes a recovery instead of an extinction.\n\n## Retention versus the right to erasure\n\nThere is a real tension between keeping backups for a long time and honoring a request to delete a user's data. You cannot easily reach into an immutable, encrypted backup and remove one person's rows. The practical answer is crypto-shredding: encrypt each user's data with a per-user key, and when erasure is requested, destroy that key. The data remains in the backups but is unrecoverable without the key, which satisfies the intent of erasure without rewriting history. This is a design decision to make early, because retrofitting per-user keys onto an existing backup regime is painful. The privacy lesson later in this expansion covers the legal and operational side.\n\n## Monitor the backup, not just the job\n\nA backup job that reports success is not the same as a recoverable backup. Alert on backup age: if the newest backup is older than your RPO plus a margin, page someone, because a silently failing archive job is the most common way teams discover they have no recent backup. Alert on backup size anomalies, which can signal a truncated or corrupt dump. And track the date of the last successful restore drill as a metric in its own right, because a drill program that quietly stops is a recovery capability that quietly rots.\n\n## Failure modes\n\nSymptom: the team needs to restore and discovers the newest backup is six weeks old. Diagnosis: the archiving job broke after a credentials rotation and nothing alerted on backup age, so the green dashboard was lying. Fix: alert on backup age against the RPO, use separate long-lived credentials for archiving, and run the quarterly restore drill that would have caught this in week one.\n\nSymptom: the restore works but takes three hours against a one-hour RTO. Diagnosis: the restore path was never timed; WAL replay is single-threaded and the WAL volume since the last base backup was enormous. Fix: take base backups more frequently so less WAL must replay, rehearse the restore to find the real throughput, and provision the replacement machine ahead of time rather than during the incident.\n\nSymptom: PITR recovers to the wrong moment, hours off from the intended target. Diagnosis: recovery_target_time was written without a timezone and interpreted in the server's local zone. Fix: always write the target in UTC with an explicit offset, and verify the recovered row timestamps against the incident timeline before reopening traffic.\n\n## Check yourself\n\n1. Why does a streaming replica not protect you from a DROP TABLE, and what kind of copy does?\n2. Your RPO is five minutes and WAL is archived every 60 seconds. What is the worst-case data loss, and why is it the archive interval rather than the backup interval?\n3. A 200 GB base backup restores at 250 MB per second and 18 GB of WAL replays at 20 MB per second. Compute the restore and replay time, and say what else you must add to get the true RTO.\n4. What does a restore drill verify that a green backup job does not?\n\n## What this lesson does not cover\n\nThe mechanics here use PostgreSQL as the worked engine; MySQL's binlog and other engines offer analogous point-in-time recovery with different commands, and the per-engine notes later in this expansion name them. Vendor-specific runbooks, cross-region replication topology, and the legal detail of erasure requests are out of scope. The drill is something you must actually run in your own environment; nothing here claims a restore was performed for you. Every figure is a stated model with round assumptions, not a measurement of a real system.\n\n## Key takeaways\n\n- A replica copies mistakes; only an isolated, point-in-time backup lets you go back before them.\n- RPO and RTO are numbers you test with arithmetic and prove with a timed restore drill, not aspirations.\n- Base backups plus continuous WAL archiving give point-in-time recovery; a logical dump alone does not.\n- Encrypt backups, isolate their credentials, and make them immutable so an attacker cannot delete your last copy.\n- Alert on backup age and on the date of the last successful drill, because a silent backup failure is the most common disaster.",
+        "widgets": [
+          {
+            "id": "be-backups-dr-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Backup & restore calculator",
+              "placeholder": "Try restorembps=50, archivesec=600, or walgb=40",
+              "initialState": "// Does this restore plan meet RTO 1h and RPO 5min?\nsizegb=200 restorembps=250 replaymbps=20 walgb=18\narchivesec=60 provisionmin=5 verifymin=5 rtoh=1 rpomin=5",
+              "processFunction": "function process(input) { var defaults = { sizegb: 200, restorembps: 250, replaymbps: 20, walgb: 18, archivesec: 60, provisionmin: 5, verifymin: 5, rtoh: 1, rpomin: 5 }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg[key] = val; used[key] = true; j++; } } } if (!(cfg.sizegb > 0)) return 'sizegb must be > 0 (database size in GB).'; if (!(cfg.restorembps > 0)) return 'restorembps must be > 0 (base-backup restore throughput in MB/s).'; if (!(cfg.replaymbps > 0)) return 'replaymbps must be > 0 (WAL replay throughput in MB/s).'; if (!(cfg.walgb >= 0)) return 'walgb must be >= 0 (WAL accumulated since the base backup, in GB).'; if (!(cfg.archivesec >= 1)) return 'archivesec must be >= 1 (WAL archive interval in seconds).'; if (!(cfg.provisionmin >= 0)) return 'provisionmin must be >= 0 (minutes to provision a replacement machine).'; if (!(cfg.verifymin >= 0)) return 'verifymin must be >= 0 (minutes of post-restore verification).'; if (!(cfg.rtoh > 0)) return 'rtoh must be > 0 (recovery time objective in hours).'; if (!(cfg.rpomin > 0)) return 'rpomin must be > 0 (recovery point objective in minutes).'; function fmt(x) { return (Math.round(x * 10) / 10).toString(); } var restoreSec = cfg.sizegb * 1000 / cfg.restorembps; var replaySec = cfg.walgb * 1000 / cfg.replaymbps; var fixedSec = (cfg.provisionmin + cfg.verifymin) * 60; var totalSec = restoreSec + replaySec + fixedSec; var rtoMin = totalSec / 60; var rpoSec = cfg.archivesec; var rtoTargetMin = cfg.rtoh * 60; var rpoTargetSec = cfg.rpomin * 60; var rtoMiss = rtoMin > rtoTargetMin; var rpoMiss = rpoSec > rpoTargetSec; var verdict; if (rtoMiss && rpoMiss) verdict = 'BOTH TARGETS MISSED - the plan is too slow and loses too much. Take base backups more often, speed the restore, or archive WAL more frequently.'; else if (rtoMiss) verdict = 'RTO MISSED - recovery takes ' + rtoMin.toFixed(1) + ' min against a ' + rtoTargetMin + ' min target. Rehearse the restore and cut WAL replay volume.'; else if (rpoMiss) verdict = 'RPO MISSED - worst-case loss is ' + fmt(rpoSec) + ' s against a ' + rpoTargetSec + ' s target. Archive WAL more frequently.'; else verdict = 'BOTH TARGETS MET - recovery fits the RTO and the archive interval fits the RPO. Now prove it with a timed restore drill.'; var lines = []; lines.push('full restore: ' + fmt(cfg.sizegb) + ' GB at ' + fmt(cfg.restorembps) + ' MB/s = ' + fmt(restoreSec) + ' s'); lines.push('WAL replay: ' + fmt(cfg.walgb) + ' GB at ' + fmt(cfg.replaymbps) + ' MB/s = ' + fmt(replaySec) + ' s'); lines.push('provision + verify: ' + fmt(fixedSec) + ' s'); lines.push('RTO = ' + fmt(totalSec) + ' s = ' + rtoMin.toFixed(1) + ' min (target ' + fmt(rtoTargetMin) + ' min)'); lines.push('RPO = archive lag ' + fmt(rpoSec) + ' s = ' + (rpoSec / 60).toFixed(1) + ' min (target ' + fmt(cfg.rpomin) + ' min)'); lines.push(verdict); var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          },
+          {
+            "id": "be-backups-dr-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your 200 GB orders database must survive an operator running DROP TABLE, with an RPO of 5 minutes and an RTO of 1 hour. Which backup strategy do you choose?",
+              "options": [
+                {
+                  "id": "nightly-dump",
+                  "name": "Nightly logical dump",
+                  "description": "pg_dump every night to object storage, nothing else.",
+                  "pros": [
+                    "Simple to run and inspect",
+                    "Portable across versions and engines",
+                    "Can restore a single table"
+                  ],
+                  "cons": [
+                    "Loses up to 24 hours of data, missing the 5-minute RPO",
+                    "Slow restore for a large database",
+                    "No point-in-time recovery between dumps"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "pitr",
+                  "name": "Base backup + WAL archiving (PITR)",
+                  "description": "Periodic physical base backup plus continuous write-ahead-log archiving.",
+                  "pros": [
+                    "Recovers to any moment before the mistake",
+                    "RPO bounded by the archive interval",
+                    "Fast physical restore"
+                  ],
+                  "cons": [
+                    "More moving parts to monitor",
+                    "Tied to the engine and major version",
+                    "The WAL chain must be complete"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "replica-only",
+                  "name": "Replica only, no backup",
+                  "description": "A streaming replica stands in for a backup.",
+                  "pros": [
+                    "Already running for availability",
+                    "Fast failover for hardware death"
+                  ],
+                  "cons": [
+                    "Replicates DROP TABLE and corruption within milliseconds",
+                    "Cannot go back in time",
+                    "Fails every data-corruption threat"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "snapshot-pitr",
+                  "name": "Snapshots + PITR, cross-region",
+                  "description": "Storage snapshots plus WAL archiving, copied to another region with separate credentials and immutability.",
+                  "pros": [
+                    "Survives region loss and ransomware",
+                    "Point-in-time recovery",
+                    "Immutable off-site copy"
+                  ],
+                  "cons": [
+                    "Highest cost and complexity",
+                    "Cross-region copy lag to manage",
+                    "Restore runbook spans providers"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 8,
+                    "scalability": 9
+                  }
+                }
+              ],
+              "explanation": "The replica is not a backup: it copies the DROP TABLE within milliseconds, so it fails the exact threat in the scenario. A nightly dump is simple but misses the 5-minute RPO by up to 24 hours. Base backup plus WAL archiving meets both targets and is the right default; the cross-region snapshot variant adds region-loss and ransomware survival at higher cost and complexity. Choose PITR, and add the off-site immutable copy once the data justifies it. Metrics are magnitudes from 1 to 10; for cost and complexity higher means more of each.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-secrets",
+      "title": "Secrets Management & Rotation",
+      "description": "The lifecycle most teams never finish: where secrets actually leak, the storage hierarchy and secret zero, envelope encryption and the KMS, dynamic secrets that bound the leak window, dual-accept rotation, and a revoke-first leak runbook - all priced with arithmetic.",
+      "prerequisites": [
+        "be-backups-dr"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "secrets",
+          "rotation",
+          "kms",
+          "vault",
+          "leak-response",
+          "security",
+          "operations"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A secret is any value that grants authority: a database password, an API key, a signing key that stamps tokens so other services can verify they came from you, a TLS private key. Config describes behaviour; a secret grants power. The deployment lesson taught twelve-factor config - settings live in the environment, not in code - and that rule is necessary but not sufficient. An environment variable is a delivery mechanism, not a management system. It says nothing about who can read the value, how long it stays valid, when it was last rotated, or what you do the moment it leaks. This lesson is about the lifecycle most teams never finish: generate, store, distribute, use, rotate, revoke, audit. Most implement generate and use, and discover the missing steps during an incident.\n\n## Where secrets actually leak\n\nThe leak is rarely a cryptographic break. It is a secret copied into a place you do not control. A .env file committed to git - even a private repo, because clones, forks and CI checkout copies all carry it. A secret baked into a container image layer with ARG or ENV, readable by anyone who can pull the image and run docker history. A connection string with an embedded password printed in an error log or a crash dump. A debug echo in a CI pipeline that prints the whole environment. A frontend bundle, where any environment variable prefixed for the client is public by construction - there is no such thing as a secret in shipped JavaScript. The mutator below is a log filter with exactly two bugs: it redacts only the key named precisely 'password', so apiKey and DB_PASSWORD pass through, and it defines a URL-redaction helper but never calls it, so a database URL leaks its embedded password. It passes two of six tests - the no-secret case and the exact-'password' case - which is how a redactor that looks correct ships.\n\n{{widget:be-secrets-widget-2}}\n\nOne rule governs all of these: a secret that touched an uncontrolled place is burned. Rewriting git history with a filter tool removes the file from future clones, but it cannot un-leak the value from the copies already made. Rotation is the only remediation; history cleanup is hygiene, not recovery. Treat detection as the start of an incident, not the end of a cleanup task.\n\n## The storage hierarchy\n\nFrom weakest to strongest: a plaintext file on disk; an environment variable injected at deploy; an encrypted-at-rest store your platform decrypts for the workload; a dedicated secrets manager. The manager earns its complexity with four things the weaker options lack. Central audit: every read is logged, so after a leak you can answer who read this value and when. Per-service policy: the billing service can read the billing database credential and nothing else, which bounds the blast radius of any one compromised service. Leases with a time-to-live: a credential expires on its own, so a stolen one has a bounded useful life. Rotation APIs: the manager can mint a replacement and revoke the old one without a human editing files.\n\nThere is a bootstrap problem, called secret zero: the workload needs some credential to authenticate to the manager, and if that credential is itself a long-lived static token in an environment variable, you have moved the problem, not solved it. The answer is workload identity - the orchestrator or cloud platform attests which service is calling, using a short-lived token it issues, so there is no static secret to steal. The Kubernetes lesson later in this module covers the mechanics; the principle is that the first credential should be issued by the platform, not stored by you.\n\n## Envelope encryption and the KMS\n\nA cloud key-management service keeps a master key inside hardware you cannot export. You do not send every secret to it on every read. Instead you use envelope encryption: the KMS generates a data key, returns it to you in plaintext plus a wrapped copy encrypted under the master key, and you encrypt your secrets locally with the data key. At rest you store only the wrapped data key alongside the ciphertext. To read, you ask the KMS to unwrap the data key, then decrypt locally. Rotating the master key re-wraps the data keys without re-encrypting the data, which is why rotation is cheap.\n\nThe arithmetic matters. A million decrypt calls a month at three cents per ten thousand requests is 1,000,000 / 10,000 = 100 units, so 100 x $0.03 = $3.00, plus a network round trip on every read. Cache the unwrapped data key in memory for a short window and the same workload makes about a thousand unwrap calls instead: 1,000 / 10,000 = 0.1 units, $0.003, and the per-read latency drops from a remote call to a local decrypt. The cache window is a security dial: shorter means a revoked key stops being usable sooner.\n\n## Dynamic secrets shrink the leak window\n\nA static database password is valid until someone rotates it, which in practice means until someone remembers. A dynamic secret is minted per lease: the manager creates a fresh database credential with a one-hour TTL, hands it to the service, and revokes it at expiry. A leaked dynamic credential is useful for at most the remainder of its lease, even if nobody detects the leak. This is the single biggest reduction in exposure available to you, and it is why the lab below models a TTL. The caveat is operational: a credential per lease can exhaust database role or connection limits, so pool and reuse leases within their TTL rather than minting one per request.\n\n## Rotation needs an overlap window\n\nRotating a signing key naively breaks production. If you switch the signer to the new key and immediately reject the old one, every token already issued with the old key fails verification until it expires - an outage you created yourself. The fix is dual-accept: sign with the new key, but verify against both old and new for an overlap window at least as long as the longest token lifetime plus your rollout time plus any cache TTL. For a database credential the shape is four phases: create the new credential, distribute it to every consumer, switch consumers to it, then revoke the old one - never revoke before every consumer has switched. Rehearse the rotation on a calm day, the same way the backups lesson rehearses a restore, because a rotation you perform for the first time during an incident is a rotation that breaks.\n\n## The leak-response runbook\n\nWhen a secret leaks, the order is: revoke or rotate first, then assess. Concretely: identify what the key grants (its blast radius), rotate it immediately, audit the access logs for the window between leak and revocation to see whether it was abused, then clean the history and add scanning so the next leak is caught in minutes. Scanning tools - gitleaks and trufflehog are the common ones - run in CI and as a pre-push hook, and push protection blocks the commit before it lands. Detection speed dominates exposure: a nightly scan finds a leak after an average of twelve hours (uniform pushes across a day, scanned once), while an on-push scan finds it in about two minutes. The lab prices both, and shows how a TTL caps the damage even when detection is slow.\n\n{{widget:be-secrets-widget-1}}\n\n## Worked example: the exposure window\n\nFreeze the defaults. Detection averages 720 minutes (a nightly scan), revocation takes 30 minutes, and the credential is static (no TTL). Worst-case exposure - leaked the moment it was issued - is 720 + 30 = 750 minutes, 12.5 hours. Switch to on-push detection at 2 minutes and exposure falls to 32 minutes. Make the credential dynamic with a 60-minute TTL and exposure is capped at min(750, 60) = 60 minutes regardless of detection. Now the rotation side: a rollout takes 20 minutes and consumers cache the key for 15, so the overlap window must be at least 35 minutes; the default 30 leaves a 5-minute gap where valid old-key tokens are rejected. Set overlap to 60 and the rotation is safe with 25 minutes to spare. Every one of these numbers is computed in the lab from the inputs you type.\n\n## Failure modes\n\nSymptom: a secret scanner flags a .env in last month's history. Diagnosis: the key was committed and is present in every clone since. Fix: rotate the key now, audit its usage for the exposure window, then rewrite history and enable push protection - in that order.\n\nSymptom: a key rotation caused a wave of 401s. Diagnosis: there was no overlap window, so tokens signed with the old key were rejected the instant the signer switched. Fix: dual-accept for at least token lifetime plus rollout plus cache TTL, and rehearse the rotation before you need it.\n\nSymptom: the secrets manager itself was reached with a stolen static admin token. Diagnosis: secret zero was a long-lived token in an environment variable. Fix: authenticate workloads with platform-issued short-lived identity, scope each service's policy to its own secrets, and alert on reads outside the normal pattern.\n\n## Check yourself\n\n1. Why is rewriting git history not a sufficient response to a committed secret?\n2. What does envelope encryption let you rotate cheaply, and why?\n3. A credential is static and detection averages 12 hours. What bounds its useful life after a leak, and how does a TTL change that?\n4. Why must a signing-key rotation accept both old and new keys for a window, and how long must that window be?\n\n## What this lesson does not cover\n\nThe lab is a stated model with round numbers, not a measurement of a real KMS or scanner. HSM internals, cloud IAM policy languages, mTLS and SPIFFE-style identity, and the compliance detail of specific regimes are named, not taught. The redaction mutator is a teaching model of a log filter, not a complete data-loss-prevention system. Nothing here claims a rotation or a leak response was performed for you; the runbook is something you rehearse in your own environment.\n\n## Key takeaways\n\n- A secret grants authority; config describes behaviour. Environment variables deliver secrets but do not manage them.\n- A secret that touched an uncontrolled place is burned; rotate first, clean history second.\n- A secrets manager earns its cost with audit, per-service policy, leases and rotation APIs; solve secret zero with platform-issued identity.\n- Envelope encryption makes master-key rotation cheap; cache the data key to cut cost and latency.\n- Dynamic secrets bound the leak window by TTL; rotation needs a dual-accept overlap window or it causes an outage.",
+        "widgets": [
+          {
+            "id": "be-secrets-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Exposure & rotation lab",
+              "placeholder": "Try detectmin=2, ttlmin=60, or overlapmin=60",
+              "initialState": "// Exposure and rotation: detectmin, revokemin, ttlmin (0=static), overlapmin, rolloutmin, cachemin\ndetectmin=720 revokemin=30 ttlmin=0 overlapmin=30 rolloutmin=20 cachemin=15",
+              "processFunction": "function process(input) { var defaults = { detectmin: 720, revokemin: 30, ttlmin: 0, overlapmin: 30, rolloutmin: 20, cachemin: 15 }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg[key] = val; used[key] = true; j++; } } } function whole(v) { return v === Math.floor(v); } if (!(cfg.detectmin >= 0) || !whole(cfg.detectmin)) return 'detectmin must be a whole number >= 0 (average minutes to detect a leak).'; if (!(cfg.revokemin >= 1) || !whole(cfg.revokemin)) return 'revokemin must be a whole number >= 1 (minutes to revoke once detected).'; if (!(cfg.ttlmin >= 0) || !whole(cfg.ttlmin)) return 'ttlmin must be a whole number >= 0 (0 = static credential, no expiry).'; if (!(cfg.overlapmin >= 0) || !whole(cfg.overlapmin)) return 'overlapmin must be a whole number >= 0 (dual-accept window in minutes).'; if (!(cfg.rolloutmin >= 0) || !whole(cfg.rolloutmin)) return 'rolloutmin must be a whole number >= 0 (minutes to roll out the new key).'; if (!(cfg.cachemin >= 0) || !whole(cfg.cachemin)) return 'cachemin must be a whole number >= 0 (minutes consumers cache the key).'; var need = cfg.rolloutmin + cfg.cachemin; var gap = need - cfg.overlapmin; if (gap < 0) gap = 0; var rotSafe = cfg.overlapmin >= need; var staticExp = cfg.detectmin + cfg.revokemin; var exposure = cfg.ttlmin > 0 ? Math.min(staticExp, cfg.ttlmin) : staticExp; var expOk = exposure <= 60; var lines = []; lines.push('credential: ' + (cfg.ttlmin > 0 ? 'dynamic, TTL ' + cfg.ttlmin + ' min' : 'static (no TTL)')); lines.push('detection: avg ' + cfg.detectmin + ' min (' + (cfg.detectmin / 60).toFixed(1) + ' h) + revoke ' + cfg.revokemin + ' min'); lines.push('exposure window: ' + exposure + ' min = ' + (exposure / 60).toFixed(1) + ' h (worst case, leaked at issuance)' + (cfg.ttlmin > 0 ? '; capped by TTL' : '')); lines.push('rotation: overlap ' + cfg.overlapmin + ' min vs required rollout ' + cfg.rolloutmin + ' + cache ' + cfg.cachemin + ' = ' + need + ' min -> ' + (rotSafe ? 'SAFE, ' + (cfg.overlapmin - need) + ' min spare' : 'GAP ' + gap + ' min of rejected requests')); if (!expOk) lines.push('Exposure is long: move to on-push scanning (detectmin=2) or dynamic credentials (ttlmin=60).'); if (!rotSafe) lines.push('Rotation breaks: set overlapmin >= ' + need + ' so old-key tokens stay valid through the rollout.'); var verdict; if (!expOk && !rotSafe) verdict = 'BOTH NEED WORK'; else if (!rotSafe) verdict = 'ROTATION BREAKS'; else if (!expOk) verdict = 'LONG EXPOSURE'; else verdict = 'CONTAINED AND SAFE'; lines.push(verdict); var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          },
+          {
+            "id": "be-secrets-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the log redactor",
+              "brokenCode": "function redactUrl(v){var s=v.indexOf('://');if(s<0)return v;var at=v.indexOf('@',s+3);if(at<0)return v;var colon=v.indexOf(':',s+3);if(colon<0||colon>at)return v;return v.slice(0,colon+1)+'[REDACTED]'+v.slice(at);} function redactConfig(cfg){var out={};for(var k in cfg){if(k==='password')out[k]='[REDACTED]';else out[k]=cfg[k];}return out;}",
+              "hint": "Two bugs: the key test matches only the exact lowercase name 'password', and redactUrl is defined but never called. Match secret-looking keys case-insensitively (password, secret, token, apikey) and run every string value through redactUrl.",
+              "testCases": [
+                "redactConfig({port: 5432}) => {port: 5432}",
+                "redactConfig({password: 'hunter2'}) => {password: '[REDACTED]'}",
+                "redactConfig({apiKey: 'sk-123'}) => {apiKey: '[REDACTED]'}",
+                "redactConfig({DB_PASSWORD: 'x', port: 80}) => {DB_PASSWORD: '[REDACTED]', port: 80}",
+                "redactConfig({databaseUrl: 'postgres://app:s3cret@db:5432/app'}) => {databaseUrl: 'postgres://app:[REDACTED]@db:5432/app'}",
+                "redactConfig({logLevel: 'debug', apiToken: 't'}) => {logLevel: 'debug', apiToken: '[REDACTED]'}"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-kubernetes",
+      "title": "Kubernetes Orchestration",
+      "description": "The one idea behind Kubernetes - desired state plus a reconciliation loop - the objects you actually touch, and the capacity and rollout arithmetic that decides whether your pods fit and your deploy keeps its promises.",
+      "prerequisites": [
+        "be-secrets"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "kubernetes",
+          "orchestration",
+          "containers",
+          "scheduling",
+          "probes",
+          "rollout",
+          "operations"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The deployment lesson ended with one container on one host, a restart policy, and a drain on SIGTERM. That is a real production setup, and for a small service it is enough. But the moment you need three copies of the API across two machines, a rollout that never drops below two ready copies, and a replacement started automatically when a node dies at 03:00, you are hand-writing a controller. Kubernetes is that controller, written once and generalized. This lesson is about the one idea that explains all of it, the handful of objects you actually touch, and the arithmetic that decides whether your pods fit and your rollout keeps its promises.\n\n## The one idea: desired state and reconciliation\n\nYou do not tell Kubernetes to start a container. You write down what you want - three replicas of this image, each asking for half a CPU and a gibibyte of memory - and submit it. A control loop then compares what exists with what you asked for and acts to close the gap. If a pod dies, the observed count drops to two, the loop sees the difference, and it creates a third. If you change the image, the loop rolls pods toward the new spec. Everything else in Kubernetes is a specialization of this loop: the objects are the desired state, the controllers are the loops, and the API server is the single place both are recorded. Keep this sentence in your head and the object zoo becomes much smaller.\n\n{{widget:be-kubernetes-widget-1}}\n\n## The objects you actually touch\n\nPod, ReplicaSet, Deployment, Service, and the probe fields inside a pod spec cover most daily work. A pod is the unit of scheduling: one or more containers that share a network namespace, so they reach each other on localhost and must not claim the same port. You almost never create pods directly, because nothing recreates a bare pod when it dies. A ReplicaSet keeps N identical pods alive. A Deployment owns ReplicaSets and adds rollout history, so you rarely touch ReplicaSets either. A Service gives a stable virtual IP and DNS name to a changing set of pods, selected by labels; only pods whose readiness probe passes receive traffic. The worked manifest below is the whole daily vocabulary in one file.\n\n```yaml\napiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  replicas: 3\n  strategy:\n    rollingUpdate:\n      maxSurge: 25%\n      maxUnavailable: 25%\n  selector:\n    matchLabels:\n      app: api\n  template:\n    metadata:\n      labels:\n        app: api\n    spec:\n      containers:\n        - name: api\n          image: registry.example.com/api@sha256:9f2c\n          ports:\n            - containerPort: 8080\n          resources:\n            requests:\n              cpu: 500m\n              memory: 1Gi\n            limits:\n              memory: 1Gi\n          readinessProbe:\n            httpGet:\n              path: /readyz\n              port: 8080\n            periodSeconds: 5\n          livenessProbe:\n            httpGet:\n              path: /healthz\n              port: 8080\n            periodSeconds: 10\n            failureThreshold: 3\n```\n\nThree details in that file are deliberate. The image is pinned by digest, the build-once rule from the CI/CD lesson, so every node runs exactly the bytes you tested. There is no CPU limit, only a CPU request, for a reason the next section explains. And memory limit equals memory request, which makes the pod's memory predictable to the scheduler and to the kernel.\n\n## Requests versus limits, and the two ways to get this wrong\n\nRequests are what the scheduler uses to place a pod: it sums requests on a node and will not place a pod whose requests do not fit. Limits are what the kernel enforces at runtime. They are different numbers doing different jobs, and conflating them causes the two most common resource failures. A memory limit is a hard wall: cross it and the kernel kills the container with SIGKILL, exit code 137, which is 128 plus 9. The pod restarts, hits the same wall, and you get CrashLoopBackOff, where the kubelet backs off restarts at 10, 20, 40, 80, 160 seconds, capped at five minutes. A CPU limit is not a wall but a throttle: the kernel gives the container a quota of CPU time per 100-millisecond period, so a 500m limit means 50 milliseconds of CPU per period. A request that needs a short burst gets stretched across periods, and your p99 latency climbs while nothing crashes and no alert fires. That silent latency tax is why many teams set CPU requests but omit CPU limits, accepting that a noisy neighbor can use spare CPU, while keeping memory limits equal to requests so memory stays predictable. It is a trade, not a rule; the lab below lets you feel the scheduling side.\n\n## Worked example: do the pods fit, and does the rollout keep its promise?\n\nFreeze a cluster. Five nodes, each 8 vCPU and 16 GiB, with 0.5 vCPU and 2 GiB reserved per node for the system, leaving 7.5 vCPU and 14 GiB allocatable. The API asks for 500m CPU and 2 GiB per pod. CPU alone would allow floor of 7.5 divided by 0.5, which is 15 pods per node; memory allows floor of 14 divided by 2, which is 7. The smaller wins, so memory binds at 7 pods per node, 35 across the cluster. You want 30 replicas, so steady state fits with 5 pods of headroom. Now the rollout. With maxSurge 25 percent, Kubernetes rounds the surge up: ceil of 30 times 0.25 is 8, so the rollout may create up to 38 pods. With maxUnavailable 25 percent it rounds down: floor of 7.5 is 7, so at least 23 pods must stay ready. But 38 exceeds the 35-pod capacity, so 3 surge pods cannot schedule. The rollout does not stall forever; it proceeds by retiring old pods within the unavailable budget first, which means serving capacity dips to 23 of 30, about 76.7 percent, during the deploy. The lab reproduces every one of these numbers. Set reqmem=1 and memory allows 14 per node, capacity 70, and the same rollout fits with room to spare. Set replicas=40 and even steady state is 5 pods short.\n\n{{widget:be-kubernetes-widget-2}}\n\n## Probes, and the restart storm you can cause yourself\n\nThe deployment lesson separated readiness from liveness; here is the Kubernetes-specific trap. Readiness gates traffic: fail it and the pod is removed from Service endpoints but left running. Liveness gates life: fail it failureThreshold times and the kubelet kills and restarts the container. If you point a liveness probe at a heavy endpoint with a one-second timeout, then under load or a GC pause the probe times out, the kubelet restarts a pod that was merely slow, the remaining pods absorb its traffic, they slow down, their probes time out, and you have built a self-amplifying restart storm out of a health check. Keep liveness cheap and local, give it a generous timeout and threshold, and use a startup probe for slow boots so liveness does not kill a container that is still initializing. Readiness may check dependencies; liveness should almost never do so, because a database outage should not restart every API pod.\n\n## Services, discovery, and what a node failure actually does\n\nA Service selects pods by label and publishes a stable ClusterIP plus a DNS name of the form service.namespace.svc.cluster.local. The endpoints controller watches readiness and updates the endpoint list, so traffic follows healthy pods automatically. When a node dies, its pods are not migrated; they are declared lost after a grace period, the ReplicaSet creates replacements elsewhere, and readiness gates them in. There is a real delay here - detection, eviction, scheduling, image pull, startup - and during it you are running on the surviving replicas, which is exactly why the capacity headroom from the worked example matters. StatefulSet exists for workloads that need stable names and per-pod storage, but running your own database on Kubernetes is a decision to make with the replication and backup lessons fresh in mind; a managed database is often the cheaper answer.\n\n## Config and secrets, and the refresh gap\n\nConfigMap and Secret objects hold key-value data and reach a pod either as environment variables or as mounted files. The difference matters at rotation time, which the secrets lesson set up: environment variables are captured at container start and never refresh, so rotating a Secret does nothing to a running pod that read it as env; mounted files are updated eventually by the kubelet, so an application that re-reads the file picks up the new value without a restart. If your rotation runbook says rotate the secret, it must also say how the running pods learn about it - a rollout restart for env consumers, or a file-watch for volume consumers. And a Secret in Kubernetes is base64-encoded, not encrypted by default at rest unless you enable encryption at rest; treat the object as sensitive and restrict who can read it, exactly as the secrets lesson insisted.\n\n## Autoscaling, briefly and honestly\n\nThe HorizontalPodAutoscaler scales replicas toward a target utilization measured against requests, not limits: desired replicas is ceil of current replicas times current utilization divided by target. Four replicas at 200 percent of a 70 percent target want ceil of 4 times 200 over 70, which is 12. Two honest caveats: it reacts to load, so it cannot save you from a cold start or a sudden spike faster than pods can become ready, and it scales down slowly by design, with a stabilization window of five minutes by default, to avoid flapping. Autoscaling is a cost and headroom tool, not a substitute for capacity planning.\n\n## The honest cost of the control plane\n\nKubernetes is not free. You pay for the control plane (managed services charge an hourly fee per cluster), for the system daemons on every node that consume part of the allocatable capacity you computed above, and for the operational knowledge to run it. For a single service with two replicas, the deployment lesson's plain containers behind a load balancer are cheaper and simpler, and the architecture lesson's monolith-first judgment applies unchanged. Kubernetes earns its cost when you have many services, frequent deploys, heterogeneous workloads, or a team that needs a shared platform. Choose it for those reasons, not because it is the default answer in a design interview.\n\n## Failure modes\n\nSymptom: a pod is in CrashLoopBackOff and kubectl describe shows Last State OOMKilled, exit 137. Diagnosis: the memory limit is below the working set, so the kernel kills it on every warm-up. Fix: read the actual usage with kubectl top pod, raise the limit to fit the working set with headroom, or fix the leak; do not just delete the pod and hope.\n\nSymptom: new pods stay Pending and describe shows FailedScheduling with Insufficient memory. Diagnosis: the sum of requests exceeds allocatable capacity, or a node selector or taint excludes every node. Fix: the capacity arithmetic above tells you how many pods fit; add nodes, lower requests to measured usage, or remove the selector that matches nothing.\n\nSymptom: every deploy sheds traffic and p99 spikes. Diagnosis: maxSurge exceeds schedulable headroom so the rollout drains old pods first, and readiness is too slow to gate new pods in before old ones go. Fix: keep surge within capacity, speed the readiness path, and set maxUnavailable to zero if you can afford the extra surge capacity.\n\n## Check yourself\n\n1. Why does a bare pod not survive a node failure, and which object recreates it?\n2. A container is OOMKilled with exit 137. What do the two digits mean, and which resource field caused it?\n3. With 30 replicas and 25 percent surge and unavailable, compute the peak pod count and the ready floor, and say which rounds up and which rounds down.\n4. Why can a liveness probe with a one-second timeout cause an outage that a readiness probe would not?\n\n## What this lesson does not cover\n\nCluster installation and control-plane internals - etcd quorum, certificate rotation, upgrades - are a platform team's curriculum; on a managed service the API is the skill and the control plane is someone else's pager. Service meshes were surveyed in the architecture lesson; GitOps tooling, multi-cluster, and cost allocation are out of scope. The kubectl commands here are a vocabulary, not a lab you ran; nothing in this lesson claims a cluster was created for you. Every number is a stated model with round assumptions.\n\n## Key takeaways\n\n- Kubernetes is a reconciliation loop: you declare desired state, controllers close the gap.\n- Requests place pods; limits enforce at runtime; memory limits kill, CPU limits throttle.\n- Size capacity with the smaller of the per-resource fits, and check that rollout surge fits too.\n- Liveness restarts, readiness gates traffic; a tight liveness probe is a self-inflicted outage.\n- Managed control planes let you learn the API without owning etcd at 03:00.",
+        "widgets": [
+          {
+            "id": "be-kubernetes-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "The reconciliation loop",
+                "nodes": [
+                  {
+                    "id": "apply",
+                    "label": "kubectl apply",
+                    "type": "input",
+                    "description": "You submit the desired state: image, replicas, resources, and probes."
+                  },
+                  {
+                    "id": "ctrl",
+                    "label": "Controller loop",
+                    "type": "process",
+                    "description": "Reads desired state from the API server, compares it with the observed state, and acts to close any gap."
+                  },
+                  {
+                    "id": "match",
+                    "label": "Observed = desired?",
+                    "type": "decision",
+                    "description": "If they agree there is nothing to do; if not, the controller creates or deletes pods."
+                  },
+                  {
+                    "id": "act",
+                    "label": "Create / delete pods",
+                    "type": "process",
+                    "description": "The ReplicaSet creates or removes pods so the observed count moves toward the desired count."
+                  },
+                  {
+                    "id": "steady",
+                    "label": "Steady state",
+                    "type": "output",
+                    "description": "Desired and observed agree; the loop waits for the next change or failure."
+                  },
+                  {
+                    "id": "sched",
+                    "label": "Scheduler picks node",
+                    "type": "process",
+                    "description": "Each new pod is placed on a node whose allocatable capacity fits its requests."
+                  },
+                  {
+                    "id": "kubelet",
+                    "label": "Kubelet starts pods",
+                    "type": "process",
+                    "description": "The node agent pulls the image, starts the containers, and runs the probes."
+                  },
+                  {
+                    "id": "report",
+                    "label": "Status reported",
+                    "type": "output",
+                    "description": "Observed state is written back, and the loop runs again on the next change."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "apply",
+                    "to": "ctrl"
+                  },
+                  {
+                    "from": "ctrl",
+                    "to": "match"
+                  },
+                  {
+                    "from": "match",
+                    "to": "act",
+                    "label": "drift"
+                  },
+                  {
+                    "from": "match",
+                    "to": "steady",
+                    "label": "match"
+                  },
+                  {
+                    "from": "act",
+                    "to": "sched"
+                  },
+                  {
+                    "from": "sched",
+                    "to": "kubelet"
+                  },
+                  {
+                    "from": "kubelet",
+                    "to": "report"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-kubernetes-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Capacity & rollout lab",
+              "placeholder": "Try reqmem=1, replicas=40, or nodes=3",
+              "initialState": "// Cluster capacity vs a Deployment\nnodes=5 cpu=8 memgb=16 reqcpu=0.5 reqmem=2 replicas=30",
+              "processFunction": "function process(input) { var defaults = { nodes: 5, cpu: 8, memgb: 16, reqcpu: 0.5, reqmem: 2, replicas: 30 }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg[key] = val; used[key] = true; j++; } } } function whole(v) { return v === Math.floor(v); } if (!(cfg.nodes >= 1) || !whole(cfg.nodes)) return 'nodes must be a whole number >= 1.'; if (!(cfg.replicas >= 1) || !whole(cfg.replicas)) return 'replicas must be a whole number >= 1.'; if (!(cfg.cpu > 1)) return 'cpu must be > 1 (0.5 is reserved per node).'; if (!(cfg.memgb > 2)) return 'memgb must be > 2 (2 GiB is reserved per node).'; if (!(cfg.reqcpu > 0)) return 'reqcpu must be > 0.'; if (!(cfg.reqmem > 0)) return 'reqmem must be > 0.'; var allocMil = Math.round((cfg.cpu - 0.5) * 1000); var reqMil = Math.round(cfg.reqcpu * 1000); var allocMem = Math.round((cfg.memgb - 2) * 1024); var reqMem = Math.round(cfg.reqmem * 1024); if (reqMil < 1) return 'reqcpu must be at least 0.001 (1m).'; if (reqMem < 1) return 'reqmem must be at least 1/1024 GiB.'; var byCpu = Math.floor(allocMil / reqMil); var byMem = Math.floor(allocMem / reqMem); var perNode = Math.min(byCpu, byMem); var binds = byCpu < byMem ? 'cpu' : (byMem < byCpu ? 'memory' : 'cpu and memory equally'); var capacity = perNode * cfg.nodes; var headroom = capacity - cfg.replicas; var surge = Math.ceil(cfg.replicas * 25 / 100); var unavail = Math.floor(cfg.replicas * 25 / 100); var peak = cfg.replicas + surge; var minReady = cfg.replicas - unavail; var lines = []; lines.push('allocatable per node: ' + (allocMil / 1000) + ' cpu / ' + (allocMem / 1024) + ' GiB (0.5 cpu + 2 GiB reserved)'); lines.push('cpu allows ' + byCpu + ' pods/node; memory allows ' + byMem + ' pods/node -> ' + perNode + ' (' + binds + ' binds)'); lines.push('cluster capacity: ' + capacity + ' pods; desired ' + cfg.replicas + ' -> headroom ' + headroom); lines.push('rollout 25%: surge +' + surge + ' (peak ' + peak + '), maxUnavailable ' + unavail + ' (ready floor ' + minReady + ')'); if (cfg.replicas > capacity) { lines.push('steady state does not fit: ' + (cfg.replicas - capacity) + ' pods would stay Pending.'); lines.push('PENDING'); } else if (peak > capacity) { lines.push('surge check: peak ' + peak + ' vs capacity ' + capacity + ' -> ' + (peak - capacity) + ' surge pods cannot schedule.'); lines.push('Rollout proceeds by retiring old pods first; serving dips to ' + minReady + '/' + cfg.replicas + ' (' + (minReady / cfg.replicas * 100).toFixed(1) + '%).'); lines.push('SURGE UNSCHEDULABLE'); } else { lines.push('surge check: peak ' + peak + ' fits capacity ' + capacity + ' with ' + (capacity - peak) + ' spare.'); lines.push('FITS'); } var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-iac",
+      "title": "Infrastructure as Code (Terraform)",
+      "description": "Terraform's plan-apply loop, why the state file is a database of ownership rather than a cache, remote state and locking, and the drift and replacement failure modes that turn a convenience into an outage.",
+      "prerequisites": [
+        "be-kubernetes"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "terraform",
+          "iac",
+          "infrastructure",
+          "state",
+          "drift",
+          "operations"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The Kubernetes lesson ended with a declaration: you write the desired state and a controller closes the gap. Infrastructure as Code is the same idea applied one layer down - to the machines, networks, databases, and load balancers themselves - with one crucial difference: there is no always-on controller. You are the controller. You run a plan, read the diff, and apply it. Terraform is the most common tool for this, and its hard part is not the syntax; it is the state file, the small database that decides what Terraform believes exists. This lesson is about that state, the plan-apply loop, and the failure modes that turn a convenience into an outage.\n\n## Why not just click\n\nConsole operations are fast once and unreproducible forever. The security group that lets the API reach the database exists because someone clicked it into being on a Tuesday; no file records it, no review saw it, and rebuilding the environment means remembering it. Drift - the gap between what you believe and what exists - accumulates silently. IaC makes the infrastructure a versioned artifact: the same files produce the same estate, a change is a reviewed diff, and a new environment is a re-run rather than an archaeology project. The trade is that you must now maintain the mapping between files and reality, which is exactly what state does.\n\n## The plan-apply loop, worked\n\n```hcl\nresource \"aws_db_instance\" \"orders\" {\n  identifier        = \"orders-prod\"\n  engine            = \"postgres\"\n  instance_class    = \"db.t4g.medium\"\n  allocated_storage = 100\n  lifecycle {\n    prevent_destroy = true\n  }\n}\n```\n\nYou run terraform plan. Terraform reads the state file to learn what it created before, refreshes against the provider to learn what exists now, compares both with the config, and prints a diff. Lines prefixed with a plus are creates, tilde are in-place updates, minus are destroys, and minus-slash-plus is a replacement: destroy then create. The word to fear in a plan is forces replacement. Change the identifier above and the plan says the database must be replaced, which means a new empty database and, unless you planned for it, the old one destroyed. The lifecycle block is the guardrail: prevent_destroy makes Terraform refuse any plan that would destroy this resource, turning a silent data-loss line into a loud error you must consciously override. Read every plan for replacements on stateful resources before you approve it; that one habit prevents the worst IaC accidents.\n\nRead a plan the way you read a diff in code review, top to bottom, asking of each line what it touches and whether it can destroy data. A plus on a new load balancer is cheap and reversible. A tilde on a tag is cosmetic. A minus-slash-plus on anything that holds state is the line that should stop you, because the create half starts empty and the destroy half takes the old data with it. When prevent_destroy is set, Terraform does not even print that plan; it errors with a message naming the resource and the lifecycle rule, which is exactly the friction you want between a routine apply and an irreversible one. Approving a plan is a decision, not a formality, and the habit of reading every replacement line is what separates teams that trust their pipeline from teams that fear it.\n\n## State is a database of ownership, not a cache\n\nThe state file maps each resource in your config to a real provider id: this aws_db_instance.orders is db-ABC123 in region eu-central-1. Lose it and Terraform believes nothing exists, so the next apply tries to create everything again while the real resources keep running, orphaned and billed. State also stores resolved attribute values, which routinely include secrets - a generated database password sits in state in plaintext even if you never wrote it in a file. Two rules follow, both inherited from the secrets lesson: treat the state file as a secret (encrypt it, restrict reads, never commit it), and treat it as critical data (back it up with versioning, because it is the only record of ownership).\n\n## Remote state and the lock\n\nA local state file works alone and fails as a team. Two engineers applying at once read the same state, both create resources, and both write back; one write wins and the other's resources become orphans. The fix is remote state with locking: an object store with versioning for the file, plus a lock (a DynamoDB table on AWS, or the built-in lock of a managed backend) that serializes applies. If a CI job is killed mid-apply the lock can remain held; force-unlock exists, but only after you have confirmed no apply is actually running, because unlocking a live apply reintroduces the exact race the lock prevents. The lab below prices what the lock costs you when the state is one big file.\n\n{{widget:be-iac-widget-1}}\n\n## Worked example: the blast radius of one state\n\nFreeze a team. Six engineers, three applies each per day, one state file holding 340 resources, and an apply that holds the lock about four minutes. That is 18 applies times 4 minutes, 72 minutes a day of serialized waiting, and every apply - even a one-line change to a single security group - locks all 340 resources. Split the estate into five component stacks (network, data, app, edge, observability) of about 68 resources each and an apply locks roughly a fifth as long, about 0.8 minutes, so the team waits about 14.4 minutes a day instead of 72, and a mistake in the app stack cannot touch the database stack. The same split shrinks the plan you must read: a 68-resource diff is reviewable; a 340-resource diff is where a forces-replacement line hides. Drift detection has the same arithmetic: a nightly plan scans every 24 hours, so a console change lives undetected for 12 hours on average and 24 at worst; scan every hour and the average drops to 30 minutes. The lab computes both.\n\n## Drift, and the incident hotfix that comes back\n\nDrift is not only mess; it is a future outage. The classic sequence: an incident at 02:00, someone widens a security group in the console to stop the bleeding, the incident closes, and nobody writes the change into the code. The next scheduled apply sees the config as truth and quietly reverts the hotfix, reopening the incident at whatever hour the pipeline runs. The rule that prevents it is simple and cultural: every console change gets a pull request - a reviewed change set merged into the main branch - the same day, and terraform plan runs on a schedule so drift is detected in hours, not weeks. To adopt a resource that was created outside Terraform, use import (or an import block) so state learns about it instead of trying to create a duplicate.\n\n## What Terraform is not\n\nThree boundaries keep you from using the wrong tool. Terraform provisions infrastructure; it is not a configuration manager for the inside of machines - that is Ansible's job, and the two compose rather than compete. It is not an application deploy tool; the CI/CD lesson's pipeline ships your code, while Terraform ships the platform the code runs on. And it is not a reconciler that runs forever; between applies, reality can drift, which is why the scheduled plan above matters. The Kubernetes lesson's always-on controllers and Terraform's run-to-completion applies are complementary: Terraform creates the cluster and the node pools, Kubernetes reconciles the workloads inside.\n\n## Keeping applies safe\n\nFour habits carry most of the safety. Pin provider versions and commit the dependency lock file so a plan is reproducible across machines and months. Use create_before_destroy on resources that can overlap, so a replacement brings the new one up before the old one goes. Keep prevent_destroy on anything stateful - databases, buckets with data, the state backend itself. And separate environments by directory or workspace with distinct state and distinct credentials, so a destroy aimed at staging cannot reach production; name the environment in every prompt and every plan header you read. None of these is clever; all of them are the difference between a tool you trust and one you fear.\n\n{{widget:be-iac-widget-2}}\n\n## Modules and the dependency lock file\n\nA module is a reusable bundle of resources with inputs and outputs - a vpc module, an rds module - so the same reviewed pattern is stamped out rather than re-typed. Pin module versions and provider versions, and commit the dependency lock file, the record of exact provider builds your config resolved to. Without it, two engineers running plan a month apart can resolve different provider versions and see different diffs for identical code, which is the reproducibility failure IaC exists to prevent. Treat a provider upgrade as a reviewed change with its own plan, not a silent background update, because a new provider version can change defaults and turn an in-place update into a replacement. The lock file is to Terraform what a dependency lockfile is to an application: the thing that makes today's build equal to last month's build.\n\n## The state backend is itself infrastructure\n\nThere is a bootstrap paradox at the heart of remote state: the bucket that stores your state and the table that locks it are themselves cloud resources, so something has to create them before Terraform can use them. You cannot store the state of the bucket-that-holds-the-state inside that same bucket. The usual answer is a tiny, rarely-changed bootstrap stack, applied once with local state, that creates the versioned bucket and the lock table; after that, every other stack uses it as a backend. Put prevent_destroy on the bucket and the table, restrict who can delete them, and enable versioning so a corrupted or malicious state write can be rolled back. The backend is the most critical piece of infrastructure you own, because losing it orphans everything else; it deserves the same backup discipline as the databases it provisions.\n\n## Failure modes\n\nSymptom: apply fails with a lock error and no one is applying. Diagnosis: a CI runner was killed mid-apply and left the lock held. Fix: confirm no apply is running (check the runner and the provider's recent activity), then force-unlock with the printed lock id; document it, because a forced unlock during a live apply corrupts state.\n\nSymptom: a plan shows a database must be replaced after a harmless-looking rename. Diagnosis: the changed attribute forces replacement, and state would destroy the old instance. Fix: keep prevent_destroy on stateful resources so the plan errors instead, and perform the rename as a deliberate, backed-up migration with the backup lesson's restore drill ready.\n\nSymptom: nightly apply reverts a console hotfix and the incident returns. Diagnosis: drift was never backported to code. Fix: same-day pull request for every console change, scheduled plans to surface drift, and import for anything created out of band.\n\n## Check yourself\n\n1. Why is the state file both a secret and a critical backup, and what happens if you lose it?\n2. In a plan, what does minus-slash-plus mean, and why is forces replacement on a database the line you must catch?\n3. Six engineers apply three times a day against one state that locks four minutes per apply. Compute the daily serialized wait, and say what splitting into five stacks changes.\n4. Why does a console hotfix during an incident become a second outage, and what rule prevents it?\n\n## What this lesson does not cover\n\nProvider-specific resource arguments, module authoring at scale, and policy-as-code (OPA/Sentinel) are their own subjects; the AWS names here are worked examples, and the concepts transfer to other providers. Pulumi and CDK express the same model in general-purpose languages; Ansible and friends configure what Terraform provisions. Nothing here ran against a cloud account; the plans and numbers are stated models, and the lock and drift figures are arithmetic you should re-measure in your own estate.\n\n## Key takeaways\n\n- IaC is desired state plus a diff you approve; you are the controller, so run plans on a schedule.\n- State is ownership: protect it like a secret and back it up like a database.\n- Remote state plus a lock is what makes team applies safe; force-unlock only after verifying.\n- Read every plan for forces replacement on stateful resources; prevent_destroy is the seatbelt.\n- Small stacks shrink both the lock and the diff; every console change gets a same-day pull request.",
+        "widgets": [
+          {
+            "id": "be-iac-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "State blast-radius lab",
+              "placeholder": "Try stacks=5, drifthours=1, or applies=0",
+              "initialState": "// State blast radius: stacks, resources, lockmin (whole-estate apply), engineers, applies, drifthours\nstacks=1 resources=340 lockmin=4 engineers=6 applies=3 drifthours=24",
+              "processFunction": "function process(input) { var defaults = { stacks: 1, resources: 340, lockmin: 4, engineers: 6, applies: 3, drifthours: 24 }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg[key] = val; used[key] = true; j++; } } } function whole(v) { return v === Math.floor(v); } if (!(cfg.stacks >= 1) || !whole(cfg.stacks)) return 'stacks must be a whole number >= 1.'; if (!(cfg.resources >= 1) || !whole(cfg.resources)) return 'resources must be a whole number >= 1.'; if (cfg.stacks > cfg.resources) return 'stacks cannot exceed resources.'; if (!(cfg.engineers >= 1) || !whole(cfg.engineers)) return 'engineers must be a whole number >= 1.'; if (!(cfg.applies >= 0) || !whole(cfg.applies)) return 'applies must be a whole number >= 0.'; if (!(cfg.lockmin > 0)) return 'lockmin must be > 0.'; if (!(cfg.drifthours > 0)) return 'drifthours must be > 0.'; var perStack = Math.ceil(cfg.resources / cfg.stacks); var lockPer = cfg.lockmin * perStack / cfg.resources; var appliesDay = cfg.engineers * cfg.applies; var lockDay = appliesDay * lockPer; var meanDrift = cfg.drifthours * 60 / 2; var worstDrift = cfg.drifthours * 60; var lockOk = lockDay <= 60; var driftOk = meanDrift <= 60; var lines = []; lines.push('state layout: ' + cfg.stacks + ' stack(s), ~' + perStack + ' resources each'); lines.push('lock per apply: ~' + lockPer.toFixed(1) + ' min (' + cfg.lockmin + ' min for all ' + cfg.resources + ' resources, scaled by stack size)'); lines.push('team: ' + cfg.engineers + ' engineers x ' + cfg.applies + ' applies/day = ' + appliesDay + ' applies/day'); lines.push('serialized lock: ' + lockDay.toFixed(1) + ' min/day (target <= 60)'); lines.push('drift scan every ' + cfg.drifthours + ' h -> mean detection ' + meanDrift + ' min, worst ' + worstDrift + ' min (target mean <= 60)'); if (!lockOk) lines.push('Split into smaller stacks so an apply locks fewer resources; try stacks=5.'); if (!driftOk) lines.push('Scan more often (drifthours=1 gives a 30 min mean) so console drift is caught in hours, not a day.'); var verdict; if (!lockOk && !driftOk) verdict = 'STATE TOO BIG + DRIFT BLIND'; else if (!lockOk) verdict = 'LOCK CONTENTION'; else if (!driftOk) verdict = 'DRIFT BLIND'; else verdict = 'HEALTHY'; lines.push(verdict); var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          },
+          {
+            "id": "be-iac-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your team of six shares one Terraform estate. How do you structure state?",
+              "options": [
+                {
+                  "id": "single",
+                  "name": "One state file",
+                  "description": "Everything in a single state and a single apply.",
+                  "pros": [
+                    "Simplest to start",
+                    "One place to look"
+                  ],
+                  "cons": [
+                    "Every apply locks all resources",
+                    "A bad apply can touch anything",
+                    "Plans are huge and hard to review"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 3,
+                    "complexity": 1,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "env",
+                  "name": "State per environment",
+                  "description": "Separate state and credentials for prod, staging, and dev.",
+                  "pros": [
+                    "Environments cannot touch each other",
+                    "Smaller blast radius than one file"
+                  ],
+                  "cons": [
+                    "Still broad within an environment",
+                    "Prod applies still serialize"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "component",
+                  "name": "Small component stacks",
+                  "description": "Network, data, app, and edge each own a state, wired via outputs.",
+                  "pros": [
+                    "Parallel applies across stacks",
+                    "Small reviewable plans",
+                    "A mistake stays in its stack"
+                  ],
+                  "cons": [
+                    "Cross-stack wiring to maintain",
+                    "More files and boundaries"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "console",
+                  "name": "No IaC (console)",
+                  "description": "Click-ops, with no state file at all.",
+                  "pros": [
+                    "Zero setup",
+                    "Fast for a one-off"
+                  ],
+                  "cons": [
+                    "Drift is invisible",
+                    "Not reproducible",
+                    "No review trail"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 2,
+                    "complexity": 1,
+                    "scalability": 1
+                  }
+                }
+              ],
+              "explanation": "Metrics are magnitudes from 1 to 10; for cost and complexity higher means more of it, for performance and scalability higher means better. Small stacks trade a little wiring for parallel applies and a blast radius you can reason about; the console trades everything for speed you will pay back during the first rebuild.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
