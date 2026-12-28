@@ -276,6 +276,13 @@
             "id": "be-capstone-ai-widget-2",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "RAG or a long prompt - how do you choose?", "modelAnswer": "RAG when the corpus is large, changes, or needs citations; a prompt when context is small and stable. RAG adds a retrieval system whose recall caps grounded correctness." },
+                { "question": "How do you stop a cross-tenant refund via a tool call?", "modelAnswer": "The gate binds tenant from the session, allowlists tools, validates args, and rejects (never rewrites) a hostile tenant id. The model proposes; your code executes." },
+                { "question": "What is your cost ceiling and how is it enforced?", "modelAnswer": "A per-call token budget and a daily cap enforced at admission (413 calls at $5), not hoped for in prose. Reserved output counts against quota even if unused." },
+                { "question": "How do you evaluate the feature before shipping?", "modelAnswer": "A fixed eval set scored separately for retrieval (recall) and generation (faithfulness and citation), plus adversarial and unanswerable cases. 90% recall means 10% cannot be grounded - say so." },
+                { "question": "The provider is down. What does the user see?", "modelAnswer": "A degraded ladder behind flags: tools off, abstain-only, retrieval-only, static help. Label incomplete answers honestly; never fake a confident 200." }
+              ],
               "mode": "interview",
               "topic": "Designing and operating an AI-powered backend service: tenant-scoped retrieval, tool authorization, admission and budgets, evaluation, and degradation",
               "difficulty": "senior",

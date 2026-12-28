@@ -297,6 +297,13 @@
             "id": "be-design-case-widget-2",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "Is a feed read-heavy or write-heavy, and how does that shape fan-out?", "modelAnswer": "About 50:1 read-heavy, which favors fan-out on write (precompute timelines). But the celebrity tail breaks pure push, so a hybrid pulls big accounts at read time." },
+                { "question": "A user with 10M followers posts. What breaks under pure push?", "modelAnswer": "10M inserts at 50k/s starves the fleet for about 200 seconds and everyone's feed lags. Pull-on-read for celebrities removes the spike and adds cheap lookups instead." },
+                { "question": "How do you keep a timeline correct under retries and deletes?", "modelAnswer": "Idempotent ZADD keyed by post id, a total cursor (score plus id) to avoid equal-score gaps, tombstones applied at hydration, and rebuild-on-eviction since eviction is not deletion." },
+                { "question": "How does the author see their own post instantly?", "modelAnswer": "Read-your-own-writes: write the author's timeline synchronously or merge their recent posts at read, while followers get it asynchronously. Do not let the author read a stale replica." },
+                { "question": "Where does the storage bill go?", "modelAnswer": "The timeline index is about 800 GB (hot about 160 GB), posts about 10 GB/day, payloads via CDN. The index is the expensive part; cap its length and tier cold data." }
+              ],
               "mode": "interview",
               "topic": "Design a Social Feed",
               "difficulty": "senior",
@@ -441,6 +448,13 @@
             "id": "be-capstone-scale-widget-3",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "Fixed-window rate limiting has a boundary bug. Show it.", "modelAnswer": "Two bursts at the window edge pass twice the limit in a fraction of a second (200 in 0.2s is 1000/s vs 1.67 sustained). A sliding counter or token bucket closes the leak." },
+                { "question": "Why is a per-request Redis log a bad limiter at scale?", "modelAnswer": "1000/min x 1M keys x 100B is 100 GB of logs. A sliding counter keeps two counters per key; a token bucket keeps tokens plus a timestamp. State size, not just accuracy, decides." },
+                { "question": "INCR then EXPIRE as two calls - what breaks?", "modelAnswer": "A crash between them leaves a key with no TTL, permanently locking the user. One atomic Lua script (INCR plus PEXPIRE) removes the race." },
+                { "question": "For chat, what guarantees offline users get every message?", "modelAnswer": "Cursor-based sync, not push. Server sequence gives total order, client_msg_id dedupes, and the client pulls from its last cursor on reconnect. Push is best-effort; sync is the guarantee." },
+                { "question": "Redis goes down. Fail open or closed?", "modelAnswer": "Per endpoint class: fail open for low-risk reads to preserve availability, fail closed for abuse-sensitive or money paths. State the choice; do not let one default decide everything." }
+              ],
               "mode": "interview",
               "topic": "Design a Chat System",
               "difficulty": "senior",

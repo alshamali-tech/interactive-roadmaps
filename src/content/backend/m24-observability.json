@@ -310,6 +310,13 @@
             "id": "be-incidents-widget-2",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "When do you declare an incident?", "modelAnswer": "On suspicion of user impact, not after proof. A false alarm costs minutes of sleep; a missed SEV1 costs an hour of outage. Declare early, downgrade later." },
+                { "question": "Who does what in the first ten minutes?", "modelAnswer": "One incident commander coordinates and does not debug; a responder mitigates; a scribe keeps the timeline. Mitigate before diagnosing - roll back first, read code later." },
+                { "question": "How do you price a 22-minute outage at 30% checkout failure?", "modelAnswer": "0.30 x 22 = 6.6 equivalent minutes, 6.6/43.2 is about 15% of the monthly budget. Roughly six such incidents exhaust it; that frames the postmortem's urgency." },
+                { "question": "What makes a postmortem blameless and useful?", "modelAnswer": "Separate root cause from contributing factors, focus on systems not people, and give every action item an owner, a date and a verification check. An unowned action item is a wish." },
+                { "question": "Your pager fires 20 times a night, 16 non-actionable. What do you fix?", "modelAnswer": "Alert on symptoms tied to the SLO (burn rate), not causes like CPU. Quarantine noise; a pager people tune out is how a real outage gets ignored." }
+              ],
               "mode": "interview",
               "topic": "Incident Response & Postmortems",
               "difficulty": "senior",

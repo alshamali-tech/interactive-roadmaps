@@ -300,6 +300,13 @@
             "id": "be-capstone-production-widget-2",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "Name your definition of done beyond 'it works'.", "modelAnswer": "Runnable gates: health and readiness endpoints, structured logs plus metrics and traces, timeouts and retries with idempotency, graceful shutdown, a tested rollback, and an SLO with an error budget." },
+                { "question": "Readiness vs liveness - what does each gate?", "modelAnswer": "Readiness gates traffic (can I serve now?); liveness gates restarts (am I wedged?). Putting a slow dependency in liveness causes restart storms; keep critical deps in readiness only." },
+                { "question": "SIGTERM arrives. Walk the shutdown.", "modelAnswer": "Stop accepting new work, fail readiness so the balancer drains you, finish in-flight requests within the grace period, flush the outbox, then exit. Drain time must fit the grace window." },
+                { "question": "How do you make a retried write safe?", "modelAnswer": "An idempotency key stored with the effect in the same transaction; a repeat returns the original result. At-least-once delivery makes duplicates normal, so dedupe is mandatory." },
+                { "question": "Your SLO is 99.9%. What does that buy and cost?", "modelAnswer": "43.2 minutes of error budget per 30 days. Spend it on releases and experiments; a 12-minute outage burns about 28%. When the budget is gone, freeze risky changes." }
+              ],
               "mode": "interview",
               "topic": "Production-ready backend services: HTTP resource and status design, ownership-scoped queries and pagination, SQL indexes and transactions, cache-aside and behaviour when the cache dies, idempotent queue consumers and dead-letter handling, boundary validation and error contracts, the test pyramid and CI/CD artifact promotion, container config and graceful shutdown, liveness versus readiness, and SLOs with error budgets",
               "difficulty": "mid",

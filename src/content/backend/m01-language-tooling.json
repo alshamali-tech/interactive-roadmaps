@@ -301,6 +301,13 @@
             "id": "be-capstone-crud-api-widget-2",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "What does POST /items return on success, and why that status?", "modelAnswer": "201 plus a Location header pointing at the new resource. 201 means created, distinct from 200, and Location lets the client fetch it without guessing the id." },
+                { "question": "A client sends a field you do not accept. What do you do?", "modelAnswer": "Reject with 400 and a clear error, or explicitly whitelist-and-ignore; never silently persist unknown fields. Validate type, required fields and bounds at the boundary." },
+                { "question": "How do you assign ids so a delete cannot cause a collision?", "modelAnswer": "Never reuse max(id)+1 after deletes; use a monotonic counter that does not decrement, or a UUID. A gap is fine; a reused id corrupts references." },
+                { "question": "Where does the data live so a restart does not wipe it?", "modelAnswer": "Not the container's ephemeral disk. A database or a mounted volume; keep the instance stateless. Prove it by restarting and reading the data back." },
+                { "question": "Two requests create the same unique item at once. What happens?", "modelAnswer": "The unique constraint lets one insert win; the other gets a conflict you translate to 409. Do not check-then-insert without the constraint, because the check races." }
+              ],
               "mode": "interview",
               "topic": "Designing and building a small CRUD REST API: resources and methods, honest status codes, input validation, JSON-file persistence, and failure handling",
               "difficulty": "junior",

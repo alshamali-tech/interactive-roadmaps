@@ -400,6 +400,13 @@
             "id": "be-interview-system-widget-1",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "Walk me through your first five minutes on 'design a URL shortener'. What do you clarify before drawing anything?", "modelAnswer": "Scope and numbers first: read/write ratio, daily volume, retention, latency target, and whether custom aliases or analytics are in scope. Then a back-of-envelope estimate of writes/s, reads/s and storage/year, so every later box points at a requirement rather than fashion." },
+                { "question": "Your estimate says about 40 writes/s and 1200 peak reads/s. Do you shard? Justify.", "modelAnswer": "No. That load fits one primary plus a cache and read replicas, and the hot set is under a gigabyte. Sharding now buys cross-shard joins and resharding pain for a problem the numbers do not show. Scale out only when a measured ceiling is actually hit." },
+                { "question": "How do you generate the short key, and what breaks at scale?", "modelAnswer": "Base62 over a counter or a random 7-character key. 62^7 is about 3.5e12, so at billions of links occupancy stays low and collisions are rare; a unique constraint plus retry handles them. Random keys avoid a hot counter but need the collision check; counters are simple but coordinate writes." },
+                { "question": "Where does caching help, and what is its failure mode?", "modelAnswer": "Cache key-to-target reads; a 99% hit ratio keeps origin near 12 reads/s. The trap is miss-ratio leverage: dropping to 90% hits multiplies origin load tenfold, and a cold cache or synchronized expiry can stampede the database. Use TTL jitter and single-flight." },
+                { "question": "A node dies mid-write. What guarantees do you keep?", "modelAnswer": "The mapping write is a single-row insert, atomic by itself; an idempotency key on create prevents duplicates on retry. Reads are eventually consistent from replicas with read-your-writes for the creator. State the CAP choice per endpoint rather than claiming strong consistency everywhere." }
+              ],
               "mode": "interview",
               "topic": "System Design Mock: Design a URL Shortener",
               "difficulty": "senior",
@@ -530,6 +537,13 @@
             "id": "be-interview-dsa-widget-1",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "How do you pick an approach in the first two minutes?", "modelAnswer": "Restate the problem, fix input sizes and constraints, name the brute force and its complexity, then ask which constraint hints at a better structure: sorted suggests binary search, a window suggests sliding, top-k suggests a heap." },
+                { "question": "n up to 1e5 - what complexities are viable?", "modelAnswer": "O(n log n) or O(n); O(n^2) is about 1e10 operations and too slow. The constraint is the hint: large n rules out quadratic and points at hashing, two pointers or a heap." },
+                { "question": "Walk a sliding-window maximum-sum-of-k problem.", "modelAnswer": "Sum the first k, then slide: add the entering element, subtract the leaving one, track the max. O(n) time, O(1) extra space; handle k greater than n and empty input explicitly." },
+                { "question": "When do you reach for a hash map vs a heap?", "modelAnswer": "Hash map for O(1) membership or counts (two-sum, frequency); heap for ordered top-k or a streaming median. State the trade: hash is unordered, heap pays log n per operation." },
+                { "question": "How do you make a 150-problem plan actually fit?", "modelAnswer": "Budget hours, not problem counts: 8 weeks x 10h = 4800 min; reviews and mocks consume about 2550, leaving about 68 problems, not 150. Spaced repetition and mocks are non-negotiable line items." }
+              ],
               "mode": "interview",
               "topic": "DSA Mock: Sliding Window over Request Timestamps",
               "difficulty": "mid",
@@ -581,6 +595,13 @@
             "id": "be-interview-behavioral-widget-1",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "Structure a 'tell me about a failure' answer.", "modelAnswer": "STAR with a 10/10/60/20 time split: brief situation and task, most time on the action you took, and a result with a measured lesson. Own the mistake; do not blame teammates." },
+                { "question": "How do you answer a conflict question without sounding political?", "modelAnswer": "Name the disagreement concretely, the data or experiment you used to resolve it, and the outcome. Show you changed your mind when the evidence demanded it." },
+                { "question": "What makes a story credible at senior level?", "modelAnswer": "Measured numbers from real artifacts (an outbox that survived SIGKILL, a reshard that moved 1/3 not 2/3), scope and trade-offs, and what you would do differently. Invented metrics collapse under follow-up." },
+                { "question": "You have no story for an asked competency. What do you do?", "modelAnswer": "Say so honestly, then reason from a nearby experience or first principles. Interviewers probe depth; a fabricated story fails the second follow-up question." },
+                { "question": "How do you prepare a story bank efficiently?", "modelAnswer": "Map six stories to real project artifacts (ownership, failure, conflict, ambiguity, influence, delivery) so each answers several questions. Rehearse the action and result, not a script." }
+              ],
               "mode": "interview",
               "topic": "Behavioral Mock: Ownership, Failure & Conflict",
               "difficulty": "senior",

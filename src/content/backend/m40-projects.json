@@ -60,6 +60,13 @@
             "id": "be-proj-crud-widget-2",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "How do you persist without a database and survive a crash mid-write?", "modelAnswer": "Write to a temp file, fsync, then atomic rename over the target. Rename is atomic, so a half-written temp file never replaces good data. Serialize writes through one queue." },
+                { "question": "Why is max(id)+1 dangerous after deletes?", "modelAnswer": "Deleting the max id makes the next insert reuse it, corrupting any external reference. Use a never-decrementing counter or a UUID; gaps are acceptable." },
+                { "question": "What do you return for a missing id vs a malformed body?", "modelAnswer": "404 for a well-formed request on a missing resource; 400 for a malformed body. Do not leak internals in a 500 for an expected error." },
+                { "question": "How do you prove the persistence fix?", "modelAnswer": "Kill the process mid-burst (SIGKILL), restart, and assert no torn records and no lost acknowledged writes. A happy-path-only test proves nothing about crashes." },
+                { "question": "Where must data live on a PaaS?", "modelAnswer": "Outside the ephemeral container disk - a managed store or mounted volume. Restart the instance and confirm the data survives; that is the acceptance gate." }
+              ],
               "mode": "interview",
               "topic": "Defending a stdlib CRUD service: atomic tmp-plus-rename persistence and its durability limits, serialized write queues and lost-update interleavings, id allocation after deletes, validation whitelists and the 400/413/415 distinction, paging contracts, hostile boot and quarantine, graceful SIGTERM drain, and grading against the twelve-gate rubric",
               "difficulty": "mid",
@@ -771,6 +778,13 @@
             "id": "be-proj-distributed-widget-2",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "How do you fail over without split-brain?", "modelAnswer": "Fence the old primary (revoke its writes) before promoting the replica; a fencing token at the resource rejects stale writes. Measure RTO and state RPO honestly - async replication loses some writes." },
+                { "question": "Modulo sharding vs a consistent ring when adding a node?", "modelAnswer": "Modulo N to N+1 remaps N/(N+1) (about 2/3 at 2 to 3); a ring remaps about 1/(N+1) (about 1/3). The ring moves less data; verify with a checksum that no key is lost." },
+                { "question": "How do you guarantee read-your-writes after a write?", "modelAnswer": "Route the creator's reads to the primary, wait for the replica LSN to catch up, or use a sticky window. Do not let a fresh write read a stale replica and 404." },
+                { "question": "What does your SLO run actually measure?", "modelAnswer": "200 rps x 600s = 120,000 requests, at most 120 errors at 99.9%, p99 from merged histograms (never averaged), with coordinated omission avoided by an open arrival model." },
+                { "question": "A hot key melts one shard. What do you do?", "modelAnswer": "An L1/in-process cache absorbs the hot key so origin sees at most 2/s; longer term, split or replicate the hot partition. Adding shards does not fix a single hot key." }
+              ],
               "mode": "interview",
               "topic": "Defending a distributed URL shortener: replication and read-your-writes routing, fenced failover with measured RTO and RPO, consistent-hash ring remap fractions, sharding and the measured reshard, per-endpoint CAP choices, and the 120,000-request SLO run",
               "difficulty": "senior",
@@ -834,6 +848,13 @@
             "id": "be-proj-ai-widget-2",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "How do you keep the AI feature from bankrupting you?", "modelAnswer": "Admission control on a token budget and a daily cap (floor(5e6/12090) = 413 calls), reserved output counted, and a circuit breaker on the provider. Track cost per successful task, not per call." },
+                { "question": "Mock mode vs a live provider - what does each prove?", "modelAnswer": "Mock proves the engineering (admission, retries, parsing, degradation) offline; it cannot prove model quality. A live smoke test is a separate, explicit gate." },
+                { "question": "How do you ground answers and handle the unanswerable?", "modelAnswer": "Tenant-scoped retrieval with a cite-or-abstain contract; if evidence is weak, abstain rather than hallucinate. Recall is a hard ceiling on grounded correctness." },
+                { "question": "A crafted email tries to trigger a refund tool. What stops it?", "modelAnswer": "Retrieved text is untrusted; the tool gate binds tenant from the session, allowlists, validates and rejects hostile args. Delimiting reduces injection risk; removing the capability is the real fix." },
+                { "question": "What is the degraded ladder?", "modelAnswer": "Full, then tools off, abstain-only, retrieval-only, static help - each behind a flag, with honest labels. The feature stays useful and safe when the provider fails." }
+              ],
               "mode": "interview",
               "topic": "Defending an AI support copilot: the mock/real provider abstraction and why mock cannot prove model quality, reserved-cost admission at the 413-call budget boundary, cite-or-abstain grounding and the recall ceiling, retrieved text as untrusted data and the proposal-only tool gate, the five-rung degraded ladder, and pricing the feature's break-even deflection honestly",
               "difficulty": "senior",

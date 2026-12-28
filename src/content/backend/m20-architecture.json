@@ -130,6 +130,13 @@
             "id": "be-monolith-microservices-widget-2",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "When is a modular monolith the right answer?", "modelAnswer": "Small team, fast deploys, no measured scaling or autonomy pain. Enforce module boundaries mechanically now; they are the prerequisite for a safe extraction later." },
+                { "question": "What exactly changes when a function call becomes a network call?", "modelAnswer": "Latency adds (20 in-process microseconds vs 20 ms split), availability multiplies along a chain (five 99.9% gives 99.5%), tail probability compounds across fan-out, and partial failure replaces clean exceptions." },
+                { "question": "How do you extract a service without a big bang?", "modelAnswer": "A strangler route at the edge, expand-and-contract data with an outbox, shadow reads comparing old vs new until mismatch is zero, then cut reads and keep a reverse route for rollback." },
+                { "question": "What is a distributed monolith and its symptoms?", "modelAnswer": "Many deployables that cannot release independently: simultaneous deploys, shared tables, long synchronous chains. The fix is fewer real boundaries and versioned contracts, not more services." },
+                { "question": "Two services must both write or neither. What do you use?", "modelAnswer": "Not a cross-service transaction. A saga of local transactions with compensating actions, an outbox for reliable publish, and idempotency keys so retries cannot double-apply." }
+              ],
               "mode": "interview",
               "topic": "Backend Engineering: HTTP & APIs, databases, security, caching, queues, and architecture",
               "difficulty": "mid",

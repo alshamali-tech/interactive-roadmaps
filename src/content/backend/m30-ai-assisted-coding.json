@@ -252,6 +252,13 @@
             "id": "be-ai-vs-traditional-widget-2",
             "type": "socratic-chat",
             "props": {
+              "challengeQuestions": [
+                { "question": "When does AI coding make you slower?", "modelAnswer": "When verification is expensive and the failure is silent - a wallet lost-update fix took 215 min with AI vs 180 by hand. Generation got cheap; verification did not." },
+                { "question": "What is the rule for reviewing AI-generated code?", "modelAnswer": "The model may draft anything but never be the only reviewer of code whose failure is silent. Authz, money and concurrency need a human or a real test oracle." },
+                { "question": "A generated transfer handler returns 200 on every path. What do you check?", "modelAnswer": "Authz, transaction boundaries, input validation (negative amounts), and idempotency. A green happy path hides all four; write the failing tests first." },
+                { "question": "How do you decide to trust an agent with more autonomy?", "modelAnswer": "Climb only when a gate catches the new error class: an environment boundary for multi-file edits, a test-file review rule before it can edit tests. CI cannot catch a deleted assertion." },
+                { "question": "What do you measure instead of arguing from benchmarks?", "modelAnswer": "Lead time, change-failure rate, review minutes and escaped defects on your own repo. A claimed 52% saving becomes 47% once review capacity is priced honestly." }
+              ],
               "mode": "interview",
               "topic": "AI-Assisted Engineering Judgement",
               "difficulty": "mid",
