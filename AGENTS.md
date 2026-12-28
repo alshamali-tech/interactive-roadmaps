@@ -143,7 +143,7 @@ Widget `type` keys are **hyphenated**: `sandbox`, `mutator`, `trade-off`, `conte
 | Find-the-bug / debugging | `mutator` | active repair; broken-but-fixable code with hidden tests |
 | A decision between approaches | `trade-off` | judgment; metrics + justification |
 | A flow / architecture / relationship | `context-diagram` | visual; React Flow, auto-layout |
-| Guided help / mock interview / rapid quiz | `socratic-chat` | tutor / interview / challenge modes (AI-gated) |
+| Guided help / mock interview / rapid quiz | `socratic-chat` | tutor / interview / challenge — interview & challenge also run offline (self-check) |
 
 Default to **2 widgets**; add a 3rd/4th only when each teaches something the others do not.
 Never add a widget just to hit a number.
@@ -176,9 +176,14 @@ a malformed format invalidates the whole diagram. Keep decision labels ≤ 12 ch
 
 **socratic-chat** `props`: `mode` (tutor|interview|challenge, default tutor), `topic` (required for
 interview), `difficulty` (junior|mid|senior), `timeLimit` (minutes), `maxQuestions` (≤ 10, interview),
-`challengeQuestions` (`[{question, modelAnswer}]`, challenge). **All three modes need a connected
-provider** to grade/respond; challenge submit is disabled until a model is connected. These are the
-only **provider-gated** widgets — count them and name them as a human gate. Everything else is offline.
+`challengeQuestions` (`[{question, modelAnswer}]`). **No lesson is ever provider-blocked.** Without a
+connected model: challenge mode offers *Reveal & Self-check* (the learner writes an answer, the model
+answer is revealed, and the learner scores themselves 100/60/20 — the app never invents a grade);
+interview mode runs a *self-run* interview from `challengeQuestions` when present (write → reveal →
+score 1–5 → report), or an honest five-prompt self-run scaffold when no question bank is authored.
+**Authoring implication:** give every interview widget a `challengeQuestions` bank (5–6 questions with
+model answers) so its offline form is a real interview, not the generic scaffold. Only the optional
+chat tutor and the *adaptive/graded* AI behaviour need a provider — name those as human gates.
 
 ## 5. Tolerant text-lab parser (mandatory for key=value sandboxes)
 
@@ -190,6 +195,11 @@ tokenizer (so the JS string has zero backslashes and zero double quotes — see 
 Guard invalid values by name; make every key change the output (a dead input is a bug). The default
 output must be byte-identical to a naive parse of the defaults. This rule exists because strict
 ordered regexes silently ignored reordered input across six labs before the hygiene pass.
+
+**Input chips:** the Sandbox now derives clickable `key=value` chips from `initialState` (text inputs,
+≥ 2 keys, max 12). Clicking a chip selects that key's value in the textarea so typing replaces it.
+Authoring implication: keep the full key vocabulary in `initialState` — the chips are only as good as
+the defaults you ship.
 
 ## 6. Execute-to-verify protocol (do not guess)
 
@@ -241,13 +251,29 @@ The agent runs Python ports and byte/decode checks. The following are **the user
 - `npx vitest run` (whole-file `JSON.parse` + full Zod of every lesson + merged-graph DAG check)
 - `npx tsc -b` and `npm run build`
 - `npm run dev` browser render: widgets behave, Monaco mutators at mobile widths, React Flow diagrams,
-  trade-off justification, sandbox tolerance by typing reordered input.
-- **AI behaviour of every socratic-chat widget needs a connected provider** — name how many.
+  trade-off justification, sandbox tolerance by typing reordered input, sidebar track switcher/filter.
+- **Offline widget paths are testable without a provider** (challenge self-check, interview self-run,
+  sandbox chips). Only the *AI-graded/adaptive* behaviour of socratic-chat and the chat tutor need a
+  connected model — name that as the remaining human gate.
 - Project builds, failure-injection drills, load tests, live-key smoke tests are performed by the learner.
+
+## 9b. UX policies (hard rules, user-mandated)
+
+- **Open curriculum — no locks, ever.** `getLessonStatus` returns only `completed`/`available` for an
+  existing lesson; prerequisites render as *Recommended first* advice (`getPrereqGap`). A senior
+  engineer must be able to open any lesson directly. Do not reintroduce gating.
+- **No lesson is blocked by an AI provider.** Every authored widget must be usable offline (see §4
+  socratic self-check/self-run). The chat tutor is optional chrome, not lesson content.
+- **One track at a time in the sidebar** (`sidebarStore.activeTrackId`), with a lesson filter box,
+  per-track progress bar and Expand all / Collapse all. Home caps module lists at 5 with a
+  *View all N modules* link to `/track/:id`. Long flat lists are the failure this replaces.
+- **Prerequisites stay honest even though nothing locks** (§3): an open curriculum makes the
+  self-contained-minimum rule *more* important, because learners will jump in mid-track.
 
 ## 10. Track roadmap & reuse
 
-- **backend** — COMPLETE (30 modules / 119 lessons / 249 widgets incl. the P0/P1/P2 production expansion).
+- **backend** — COMPLETE (31 modules / 122 lessons / 255 widgets incl. m06-linux-cloud-awareness and
+  the P0/P1/P2 production expansion).
 - **system-design** — NEXT. Plan: `src/content/_drafts/system-design/{PLAN.md,topics.json}`.
 - **software-architecture** — AFTER system-design. Plan: `src/content/_drafts/software-architecture/`.
 - **frontend** — LOW PRIORITY (user's explicit ordering).

@@ -25,8 +25,13 @@ One exception worth knowing: **"From URL" sends the URL to `r.jina.ai`**, a thir
 - **Zero-Backend Architecture** — Hosted entirely on Cloudflare Pages. All state managed locally via Zustand and IndexedDB.
 - **Bring Your Own Compute (BYOK)** — Connect your own OpenAI, Groq, or local Ollama instance. No API keys stored on our servers.
 - **Offline-First Design** — Authored content, progress, generated courses and widgets all work
-  with no network. A service worker caches the app shell, so a reload works offline too; AI
-  features need a provider (local Ollama keeps that fully offline).
+  with no network. A service worker caches the app shell, so a reload works offline too. **No
+  lesson is ever blocked by an AI provider:** challenge and interview widgets fall back to an
+  honest self-check mode (reveal the model answer, score yourself), and only the optional chat
+  tutor and AI generation need a model (local Ollama keeps that fully offline).
+- **Open curriculum** — no lesson locks. Prerequisites are shown as *Recommended first*, never
+  as gates, so an experienced engineer can jump straight to any lesson. The sidebar shows one
+  track at a time with a filter box, per-track progress and expand/collapse-all controls.
 
 ### 🧩 Universal Widget Engine
 Instead of building 100 domain-specific UIs, we built **5 universal interaction primitives** that work across ANY roadmap:
@@ -37,7 +42,7 @@ Instead of building 100 domain-specific UIs, we built **5 universal interaction 
 | **Mutator** | Fix broken code with hidden tests & progressive hints | Debugging Python, fixing SQL, correcting YAML |
 | **Context Diagram** | AI-generated flow/architecture visualizer | RAG pipelines, System Design flows, Sequence diagrams |
 | **TradeOff** | Decision matrix with scenario consequences & justification | SQL vs NoSQL, latency vs cost, architecture choices |
-| **SocraticChat** | AI tutor with **Tutor / Interview / Challenge** modes | Guided learning, mock interviews, quick knowledge checks |
+| **SocraticChat** | AI tutor with **Tutor / Interview / Challenge** modes — Interview & Challenge also run **offline** via self-check | Guided learning, mock interviews (self-run without a model), quick knowledge checks |
 
 ### 🧠 AI-Powered Learning
 - **Socratic Tutor** — Built-in chat with an "Anti-Cheat" system prompt. The AI *guides* you to answers, never gives them away. On any lesson: the chat bubble bottom-right, or `Ctrl+K`.
@@ -88,19 +93,22 @@ Turn any article, documentation page, or roadmap into a personalized interactive
 
 ## 🗺️ Roadmaps
 
-Two tracks ship with the app; anything else you can generate yourself from an article or doc
-page (see the Course Generator), which is the intended way to grow the catalogue.
+The **Backend Development** track ships complete (31 modules / 122 lessons / 255 widgets);
+System Design and Software Design & Architecture are drafted next. Anything else you can
+generate yourself from an article or doc page (see the Course Generator).
 
 | Roadmap | Status | Description |
 | :--- | :--- | :--- |
-| **Software Engineering** | 🟡 In Progress | `track-software-engineering` — Programming Fundamentals module (3 lessons) |
-| **AI Engineer** | 🟡 In Progress | `ai-engineer` — Foundations module, with sandbox, mutator, trade-off and context-diagram widgets |
-| **System Design** | 🔴 Planned | Load balancers, caching, databases, scalability |
-| **Backend** | 🔴 Planned | APIs, microservices, message queues, security |
-| **Frontend** | 🔴 Planned | React, state management, performance, accessibility |
+| **Backend Development** | ✅ Complete | 31 modules · 122 lessons · 255 widgets — fundamentals through distributed systems, AI-assisted coding, 8 guided projects and mastery interviews |
+| **System Design** | 📝 Planned | 8 modules / 33 lessons drafted in `src/content/_drafts/system-design/` — estimation, distributed algorithms, cloud patterns, 11 case studies |
+| **Software Design & Architecture** | 📝 Planned | 9 modules / 25 lessons drafted in `src/content/_drafts/software-architecture/` — principles, patterns, DDD, clean/hexagonal, C4 & ADRs |
+| **Software Engineering** | 🟡 Legacy | `track-software-engineering` — Programming Fundamentals module (3 lessons) |
+| **AI Engineer** | 🟡 Legacy | `ai-engineer` — Foundations module with sandbox, mutator, trade-off and context-diagram widgets |
+| **Frontend** | 🔴 Low priority | Intentionally deferred — the backend, system design and architecture tracks come first |
 
-To add a track, create a module bundle under `src/content/` and register it in
-`src/curriculum/graph.ts` — the graph integrity test will reject broken prerequisites.
+To add a track, drop JSON `track-module` bundles under `src/content/<track>/` — the loader
+(`src/curriculum/jsonTracks.ts`) auto-merges them and the graph integrity test rejects broken
+prerequisites. No `graph.ts` edit is needed.
 
 ---
 
@@ -110,7 +118,7 @@ To add a track, create a module bundle under `src/content/` and register it in
 src/
 ├── components/
 │   ├── core/          # SettingsModal, MarkdownRenderer, FloatingAITutor,
-│   │                  # ErrorBoundary, GenerationProgress + progressStages, McpDraftsPanel
+│   │                  # ErrorBoundary, GenerationProgress + progressStages
 │   ├── layout/        # Header, Sidebar, Layout, themeStore
 │   └── universal/     # Widgets: Sandbox, Mutator, ContextDiagram, TradeOff, SocraticChat
 ├── engine/            # Core logic
@@ -125,8 +133,7 @@ src/
 │   ├── modelCapability.ts   # S6 model tier detection + tier configs
 │   ├── generationHistory.ts # S8 IndexedDB journal of completed stages
 │   ├── generationSession.ts # S8 resumable session (plan + source + finished lessons)
-│   ├── mcpBridge.ts         # Client for the drafts bridge (preview before promote)
-│   ├── analytics.ts         # Local-first event journal (opt-in delivery)
+│   ├── analytics.ts         # Local-first event journal (never phones home)
 │   ├── diagramGenerator.ts  # Staged diagram pipeline (text → JSON → merge)
 │   ├── diagramPrompts.ts    # Diagram prompts + retry variants
 │   ├── generatorSchema.ts   # THE schema source: Zod widgets, lessons, plans, diagrams
@@ -137,7 +144,7 @@ src/
 │   ├── chatHistory.ts / interviewState… etc.
 │   └── contentValidation.test.ts  # Validates all authored content against Zod
 ├── curriculum/        # graph.ts (tracks → modules → lessons) + schema.ts (types, derived from Zod)
-├── content/           # Authored module bundles (+ _drafts/ written by the MCP server)
+├── content/           # Authored JSON module bundles (+ _drafts/ planning data)
 ├── data/              # promptLibrary.ts (16 starters)
 ├── lib/               # utils.ts (cn), diagramLayout.ts (deterministic auto-layout)
 ├── hooks/             # useAIStream, usePageMeta, useFocusTrap, useOnlineStatus
@@ -148,12 +155,9 @@ public/
 ├── sw.js              # Service worker: caches the shell, never caches AI calls
 ├── robots.txt, sitemap.xml, favicon.svg, icons.svg
 
-mcp-server/
-├── server.mjs         # Dependency-free MCP stdio server (9 authoring tools)
-└── bridge.mjs         # Loopback HTTP bridge so the live site can preview drafts
-
-docs/                  # MCP_INSTRUCTIONS.md, MCP_SERVER_SETUP.md, OLLAMA_SETUP.md, ARCHITECTURE.md
-AGENTS.md              # Working notes for AI coding agents (invariants, commands, hazards)
+_removed/              # Parked files (incl. the removed MCP server) — nothing imports these
+docs/                  # OLLAMA_SETUP.md, ARCHITECTURE.md, EVALUATION.md
+AGENTS.md              # The course-authoring playbook + repo invariants (single contract)
 ```
 
 ---
@@ -224,7 +228,6 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 npx tsc -b                 # types (the test runner strips types without checking them)
 npx vitest run             # ~865 tests; every AI call is mocked, so no network and no cost
 npm run build              # production bundle
-node mcp-server/server.mjs --smoke
 ```
 
 **What a green suite does not prove:** nothing here calls a real model, so generation *quality* is
@@ -274,104 +277,19 @@ in any browser.
 
 ---
 
-## 🤖 Using the MCP Tool (authoring with a local AI agent)
+## 🤖 Content Authoring (for agents and maintainers)
 
-The repo ships a **dependency-free MCP server** so an agent in Qwen Desktop or Claude
-Desktop can write lessons and courses straight into `src/content/`, validate them with the
-project's real Zod schemas, and only then promote them. Nothing to install — it speaks JSON-RPC
-over stdio using Node alone.
+The MCP authoring server was **removed**. Its files are parked in `_removed/mcp/` for
+reference and nothing in the app imports them. Authoring now follows a single contract:
+**`AGENTS.md`** — the depth floors, the lesson rubric, prerequisite honesty, the five widget
+JSON shapes, the tolerant-parser rule and the execute-to-verify protocol.
 
-### Step 1 — Check the server runs
-
-From the repository root:
-
-```bash
-node mcp-server/server.mjs --smoke
-```
-
-Six `PASS` lines and exit code `0` mean the tool surface works. If this fails, the problem is
-Node or the repo path, not your AI client.
-
-### Step 2 — Register it with your client
-
-**Claude Desktop** — Settings → Developer → Edit Config, then merge into
-`%APPDATA%\Claude\claude_desktop_config.json` (macOS:
-`~/Library/Application Support/Claude/claude_desktop_config.json`):
-
-```json
-{
-  "mcpServers": {
-    "interactive-roadmaps": {
-      "command": "node",
-      "args": ["C:\\absolute\\path\\to\\interactive-roadmaps\\mcp-server\\server.mjs"]
-    }
-  }
-}
-```
-
-**Qwen Desktop / Qwen Code** — same block in `.qwen/settings.json` (project) or
-`~/.qwen/settings.json` (global).
-
-Use an **absolute path with escaped backslashes** on Windows; a relative path is the single
-most common reason the server appears registered but no tools load. Then **fully quit and
-relaunch** the client — the config is read at process start, not on window focus.
-
-### Step 3 — Confirm the tools loaded
-
-Ask the agent: *"List the tools you have from interactive-roadmaps."* You should see nine:
-
-`project_info` · `list_content` · `read_file` · `validate_content` · `create_lesson_draft` ·
-`list_drafts` · `delete_draft` · `create_content_module` · `promote_draft`
-
-If the client shows the server but zero tools, talk to it directly to prove the server is fine
-and the client config is not:
-
-```bash
-echo {"jsonrpc":"2.0","id":1,"method":"initialize","params":{}} | node mcp-server/server.mjs
-```
-
-A `protocolVersion` / `serverInfo` reply = server healthy, so fix the config path/command.
-
-### Step 4 — Author something
-
-The workflow is deliberately draft-first, so nothing can reach the app unreviewed:
-
-> "Read project_info and docs/MCP_INSTRUCTIONS.md, then draft one lesson about database
-> indexing for the ai-engineer track. Include a context-diagram widget and validate it."
-
-The agent will `create_lesson_draft` → `validate_content` → iterate until green. Review the
-diff, then say *"promote it into src/content/ai-engineer/module-01-foundations.ts"*.
-
-`promote_draft` writes a `.bak` copy, appends, re-runs validation, and **restores the backup
-automatically if validation fails** — a failed promotion leaves the repo untouched.
-
-### What it will refuse, and why
-
-| Guard | Reason |
-|---|---|
-| Rewrites `context_diagram` / `trade_off` / `node_graph` → `context-diagram` / `trade-off` / `socratic-chat` | Underscore keys match no schema literal or registry entry, so the widget silently never renders |
-| Rejects `{{widget:id}}` markers with no matching widget (and vice versa) | A dangling marker prints as dead text to the learner |
-| Reads limited to `docs/`, `src/content/`, `src/curriculum/`, the schema, the parser | The agent cannot browse or rewrite application code through this door |
-| Writes limited to `src/content/_drafts/` and new module files; `promote_draft` only appends to a lesson array | Existing logic can't be clobbered |
-| Validation runs Vitest rather than a custom script | `npm run validate:lesson` cannot work: plain Node can't resolve this project's extensionless TS imports or the `@` alias |
-
-### Step 5 — Preview a draft in the running app (optional)
-
-Drafts are files, so a browser can't see them. Start the loopback bridge alongside `npm run dev`:
-
-```bash
-node mcp-server/bridge.mjs --port 8787
-```
-
-Then open **My Courses → MCP drafts**. It lists each draft with its lesson count and a
-**Preview** action, which saves the draft as a temporary local course so you can read it with
-real widgets, the tutor and progress tracking before promoting anything. Promotion itself stays
-a deliberate step in the agent chat.
-
-The bridge is read-only, binds `127.0.0.1` only, allows `GET`/`OPTIONS`, restricts CORS to the
-localhost dev origins, and rejects a non-loopback `Host` header. It never writes to disk.
-
-Full reference: [docs/MCP_SERVER_SETUP.md](docs/MCP_SERVER_SETUP.md).
+Lessons ship as pure-data JSON `track-module` bundles under `src/content/<track>/`,
+auto-merged by `src/curriculum/jsonTracks.ts` with no `graph.ts` edit. The validation gate
+is the test suite itself: `npx vitest run` parses every authored lesson with the full Zod
+schema, checks widget/marker parity and the merged-graph DAG, and `widgetAudit.test.ts`
+actually executes the authored sandbox and mutator code. No bridge, no preview server, no
+promote tool — the diff and the tests are the review.
 
 ---
 
@@ -433,16 +351,18 @@ If you see "Cannot connect to AI" or CORS errors:
 - [x] Plan review UI (edit, reorder, delete)
 - [x] Coherence context (previous lessons fed into new ones)
 
-### 🟡 Phase 6: Staged Generation & MCP Content Factory (In Progress)
+### 🟡 Phase 6: Staged Generation & Content Authoring (In Progress)
 - [x] **Staged Lesson Pipeline:** Lesson generation is broken into atomic stages (Intro → Motivation → Explain → Example → Widgets → Quiz → Summary → Review) with per-stage validation, one retry and automatic fallback. Opt-in via Settings while it settles.
 - [x] **Context Summary Manager:** Structured stage context (`stageContext.ts`) carries concepts, terminology, word budget and anti-repetition bans between stages, persisted per lesson.
 - [x] **Model Capability Detection:** `modelCapability.ts` detects weak/medium/strong from provider + model name (with a manual override) and adapts stage count, widget availability, retries and filler stripping.
-- [x] **MCP Integration:** `mcp-server/server.mjs` exposes nine authoring tools to Qwen/Claude
-  Desktop; `docs/MCP_INSTRUCTIONS.md` teaches the syntax the parser actually accepts; authored
-  content is validated by `src/engine/contentValidation.test.ts`, which `promote_draft` runs and
-  rolls back on. A loopback bridge lets the running site preview drafts before promotion.
-- [ ] **Content depth:** the authored catalogue is still thin (two tracks, one module each) — the
-  generator is the intended way to scale it, and real-model output quality is unverified.
+- [x] **Content authoring contract:** the MCP server was removed (parked in `_removed/mcp/`).
+  `AGENTS.md` is the single authoring playbook; authored JSON bundles are validated by
+  `src/engine/contentValidation.test.ts` (full Zod + marker parity + merged DAG) and executed
+  by `src/engine/widgetAudit.test.ts`. The diff and the test suite are the review.
+- [x] **Content depth:** the backend track is complete at the depth contract — 31 modules,
+  122 lessons, 255 widgets, all at the 1200/1600/2000-word floors with executed verification.
+  System Design (33 lessons) and Software Design & Architecture (25 lessons) are drafted.
+  Real-model *generation* quality remains unverified (see docs/EVALUATION.md).
 - [x] **Context Diagram Widget:** AI-generated, read-only React Flow diagram (Zod schema, staged prompts, auto-layout, parser registration and tests) — replaces the removed free-form DiagramWidget.
 
 ### 🟡 Phase 7: Production Hardening (mostly landed)
@@ -488,7 +408,7 @@ Because `WidgetConfigSchema` is the single source of truth, the order matters:
 5. **Offer it to the AI** in the plan/lesson prompts in `generatorSchema.ts`, and add the key to
    the tier `allowedWidgets` in `src/engine/modelCapability.ts`. A test asserts every entry there
    exists in the registry.
-6. **Document it** in `src/components/universal/README.md` and `docs/MCP_INSTRUCTIONS.md`.
+6. **Document it** in `src/components/universal/README.md` and `AGENTS.md`.
 7. **Verify:** `npx tsc -b && npx vitest run`.
 
 See `src/engine/registry.ts` for the registry API and `AGENTS.md` for the repo's invariants.
