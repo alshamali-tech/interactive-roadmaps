@@ -19,6 +19,7 @@ import {
   Package,
   PanelLeftClose,
   PanelLeft,
+  Search,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { NAV_ITEMS } from './navItems';
@@ -34,7 +35,50 @@ export function Sidebar() {
   const toggleDesktop = useSidebarStore((s) => s.toggleDesktop);
   const toggleModule = useSidebarStore((s) => s.toggleModule);
   const expandedModules = useSidebarStore((s) => s.expandedModules);
+  const activeTrackId = useSidebarStore((s) => s.activeTrackId);
+  const setActiveTrack = useSidebarStore((s) => s.setActiveTrack);
+  const setModulesExpanded = useSidebarStore((s) => s.setModulesExpanded);
   const location = useLocation();
+  const [query, setQuery] = useState('');
+
+  // ── One track at a time ────────────────────────────────────────────────
+  // A 122-lesson backend track plus the planned System Design and Architecture
+  // tracks is not a scrollable list. The switcher shows one track; navigating
+  // to a lesson follows its track; the filter box jumps across modules.
+  const lessonTrackId = useMemo(() => {
+    const match = location.pathname.match(/\/lesson\/([^/]+)/);
+    if (!match) return null;
+    for (const t of tracks) {
+      if (t.modules.some((m) => m.lessons.some((l) => l.id === match[1]))) return t.id;
+    }
+    return null;
+  }, [location.pathname]);
+
+  const activeTrack =
+    tracks.find((t) => t.id === activeTrackId) ??
+    tracks.find((t) => t.id === lessonTrackId) ??
+    tracks[0];
+
+  const filtering = query.trim().length > 0;
+  const q = query.trim().toLowerCase();
+  const visibleModules = useMemo(() => {
+    if (!activeTrack) return [];
+    if (!filtering) return activeTrack.modules;
+    return activeTrack.modules.filter((m) =>
+      m.lessons.some((l) => l.title.toLowerCase().includes(q))
+    );
+  }, [activeTrack, filtering, q]);
+
+  const trackLessonIds = activeTrack
+    ? activeTrack.modules.flatMap((m) => m.lessons.map((l) => l.id))
+    : [];
+  const trackTotal = trackLessonIds.length;
+  const trackCompleted = trackLessonIds.filter((id) =>
+    completedLessons.includes(id)
+  ).length;
+  const trackPercent =
+    trackTotal > 0 ? Math.round((trackCompleted / trackTotal) * 100) : 0;
+  const moduleIds = activeTrack ? activeTrack.modules.map((m) => m.id) : [];
 
   // ── Content-update badges (NEW / UPDATED) ──
   const seenFingerprints = useContentUpdatesStore((s) => s.seen);
@@ -95,7 +139,7 @@ export function Sidebar() {
     };
   }, [drawerOpen, close]);
 
-  // Auto-expand modules containing current lesson
+  // Auto-expand modules containing current lesson, and follow its track
   useEffect(() => {
     const match = location.pathname.match(/\/lesson\/([^/]+)/);
     if (match) {
@@ -103,6 +147,7 @@ export function Sidebar() {
       for (const track of tracks) {
         for (const mod of track.modules) {
           if (mod.lessons.some((l) => l.id === currentId)) {
+            useSidebarStore.getState().setActiveTrack(track.id);
             if (!useSidebarStore.getState().isModuleExpanded(mod.id)) {
               useSidebarStore.getState().toggleModule(mod.id);
             }
@@ -247,17 +292,81 @@ export function Sidebar() {
               {' '}since your last visit
             </p>
           )}
-          {tracks.map((track) => (
-            <div key={track.id}>
-              <div className="flex items-center gap-2 px-2 py-1.5 mb-3">
-                <BookOpen className="size-4 text-primary shrink-0" />
-                <span className="text-sm font-semibold text-foreground truncate">
-                  {track.title}
-                </span>
+          {/* Track switcher + progress + filter + bulk expand */}
+          <div className="px-2 space-y-2">
+            <label className="sr-only" htmlFor="sidebar-track-select">
+              Track
+            </label>
+            <select
+              id="sidebar-track-select"
+              value={activeTrack?.id ?? ''}
+              onChange={(e) => setActiveTrack(e.target.value)}
+              className="w-full rounded-md border border-border bg-background px-2 py-2 text-sm font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+            >
+              {tracks.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+            {activeTrack && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[0.65rem] text-muted-foreground">
+                  <span>
+                    {trackCompleted}/{trackTotal} lessons
+                  </span>
+                  <span>{trackPercent}%</span>
+                </div>
+                <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-primary rounded-full transition-all duration-500"
+                    style={{ width: `${trackPercent}%` }}
+                  />
+                </div>
               </div>
+            )}
+            <div className="relative">
+              <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter lessons…"
+                aria-label="Filter lessons"
+                className="w-full rounded-md border border-border bg-background pl-8 pr-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setModulesExpanded(moduleIds, true)}
+                className="text-[0.65rem] text-muted-foreground hover:text-foreground transition-colors"
+              >
+                Expand all
+              </button>
+              <span className="text-muted-foreground/40 text-[0.65rem]">·</span>
+              <button
+                type="button"
+                onClick={() => setModulesExpanded(moduleIds, false)}
+                className="text-[0.65rem] text-muted-foreground hover:text-foreground transition-colors"
+              >
+                Collapse all
+              </button>
+            </div>
+          </div>
 
-              {track.modules.map((mod) => {
-                const expanded = !!expandedModules[mod.id];
+          {activeTrack && (
+            <div>
+              {filtering && visibleModules.length === 0 && (
+                <p className="px-2 text-xs text-muted-foreground italic">
+                  No lessons match “{query}”.
+                </p>
+              )}
+              {visibleModules.map((mod) => {
+                const expanded = filtering || !!expandedModules[mod.id];
+                const lessonsToShow = filtering
+                  ? mod.lessons.filter((l) => l.title.toLowerCase().includes(q))
+                  : mod.lessons;
                 const moduleLessonIds = mod.lessons.map((l) => l.id);
                 const completedInModule = moduleLessonIds.filter((id) =>
                   completedLessons.includes(id)
@@ -317,49 +426,19 @@ export function Sidebar() {
                       )}
                     >
                       <div className="ml-4 mt-1 space-y-0.5 border-l border-border pl-2 py-1">
-                        {mod.lessons.map((lesson) => {
+                        {lessonsToShow.map((lesson) => {
                           const status = getLessonStatus(lesson.id);
                           const rowClass = ({ isActive }: { isActive: boolean }) =>
                             cn(
                               'flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm transition-all',
                               isActive
                                 ? 'bg-primary/10 text-primary font-medium border-l-2 border-primary -ml-[11px] pl-[7px]'
-                                : 'text-foreground/80 hover:bg-muted hover:text-foreground',
-                              status === 'locked' &&
-                                'opacity-40 cursor-not-allowed hover:bg-transparent hover:text-foreground/80'
+                                : 'text-foreground/80 hover:bg-muted hover:text-foreground'
                             );
-                          const lockedPrereqs = lesson.prerequisites.length;
 
-                          return status === 'locked' ? (
-                            // Not a link: a real <a href="#"> that preventDefaults
-                            // stays in the tab order, adds a history entry and is
-                            // announced as a link for something that cannot be opened.
-                            <div
-                              key={lesson.id}
-                              className={rowClass({ isActive: false })}
-                              aria-disabled="true"
-                              title={
-                                lockedPrereqs > 0
-                                  ? `Locked — complete ${lockedPrereqs} prerequisite${
-                                      lockedPrereqs > 1 ? 's' : ''
-                                    } first`
-                                  : 'Locked'
-                              }
-                            >
-                              <StatusIcon status={status} />
-                              <span className="truncate text-[0.8rem]">
-                                {lesson.title}
-                              </span>
-                              <UpdateBadge status={updateStatuses[lesson.id]} />
-                              <span className="sr-only">
-                                {lockedPrereqs > 0
-                                  ? `Locked — ${lockedPrereqs} prerequisite${
-                                      lockedPrereqs > 1 ? 's' : ''
-                                    } required before this lesson opens`
-                                  : 'Locked'}
-                              </span>
-                            </div>
-                          ) : (
+                          // Open curriculum: every lesson is a real link. Prerequisites
+                          // are advice on the lesson page, never a lock here.
+                          return (
                             <NavLink
                               key={lesson.id}
                               to={`/lesson/${lesson.id}`}
@@ -370,9 +449,6 @@ export function Sidebar() {
                                 {lesson.title}
                               </span>
                               <UpdateBadge status={updateStatuses[lesson.id]} />
-                              {/* Always shown: locked lessons render in their own
-                                  branch above, so this branch is only reached when
-                                  the lesson is openable. */}
                               <ChevronRight className="size-3 text-muted-foreground/50 ml-auto" />
                             </NavLink>
                           );
@@ -383,7 +459,7 @@ export function Sidebar() {
                 );
               })}
             </div>
-          ))}
+          )}
         </nav>
 
         <div className="p-4 border-t border-border text-xs text-muted-foreground space-y-1">

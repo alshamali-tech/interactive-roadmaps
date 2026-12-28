@@ -1,8 +1,14 @@
 /**
  * Progress Store — Zustand + localStorage persistence
  *
- * Tracks which lessons the user has completed and provides
- * a helper to determine whether a lesson is locked, available, or done.
+ * Tracks which lessons the user has completed.
+ *
+ * OPEN CURRICULUM POLICY: no lesson is ever locked. Prerequisites are
+ * recommendations, not gates — a senior engineer must be able to open any
+ * lesson directly. `getLessonStatus` therefore returns only 'completed' or
+ * 'available' for a lesson that exists ('locked' survives in the type solely
+ * for the not-found case and older callers). Use `getPrereqGap` to render the
+ * advisory "recommended first" hints.
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -26,10 +32,16 @@ interface ProgressState {
   /**
    * Returns the status of a given lesson:
    * - 'completed' if already in completedLessons
-   * - 'available' if all prerequisites are completed
-   * - 'locked' if any prerequisite is incomplete
+   * - 'available' otherwise (open curriculum — prerequisites never lock)
+   * - 'locked' only when the lesson id does not exist in the curriculum
    */
   getLessonStatus: (lessonId: string) => LessonStatus;
+
+  /**
+   * Prerequisites of this lesson the learner has not completed yet.
+   * Advisory only — shown as "recommended first", never as a lock.
+   */
+  getPrereqGap: (lessonId: string) => string[];
 }
 
 export const useProgressStore = create<ProgressState>()(
@@ -57,26 +69,34 @@ export const useProgressStore = create<ProgressState>()(
         // Already done?
         if (completedLessons.includes(lessonId)) return 'completed';
 
-        // Find the lesson across all tracks
+        // Open curriculum: every existing lesson is available. Prerequisites
+        // are surfaced separately (getPrereqGap) as recommendations.
         for (const track of tracks) {
           for (const mod of track.modules) {
             for (const lesson of mod.lessons) {
-              if (lesson.id === lessonId) {
-                // No prerequisites → always available
-                if (lesson.prerequisites.length === 0) return 'available';
-
-                // All prerequisites must be completed
-                const allPrereqsCompleted = lesson.prerequisites.every((prereq) =>
-                  completedLessons.includes(prereq)
-                );
-                return allPrereqsCompleted ? 'available' : 'locked';
-              }
+              if (lesson.id === lessonId) return 'available';
             }
           }
         }
 
-        // Lesson not found — treat as locked
+        // Lesson not found — the only 'locked' left (renders as unavailable).
         return 'locked';
+      },
+
+      getPrereqGap: (lessonId: string): string[] => {
+        const { completedLessons } = get();
+        for (const track of tracks) {
+          for (const mod of track.modules) {
+            for (const lesson of mod.lessons) {
+              if (lesson.id === lessonId) {
+                return lesson.prerequisites.filter(
+                  (prereq) => !completedLessons.includes(prereq)
+                );
+              }
+            }
+          }
+        }
+        return [];
       },
     }),
     {

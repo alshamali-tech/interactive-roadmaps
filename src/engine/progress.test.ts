@@ -32,10 +32,18 @@ describe('Progress Store', () => {
     expect(getLessonStatus('lesson-1')).toBe('available');
   });
 
-  it('getLessonStatus returns locked when prerequisites are not met', () => {
+  it('getLessonStatus never locks: unmet prerequisites stay available (open curriculum)', () => {
     const { getLessonStatus } = useProgressStore.getState();
-    // lesson-2 depends on lesson-1 in the curriculum graph
-    expect(getLessonStatus('lesson-2')).toBe('locked');
+    // lesson-2 depends on lesson-1, but prerequisites are recommendations,
+    // not gates — a senior engineer can open any lesson directly.
+    expect(getLessonStatus('lesson-2')).toBe('available');
+  });
+
+  it('getPrereqGap lists unmet prerequisites as advice, not locks', () => {
+    const { getPrereqGap, markComplete } = useProgressStore.getState();
+    expect(getPrereqGap('lesson-2')).toContain('lesson-1');
+    markComplete('lesson-1');
+    expect(useProgressStore.getState().getPrereqGap('lesson-2')).toEqual([]);
   });
 
   it('getLessonStatus returns available when all prerequisites are met', () => {
