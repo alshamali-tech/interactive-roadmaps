@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
-import { Send, Square, Trash2, Clock, CheckCircle2, XCircle, RotateCcw, ArrowRight, Award, Pause, Play, SkipForward, Flag, Download, Star, AlertCircle, BookOpen } from 'lucide-react';
+import { Send, Square, Trash2, Clock, CheckCircle2, XCircle, RotateCcw, ArrowRight, Award, Pause, Play, SkipForward, Flag, Download, Star, AlertCircle, BookOpen, Eye } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   getPromptsByContext,
@@ -196,6 +196,15 @@ export function SocraticChat({
   const [challengeEvaluation, setChallengeEvaluation] = useState<ChallengeEvaluation | null>(null);
   const [challengeInput, setChallengeInput] = useState('');
   const MAX_CHALLENGE_RETRIES = 2;
+  /** True when the current submission is a self-check (no model grade). */
+  const [selfCheck, setSelfCheck] = useState(false);
+
+  // ── Offline interview state (self-run; never provider-blocked) ─────────
+  const [offlineIdx, setOfflineIdx] = useState(0);
+  const [offlineScores, setOfflineScores] = useState<number[]>([]);
+  const [offlineRevealed, setOfflineRevealed] = useState(false);
+  const [offlineAnswer, setOfflineAnswer] = useState('');
+  const [selfRunPracticed, setSelfRunPracticed] = useState(false);
 
   // ── Interview Mode State ──────────────────────────────────────────────
   const [interviewState, setInterviewState] = useState<InterviewState>({
@@ -719,6 +728,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
       setChallengeSubmitted(false);
       setChallengeEvaluation(null);
       setChallengeInput('');
+      setSelfCheck(false);
     }
   };
 
@@ -729,13 +739,40 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
       setChallengeSubmitted(false);
       setChallengeEvaluation(null);
       setChallengeInput('');
+      setSelfCheck(false);
     }
+  };
+
+  // ── Offline self-check: reveal the model answer, learner grades honestly ──
+  // No model is required and no score is invented: the learner compares their
+  // own answer with the authored model answer and picks the verdict. The app
+  // records the self-assessment; it never fabricates a grade.
+  const startSelfCheck = () => {
+    if (!challengeInput.trim() || !currentChallenge) return;
+    setSelfCheck(true);
+    setChallengeSubmitted(true);
+  };
+
+  const submitSelfScore = (score: number) => {
+    if (!currentChallenge) return;
+    setChallengeEvaluation({
+      correct: score >= 100,
+      score,
+      explanation:
+        'Self-assessed against the model answer — this score is your own judgement, not a model grade. The honest comparison is the exercise.',
+      modelAnswer: currentChallenge.modelAnswer,
+    });
+    track('widget_completed', { widget: 'socratic-chat', mode: 'challenge-self-check' });
   };
 
   const handleChallengeKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !challengeSubmitted) {
       e.preventDefault();
-      submitChallengeAnswer();
+      if (aiConnected) {
+        submitChallengeAnswer();
+      } else {
+        startSelfCheck();
+      }
     }
   };
 
@@ -767,6 +804,21 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
 
         {/* Challenge Question Card */}
         <div className="p-4 bg-background">
+          {!aiConnected && (
+            <div className="mb-3 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-3">
+              <span>
+                No model connected — answer, then self-check against the model
+                answer. Nothing here is blocked.
+              </span>
+              <button
+                type="button"
+                onClick={openSettings}
+                className="shrink-0 font-medium underline underline-offset-2 hover:text-amber-900 dark:hover:text-amber-100"
+              >
+                Connect AI
+              </button>
+            </div>
+          )}
           <div className="rounded-lg border-2 border-purple-200 dark:border-purple-800 bg-purple-50/50 dark:bg-purple-950/20 p-4">
             <p className="text-sm font-medium text-foreground leading-relaxed">
               {currentChallenge?.question}
@@ -783,31 +835,109 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
                 rows={3}
                 placeholder="Type your answer here..."
                 aria-label="Challenge answer input"
-                disabled={challengeEvaluating || !aiConnected}
+                disabled={challengeEvaluating}
                 className="w-full rounded-lg border border-purple-300 dark:border-purple-700 p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-500 bg-background text-foreground disabled:opacity-60"
               />
               <div className="flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">
                   {challengeRetries > 0 && `Attempt ${challengeRetries + 1}/${MAX_CHALLENGE_RETRIES + 1}`}
                 </span>
-                <button
-                  type="button"
-                  onClick={submitChallengeAnswer}
-                  disabled={!challengeInput.trim() || challengeEvaluating || !aiConnected}
-                  className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2"
-                >
-                  {challengeEvaluating ? (
+                <div className="flex items-center gap-2">
+                  {aiConnected ? (
                     <>
-                      <span className="inline-block w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      Evaluating...
+                      <button
+                        type="button"
+                        onClick={submitChallengeAnswer}
+                        disabled={!challengeInput.trim() || challengeEvaluating}
+                        className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2"
+                      >
+                        {challengeEvaluating ? (
+                          <>
+                            <span className="inline-block w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                            Evaluating...
+                          </>
+                        ) : (
+                          <>
+                            Submit Answer
+                            <Send className="size-3" />
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={startSelfCheck}
+                        disabled={!challengeInput.trim() || challengeEvaluating}
+                        className="px-3 py-2 rounded-lg text-purple-700 dark:text-purple-300 text-xs font-medium hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+                        title="Skip the model grade and compare with the model answer yourself"
+                      >
+                        <Eye className="size-3" />
+                        Self-check instead
+                      </button>
                     </>
                   ) : (
-                    <>
-                      Submit Answer
-                      <Send className="size-3" />
-                    </>
+                    <button
+                      type="button"
+                      onClick={startSelfCheck}
+                      disabled={!challengeInput.trim()}
+                      className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2"
+                    >
+                      Reveal & Self-check
+                      <Eye className="size-3" />
+                    </button>
                   )}
-                </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Self-check scoring: model answer revealed, learner picks the verdict */}
+          {challengeSubmitted && selfCheck && !challengeEvaluation && currentChallenge && (
+            <div className="mt-4 space-y-3">
+              <div className="rounded-lg p-3 bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800">
+                <div className="text-xs font-medium text-blue-700 dark:text-blue-300 mb-1">
+                  Your Answer:
+                </div>
+                <p className="text-sm text-blue-900 dark:text-blue-100 whitespace-pre-wrap">{challengeInput}</p>
+              </div>
+              <div className="rounded-lg p-3 bg-slate-50 dark:bg-slate-900/30 border border-slate-200 dark:border-slate-700">
+                <div className="text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  Model Answer:
+                </div>
+                <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
+                  {currentChallenge.modelAnswer}
+                </p>
+              </div>
+              <div className="rounded-lg border-2 border-purple-200 dark:border-purple-800 bg-purple-50/50 dark:bg-purple-950/20 p-4">
+                <div className="text-sm font-medium text-foreground mb-2">
+                  How did your answer compare?
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => submitSelfScore(100)}
+                    className="px-3 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-semibold transition-colors"
+                  >
+                    Got it — 100
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => submitSelfScore(60)}
+                    className="px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold transition-colors"
+                  >
+                    Partial — 60
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => submitSelfScore(20)}
+                    className="px-3 py-2 rounded-lg bg-red-500 hover:bg-red-600 text-white text-xs font-semibold transition-colors"
+                  >
+                    Missed it — 20
+                  </button>
+                </div>
+                <p className="text-xs text-muted-foreground mt-2">
+                  Honest scoring is the exercise — compare mechanism, trade-offs
+                  and failure modes, not just keywords.
+                </p>
               </div>
             </div>
           )}
@@ -858,6 +988,11 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
                   >
                     {challengeEvaluation.score}/100
                   </span>
+                  {selfCheck && (
+                    <span className="text-[0.6rem] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                      Self-checked
+                    </span>
+                  )}
                 </div>
                 <p
                   className={cn(
@@ -920,6 +1055,280 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
                 <span className="text-sm font-medium">Evaluating your answer...</span>
               </div>
             </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // ── Offline interview: self-run, never provider-blocked ─────────────────
+  // With authored questions (challengeQuestions) this is a full self-run mock
+  // interview: write first, reveal the model answer, score yourself 1–5. With
+  // no authored questions it degrades to an honest self-run scaffold instead
+  // of a dead "connect AI" wall. No score is ever fabricated by the app.
+  if (mode === 'interview' && !aiConnected) {
+    const questions = challengeQuestions ?? [];
+    const total = questions.length;
+    const done = total > 0 && offlineScores.length >= total;
+    const current = questions[offlineIdx];
+    const avg =
+      offlineScores.length > 0
+        ? offlineScores.reduce((a, b) => a + b, 0) / offlineScores.length
+        : 0;
+
+    const recordOfflineScore = (score: number) => {
+      const next = [...offlineScores, score];
+      setOfflineScores(next);
+      setOfflineRevealed(false);
+      setOfflineAnswer('');
+      if (next.length >= total) {
+        track('interview_finished', {
+          topic: topic ?? lessonTitle ?? 'unknown',
+          selfRun: true,
+        });
+      } else {
+        setOfflineIdx((i) => i + 1);
+      }
+    };
+
+    const restartOffline = () => {
+      setOfflineIdx(0);
+      setOfflineScores([]);
+      setOfflineRevealed(false);
+      setOfflineAnswer('');
+      setSelfRunPracticed(false);
+    };
+
+    const downloadSelfRunReport = () => {
+      const markdown = `# Self-Run Interview Report\n\n**Topic:** ${topic ?? lessonTitle ?? 'General'}\n**Difficulty:** ${difficulty}\n**Date:** ${new Date().toLocaleDateString()}\n**Mode:** Self-run (no model — scores are your own judgement)\n\n## Average: ${avg.toFixed(1)}/5\n\n${questions
+        .map(
+          (q, i) =>
+            `### Q${i + 1} — ${offlineScores[i] ?? '—'}/5\n\n**Question:** ${q.question}\n\n**Model answer:** ${q.modelAnswer}\n`
+        )
+        .join('\n')}\n*Generated by EngineerAcademy — self-run interview*\n`;
+      const blob = new Blob([markdown], { type: 'text/markdown' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `self-run-interview-${new Date().toISOString().split('T')[0]}.md`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    };
+
+    const selfRunPrompts = [
+      `Explain ${topic ?? 'this topic'} end to end: the problem, the mechanism, and one concrete example with numbers.`,
+      'What breaks first at 10× the load, and what would you change before it breaks?',
+      'Name the main trade-off in this design and defend your choice against the strongest alternative.',
+      'Walk through one realistic failure: the symptom, how you would diagnose it, and the fix.',
+      'What would you monitor to know this is healthy, and which alert would actually wake you up?',
+    ];
+
+    return (
+      <div
+        className={cn(
+          'my-6 rounded-lg border-2 border-purple-300 dark:border-purple-700 overflow-hidden bg-card shadow-md',
+          variant === 'panel' && 'h-full flex flex-col'
+        )}
+      >
+        <div className="flex items-center gap-2 bg-purple-50 dark:bg-purple-950/40 px-4 py-3 border-b-2 border-purple-200 dark:border-purple-800 flex-wrap">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-purple-600 text-white text-xs font-bold uppercase tracking-wide">
+            <Award className="size-3" />
+            Mock Interview
+          </span>
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 text-[0.6rem] font-bold uppercase tracking-wide">
+            Self-run
+          </span>
+          <span className="text-sm font-semibold text-foreground truncate">
+            {topic ?? lessonTitle ?? 'Interview'}
+          </span>
+          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900/50 text-purple-700 dark:text-purple-300">
+            {difficulty}
+          </span>
+          {timeRemaining !== null && (
+            <span className="flex items-center gap-1 text-xs font-mono text-purple-700 dark:text-purple-300 ml-auto">
+              <Clock className="size-3" />
+              {formatTime(timeRemaining)}
+            </span>
+          )}
+        </div>
+
+        <div className="p-4 bg-background space-y-3">
+          <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-3">
+            <span>
+              No model connected — this interview runs offline. Write your answer
+              first, then reveal and score honestly. A connected model makes it
+              adaptive and graded.
+            </span>
+            <button
+              type="button"
+              onClick={openSettings}
+              className="shrink-0 font-medium underline underline-offset-2 hover:text-amber-900 dark:hover:text-amber-100"
+            >
+              Connect AI
+            </button>
+          </div>
+
+          {total === 0 ? (
+            <>
+              <p className="text-sm text-foreground">
+                This interview has no authored question bank, so without a model
+                there are no adaptive questions. Run it yourself against these
+                five prompts — out loud or in writing, timed:
+              </p>
+              <ol className="list-decimal pl-5 space-y-2 text-sm text-foreground">
+                {selfRunPrompts.map((p, i) => (
+                  <li key={i}>{p}</li>
+                ))}
+              </ol>
+              <textarea
+                value={offlineAnswer}
+                onChange={(e) => setOfflineAnswer(e.target.value)}
+                rows={4}
+                placeholder="Notes: where you hesitated, what you could not explain, what you would look up..."
+                aria-label="Self-run interview notes"
+                className="w-full rounded-lg border border-purple-300 dark:border-purple-700 p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-500 bg-background text-foreground"
+              />
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelfRunPracticed(true);
+                    track('widget_completed', {
+                      widget: 'socratic-chat',
+                      mode: 'interview-self-run',
+                    });
+                  }}
+                  disabled={!offlineAnswer.trim() || selfRunPracticed}
+                  className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Mark practiced
+                </button>
+                {selfRunPracticed && (
+                  <span className="text-sm text-green-700 dark:text-green-300 inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="size-4" />
+                    Practice recorded — revisit the prompts you hesitated on.
+                  </span>
+                )}
+              </div>
+            </>
+          ) : done ? (
+            <div className="rounded-lg border-2 border-purple-200 dark:border-purple-800 bg-purple-50/50 dark:bg-purple-950/20 p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Award className="size-5 text-purple-600 dark:text-purple-400" />
+                <span className="font-bold text-foreground">Self-run complete</span>
+                <span className="ml-auto font-mono font-bold text-purple-700 dark:text-purple-300">
+                  {avg.toFixed(1)}/5
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {offlineScores.map((s, i) => (
+                  <span
+                    key={i}
+                    className={cn(
+                      'px-2 py-0.5 rounded-full text-xs font-bold',
+                      s >= 4
+                        ? 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300'
+                        : s >= 3
+                          ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                          : 'bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300'
+                    )}
+                  >
+                    Q{i + 1}: {s}/5
+                  </span>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                These scores are your own judgement against the model answers —
+                useful for spotting gaps, not a hiring signal. Re-run the questions
+                you scored below 4.
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={downloadSelfRunReport}
+                  className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium transition-colors inline-flex items-center gap-2"
+                >
+                  <Download className="size-4" />
+                  Download report
+                </button>
+                <button
+                  type="button"
+                  onClick={restartOffline}
+                  className="px-4 py-2 rounded-lg border-2 border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300 text-sm font-medium hover:bg-purple-50 dark:hover:bg-purple-950/30 transition-colors inline-flex items-center gap-2"
+                >
+                  <RotateCcw className="size-4" />
+                  Restart
+                </button>
+              </div>
+            </div>
+          ) : (
+            current && (
+              <>
+                <div className="text-xs font-medium text-purple-700 dark:text-purple-300">
+                  Question {offlineIdx + 1} of {total}
+                </div>
+                <div className="rounded-lg border-2 border-purple-200 dark:border-purple-800 bg-purple-50/50 dark:bg-purple-950/20 p-4">
+                  <p className="text-sm font-medium text-foreground leading-relaxed">
+                    {current.question}
+                  </p>
+                </div>
+                <textarea
+                  value={offlineAnswer}
+                  onChange={(e) => setOfflineAnswer(e.target.value)}
+                  rows={4}
+                  placeholder="Write your answer before revealing — retrieval first is the point..."
+                  aria-label="Interview answer input"
+                  disabled={offlineRevealed}
+                  className="w-full rounded-lg border border-purple-300 dark:border-purple-700 p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-500 bg-background text-foreground disabled:opacity-70"
+                />
+                {!offlineRevealed ? (
+                  <button
+                    type="button"
+                    onClick={() => setOfflineRevealed(true)}
+                    disabled={!offlineAnswer.trim()}
+                    className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2"
+                  >
+                    <Eye className="size-3" />
+                    Reveal model answer
+                  </button>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="rounded-lg p-3 bg-slate-50 dark:bg-slate-900/30 border border-slate-200 dark:border-slate-700">
+                      <div className="text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                        Model Answer:
+                      </div>
+                      <p className="text-sm text-slate-800 dark:text-slate-200 leading-relaxed whitespace-pre-wrap">
+                        {current.modelAnswer}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border-2 border-purple-200 dark:border-purple-800 bg-purple-50/50 dark:bg-purple-950/20 p-4">
+                      <div className="text-sm font-medium text-foreground mb-2">
+                        Score yourself honestly:
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => recordOfflineScore(n)}
+                            aria-label={`Score ${n} of 5`}
+                            className="size-9 rounded-lg border-2 border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300 text-sm font-bold hover:bg-purple-100 dark:hover:bg-purple-900/40 transition-colors inline-flex items-center justify-center"
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-2">
+                        1 = could not answer · 3 = right idea, missing mechanism or
+                        numbers · 5 = mechanism, trade-off and failure mode covered.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </>
+            )
           )}
         </div>
       </div>
