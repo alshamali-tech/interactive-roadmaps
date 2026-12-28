@@ -246,6 +246,52 @@ export function Sandbox({
   const tokenExceeded = tokenLimit !== undefined && tokenCount > tokenLimit;
   const tokenPercentage = tokenLimit ? Math.min((tokenCount / tokenLimit) * 100, 100) : 0;
 
+  // ─── Input chips ─────────────────────────────────────────────────────────
+  // key=value labs hid their vocabulary inside the initial text, so learners
+  // did not know which knobs exist. Chips are derived from initialState (the
+  // authored contract), show the live value, and clicking one selects that
+  // value in the textarea so typing replaces it. Text inputs only — Monaco
+  // owns its own selection model.
+  const chipKeys = useMemo(() => {
+    if (inputType !== 'text') return [] as string[];
+    const keys: string[] = [];
+    const re = /([A-Za-z_][A-Za-z0-9_]*)\s*=/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(initialState)) !== null) {
+      if (!keys.includes(m[1])) keys.push(m[1]);
+      if (keys.length >= 12) break;
+    }
+    return keys.length >= 2 ? keys : [];
+  }, [initialState, inputType]);
+
+  const readValue = useCallback((text: string, key: string): string | null => {
+    const re = new RegExp('(?:^|[\\s,:;])' + key + '\\s*=\\s*([^\\s,:;]*)');
+    const m = text.match(re);
+    return m ? m[1] : null;
+  }, []);
+
+  const handleChipClick = (key: string) => {
+    const ta = textareaRef.current;
+    const re = new RegExp('(^|[\\s,:;])(' + key + '\\s*=\\s*)([^\\s,:;]*)');
+    const m = input.match(re);
+    if (m && m.index !== undefined) {
+      const valueStart = m.index + m[1].length + m[2].length;
+      const valueEnd = valueStart + m[3].length;
+      ta?.focus();
+      ta?.setSelectionRange(valueStart, valueEnd);
+    } else {
+      const def = readValue(initialState, key) ?? '';
+      const prefix = input.length > 0 && !/\s$/.test(input) ? input + ' ' : input;
+      const next = prefix + key + '=' + def;
+      setInput(next);
+      const valueStart = next.length - def.length;
+      requestAnimationFrame(() => {
+        ta?.focus();
+        ta?.setSelectionRange(valueStart, next.length);
+      });
+    }
+  };
+
   // ─── Handlers ─────────────────────────────────────────────────────────────
 
   const handleClear = () => {
@@ -374,6 +420,38 @@ export function Sandbox({
                 )}
                 style={{ width: `${tokenPercentage}%` }}
               />
+            </div>
+          )}
+
+          {/* Input chips — the lab's vocabulary, one click from editable */}
+          {chipKeys.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-border bg-muted/10">
+              <span className="text-[0.6rem] font-semibold uppercase tracking-wider text-muted-foreground mr-1">
+                Keys
+              </span>
+              {chipKeys.map((key) => {
+                const live = readValue(input, key);
+                const val = live ?? readValue(initialState, key) ?? '';
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => handleChipClick(key)}
+                    aria-label={`Edit ${key}`}
+                    title={`Click to edit ${key} (currently ${val || 'empty'})`}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[0.65rem] font-mono transition-colors',
+                      live !== null
+                        ? 'border-primary/30 bg-primary/5 text-foreground hover:bg-primary/15'
+                        : 'border-border text-muted-foreground hover:bg-muted/60'
+                    )}
+                  >
+                    <span className="font-semibold">{key}</span>
+                    <span className="text-muted-foreground">=</span>
+                    <span className="max-w-[80px] truncate">{val || '…'}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
 
