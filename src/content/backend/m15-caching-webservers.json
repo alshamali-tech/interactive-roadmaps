@@ -530,6 +530,129 @@
           }
         ]
       }
+    },
+    {
+      "id": "be-http-evolution",
+      "title": "HTTP/2 & HTTP/3: Multiplexing, QUIC & Head-of-Line Blocking",
+      "description": "Why HTTP changed twice under the same semantics: multiplexing kills application head-of-line blocking, QUIC kills the transport kind, and 0-RTT is a replay footgun - priced in round trips.",
+      "prerequisites": [
+        "be-nginx-tls"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "http2",
+          "http3",
+          "quic",
+          "multiplexing",
+          "head-of-line-blocking",
+          "performance"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Open a modern web page and the browser fetches thirty, sixty, sometimes a hundred small files - HTML, CSS, JavaScript chunks, fonts, images - and it does it over a protocol that has quietly changed twice underneath the same HTTP semantics you met in the HTTP module. The methods, status codes and headers from the HTTP module are unchanged: a GET is still a GET, a 304 is still a 304, your application code does not know or care which version carried the bytes. What changed is the transport - how requests share a connection, how a lost packet is recovered, and how many round trips it costs to start. This lesson is about that transport: HTTP/1.1, HTTP/2 and HTTP/3, why each exists, and the one failure (head-of-line blocking) that explains the whole evolution. You already met the TCP handshake and TLS termination in the nginx lesson; here we count what they cost and watch two newer protocols remove the waste.\n\n## The problem HTTP/1.1 could not solve\n\nHTTP/1.1 sends one request and waits for its response before the next request on the same connection can proceed. Pipelining (sending several requests before reading responses) was specified but never safely deployable, because responses must come back in request order: if the first response is slow, every response behind it waits. That is **application-level head-of-line blocking** - the head of the line blocks everyone behind it.\n\nBrowsers worked around it by opening up to **six parallel TCP connections per origin**. Six connections means six requests in flight, but each connection pays its own TCP handshake (one round trip) plus its own TLS handshake (one round trip with TLS 1.3, two with TLS 1.2). On an 80 ms link that is 160 ms of setup per connection before a single byte of content moves, and six connections means six lots of congestion-control warm-up competing with each other. Thirty resources at six connections is five sequential waves, each wave paying at least one request/response round trip. The workaround trades one kind of waste (blocking) for another (handshakes and connection overhead).\n\n## HTTP/2: one connection, many streams\n\nHTTP/2 keeps HTTP's semantics and replaces the wire format. A single TCP connection carries many **streams**, each stream a request/response pair, and the bytes of different streams are interleaved as small **frames**. Because frames are tagged with a stream id, response B can arrive while response A is still computing - no application head-of-line blocking, no six-connection workaround, one handshake amortized across everything. Header compression (**HPACK**) removes the repeated cookie and user-agent bytes that HTTP/1.1 re-sent on every request.\n\nTwo honest caveats. First, **server push** - the server sending resources it predicts you will need - shipped in HTTP/2 but proved wasteful (it pushed things already cached) and is effectively dead; do not design around it. Second, and crucial: HTTP/2 still runs over **TCP**, and TCP guarantees in-order delivery to the application. If one TCP segment is lost, the kernel holds back every later segment until the lost one is retransmitted - even segments belonging to unrelated streams. So HTTP/2 removed application head-of-line blocking but inherited **transport head-of-line blocking**. On a clean link it is a clear win; on a lossy link (mobile, congested Wi-Fi) a single loss stalls all streams at once.\n\n## A latency-dominated model you can run\n\nThe lab below prices the three protocols for a burst of small resources, where round trips dominate and transfer time is small enough to neglect (state that assumption honestly: for a few large files, bandwidth dominates and the picture changes). It counts setup round trips, request waves, and loss penalties.\n\nAt the defaults - 30 resources, 80 ms round trip, 6 HTTP/1.1 connections, 1 TLS round trip, 2 loss events - the model gives:\n\n```text\nHTTP/1.1: 5 waves x 80 ms + 160 ms setup + 160 ms loss = 720 ms\nHTTP/2:   1 round 80 ms + 160 ms setup + 160 ms TCP head-of-line loss = 400 ms\nHTTP/3:   1 round 80 ms + 80 ms setup + 5 ms isolated loss = 165 ms\n```\n\nHTTP/1.1 pays five waves (ceil(30/6) = 5) because only six requests fly at once. HTTP/2 multiplexes all thirty into one round, but its two losses each stall the whole connection for a round trip (+160 ms). HTTP/3 pays one QUIC round trip to set up and its losses are isolated per stream, so the penalty amortizes to about 5 ms. Set losses=0 and the gap narrows to 560 / 240 / 160 ms - HTTP/2's advantage over 1.1 is the waves it removes, and HTTP/3's extra edge is the cheaper setup. Set losses=8 and HTTP/2 climbs to 880 ms while HTTP/3 stays near 181 ms: the lossier the link, the more HTTP/3's isolation matters. This is a teaching model, not a packet simulator - it isolates the round-trip and loss effects so you can see why the protocols differ.\n\n{{widget:be-http-evolution-widget-1}}\n\n## HTTP/3 and QUIC: reliability moved into user space\n\nHTTP/3 replaces TCP with **QUIC**, a transport built on **UDP**. UDP itself provides no ordering or reliability; QUIC implements reliability, ordering and congestion control in user space, per stream. Because each stream's delivery is independent, a lost packet only delays the stream it belongs to - the transport head-of-line blocking that haunted HTTP/2 over TCP is gone. QUIC also folds the transport and cryptographic handshakes together, so a fresh connection costs **one round trip** instead of TCP's one plus TLS's one.\n\nTwo more QUIC features matter in production. **Connection migration**: a QUIC connection is identified by a connection id, not the IP/port four-tuple, so when a phone moves from Wi-Fi to cellular the connection survives instead of resetting - every in-flight download continues. **0-RTT resumption**: a returning client can send request data in the very first packet, before the handshake completes, dropping setup to zero round trips (set resume=1 in the lab and HTTP/3 falls to 85 ms). Header compression becomes **QPACK**, redesigned so that a lost header-compression packet cannot block unrelated streams the way HPACK over TCP could.\n\n## 0-RTT is a replay footgun\n\nThe zero-round-trip trick has a sharp edge you must respect. Early data sent before the handshake finishes cannot be protected against **replay**: an attacker who captures those first packets can resend them, and the server may process them again. The rule is the same idempotency rule from the HTTP-methods lesson, now enforced at the transport: only **replay-safe** requests (idempotent reads, GET/HEAD) may ride 0-RTT early data. A POST that charges a card must never be sent as 0-RTT, because a replayed charge is a double charge. Most stacks enforce this for you, but when you reach for 0-RTT to shave latency, check that your edge only accepts safe methods on early data - the latency win is not worth a duplicated write.\n\n## What to enable, and what does not change\n\nThe trade-off below frames the real decision at your edge (nginx, a load balancer, a CDN). The pragmatic default in 2026 is to terminate **HTTP/2 and HTTP/3 together**: HTTP/2 for the long tail of clients and proxies that do not yet speak QUIC, HTTP/3 for modern browsers and lossy mobile links, with HTTP/1.1 kept as the fallback. HTTP/3-only strands older clients and some corporate middleboxes that block UDP; HTTP/1.1-only leaves the multiplexing and loss-isolation wins on the table.\n\nWhat does **not** change is everything above the transport. Your routes, status codes, caching headers, ETags, cookies and application logic are identical across versions - HTTP/2 and HTTP/3 are negotiated by the browser and your edge (via ALPN during the TLS handshake, or the Alt-Svc header advertising HTTP/3), and your app server often still speaks HTTP/1.1 to the proxy behind the edge. Enabling HTTP/3 is an edge configuration and a firewall change (allow UDP 443), not an application rewrite. That separation is the whole point of layered protocols: the transport can evolve without your business logic noticing.\n\n{{widget:be-http-evolution-widget-2}}\n\n## How the version is actually negotiated\n\nThe browser and server agree on a version without you writing any code. During the TLS handshake the client lists the application protocols it supports in the **ALPN** extension (a small list like h2, http/1.1), and the server picks the best mutual one - that is how a single TLS connection lands on HTTP/2. HTTP/3 cannot be discovered this way because it is not over TCP; instead the server advertises it with an **Alt-Svc** header (for example h3=':443') on an HTTP/2 response, and the browser tries QUIC on the next connection, often racing it against TCP so a blocked UDP path falls back gracefully. The first visit therefore usually speaks HTTP/2 and only upgrades to HTTP/3 once Alt-Svc is seen and the QUIC path proves reachable. This is why 'we enabled HTTP/3' and 'users are on HTTP/3' are different claims, and why you must verify the negotiated protocol from a real client rather than trusting the config flag.\n\n## When HTTP/2 loses, and stream priority\n\nHere is a truth the latency-only lab above does not model: under **heavy packet loss**, HTTP/2 can be slower than HTTP/1.1. Six parallel HTTP/1.1 connections each have their own congestion window, so a loss stalls only the one connection it hit - roughly a sixth of the requests. HTTP/2's single connection has one congestion window and one in-order byte stream, so a loss stalls everything and the single window shrinks for all streams at once. The lab isolates round trips and counts a fixed per-loss round-trip penalty; it deliberately omits the congestion-window collapse, which is exactly the effect that motivates QUIC. State the model's limits when you quote its numbers.\n\nStream **prioritization** is the other HTTP/2 subtlety. The original RFC 7540 priority tree (weighted dependencies) was complex and inconsistently implemented, so RFC 9218 replaced it with a simpler **Extensible Priorities** scheme: an urgency level (0-7) plus an incremental flag. Browsers use it to fetch render-blocking CSS before below-the-fold images. You rarely tune this by hand, but knowing it exists explains why a well-configured HTTP/2 edge feels faster than raw multiplexing alone would suggest - the right bytes arrive first.\n\n## Failure modes\n\n**Symptom:** a page is fast on office Wi-Fi but crawls on mobile, and the waterfall shows many requests stalled together. **Diagnosis:** HTTP/2 over TCP on a lossy link - one lost segment triggers transport head-of-line blocking that stalls every multiplexed stream at once. **Fix:** enable HTTP/3 at the edge so loss is isolated per stream, and confirm UDP 443 is actually reachable (a blocked UDP path silently falls back to HTTP/2).\n\n**Symptom:** after enabling 0-RTT, a few users report duplicate form submissions or double charges. **Diagnosis:** replay-unsafe requests (POST) were allowed on early data and a replay re-executed them. **Fix:** restrict 0-RTT to idempotent methods at the edge, and make write endpoints idempotent with a key so even a replay is harmless.\n\n**Symptom:** HTTP/3 'enabled' but analytics show almost no HTTP/3 traffic. **Diagnosis:** a firewall or middlebox drops UDP 443, so clients never complete the QUIC handshake and fall back to HTTP/2 - the config is correct but the network path is not. **Fix:** open UDP 443 end to end, verify with a client that reports the negotiated protocol, and keep HTTP/2 as the honest fallback rather than pretending HTTP/3 is universal.\n\n## Check yourself\n\n1. Why does HTTP/2 remove application head-of-line blocking but not transport head-of-line blocking? (Streams are interleaved as frames so responses need not wait in order; but TCP still delivers bytes in order, so one lost segment stalls all streams until retransmit.)\n2. In the lab at the defaults, why is HTTP/1.1 720 ms but HTTP/2 400 ms? (1.1 pays ceil(30/6)=5 request waves; HTTP/2 multiplexes into one round. Both pay 160 ms setup and 160 ms loss.)\n3. Why must a card-charging POST never use 0-RTT early data? (Early data is replayable; a captured POST resent by an attacker double-charges. Only idempotent requests are replay-safe.)\n4. What actually changes in your application code when you enable HTTP/3? (Nothing - methods, status, headers and logic are identical; HTTP/3 is an edge/transport negotiation plus a UDP 443 firewall rule.)\n\n## What this lesson does not cover\n\nThe TLS handshake details and certificate chain (the nginx lesson), the full QUIC congestion-control and loss-recovery algorithms, HPACK/QPACK encoding tables, and HTTP/2 stream prioritization (deprecated in favor of the Extensible Priorities scheme). WebSockets and SSE ride their own paths (the realtime module later in the track), and gRPC's use of HTTP/2 streams is covered in the API-styles module. This lesson is the transport mental model and the round-trip arithmetic, not a protocol implementation guide.",
+        "widgets": [
+          {
+            "id": "be-http-evolution-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "resources=30 rtt=80 conns=6 tlsrtt=1 losses=2 resume=0",
+              "label": "Head-of-line blocking & multiplexing lab (latency-dominated model)",
+              "processFunction": "function process(input){ var NL=String.fromCharCode(10); var keys=['resources','rtt','conns','tlsrtt','losses','resume']; var def={resources:30,rtt:80,conns:6,tlsrtt:1,losses:2,resume:0}; var s=String(input==null?'':input).toLowerCase(); var clean=''; for(var i=0;i<s.length;i++){var c=s.charAt(i); clean+=(c==='='||c===','||c===';'||c===':'||c===String.fromCharCode(9)||c===String.fromCharCode(10)||c===String.fromCharCode(13))?' ':c;} var toks=clean.split(' '); var vals={}; var pending=null; function isInt(t){if(t===''){return false;} var b=t.charAt(0)==='-'?t.slice(1):t; if(b===''){return false;} for(var j=0;j<b.length;j++){if(b.charAt(j)<'0'||b.charAt(j)>'9'){return false;}} return true;} for(var k=0;k<toks.length;k++){var t=toks[k]; if(t===''){continue;} if(keys.indexOf(t)!==-1){pending=t;} else if(isInt(t)&&pending!==null){vals[pending]=parseInt(t,10); pending=null;}} var cfg={}; var rejected=[]; for(var a=0;a<keys.length;a++){var key=keys[a]; var v=(key in vals)?vals[key]:def[key]; var ok=true; if(key==='resources'&&v<1){ok=false;} if(key==='rtt'&&v<1){ok=false;} if(key==='conns'&&(v<1||v>6)){ok=false;} if(key==='tlsrtt'&&(v<0||v>2)){ok=false;} if(key==='losses'&&v<0){ok=false;} if(key==='resume'&&v!==0&&v!==1){ok=false;} if(ok){cfg[key]=v;}else{cfg[key]=def[key]; rejected.push(key+'='+v);}} var r=cfg.resources,rtt=cfg.rtt,conns=cfg.conns,tls=cfg.tlsrtt,L=cfg.losses,res=cfg.resume; var waves=Math.ceil(r/conns); var h1=(1+tls)*rtt+waves*rtt+L*rtt; var h2=(1+tls)*rtt+rtt+L*rtt; var h3=(res===1?0:rtt)+rtt+Math.round(L*rtt/r); var lines=[]; lines.push('resources: '+r+'   rtt: '+rtt+' ms   h1 connections: '+conns+'   tls rtt: '+tls+'   losses: '+L+'   resume: '+res); lines.push('HTTP/1.1: '+waves+' waves x '+rtt+' ms + '+(1+tls)*rtt+' ms setup + '+L*rtt+' ms loss = '+h1+' ms'); lines.push('HTTP/2:   1 round '+rtt+' ms + '+(1+tls)*rtt+' ms setup + '+L*rtt+' ms TCP head-of-line loss = '+h2+' ms'); lines.push('HTTP/3:   1 round '+rtt+' ms + '+(res===1?0:rtt)+' ms setup + '+Math.round(L*rtt/r)+' ms isolated loss = '+h3+' ms'); var best=Math.min(h1,h2,h3); var win=best===h3?'HTTP/3':(best===h2?'HTTP/2':'HTTP/1.1'); lines.push('fastest: '+win+' at '+best+' ms'); if(L>0){lines.push('loss penalty: HTTP/2 stalls every stream (+'+L*rtt+' ms) while HTTP/3 recovers per stream (+'+Math.round(L*rtt/r)+' ms).');} if(res===1){lines.push('0-RTT resumption: setup is 0 ms, but only replay-safe (idempotent) requests may ride the early data.');} if(rejected.length){lines.push('Rejected (out of range): '+rejected.join(', '));} var missing=[]; for(var m=0;m<keys.length;m++){if(!(keys[m] in vals)){missing.push(keys[m]);}} if(missing.length){lines.push('Using defaults for: '+missing.join(', '));} return lines.join(NL); }"
+            }
+          },
+          {
+            "id": "be-http-evolution-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Which HTTP versions should your edge (nginx / load balancer / CDN) terminate for a public web app in 2026?",
+              "options": [
+                {
+                  "id": "h1-only",
+                  "name": "HTTP/1.1 only",
+                  "description": "Keep the legacy transport; rely on the browser's six-connection workaround.",
+                  "pros": [
+                    "Universally supported, no UDP firewall changes",
+                    "Simplest to debug with plain-text tooling"
+                  ],
+                  "cons": [
+                    "Application head-of-line blocking; six handshakes per origin",
+                    "No multiplexing or header compression; slowest on lossy links"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "h2",
+                  "name": "HTTP/2 (+ HTTP/1.1 fallback)",
+                  "description": "One multiplexed TCP connection with HPACK; HTTP/1.1 kept for old clients.",
+                  "pros": [
+                    "Removes application head-of-line blocking; one handshake",
+                    "Mature, supported by virtually every client and proxy"
+                  ],
+                  "cons": [
+                    "Still TCP: one loss stalls all streams (transport HOL)",
+                    "Single congestion window can underperform under heavy loss"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "h2-h3",
+                  "name": "HTTP/2 + HTTP/3 (+ HTTP/1.1 fallback)",
+                  "description": "Terminate h2 and h3 together; advertise h3 via Alt-Svc, fall back gracefully.",
+                  "pros": [
+                    "Per-stream loss isolation and 1-RTT/0-RTT setup on modern links",
+                    "Connection migration survives Wi-Fi-to-cellular; best mobile experience"
+                  ],
+                  "cons": [
+                    "Must open UDP 443 end to end; some middleboxes block it",
+                    "Two transports to operate and verify; 0-RTT replay must be gated"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "h3-only",
+                  "name": "HTTP/3 only",
+                  "description": "Force QUIC for everyone; drop TCP-based HTTP entirely.",
+                  "pros": [
+                    "Simplest transport story; maximum loss isolation"
+                  ],
+                  "cons": [
+                    "Strands older clients and UDP-blocking networks",
+                    "No graceful fallback; a blocked UDP path becomes an outage"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 8,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "Metric direction: performance and scalability are higher-is-better; cost and complexity are higher-is-worse. The pragmatic default is HTTP/2 + HTTP/3 with HTTP/1.1 fallback: you keep universal reach while giving modern and lossy clients per-stream loss isolation and cheaper setup. HTTP/3-only trades reach for simplicity and turns a blocked UDP path into an outage; HTTP/1.1-only leaves the multiplexing and loss-isolation wins unused. The decision is an edge config plus a UDP 443 firewall rule, not an application change.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
     }
   ]
 }

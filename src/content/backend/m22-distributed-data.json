@@ -576,6 +576,138 @@
           }
         ]
       }
+    },
+    {
+      "id": "be-locks-election",
+      "title": "Distributed Locks & Leader Election",
+      "description": "A distributed lock is a lease, not a mutex: timeouts alone cannot make it safe against a paused holder, fencing tokens at the resource can, and leader election is the same problem with a self-fencing rule.",
+      "prerequisites": [
+        "be-scaling-db"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "distributed-locks",
+          "fencing",
+          "leader-election",
+          "leases",
+          "consensus",
+          "redlock"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A distributed lock is a way for processes on different machines to agree that only one of them may do a particular piece of work at a time. A mutex inside one program cannot help you here: two servers each hold their own private mutex and both happily enter the 'exclusive' section. The naive fix - a row in Redis or a database that says 'locked' - works right up until the holder pauses, crashes, or loses the network, and then it quietly lets two writers in. This lesson is about why a distributed lock is really a lease with an expiry, why timeouts alone can never make it safe, and the one mechanism - fencing tokens - that actually closes the hole. It also covers leader election, which is the same problem wearing a different hat.\n\n## What a distributed lock is, and why a local mutex is not enough\n\nMutual exclusion means at most one actor is in a critical section. Inside one process the operating system gives you a mutex; across processes on one machine you can use a file lock or a shared semaphore. Across machines there is no shared memory, so the lock has to live in a place everyone can see - a coordination service like Redis, etcd, ZooKeeper, or a database row. The lock is then a claim: 'I hold resource X until I release it or my claim expires.' The expiry is not optional. If a holder crashes without releasing, a lock with no expiry is held forever and the work stops; a lock with an expiry (a lease) is reclaimed automatically after the timeout. That expiry is also the source of every subtle bug in this lesson.\n\n## The lease model: SET NX PX, TTL, and renewal\n\nThe common Redis idiom is a single atomic command: SET resource value NX PX 10000. NX means 'set only if the key does not exist' (so only one caller wins), and PX 10000 gives the key a 10-second time-to-live. The value is a unique token you generate per acquisition, so you can later release safely: only delete the key if its value still equals your token (a compare-and-delete done atomically in Lua), otherwise you might delete a lock someone else now holds. If your work runs longer than the TTL you must renew the lease before it expires - typically every TTL/3, so one missed renewal plus network delay still leaves margin. The replication module's synchronous dial applies here too: a Redis lock is only as durable as Redis's replication, and an async failover can lose the lock key entirely.\n\n## The acquire and release, in code\n\nThe acquire is one atomic command; the release must be a compare-and-delete so you never free a lock you no longer own. A fencing token is issued by incrementing a counter at grant time:\n\n```text\ntoken = INCR lock:resource:seq            # monotonic fencing token, e.g. 33\nok    = SET lock:resource <uuid> NX PX 10000\n# release (Lua, atomic): delete only if the value is still mine\nif redis.call('get', KEYS[1]) == ARGV[1] then\n  return redis.call('del', KEYS[1])\nelse return 0 end\n# every protected write carries the token; the resource keeps max_token_seen\nwrite(data, token)  -> reject if token < max_token_seen\n```\n\nThe INCR and the SET are separate commands, so a crash between them can skip a token number - that is fine, because fencing only needs the numbers to increase, not to be contiguous. What is not fine is releasing with a plain DEL: if your lease already expired and B holds the lock, a plain DEL deletes B's lock. The Lua compare-and-delete is the minimum safe release, and it still does not protect the in-flight write - only the fencing token at the resource does that.\n\n## Why timeouts alone can never make it safe\n\nHere is the scenario that breaks every 'just use a TTL' lock. Process A acquires the lease, then suffers a long pause - a stop-the-world garbage collection, a virtual-machine freeze, a swapped-out page. While A is frozen it cannot renew, so the lease expires. Process B acquires the lock and starts writing. Then A wakes up, still believing it holds the lock, and writes too. Two writers, no error, corrupted data. Notice that A did nothing wrong by the rules of the lock: it acquired legitimately and never released. The lease expired underneath it. No choice of TTL fixes this, because you cannot bound how long a process can pause. The lab below makes the timeline concrete.\n\n{{widget:be-locks-election-widget-1}}\n\nWith the defaults a 15-second pause outlives a 10-second lease, so A resumes after expiry and - with fencing off - writes alongside B: UNSAFE. Set fence=1 and the verdict becomes SAFE BY FENCING. Set pausems=5000 and A resumes inside the safe window: SINGLE WRITER. The renewal line shows why renewing every TTL/3 matters, and the election line previews the split-brain window below.\n\n## Fencing tokens: the only robust fix\n\nA fencing token is a number that increases every time the lock is granted. The coordination service issues token 33 to A, then token 34 to B when A's lease expires. The crucial part is that the resource being protected - the storage, the queue, the device - checks the token on every write and rejects any token smaller than the largest it has already seen. So when frozen A finally wakes and writes with token 33, the storage has already accepted token 34 from B and rejects A's stale write. The lock service does not have to detect the pause; the resource enforces monotonicity. This is the mechanism Martin Kleppmann argues is necessary for correctness, and it is why a lock that hands out no fencing token cannot be made safe against pauses no matter how clever its timeout logic. The honest caveat: fencing requires the protected resource to cooperate, which a plain file or a third-party API may not let you do.\n\n## Choosing the TTL and the renewal interval\n\nThe TTL is a trade between two failure costs. Too short and a healthy holder that is merely slow - a long query, a brief network blip - loses its lease and gets falsely fenced, wasting work. Too long and a genuinely crashed holder blocks the resource for the whole TTL before anyone can reclaim it, so recovery time objectives suffer. A common starting point is a TTL of a few seconds with renewal every TTL/3, tuned to your worst normal operation, not your worst pause (which is unbounded). The renewal interval must leave room for at least one missed renewal plus a round trip: with a 10-second lease, renewing every 3 seconds tolerates one dropped renewal and still leaves margin. Remember that renewal only helps a holder that is running; a frozen holder cannot renew, which is exactly why fencing, not a longer TTL, is the answer to pauses.\n\n## Redlock, and what it does not fix\n\nRedlock is antirez's algorithm for acquiring a lock across several independent Redis nodes: you try to take the lock on a majority within the TTL, and treat it as held only if you got most nodes and enough time remains. It improves availability and tolerates a node crash better than a single Redis. What it does NOT do is issue fencing tokens or bound process pauses, so the frozen-holder problem above still applies. The Kleppmann-antirez debate is worth reading in full; the practical takeaway is that Redlock raises the bar for lock-service failures but does not, by itself, make the protected write safe. If correctness matters, you still need fencing at the resource or a consensus-based lease.\n\n## Leader election is the same problem\n\nChoosing one leader among many nodes is a distributed lock on the role 'leader'. The robust implementations use a consensus store - etcd (Raft) or ZooKeeper (ZAB) - that grants a lease to one node and lets it renew. The rule that keeps it safe is self-fencing: a leader that cannot renew its lease must stop acting as leader BEFORE the lease expires, because the store may grant leadership to someone else the moment it expires. During a network partition longer than the lease, a new leader is elected while the old one still believes it leads; the overlap is the split-brain window. In the lab, a 20-second partition against a 10-second lease opens a 10-second window. Self-fencing shrinks the old leader's dangerous actions to zero only if its clock and the lease clock agree; fencing at the resource is what makes the overlap harmless even when they do not. A lock or a leader flag alone never stops two writers - the resource has to reject the stale one. One more assumption hides in every lease: clocks. A lease measured against a wall clock that jumps (NTP correction, manual change) can expire early or late, so leases should be measured with a monotonic clock or, better, by the single authority that grants them. When the old leader and the lock service disagree about elapsed time, self-fencing alone is not enough - which is the second reason fencing at the resource is the backstop that does not depend on any clock being correct.\n\n## Often you do not need a distributed lock at all\n\nBefore reaching for a lock, ask whether the work can be made safe without mutual exclusion. Idempotency (the queues module) lets a duplicate run be harmless, so two workers doing the same job twice is fine. A unique constraint or an atomic conditional UPDATE in the database gives you mutual exclusion for free at the row, with no separate lock service to fail. Partitioning a queue by key so each key has exactly one consumer removes the contention entirely. Optimistic concurrency (read a version, write only if the version is unchanged) handles rare conflicts without holding anything. A distributed lock is the right tool when you genuinely need exclusive access to something that cannot fence or be made idempotent - and even then, prefer a consensus lease with fencing over a bare Redis key. The trade-off below lays out the realistic choices.\n\n{{widget:be-locks-election-widget-2}}\n\n## Failure modes\n\n**Symptom:** two workers occasionally process the same job and double-charge a customer, even though both 'held the lock'. **Diagnosis:** a pause (GC or VM freeze) outlived the lease; the second worker acquired while the first was frozen, and the resource accepted both writes because there was no fencing. **Fix:** issue monotonic fencing tokens and have the resource reject stale ones, or make the charge idempotent by a unique key so the second write is a no-op.\n\n**Symptom:** after a Redis failover, two services both believe they hold the same lock. **Diagnosis:** the lock key was written on the primary but not yet replicated when it failed over; the new primary never had it, so a second caller acquired it. **Fix:** use a consensus-based lease (etcd/ZooKeeper) for correctness-critical locks, or fence at the resource so a lost lock cannot cause a stale write; do not assume async-replicated Redis gives you a safe lock.\n\n**Symptom:** a cluster runs two leaders during a network partition and both write conflicting state. **Diagnosis:** the old leader did not self-fence when it could not renew, and the resource had no fencing. **Fix:** make leaders step down before lease expiry on renewal failure, and fence writes at the resource with the leadership term so the deposed leader's writes are rejected.\n\n## Check yourself\n\n1. Why can no TTL value make a bare Redis lock safe against a long process pause? (You cannot bound pause length; a frozen holder can always outlive any fixed lease and resume believing it holds the lock.)\n2. What exactly does a fencing token require of the protected resource, and why is that the part that makes it work? (The resource must reject any token smaller than the largest it has seen; that monotonic check, not the lock service, is what rejects the stale writer.)\n3. Does Redlock fix the frozen-holder problem? (No - it improves lock-service availability but issues no fencing tokens and bounds no pauses, so the stale-write hole remains.)\n4. Name two ways to avoid needing a distributed lock at all. (Idempotency with a unique key; a database conditional UPDATE or unique constraint; queue partitioning by key; optimistic concurrency.)\n\n## What this lesson does not cover\n\nThe internals of Raft and ZAB, the full Redlock algorithm step-by-step, clock-synchronization protocols (NTP/PTP) and their failure modes, and the exact etcd/ZooKeeper client APIs. The point is the correctness model - leases, pauses, fencing, self-fencing - not a vendor tutorial. For correctness-critical coordination, use a maintained consensus client and fence at the resource; do not hand-roll a lock from a bare cache key.\n\n## Key takeaways\n\n- A distributed lock is a lease with an expiry, not a mutex; the expiry is what lets a crashed holder's work be reclaimed.\n- Timeouts alone cannot make a lock safe: a paused holder can outlive its lease and write alongside the new holder.\n- Fencing tokens - monotonic numbers the resource checks - are the robust fix; the resource, not the lock service, rejects stale writes.\n- Leader election is the same problem: leaders must self-fence before lease expiry, and fencing at the resource makes split-brain overlap harmless.",
+        "widgets": [
+          {
+            "id": "be-locks-election-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Lease-safety & split-brain lab",
+              "placeholder": "Try fence=1, pausems=5000, renewms=5000, or partms=30000 - any order",
+              "initialState": "ttlms=10000 pausems=15000 renewms=3000 netms=50 fence=0 partms=20000",
+              "processFunction": "function process(input) { var defaults = { ttlms: 10000, pausems: 15000, renewms: 3000, netms: 50, fence: 0, partms: 20000 }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg[key] = val; used[key] = true; j++; } } } function whole(x, lo, hi) { return x >= lo && x <= hi && x === Math.floor(x); } if (!whole(cfg.ttlms, 1, 3600000)) return 'ttlms must be a whole number from 1 to 3600000.'; if (!whole(cfg.pausems, 0, 3600000)) return 'pausems must be a whole number from 0 to 3600000.'; if (!whole(cfg.renewms, 1, 3600000)) return 'renewms must be a whole number from 1 to 3600000.'; if (!whole(cfg.netms, 0, 60000)) return 'netms must be a whole number from 0 to 60000.'; if (!whole(cfg.fence, 0, 1)) return 'fence must be 0 (off) or 1 (on).'; if (!whole(cfg.partms, 0, 3600000)) return 'partms must be a whole number from 0 to 3600000.'; var safeWindow = cfg.ttlms - cfg.netms; var expired = cfg.pausems >= safeWindow; var lines = []; lines.push('holder A acquires the lease at t=0 (token k), then pauses for ' + cfg.pausems + ' ms (GC / VM freeze).'); lines.push('lease ttl ' + cfg.ttlms + ' ms minus ' + cfg.netms + ' ms network = a ' + safeWindow + ' ms safe window; B can acquire once A expires.'); var lockVerdict; if (expired && cfg.fence === 0) lockVerdict = 'UNSAFE - A resumes after its lease expired and writes alongside B; two writers, no fencing.'; else if (expired && cfg.fence === 1) lockVerdict = 'SAFE BY FENCING - the storage rejects A because token k is older than B token k+1.'; else lockVerdict = 'SINGLE WRITER - A resumes inside the safe window, before B can acquire.'; lines.push(lockVerdict); var renewalOk = cfg.renewms * 3 <= cfg.ttlms; lines.push('renewal every ' + cfg.renewms + ' ms vs ttl/3 = ' + Math.floor(cfg.ttlms / 3) + ' ms: ' + (renewalOk ? 'OK (tolerates one missed renewal).' : 'TOO SLOW - one delayed renewal can expire the lease.')); var window = cfg.partms > cfg.ttlms ? cfg.partms - cfg.ttlms : 0; lines.push('leader election: a ' + cfg.partms + ' ms partition vs a ' + cfg.ttlms + ' ms lease opens a ' + window + ' ms split-brain window; the old leader must self-fence at lease expiry.'); if (window > 0) lines.push(cfg.fence ? 'fencing at the resource rejects the old leader during the window.' : 'without fencing, both leaders write during the window - a lock alone does not stop this.'); var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          },
+          {
+            "id": "be-locks-election-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You need exclusive access to a shared resource across several services. How do you coordinate? (Higher cost/complexity = more of it; higher performance/scalability = better.)",
+              "options": [
+                {
+                  "id": "redis-nx",
+                  "name": "Redis SET NX PX (single instance)",
+                  "description": "A lease key with a TTL in one Redis.",
+                  "pros": [
+                    "Fast and simple",
+                    "One round trip",
+                    "Fine for best-effort work"
+                  ],
+                  "cons": [
+                    "Unsafe under pauses without fencing",
+                    "Async failover can lose the lock",
+                    "No fencing token"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 2,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "redlock",
+                  "name": "Redlock (multi-instance Redis)",
+                  "description": "Majority acquisition across independent Redis nodes.",
+                  "pros": [
+                    "Tolerates a node crash",
+                    "Better availability than single Redis"
+                  ],
+                  "cons": [
+                    "Still no fencing tokens",
+                    "Does not bound pauses",
+                    "More parts and clock assumptions"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "consensus-fence",
+                  "name": "Consensus lease + fencing (etcd/ZooKeeper)",
+                  "description": "A Raft/ZAB lease with monotonic fencing tokens checked at the resource.",
+                  "pros": [
+                    "Correct under pauses and failover",
+                    "Fencing rejects stale writes",
+                    "Leader election built in"
+                  ],
+                  "cons": [
+                    "Higher latency per acquisition",
+                    "Operational cost of a consensus cluster",
+                    "Resource must cooperate with fencing"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 5,
+                    "complexity": 8,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "db-conditional",
+                  "name": "Database conditional write / advisory lock",
+                  "description": "A unique constraint, conditional UPDATE, or SELECT FOR UPDATE in the database.",
+                  "pros": [
+                    "No separate lock service",
+                    "Correct within the database",
+                    "Often removes the need for a lock"
+                  ],
+                  "cons": [
+                    "Ties coordination to DB availability",
+                    "Not cross-system",
+                    "Contention under high write rates"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 4
+                  }
+                }
+              ],
+              "explanation": "For correctness-critical work, a consensus lease with fencing at the resource is the safe choice; a bare Redis key is fine only when a duplicate or stale write is harmless. Redlock improves availability but does not close the pause hole. Often the best answer is no lock at all - a database conditional write or idempotency.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
     }
   ]
 }

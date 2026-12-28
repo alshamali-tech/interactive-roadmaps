@@ -309,6 +309,141 @@
           }
         ]
       }
+    },
+    {
+      "id": "be-webrtc",
+      "title": "WebRTC: NAT Traversal, ICE & Real-Time Media",
+      "description": "Why a voice or video call should not relay through your server, what WebRTC standardizes versus leaves to you, how STUN/TURN/ICE find a path through NAT, and the relay-bandwidth and topology arithmetic that decide when peer-to-peer works.",
+      "prerequisites": [
+        "be-realtime"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "webrtc",
+          "ice",
+          "stun",
+          "turn",
+          "nat",
+          "realtime",
+          "media",
+          "sfu"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "WebRTC is the only lesson in this track where the server tries to disappear. Every realtime pattern so far kept your backend in the middle: the browser opens a WebSocket or an SSE stream to you, and you relay every message. That shape is right for chat, notifications and feeds. It is wrong for a voice or video call, because relaying media through your server adds a hop, a bandwidth bill and a failure domain to a conversation that two browsers could often carry directly. WebRTC is the browser-native answer: encrypted peer-to-peer media and data channels, with sub-second latency, built into every modern browser. This lesson teaches what WebRTC actually standardizes, what it deliberately leaves to you, and the arithmetic that decides when peer-to-peer is possible and when you must pay for a relay.\n\nThe latency requirement is the reason. Interactive conversation tolerates roughly 150 ms of one-way mouth-to-ear delay before people start talking over each other (the ITU-T G.114 recommendation); HLS streaming delivers 6 to 30 seconds and low-latency HLS 2 to 5 seconds, which is fine for a webinar you watch and useless for a call you join. WebRTC targets the conversational budget, and everything below is in service of that number.\n\n## What WebRTC is, and what it is not\n\nWebRTC standardizes three things: media capture and codecs in the browser, a secure transport (DTLS for key exchange, SRTP for the media itself, SCTP for data channels), and a connectivity engine called ICE that finds a working network path between two peers. It deliberately does not standardize signaling: how the two peers discover each other and exchange session descriptions is your problem. It also does not give you a server for group calls. Peer-to-peer is the default, and everything beyond two peers is architecture you add.\n\nSo a call has two channels. The signaling channel is ordinary client-server traffic, usually the WebSocket from the realtime lesson, carrying JSON messages between the peers through your backend. The media channel, once established, flows directly between peers or through a relay, and never touches your server. Your backend introduces the peers and then gets out of the way.\n\n## Signaling: the SDP offer and answer\n\nBefore media can flow, each peer must tell the other what it can do. That description is SDP, the Session Description Protocol: a text blob listing supported codecs, media directions, ICE credentials and the DTLS fingerprint. One peer creates an offer, sends it over your signaling channel, and the other replies with an answer that intersects the two capability sets. Neither peer invents a protocol here; you are just ferrying text.\n\n```\nconst pc = new RTCPeerConnection({ iceServers: [\n  { urls: 'stun:stun.example.com:3478' },\n  { urls: 'turn:turn.example.com:3478', username: 'u', credential: 'p' }\n]});\npc.onicecandidate = e => e.candidate && ws.send(JSON.stringify({ candidate: e.candidate }));\nconst offer = await pc.createOffer();\nawait pc.setLocalDescription(offer);\nws.send(JSON.stringify({ sdp: pc.localDescription }));\n```\n\nTwo refinements matter in production. Trickle ICE sends each network candidate as it is discovered instead of waiting for the full list, so connectivity checks start earlier. And when both peers send offers at once (glare), the perfect-negotiation pattern resolves it with a polite peer that rolls back and an impolite peer that ignores the incoming offer; without it, simultaneous renegotiation deadlocks.\n\n## The NAT problem, and why STUN is not enough\n\nMost devices have private addresses behind a NAT, a router that maps outbound connections to a public address and port. An outbound mapping lets replies come back, but a stranger cannot initiate inbound traffic: the NAT has no mapping for it. Two peers behind two NATs therefore cannot simply dial each other's private addresses.\n\nSTUN helps a peer discover its public mapping: it asks a STUN server, which sees the packet's source address and reports it back. That discovered address is a server-reflexive candidate, and for many home networks it is enough, because the NAT will accept inbound packets from the address the peer just sent to. But symmetric NATs allocate a different mapping per destination, so the mapping the STUN server saw is not the one the other peer needs, and some corporate and hotel networks block UDP entirely. For those cases you need TURN, a relay with a public address that both peers can reach: each peer sends its media to the TURN server, which forwards it to the other. TURN is not a fallback you can skip; it is the difference between a call that works everywhere and one that works only on easy networks. The share of calls that need it is commonly estimated at 10 to 20 percent depending on your audience; treat that as an industry estimate, not a measurement, and measure your own with getStats.\n\n## ICE: candidate pairs and connectivity checks\n\nICE, Interactive Connectivity Establishment, is the engine that tries paths in order. Each peer gathers candidates: host candidates (its local interfaces), server-reflexive candidates (from STUN), and relay candidates (from TURN). The peers exchange candidates over signaling, form pairs (one local, one remote), sort them by priority, and run connectivity checks: STUN binding requests from one candidate to the other. The first pair that succeeds in both directions becomes the selected path, and media starts flowing. Checks are paced, roughly one every 50 ms by default, so the number of pairs directly prices your setup time.\n\n{{widget:be-webrtc-widget-1}}\n\n## Worked example, matched to the lab\n\nFreeze the defaults: 3 local candidates and 3 remote candidates form 9 pairs; at 50 ms pacing plus a 40 ms check round-trip, the worst case before a working pair is found is about 490 ms, which is why trickle ICE matters. Now the relay bill: 1000 concurrent calls, 15 percent needing TURN, 1.5 Mbps of media per direction. That is 150 relayed calls, each carrying two directions through the relay, so 450 Mbps of TURN traffic. At 8 bits per byte that is 56.25 MB per second, 202.5 GB per hour, and at a list-price model of $0.09 per GB, $18.22 per hour and $437.40 per day. TURN is not free, and it scales with your busiest hour. Set turnpct to 0 and the lab shows the other failure: no relay cost, but the peers behind symmetric NAT simply cannot connect. Raise local and remote to 6 with ta=100 and setup crosses 3.6 seconds, the SLOW ICE verdict. Every input changes the outcome; reorder them or separate them with commas and the parser accepts any order.\n\n## The media path: encrypted, adaptive, jitter-buffered\n\nOnce a path is selected, DTLS establishes keys and SRTP carries the media, encrypted hop by hop; encryption is mandatory, not optional. Audio is usually Opus, which stays intelligible from roughly 6 kbps upward; video is VP8, VP9, H.264 or AV1, and 720p at 30 frames per second sits around 1.5 to 2.5 Mbps. The sender does not get to assume that bandwidth: congestion feedback (transport-wide congestion control) lets the receiver report arrivals so the sender can estimate available bandwidth and drop to a lower encoding before the network drops packets for it. Simulcast sends two or three encodings of the same stream so a receiver on a bad link can subscribe to the small one, and SVC layers a single stream for the same effect. A jitter buffer absorbs arrival variance at the cost of a little latency. You do not implement these; you configure them, and you read getStats when a call feels bad.\n\n## Topology: mesh, SFU, MCU, or none of them\n\nTwo peers is the easy case. At six participants, full mesh means each peer uploads five copies of its stream: 5 times 1.5 Mbps is 7.5 Mbps of uplink per participant, which exceeds many residential uplinks and melts mobile ones. A selective forwarding unit (SFU) fixes the uplink: each peer uploads one stream to the SFU, which forwards it to the other five, so each participant downloads five streams but uploads one. The SFU forwards without transcoding, so it is cheap per stream but still moves n times the traffic. A multipoint control unit (MCU) transcodes or composites the streams into one, so each peer uploads and downloads a single stream, at the price of heavy server CPU and added latency. And for a true broadcast, one speaker to ten thousand viewers, none of these is right: you ingest one stream and distribute it as HLS or LL-HLS through a CDN, accepting seconds of latency for massive scale. The trade-off below asks you to choose for a concrete case.\n\n{{widget:be-webrtc-widget-2}}\n\n## Data channels: not just media\n\nThe same peer connection can carry arbitrary data over SCTP inside DTLS, with configurable reliability: ordered or unordered, fully reliable like TCP or partially reliable with a retransmit cap like a game-state stream where the newest update matters more than the old one. Data channels are how collaborative editors, multiplayer games and peer-to-peer file transfer avoid your server's bandwidth. The trade versus the WebSocket from the realtime lesson is the same as for media: direct and cheap when it works, but you still need signaling, and you still need TURN for the hard networks.\n\n## Reading getStats: the numbers that diagnose a call\n\nWhen a call feels bad, getStats is the instrument panel, not guesswork. packetsLost and jitter on an inbound stream tell you whether the network is dropping or delaying; roundTripTime on the selected candidate pair tells you whether the path itself is slow; framesPerSecond and frameWidth on an outbound video stream tell you whether the sender already downgraded to a smaller encoding; availableOutgoingBitrate is the congestion controller's current estimate. The local and remote candidate types on the selected pair tell you whether you are direct or relayed, which is how you measure your real TURN share instead of trusting the 10 to 20 percent estimate. Log these per call, not per frame, and alert on the relay share and on sustained packet loss above a few percent.\n\n## Failure modes\n\nSymptom: calls work on office Wi-Fi but fail from mobile networks and hotels. Diagnosis: those networks use symmetric NAT or block UDP, and you configured STUN but no TURN, so no candidate pair can succeed. Fix: run or rent a TURN server with a TCP/TLS fallback on port 443, and alert on the relay share so you know what fraction of calls depend on it.\n\nSymptom: a call freezes when the user switches from Wi-Fi to cellular. Diagnosis: the network change invalidated the selected candidate pair, and nothing renegotiated. Fix: watch the connection state and trigger an ICE restart, which re-gathers candidates on the new interface without tearing down the call.\n\nSymptom: one participant hears nothing while everyone else hears them. Diagnosis: a one-way path, often a firewall that permits UDP in only one direction, so the selected pair works outbound but not inbound. Fix: inspect the selected candidate pair in getStats, force relay to confirm the diagnosis, and fix the network or keep that participant on TURN.\n\n## When not to reach for WebRTC\n\nOne-to-many broadcast is a CDN problem, not a peer problem; ten thousand viewers cannot each hold a peer connection, and seconds of latency are acceptable. Server-side recording needs a composite the browser cannot produce, so you record at an SFU or MCU. Beyond roughly twenty interactive participants, even an SFU's selective forwarding gets expensive and you should reconsider the product shape. WebRTC is the right tool for conversation, not for distribution.\n\n## Check yourself\n\n1. What does WebRTC deliberately leave to you, and which channel carries it?\n2. Why does STUN alone fail behind a symmetric NAT, and what does TURN do about it?\n3. With 3 local and 3 remote candidates at 50 ms pacing, what is the worst-case check time, and what reduces it?\n4. Why does full mesh die at six participants, and how does an SFU change the uplink arithmetic?\n\n## What this lesson does not cover\n\nBuilding an SFU or MCU, codec internals, native mobile SDKs, and end-to-end encryption beyond hop-by-hop DTLS-SRTP (insertable streams exist for true E2EE through an SFU and are named, not taught). The relay-share figure is an industry estimate and the cost figures are a stated model with list-price assumptions, not measurements. Nothing here placed a real call.\n\n## Key takeaways\n\n- WebRTC standardizes media, secure transport and ICE; signaling is yours, usually over the WebSocket you already have.\n- STUN discovers your public mapping; TURN relays the calls that cannot go direct, and you must budget for it.\n- ICE pairs candidates and paces checks, so candidate count prices setup time; trickle ICE starts checks earlier.\n- Mesh uploads n-1 streams per peer; an SFU uploads one; an MCU composites at CPU cost; broadcast belongs on a CDN.\n- Data channels carry arbitrary data with configurable reliability, direct between peers when the network allows.",
+        "widgets": [
+          {
+            "id": "be-webrtc-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "ICE setup & TURN cost lab",
+              "placeholder": "Try turnpct=0, calls=2000, or local=6 remote=6 ta=100",
+              "initialState": "// Can these peers connect, and what does relaying cost?\nlocal=3 remote=3 ta=50 rtt=40 turnpct=15 calls=1000 mbps=1.5 egress=0.09",
+              "processFunction": "function process(input) { var defaults = { local: 3, remote: 3, ta: 50, rtt: 40, turnpct: 15, calls: 1000, mbps: 1.5, egress: 0.09 }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg[key] = val; used[key] = true; j++; } } } if (!(cfg.local >= 1 && cfg.local <= 20) || cfg.local !== Math.floor(cfg.local)) return 'local must be a whole number from 1 to 20 (local ICE candidates).'; if (!(cfg.remote >= 1 && cfg.remote <= 20) || cfg.remote !== Math.floor(cfg.remote)) return 'remote must be a whole number from 1 to 20 (remote ICE candidates).'; if (!(cfg.ta >= 5 && cfg.ta <= 1000) || cfg.ta !== Math.floor(cfg.ta)) return 'ta must be a whole number from 5 to 1000 ms (ICE pacing interval).'; if (!(cfg.rtt >= 0 && cfg.rtt <= 5000)) return 'rtt must be 0 to 5000 ms (connectivity-check round trip).'; if (!(cfg.turnpct >= 0 && cfg.turnpct <= 100)) return 'turnpct must be 0 to 100 (percent of calls needing TURN).'; if (!(cfg.calls >= 0 && cfg.calls <= 1000000) || cfg.calls !== Math.floor(cfg.calls)) return 'calls must be a whole number from 0 to 1000000 (concurrent calls).'; if (!(cfg.mbps >= 0.1 && cfg.mbps <= 100)) return 'mbps must be 0.1 to 100 (media Mbps per direction).'; if (!(cfg.egress >= 0 && cfg.egress <= 10)) return 'egress must be 0 to 10 (USD per GB).'; function fmt(x) { return (Math.round(x * 10) / 10).toString(); } var pairs = cfg.local * cfg.remote; var setupMs = pairs * cfg.ta + cfg.rtt; var relayed = Math.round(cfg.calls * cfg.turnpct / 100); var relayMbps = relayed * 2 * cfg.mbps; var gbh = relayMbps / 8 * 3600 / 1000; var costH = gbh * cfg.egress; var costD = costH * 24; var verdict; if (cfg.turnpct === 0) verdict = 'DIRECT ONLY - no relay cost, but peers behind symmetric NAT or UDP-blocking firewalls will simply fail to connect. You still need TURN.'; else if (setupMs > 2000) verdict = 'SLOW ICE - ' + setupMs + ' ms of paced checks before a working pair. Use trickle ICE and prune redundant candidates.'; else if (relayMbps > 500) verdict = 'RELAY HEAVY - ' + fmt(relayMbps) + ' Mbps through TURN. Add regional relays, cap bitrate, and check why so many calls cannot go direct.'; else verdict = 'HEALTHY - setup about ' + setupMs + ' ms and ' + fmt(relayMbps) + ' Mbps of relay traffic. Budget TURN for the busiest hour, not the average.'; var lines = []; lines.push('candidates: ' + cfg.local + ' local x ' + cfg.remote + ' remote = ' + pairs + ' pairs'); lines.push('paced setup: ' + pairs + ' x ' + cfg.ta + ' ms + ' + cfg.rtt + ' ms rtt = ' + setupMs + ' ms worst case'); lines.push('relayed calls: ' + relayed + ' of ' + cfg.calls + ' (' + fmt(cfg.turnpct) + '%)'); lines.push('relay bandwidth: ' + relayed + ' x 2 x ' + fmt(cfg.mbps) + ' = ' + fmt(relayMbps) + ' Mbps'); lines.push('relay egress: ' + fmt(gbh) + ' GB/h x $' + cfg.egress + ' = $' + costH.toFixed(2) + '/h, $' + costD.toFixed(2) + '/day (list-price model)'); lines.push(verdict); var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          },
+          {
+            "id": "be-webrtc-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You run a six-person team video call every day, plus a monthly all-hands webinar with 10,000 viewers. Which topology do you choose for each, and why?",
+              "options": [
+                {
+                  "id": "mesh",
+                  "name": "Full mesh (peer-to-peer)",
+                  "description": "Every participant sends a separate copy of its stream to every other participant.",
+                  "pros": [
+                    "No media server to run or pay for",
+                    "Lowest latency for two peers",
+                    "Media stays between participants"
+                  ],
+                  "cons": [
+                    "Each peer uploads n-1 streams (7.5 Mbps at six)",
+                    "Melts residential and mobile uplinks",
+                    "No server-side recording or moderation"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 4,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "sfu",
+                  "name": "Selective forwarding unit (SFU)",
+                  "description": "Each peer uploads one stream to a server that forwards it to the others without transcoding.",
+                  "pros": [
+                    "Each peer uploads only one stream",
+                    "Cheap per stream (no transcoding)",
+                    "Works for tens of interactive participants"
+                  ],
+                  "cons": [
+                    "A server fleet to run and scale",
+                    "Downloads still n-1 streams per peer",
+                    "Hop-by-hop encryption only by default"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "mcu",
+                  "name": "Multipoint control unit (MCU)",
+                  "description": "A server transcodes or composites all streams into one that each peer sends and receives.",
+                  "pros": [
+                    "Each peer uploads and downloads one stream",
+                    "Works for weak clients and links",
+                    "Easy server-side recording"
+                  ],
+                  "cons": [
+                    "Heavy server CPU per call",
+                    "Added transcoding latency",
+                    "Expensive and hard to scale"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 5,
+                    "complexity": 8,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "hls",
+                  "name": "Ingest once, broadcast via HLS/CDN",
+                  "description": "One ingest stream is packaged as HLS or LL-HLS and distributed by a CDN to unlimited viewers.",
+                  "pros": [
+                    "Scales to tens of thousands of viewers",
+                    "CDN caching makes it cheap per viewer",
+                    "Simple clients (just a video tag)"
+                  ],
+                  "cons": [
+                    "Seconds of latency, not conversational",
+                    "Viewers cannot speak back",
+                    "Not a call at all"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 4,
+                    "scalability": 10
+                  }
+                }
+              ],
+              "explanation": "The arithmetic decides it. At six participants full mesh uploads 5 x 1.5 = 7.5 Mbps per peer, which exceeds many uplinks, so the daily call wants an SFU (one uplink each). The 10,000-viewer webinar cannot hold 10,000 peer connections or SFU downlinks, so it wants HLS through a CDN, accepting seconds of latency. Metrics are magnitudes from 1 to 10; for cost and complexity higher means more of each, for performance and scalability higher means better.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
     }
   ]
 }

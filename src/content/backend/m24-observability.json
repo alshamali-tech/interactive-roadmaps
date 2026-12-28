@@ -319,6 +319,140 @@
           }
         ]
       }
+    },
+    {
+      "id": "be-profiling-runtime",
+      "title": "CPU, Memory & Flame Graphs",
+      "description": "The three profiling questions (on-CPU, off-CPU, allocations), sampling math and overhead, reading flame graphs, the per-runtime tool map, GC pressure and the leak signature, allocation profiling, continuous profiling safety, and a 03:00 protocol.",
+      "prerequisites": [
+        "be-incidents"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "profiling",
+          "flame-graph",
+          "cpu",
+          "heap",
+          "gc",
+          "off-cpu",
+          "sampling"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The query-profiling lesson answered which SQL is slow. This lesson answers the other half of the question: the database is fine, the plans are unchanged, and the process itself got slow. Where did the CPU go? What is filling the heap? And why is p99 high while the CPU graph sits at 15 percent? Profiling is how you ask a running process those questions with evidence instead of theories, and like load testing, it is a set of tools that each answer one question and lie if you point them at the wrong one.\n\nA profiler observes a program while it runs and attributes cost to code. The three questions are distinct. On-CPU: which functions burn cycles? Off-CPU: where does time go when the thread is not running, blocked on a lock, a socket, or a disk? Allocations: which code creates the objects that fill the heap and keep the garbage collector busy? A service can be dying of any one of the three while the other two look healthy.\n\n## Sampling vs instrumentation, and the sample math\n\nAn instrumenting profiler rewrites or wraps every function call to time it exactly. That is precise and expensive: overhead of tens of percent, and the distortion changes the very races and timings you are studying. A sampling profiler interrupts the process on a timer, records the current stack, and aggregates. At 100 Hz for 60 seconds you get 6,000 samples; a function using 3 percent of CPU appears in about 180 of them. The count is statistical: the standard deviation is roughly the square root of 180 x 0.97, about 13, so a 95 percent interval is plus or minus 26 samples, about 0.4 percentage points. That is enough to trust a wide bar and not enough to rank two functions that differ by half a percent. Overhead is typically 1-5 percent, which is why sampling is the production-safe default.\n\nThe corollary is the one people miss: a function that is rare but slow, say a 2-second report that runs twice an hour, will almost never be on the stack when the timer fires. Sampling finds steady cost, not rare cost. For rare cost you need longer profiles, targeted tracing around the suspect operation, or the off-CPU view.\n\n{{widget:be-profiling-runtime-widget-1}}\n\n## Reading a flame graph\n\nA flame graph merges all sampled stacks into one picture. The x-axis is not time; it is the alphabetically merged share of samples, so a bar's width is the fraction of CPU spent in that function and everything above it. The y-axis is stack depth: the function at the bottom called the one above it. Look for wide plateaus, not tall towers. A tower that is narrow is deep but cheap; a plateau that is wide is where the money goes.\n\nA worked 60-second profile of a Node checkout handler, 6,000 samples: JSON serialization of the response 2,400 samples (40 percent), a validation regex 1,500 (25 percent), the handler's own logic 900 (15 percent), runtime and everything else 1,200 (20 percent). The regex bar is the surprise, and clicking it shows the stack: the pattern is being recompiled on every request because it is constructed inside the handler. Hoisting it to a module-level constant deletes 25 percent of CPU in a one-line change. The serialization bar is the next target: a leaner response shape or a faster serializer. Neither fix was visible from the outside; both were obvious from the width.\n\n## The tool map, by runtime\n\nNode: node --cpu-prof writes a sampling profile you can load into a flame-graph viewer; clinic.js adds event-loop-delay and heap views. Python: py-spy attaches to a running PID with no code change and no restart, which makes it the rare profiler you can safely point at production. Java: async-profiler samples CPU, allocations and wall-clock time with low overhead. Go: pprof is built into the standard library and net/http/pprof exposes it over an endpoint you must protect. The names differ; the three questions and the sampling math do not.\n\n## Off-CPU: when the CPU profile is flat\n\nHere is the signature that sends people in circles: p99 doubled, CPU is 15 percent, query plans unchanged. An on-CPU profile of this service will be mostly idle, because the threads are not computing; they are waiting. The cost is off-CPU: a lock everyone queues on, a connection pool with two slots, a synchronous call to a slow dependency, a channel nobody drains. Wall-clock or off-CPU profiling samples blocked time as well as running time, and the wide bar moves from a function to a wait: acquiring this mutex, or reading this socket. The fix is structural, not computational: widen the pool, shrink the critical section, make the call async, or remove the lock entirely with the conditional-update pattern from the transactions lesson. No amount of CPU optimization touches a wait. In a runtime that serves requests on a single thread, such as Node's event loop, the same signature has a sharper form: one blocked callback stalls every request, so event-loop delay is the metric to watch, and a wall-clock profile shows the offending synchronous call as a wide bar even though it uses little total CPU. The fix is to move the blocking work off the loop, not to add workers that do not exist.\n\n## Heap: allocation rate, GC pressure, and the leak signature\n\nGarbage collection is automatic memory reclamation: the runtime periodically pauses or interleaves work to find objects no longer reachable and reclaim them. Two numbers decide its cost. Allocation rate is how fast you create garbage; retained size is how much stays alive. A service allocating 200 MB/s into a 512 MB heap triggers a collection roughly every 512 / 200 = 2.56 s, about 23.4 collections per minute. At 40 ms per collection that is about 938 ms of pause per minute, 1.6 percent of wall time. That average looks harmless, and it is not: 1.6 percent of requests land inside a pause, and 1.6 percent is more than 1 percent, so the pause is inside p99. Raise allocation to 800 MB/s and the pause fraction crosses 6 percent; the lab flips to GC PRESSURE. The fix is to allocate less per request (reuse buffers, stream instead of materializing, trim response shapes), not to tune collector flags first.\n\nA leak has a different signature: the heap's floor after each collection rises over hours. A sawtooth with a flat floor is normal; a sawtooth with a climbing floor is retention. Five MB an hour is 120 MB a day, which is why a soak test (steady load held for hours) and heap profiling are one workflow; the reliability module's load-testing lesson builds that test. Take two heap snapshots hours apart and diff them: the objects that grew tell you what is retaining them. Read retained size, not shallow size: a 40-byte map entry that pins a 2 MB object graph is a 2 MB problem. And the most common 'leak' in backend services is not a leak at all: it is an unbounded cache or a queue with no ceiling, which is exactly what it was designed to do. The fix is a bound, not a collector flag.\n\n## Allocation profiling: find the source, not just the pressure\n\nGC pressure tells you the rate; allocation profiling tells you the line of code. Allocation samplers (async-profiler's alloc mode, Java Flight Recorder, Go's alloc_space profile) sample stack traces at allocation sites, so you get a flame graph of where bytes are born rather than where CPU is spent. The arithmetic is usually simple once you see it: 2,000 requests per second each materializing a 100 KB response body is 200 MB/s of garbage, exactly the lab's default. The fix is rarely to allocate faster; it is to not allocate: stream the response instead of building it whole, reuse buffers with a pool, return fewer fields, or move the work off the hot path. Distinguish the two views a runtime offers: allocation space (total bytes created, the GC-pressure driver) versus live objects (what survives, the leak driver). High allocation with a flat live set is churn; a climbing live set is retention. They have different fixes, and confusing them wastes a week.\n\n## Continuous profiling and production safety\n\nAlways-on profiling at a low sample rate (a few tens of Hz) with a retention window turns 'reproduce it with a profiler attached' into 'open the profile from the minute it happened'. That is the same move the observability module made for metrics and traces, and it inherits the same cardinality discipline: profile labels are service, version, instance; never user or request id. The safety rules: prefer sampling over instrumentation in production; protect pprof endpoints as admin surfaces; budget the overhead and measure it; and never run an instrumenting profiler at peak and then trust the timings it distorted.\n\n## A protocol you can run at 03:00\n\nProfiling under incident pressure goes wrong when it starts with a tool instead of a question. A fixed order helps. First, confirm the symptom from the RED signals: is it latency, errors, or saturation, and since when? Second, pick the question by signature: high CPU means on-CPU; low CPU with high latency means off-CPU; a rising heap floor means retention; a sawtooth pause tax means allocation rate. Third, capture a baseline and a during-incident profile with the same tool and duration, because a diff is worth more than either alone; if the regression followed a deploy, profile the old and new builds under the same load. Fourth, fix the widest bar, then re-profile under the same workload to prove the width moved. A fix that is not re-measured is a hypothesis, the same rule a load test applies to a capacity estimate.\n\n## Worked example: the deploy that doubled p99\n\nCheckout p99 goes from 200 to 420 ms after a deploy. CPU 15 percent, plans unchanged, heap flat. The on-CPU flame graph is mostly idle, so switch to wall-clock: the wide bar is waiting on a mutex around a config cache the deploy made hot. The fix is a read-mostly structure, not a faster lock. Total diagnosis time: one profile, because the first question asked was which of the three, not which function. The trade-off below is that first question, under time pressure.\n\n{{widget:be-profiling-runtime-widget-2}}\n\n## Failure modes\n\nSymptom: the CPU profile is flat and idle while latency is terrible. Diagnosis: the bottleneck is off-CPU, a lock or a wait, and the tool is answering a question nobody asked. Fix: wall-clock or off-CPU profiling, then a structural fix to the wait.\n\nSymptom: heap snapshots show a map growing without bound and the team blames the collector. Diagnosis: an unbounded cache or queue, retention by design. Fix: a size or TTL bound and an eviction policy, verified by a soak where the floor stays flat.\n\nSymptom: a bug disappears when the profiler is attached, or timings shift 30 percent. Diagnosis: instrumenting overhead changed the schedule; the measurement disturbed the system. Fix: sampling for production, instrumentation only in a controlled reproduction, and treat profiler-distorted timings as evidence of the distortion, not the bug.\n\n## Check yourself\n\n1. Name the three profiling questions and the signature that tells you which one to ask first.\n2. At 100 Hz for 60 s, how many samples land in a 3 percent function, and why is plus or minus 26 samples the right uncertainty?\n3. Why does a 1.6 percent pause fraction show up in p99, and what are the two levers that reduce it?\n4. Distinguish a leak from an unbounded cache by the shape of the heap floor, and say which tool proves each.\n\n## What this lesson does not cover\n\nQuery-plan profiling is the earlier relational lesson; this one is the process, not the database. Kernel-level eBPF profiling, GPU profiling, and vendor APM tours are named but not taught. Collector tuning flags are deliberately last, after allocation rate. Every figure is a stated model or worked example, not a measurement of your systems.\n\n## Key takeaways\n\n- Three questions: on-CPU, off-CPU, allocations; pick by signature, not habit.\n- Sampling is statistical and production-safe; know your sample count before trusting a narrow bar.\n- Flame-graph width is cost; a flat CPU profile on a slow service means look at waits.\n- GC pressure is allocation rate over heap size; a climbing heap floor is retention, and often a missing bound.",
+        "widgets": [
+          {
+            "id": "be-profiling-runtime-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Sampling & GC-pressure lab",
+              "placeholder": "Try mode=heap allocmbps=800, or pct=1 secs=10 hz=10",
+              "initialState": "mode=cpu secs=60 hz=100 pct=3 allocmbps=200 heapmb=512 gcms=40",
+              "processFunction": "function process(input){var NL=String.fromCharCode(10);var defaults={mode:'cpu',secs:60,hz:100,pct:3,allocmbps:200,heapmb:512,gcms:40};var limits={secs:[1,86400],hz:[1,10000],pct:[1,99],allocmbps:[1,100000],heapmb:[1,1048576],gcms:[1,60000]};var text=String(input==null?'':input);var tokens=[];var cur='';for(var i=0;i<text.length;i++){var code=text.charCodeAt(i);if(code===61||code===32||code===44||code===59||code===58||code===9||code===10||code===13){tokens.push(cur);cur='';}else{cur+=text.charAt(i);}}tokens.push(cur);var cfg={};var seen={};var problems=[];var k;for(k in defaults){cfg[k]=defaults[k];}var pending=null;for(var t=0;t<tokens.length;t++){var tok=tokens[t];if(tok===''){continue;}var lower=tok.toLowerCase();if(Object.prototype.hasOwnProperty.call(defaults,lower)){pending=lower;continue;}if(pending===null){continue;}if(pending==='mode'){if(lower==='cpu'||lower==='heap'){cfg.mode=lower;seen.mode=true;}else{problems.push('mode: use cpu or heap, got '+tok);}pending=null;continue;}var num=Number(tok);if(!isFinite(num)||Math.floor(num)!==num){problems.push(pending+': whole number required, got '+tok);pending=null;continue;}var lo=limits[pending][0];var hi=limits[pending][1];if(num<lo||num>hi){problems.push(pending+': must be '+lo+' to '+hi+', got '+num);pending=null;continue;}cfg[pending]=num;seen[pending]=true;pending=null;}var samples=cfg.hz*cfg.secs;var fn=Math.round(samples*cfg.pct/100);var sd=Math.sqrt(fn*(1-cfg.pct/100));var ciPp=2*sd/samples*100;var interval=cfg.heapmb/cfg.allocmbps;var gcsPerMin=60/interval;var pausedMs=gcsPerMin*cfg.gcms;var pausePct=pausedMs/60000*100;var lines=[];lines.push('CPU sampling: '+cfg.hz+' Hz x '+cfg.secs+' s = '+samples+' samples');lines.push('  a function at '+cfg.pct+'% of CPU appears in ~'+fn+' samples, 95% interval +/-'+ciPp.toFixed(1)+' pp');lines.push('  '+(fn>=30?'enough samples to trust the width':'too few samples: profile longer or raise the rate'));lines.push('Heap: '+cfg.allocmbps+' MB/s into a '+cfg.heapmb+' MB heap, '+cfg.gcms+' ms per GC');lines.push('  GC every '+interval.toFixed(2)+' s -> '+gcsPerMin.toFixed(1)+' collections/min, '+Math.round(pausedMs)+' ms paused per minute ('+pausePct.toFixed(1)+'%)');lines.push('  '+(pausePct>=1?'a '+cfg.gcms+' ms pause hits ~'+pausePct.toFixed(1)+'% of requests, so it lands inside p99':'pauses are rarer than 1% of requests; they hide below p99'));var cpuVerdict=fn>=30?'RESOLVED - the width is statistically trustworthy':'TOO FEW SAMPLES - raise seconds or Hz before trusting this bar';var heapVerdict=pausePct>5?'GC PRESSURE - allocation rate is taxing every request; allocate less per request':'HEAP OK - pause tax is small; a climbing floor would still mean retention';lines.push('Verdict ('+cfg.mode+'): '+(cfg.mode==='cpu'?cpuVerdict:heapVerdict));lines.push('Sampling is statistical: rare-but-slow functions need longer profiles; a flat CPU profile on a slow service means look off-CPU.');var missing=[];for(k in defaults){if(!seen[k]){missing.push(k);}}if(missing.length){lines.push('Using defaults for: '+missing.join(', '));}for(var p=0;p<problems.length;p++){lines.push('Rejected '+problems[p]);}return lines.join(NL);}"
+            }
+          },
+          {
+            "id": "be-profiling-runtime-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Checkout p99 doubled after a deploy. CPU is 15 percent. Query plans are unchanged. The heap is flat. Which profiler do you reach for first?",
+              "options": [
+                {
+                  "id": "on-cpu",
+                  "name": "On-CPU sampling flame graph",
+                  "description": "Sample running stacks to see which functions burn cycles.",
+                  "pros": [
+                    "Right tool when CPU is high",
+                    "Low overhead, production-safe",
+                    "Finds hot functions fast"
+                  ],
+                  "cons": [
+                    "Mostly idle here, so it answers nothing",
+                    "Cannot see a lock or a wait",
+                    "Wastes the first hour of the incident"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 2,
+                    "complexity": 2,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "wall-clock",
+                  "name": "Wall-clock / off-CPU profile",
+                  "description": "Sample blocked time as well as running time, so waits show up as wide bars.",
+                  "pros": [
+                    "Shows the lock / pool / socket wait that is the actual cost",
+                    "Matches the low-CPU high-latency signature",
+                    "Points at a structural fix"
+                  ],
+                  "cons": [
+                    "Slightly more setup than on-CPU",
+                    "Needs a tool that samples off-CPU time",
+                    "Can be noisy if many benign waits exist"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 4,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "heap-diff",
+                  "name": "Heap snapshot diff",
+                  "description": "Diff two heap snapshots to find what is retaining memory.",
+                  "pros": [
+                    "Right tool for a climbing heap floor",
+                    "Finds the retaining object graph",
+                    "Proves a leak vs a bound"
+                  ],
+                  "cons": [
+                    "Heap is flat here, so there is nothing to find",
+                    "Snapshots can pause the process",
+                    "Wrong question for a latency-only regression"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 2,
+                    "complexity": 5,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "alloc",
+                  "name": "Allocation profile",
+                  "description": "Sample allocation sites to find what creates garbage.",
+                  "pros": [
+                    "Right tool when GC pause tax is high",
+                    "Finds the line that allocates",
+                    "Drives the allocate-less fix"
+                  ],
+                  "cons": [
+                    "No GC-pressure signal here (heap flat, CPU low)",
+                    "Does not explain a wait",
+                    "Wrong question for this signature"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 2,
+                    "complexity": 4,
+                    "scalability": 5
+                  }
+                }
+              ],
+              "explanation": "Low CPU plus high latency plus a flat heap is the off-CPU signature: the threads are waiting, not computing, so a wall-clock / off-CPU profile is the first move and the wide bar will be a wait (a mutex, a two-slot pool, a synchronous call). On-CPU would be mostly idle; heap-diff and allocation profiling answer memory questions this incident is not asking. Pick the tool by the signature, not by habit. Metric direction: cost and complexity are burdens (higher is worse); performance is how directly the tool answers THIS incident and scalability is how reusable the choice is across similar incidents (higher is better).",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
     }
   ]
 }

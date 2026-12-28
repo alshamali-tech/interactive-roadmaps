@@ -420,6 +420,137 @@
           }
         ]
       }
+    },
+    {
+      "id": "be-progressive-delivery",
+      "title": "Progressive Delivery: Feature Flags, Canary & Blue-Green",
+      "description": "Decouple deploy from release: feature flags with a correct evaluation order and stable bucketing, canary gated by measurement, blue-green for instant undo, and the flag debt you must clean up.",
+      "prerequisites": [
+        "be-cicd"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "feature-flags",
+          "canary",
+          "blue-green",
+          "progressive-delivery",
+          "rollout",
+          "release"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Shipping code and releasing a feature are two different acts, and conflating them is why so many teams fear Fridays. A **deploy** puts a new build on your servers; a **release** exposes new behavior to users. The CI/CD lesson taught you to build one artifact and promote it through environments, and to roll back when a deploy goes wrong. Progressive delivery is the next step: decouple deploy from release so you can ship code continuously while turning features on gradually, for a slice of users, with an instant off switch that does not require a redeploy. This lesson is about the mechanisms that make that safe - feature flags, canary and blue-green releases, and ring deployment - and the debt they create if you do not clean up after them.\n\n## Why decouple deploy from release\n\nWhen deploy and release are the same event, every release is a big-bang: the new code is live for 100% of users the instant it lands, and the only undo is a rollback that redeploys the old build. That couples your risk to your deploy cadence and makes 'ship small, ship often' terrifying. Decoupling means the new code can sit dormant in production, exercised by tests and internal users, while a flag decides who actually sees it. You can then release to 1% of users, watch, and widen - or flip the flag off in milliseconds without touching the running build. The deploy becomes routine; the release becomes a controlled, reversible experiment.\n\n## Feature flags: four kinds, one mechanism\n\nA **feature flag** is a runtime decision point: your code asks 'is this feature on for this user?' and branches. The mechanism is one function; the discipline is in recognizing four distinct kinds of flag, because they have different lifetimes and owners. **Release toggles** hide incomplete work and should die within weeks. **Ops toggles** (kill switches) disable a risky behavior under load and may live forever. **Experiment toggles** route users into A/B variants and die when the experiment concludes. **Permission toggles** gate features by plan or role and are effectively permanent configuration. Treating a short-lived release toggle like a permanent ops toggle is how a codebase accumulates hundreds of dead branches nobody dares remove.\n\n## The evaluation order that matters\n\nThe mutator below is the heart of a flag system, and the order of checks is not arbitrary. A **kill switch** must win over everything: when an ops toggle is tripped, the feature is off for everyone, even users on the allowlist. Next, an **allowlist** forces the feature on for named testers regardless of the master switch or percentage - that is how you dogfood before any rollout. Then the **master enabled** flag. Finally a **percentage rollout** buckets each user deterministically so the same user gets the same answer on every request and every server.\n\n```javascript\nfunction flagEnabled(flag, userId) {\n  if (flag.kill) return false;                 // emergency off switch wins\n  if (flag.allow.indexOf(userId) !== -1) return true;  // targeted beta\n  if (!flag.enabled) return false;             // master switch\n  if (flag.pct >= 100) return true;\n  if (flag.pct <= 0) return false;\n  return bucket(flag.key, userId) < flag.pct;  // stable per-user bucket\n}\n```\n\nDeterminism is the subtle requirement. If you decide 'on for 50% of requests' with a random coin flip, a user sees the feature flicker on and off between page loads - broken UX and useless experiment data. Instead you hash a stable key (user id plus flag key) into a bucket from 0 to 99 and compare against the percentage. In the lab's example, user u1 hashes to bucket 72, so at a 50% rollout u1 is off; user u10 hashes to 36, so u10 is on - and they stay that way until you change the percentage. The broken version in the mutator ignores the percentage and the allowlist entirely, treating any enabled flag as 100%; it passes the kill-switch and full-rollout tests but fails the partial-rollout and targeted-beta cases, which is exactly the bug that ships a half-finished feature to everyone.\n\n{{widget:be-progressive-delivery-widget-1}}\n\n## Blue-green: two environments, one switch\n\n**Blue-green** deployment runs two complete environments: blue (current) and green (new). You deploy green, test it fully while it takes no production traffic, then flip the load balancer (the health-checked balancer from the caching lesson) from blue to green in one cut. The win is instant rollback: if green misbehaves, flip back to blue, which is still running and warm. The cost is double the infrastructure for the duration, and the hard part is stateful components - a database migration must be compatible with both blue and green during the cut, which is the expand-contract discipline from the migrations lesson. Blue-green is all-or-nothing at the traffic switch; it does not by itself give you a gradual 1% slice.\n\n## Canary: a slice, watched by a gate\n\nA **canary** releases the new version to a small fraction of traffic - say 1% - while the rest stays on the old version, then widens (5%, 25%, 100%) only if health holds. The named idea is the canary in the coal mine: a small exposure that warns you before everyone is affected. The crucial discipline is that the promotion must be **gated by measurement, not by a timer**. You compare the canary's error rate and latency against the baseline over the same window; if the canary's error rate is materially worse, you halt and roll back automatically. Define the gate concretely: if baseline errors are 0.2% and the canary runs at 1.5% over five minutes, that is a 7.5x regression - stop. A canary without an analysis gate is just a slow big-bang. (The observability module later in the track builds the metrics and SLO machinery this gate consumes; here, treat the gate as a comparison you must automate.)\n\n## Rings and rolling: the other two shapes\n\n**Ring deployment** (also called expansion rings) releases to progressively larger audiences: ring 0 internal users, ring 1 early adopters, ring 2 the general population. It is a canary organized by user cohort rather than random percentage, so you get feedback from tolerant users first. **Rolling deployment** replaces instances a few at a time behind the balancer, draining each old instance before starting a new one; it is the default in most orchestrators and needs no extra environment, but old and new versions run simultaneously, so your code and schema must tolerate both. Each shape trades blast radius against cost and complexity: blue-green is fastest to undo but doubles infrastructure; canary and rings minimize exposure but need measurement; rolling is cheapest but mixes versions.\n\n{{widget:be-progressive-delivery-widget-2}}\n\n## Testing both branches, and config as code\n\nEvery flag doubles the behavior you must test: the feature on and the feature off are two code paths, and n independent flags create up to 2^n combinations. You cannot test them all, which is a second reason to keep the number of concurrent release flags small and to delete them promptly. At minimum, test the critical paths with the flag both on and off, and test the evaluation function itself against the boundary cases the mutator covers - kill switch, allowlist override, zero and full percentage, and a partial bucket. Treat flag definitions as **configuration as code**: versioned, reviewed, and audited, not anonymous booleans flipped in a database console. When a flag change can alter production behavior as surely as a deploy, it deserves the same review and the same change log.\n\n## A worked rollout plan\n\nConcretely, here is a safe schedule for a risky checkout change. Monday: deploy the code dark (flag off for everyone) and run the suite against both branches. Tuesday: enable the allowlist ring - staff and beta users - and watch for a day. Wednesday: a 1% canary with an automated gate that halts if the canary error rate exceeds 0.5% (against a 0.2% baseline) for five minutes. Thursday: widen to 10%, so users whose bucket is below 10 see it - u10 at bucket 36 is still off, a user at bucket 5 is on. Friday: 50%. The following Monday: 100%, then schedule the flag and its dead branch for deletion within two weeks. Each step is reversible by lowering the percentage or tripping the kill switch, and no step after Monday requires a redeploy. The plan is the feature; the code is only half of it.\n\n## Flag debt: the bill that comes due\n\nEvery flag is a branch, and every branch is a testing surface and a cognitive load. A flag that should have been removed after a release but lingered for a year is **flag debt**: dead code paths that still execute, combinations nobody tests, and the occasional incident where an old toggle is flipped by mistake. The discipline is to treat release and experiment toggles as temporary by construction - give each an owner and an expiry date, and fail the build or raise an alert when a temporary flag outlives its date. Permanent ops and permission toggles are fine, but they belong in configuration with clear ownership, not scattered as anonymous booleans. The rule of thumb: a release flag should be gone within weeks of full rollout, and the cleanup (deleting the dead branch and the flag itself) is part of the feature, not optional follow-up work.\n\n## Rollback versus roll-forward, and the database trap\n\nWith flags, your fastest undo is usually flipping the flag off - no redeploy, no balancer cut, milliseconds. That is strictly better than a rollback for behavior gated by a flag. But a flag cannot undo a **schema change** or a data migration: if the new code wrote rows in a new shape, turning the flag off does not un-write them. This is why progressive delivery pairs with expand-contract migrations - you make the schema change backward-compatible first, so both old and new code work, and only contract (drop the old shape) after the new code is fully released and stable. Roll-forward (fix and ship a corrected build) is sometimes safer than rollback when a migration is involved, because rolling back across an incompatible schema can corrupt data. Decide your undo strategy per change, not per habit.\n\n## Failure modes\n\n**Symptom:** a feature appears for a user on one page load and vanishes on the next. **Diagnosis:** the rollout uses a per-request random choice instead of a stable per-user bucket, so the decision flickers. **Fix:** bucket a stable key (user id + flag key) deterministically and compare against the percentage, so a user's answer is consistent across requests and servers.\n\n**Symptom:** a 'canary' deploy took down production even though it was only 1% of traffic. **Diagnosis:** the canary had no analysis gate, so a bad build widened to 100% on a timer regardless of its error rate; or the failure was in a shared dependency (database, cache) that 1% of traffic was enough to break. **Fix:** gate promotion on a measured canary-vs-baseline comparison with an automatic halt, and remember that blast radius includes shared state, not just the request percentage.\n\n**Symptom:** an engineer flips a long-forgotten flag and an old, half-removed code path runs in production. **Diagnosis:** flag debt - a release toggle outlived its feature and its dead branch was never deleted. **Fix:** give temporary flags an owner and expiry, alert on overdue flags, and make deleting the flag and its dead branch part of completing the feature.\n\n## Check yourself\n\n1. Why must flag evaluation check the kill switch before the allowlist, and the allowlist before the percentage? (Kill switch is an emergency off for everyone; allowlist forces targeted testers on regardless of rollout; percentage is the gradual default. Order encodes priority.)\n2. In the lab, why is u1 off but u10 on at a 50% rollout? (u1 hashes to bucket 72 >= 50, u10 to 36 < 50; deterministic bucketing keeps each user's answer stable.)\n3. Why is a canary without an analysis gate 'just a slow big-bang'? (Without a measured comparison that halts promotion, the bad build still reaches 100%, only later; the gate is what makes the small exposure protective.)\n4. Why can a feature flag not undo a database migration, and what discipline pairs with it? (A flag changes behavior, not stored data; expand-contract migrations keep schema backward-compatible so old and new code both work until contract.)\n\n## What this lesson does not cover\n\nThe metrics, SLOs and error-budget machinery that a canary gate consumes (the observability and reliability modules later in the track), the expand-contract migration mechanics in full (the relational-depth module), and the orchestrator-specific rollout configuration (the production-operations module). Experiment design and statistical significance for A/B tests are their own discipline. This lesson is the deploy/release separation, the flag evaluation contract, and the release shapes - not a feature-flag platform implementation.",
+        "widgets": [
+          {
+            "id": "be-progressive-delivery-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "function bucket(key, userId) {\n  var s = key + ':' + userId;\n  var h = 0;\n  for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) >>> 0; }\n  return h % 100;\n}\nfunction flagEnabled(flag, userId) {\n  if (flag.kill) return false;\n  return !!flag.enabled;\n}",
+              "hint": "A rollout percentage and an allowlist are not the same as enabled. Check kill first, then the allowlist, then enabled, then bucket the user against pct with the provided bucket() helper.",
+              "testCases": [
+                "flagEnabled({key:'newCheckout',kill:true,enabled:true,pct:100,allow:[]},'u1') => false",
+                "flagEnabled({key:'newCheckout',kill:false,enabled:true,pct:0,allow:[]},'u1') => false",
+                "flagEnabled({key:'newCheckout',kill:false,enabled:true,pct:100,allow:[]},'u1') => true",
+                "flagEnabled({key:'newCheckout',kill:false,enabled:false,pct:0,allow:['u1']},'u1') => true",
+                "flagEnabled({key:'newCheckout',kill:false,enabled:true,pct:50,allow:[]},'u1') => false",
+                "flagEnabled({key:'newCheckout',kill:false,enabled:true,pct:50,allow:[]},'u10') => true"
+              ],
+              "title": "Fix the feature-flag evaluator"
+            }
+          },
+          {
+            "id": "be-progressive-delivery-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "How do you ship a risky checkout change to production with the least blast radius and a fast undo?",
+              "options": [
+                {
+                  "id": "big-bang",
+                  "name": "Big-bang deploy",
+                  "description": "Deploy the new build live for 100% of users at once; rollback redeploys the old build.",
+                  "pros": [
+                    "Simplest; no extra infrastructure or flags",
+                    "One event to reason about"
+                  ],
+                  "cons": [
+                    "Full blast radius instantly; only undo is a redeploy",
+                    "Couples release risk to deploy cadence; no gradual exposure"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 2,
+                    "complexity": 1,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "rolling",
+                  "name": "Rolling deployment",
+                  "description": "Replace instances a few at a time behind the balancer, draining each old one.",
+                  "pros": [
+                    "No extra environment; orchestrator default",
+                    "Cheap and routine for low-risk changes"
+                  ],
+                  "cons": [
+                    "Old and new versions run at once; schema must tolerate both",
+                    "No measured gate; a bad build still reaches all instances"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 4,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "blue-green",
+                  "name": "Blue-green",
+                  "description": "Run two full environments; test green idle, then flip the balancer; flip back to undo.",
+                  "pros": [
+                    "Instant full rollback to a warm blue environment",
+                    "New version fully tested before any traffic"
+                  ],
+                  "cons": [
+                    "Double infrastructure during the cut",
+                    "All-or-nothing switch; stateful schema must suit both sides"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "canary-flag",
+                  "name": "Canary + feature flag",
+                  "description": "Release to 1% behind a measured gate, widen gradually; flag off is the instant undo.",
+                  "pros": [
+                    "Smallest blast radius; promotion gated by canary-vs-baseline",
+                    "Undo is a flag flip in milliseconds, no redeploy"
+                  ],
+                  "cons": [
+                    "Needs metrics and an automated analysis gate",
+                    "Flag debt if the toggle and dead branch are not cleaned up"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 7,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "Metric direction: performance (speed to detect and contain a bad release) and scalability are higher-is-better; cost and complexity are higher-is-worse. For a risky change, canary + feature flag minimizes blast radius and makes the undo a millisecond flag flip, provided you automate the canary-vs-baseline gate and clean up the flag afterward. Blue-green is the right call when you need instant full rollback and can afford double infrastructure; rolling suits routine low-risk changes; big-bang is acceptable only for trivial changes where containment does not matter. None of these undoes an incompatible schema change - pair them with expand-contract migrations.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
     }
   ]
 }
