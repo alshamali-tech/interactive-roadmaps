@@ -39,7 +39,7 @@ import { extractSectionTitles } from '@/engine/prompts';
 export function Lesson() {
   const { lessonId } = useParams<{ lessonId: string }>();
   const navigate = useNavigate();
-  const { getLessonStatus, markComplete, markIncomplete, completedLessons } =
+  const { getLessonStatus, getPrereqGap, markComplete, markIncomplete, completedLessons } =
     useProgressStore();
 
   // ── AI Tutor panel state (owned here so MarkdownRenderer can open it) ──
@@ -141,10 +141,7 @@ export function Lesson() {
     processedLessonRef.current = lesson.id;
     const updates = useContentUpdatesStore.getState();
     updates.ensureBaseline(tracks.flatMap((t) => t.modules.flatMap((m) => m.lessons)));
-    if (useProgressStore.getState().getLessonStatus(lesson.id) === 'locked') {
-      setUpdateNotice(null);
-      return;
-    }
+    // Open curriculum: every lesson is readable, so every visit marks it seen.
     const { seen, baselineDone, markSeen } = useContentUpdatesStore.getState();
     setUpdateNotice(classifyLesson(lesson, seen, baselineDone) === 'updated' ? 'updated' : null);
     markSeen(lesson);
@@ -212,24 +209,22 @@ export function Lesson() {
               v{lesson.metadata.version}
             </span>
           </div>
-          {status !== 'locked' && (
-            <div
-              className="flex items-center gap-2 text-xs text-muted-foreground
-                         bg-primary/5 border border-primary/20 rounded-lg px-3 py-2 mt-2"
-            >
-              <Sparkles className="size-3.5 text-primary shrink-0" />
-              <span>
-                <span className="font-medium text-foreground">
-                  AI Tutor available
-                </span>{' '}
-                — Click the chat button in the bottom-right corner or press{' '}
-                <kbd className="px-1.5 py-0.5 bg-muted rounded text-[0.65rem] font-mono">
-                  Ctrl+K
-                </kbd>{' '}
-                to ask questions about this lesson
-              </span>
-            </div>
-          )}
+          <div
+            className="flex items-center gap-2 text-xs text-muted-foreground
+                       bg-primary/5 border border-primary/20 rounded-lg px-3 py-2 mt-2"
+          >
+            <Sparkles className="size-3.5 text-primary shrink-0" />
+            <span>
+              <span className="font-medium text-foreground">
+                AI Tutor optional
+              </span>{' '}
+              — every widget on this page works without a model. Connect one to
+              also chat: the bubble in the bottom-right corner or{' '}
+              <kbd className="px-1.5 py-0.5 bg-muted rounded text-[0.65rem] font-mono">
+                Ctrl+K
+              </kbd>
+            </span>
+          </div>
           {updateNotice === 'updated' && (
             <div
               role="status"
@@ -268,7 +263,7 @@ export function Lesson() {
             <MarkdownRenderer
               markdown={lesson.content.markdown}
               widgets={lesson.content.widgets}
-              showAITutor={status !== 'locked'}
+              showAITutor
               onAskAI={handleAskAI}
               onExplainThisDiagram={handleExplainDiagram}
             />
@@ -283,8 +278,13 @@ export function Lesson() {
           {lesson.prerequisites.length > 0 && (
             <div className="space-y-2">
               <h3 className="text-sm font-medium text-foreground">
-                Prerequisites
+                Recommended first
               </h3>
+              <p className="text-xs text-muted-foreground">
+                {getPrereqGap(lesson.id).length > 0
+                  ? 'These lessons build the vocabulary used here — recommendations, not locks. You can start right here if you already know the material.'
+                  : 'You have completed every recommended lesson — you are fully prepared for this one.'}
+              </p>
               <div className="flex flex-wrap gap-2">
                 {lesson.prerequisites.map((prereqId) => {
                   const prereqStatus = getLessonStatus(prereqId);
@@ -294,33 +294,16 @@ export function Lesson() {
                   const chipClass =
                     'inline-flex items-center gap-1.5 text-xs bg-muted rounded-full px-3 py-1 transition-colors';
 
-                  // A locked prerequisite is not navigable, so it must not be an
-                  // <a href="#">: that stays focusable, adds a history entry on
-                  // activation and is announced as a link that goes nowhere.
-                  if (prereqStatus === 'locked') {
-                    return (
-                      <span
-                        key={prereqId}
-                        className={`${chipClass} opacity-60 cursor-not-allowed`}
-                        aria-disabled="true"
-                        title={`Complete "${prereqLesson?.title ?? prereqId}" first to unlock this lesson`}
-                      >
-                        <Lock className="size-3 text-muted-foreground" />
-                        {prereqLesson?.title ?? prereqId}
-                      </span>
-                    );
-                  }
-
+                  // Open curriculum: prerequisites are always navigable links.
                   return (
                     <Link
                       key={prereqId}
                       to={`/lesson/${prereqId}`}
                       className={`${chipClass} hover:bg-muted/80`}
                     >
-                      {prereqStatus === 'completed' && (
+                      {prereqStatus === 'completed' ? (
                         <CheckCircle2 className="size-3 text-green-500" />
-                      )}
-                      {prereqStatus === 'available' && (
+                      ) : (
                         <CirclePlay className="size-3 text-primary" />
                       )}
                       {prereqLesson?.title ?? prereqId}
@@ -333,7 +316,7 @@ export function Lesson() {
 
           {/* End-of-lesson CTA — helps users who scrolled to the bottom
               discover the AI tutor */}
-          {status !== 'locked' && !aiOpen && (
+          {!aiOpen && (
             <button
               onClick={() => {
                 setPrefilledMessage(
@@ -365,16 +348,7 @@ export function Lesson() {
         </CardContent>
 
         <CardFooter className="flex-col gap-3 items-stretch">
-          {status === 'locked' ? (
-            <div
-              className="flex items-center justify-center gap-2 text-sm
-                         text-muted-foreground py-2"
-            >
-              <Lock className="size-4" />
-              <span>Complete prerequisites to unlock this lesson</span>
-            </div>
-          ) : (
-            <>
+          <>
               <div className="flex gap-2 w-full">
                 <Button
                   onClick={() => {
@@ -424,7 +398,7 @@ export function Lesson() {
                     <span className="truncate">{prevLesson.title}</span>
                   </Button>
                 )}
-                {isCompleted && nextLesson && (
+                {nextLesson && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -437,12 +411,10 @@ export function Lesson() {
                 )}
               </div>
             </>
-          )}
         </CardFooter>
       </Card>
 
-      {status !== 'locked' && (
-        <FloatingAITutor
+      <FloatingAITutor
           open={aiOpen}
           onOpenChange={handleAiOpenChange}
           lessonId={lesson.id}
@@ -454,8 +426,7 @@ export function Lesson() {
           currentSection={currentSection}
           sectionTitles={sectionTitles}
           prefilledMessage={prefilledMessage}
-        />
-      )}
+      />
     </div>
   );
 }
