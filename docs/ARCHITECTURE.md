@@ -12,7 +12,7 @@ for each claim.
   local.
 - **Zod as the single content contract.** Every AI output lands in a schema
   (`generatorSchema.ts`), and the same schemas validate authored content
-  (`contentValidation.test.ts`) and power the MCP server's promotion gate.
+  (`contentValidation.test.ts`).
 - **Deterministic fallbacks everywhere they matter.** Focused mode survives malformed JSON,
   `fixCommonDiagramErrors` repairs diagrams, staged generation degrades per stage and then
   per lesson back to the single-call path, the journal degrades to a no-op without IndexedDB.
