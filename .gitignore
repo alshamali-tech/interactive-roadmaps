@@ -32,7 +32,5 @@ ab-results/
 # directory itself, and git cannot re-include a file whose parent directory is
 # excluded, which is why this used to require `git add -f` for every doc.
 docs/*
-!docs/MCP_INSTRUCTIONS.md
-!docs/MCP_SERVER_SETUP.md
 !docs/OLLAMA_SETUP.md
 !docs/ARCHITECTURE.md
