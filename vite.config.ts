@@ -47,5 +47,11 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     css: false,
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    // Cap the fork pool. The default spawns one worker per logical CPU, and
+    // several suites import the whole ~2.5 MB lesson corpus into jsdom + React,
+    // so an uncapped cold start can exhaust Windows commit charge and kill
+    // workers with "Zone Allocation failed / VirtualAlloc failed" before a single
+    // test runs. Four workers keeps peak memory bounded and the run deterministic.
+    maxWorkers: 4,
   },
 })
