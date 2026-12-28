@@ -1,0 +1,397 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m27-integration-patterns",
+    "title": "Integration Patterns",
+    "order": 27,
+    "description": "The seams where your service meets other systems: webhooks that must be verified and deduplicated, file uploads that stream to object storage, transactional email that actually arrives, and scheduled jobs that run exactly once. Each lesson treats the integration as a distributed-systems problem, not a library call."
+  },
+  "lessons": [
+    {
+      "id": "be-webhooks",
+      "title": "Webhooks: Signatures, Retries & Idempotency",
+      "description": "How to receive and send webhooks correctly: verify an HMAC over the raw body, reject replays with a timestamp window, deduplicate at-least-once deliveries, acknowledge fast, and retry with backoff and a dead-letter queue.",
+      "prerequisites": [
+        "be-capstone-production"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "webhooks",
+          "hmac",
+          "idempotency",
+          "retries",
+          "integration",
+          "security",
+          "queues"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A webhook is an HTTP request that someone else sends to you. That single sentence reverses the role you have played in every lesson so far: until now your server answered requests, and here your server receives a request initiated by another company's backend, telling you that something happened on their side. A payment provider posts to your endpoint when a charge succeeds. A git host posts when a pull request merges. A shipping API posts when a parcel changes status. Webhooks are how systems stay in sync without polling each other every few seconds, and they are one of the most common things a backend engineer is asked to build or consume. They are also one of the most common sources of subtle production bugs, because the receiver has to get four things right at once: authenticity, ordering, duplicates, and speed.\n\nThis lesson builds both sides of the contract. You will learn how a sender signs a delivery so you can prove it is genuine, why your receiver must verify the raw bytes and acknowledge fast, and why duplicates are not an edge case but a guarantee of the delivery model. The queues lesson already taught you that at-least-once delivery means a message can arrive more than once and that the fix is deduplication by a stable id; webhooks are that same lesson wearing an HTTP costume.\n\n## The contract: events, envelopes, and versions\n\nA webhook delivery is a POST to a URL you registered, with a body describing one event. A well-designed envelope has a stable event id, a type, a creation timestamp, and a data payload. The id is what you deduplicate on. The type is what you route on. The timestamp is what you use to reject replays and to reason about ordering. The data is the actual change.\n\nTwo contract rules save you later. First, version the payload, because the sender will add fields and change shapes, and your parser must tolerate unknown fields rather than reject them. Second, treat the event as a notification of a change, not as the full source of truth. A payment event tells you a charge succeeded; if you need the current state of the subscription, fetch it from the provider's API. Events can arrive out of order, and a stale event must not overwrite fresher state.\n\n## Signing: proving the delivery is genuine\n\nAnyone who learns your endpoint URL can POST to it, so you cannot trust a delivery just because it arrived. The sender proves authenticity with a signature: it computes an HMAC, a keyed hash, over the request using a secret only the two of you share, and sends the result in a header. You recompute the same HMAC with your copy of the secret and compare. If they match, the sender knew the secret and the body was not altered in transit.\n\nThe details are where implementations fail. The HMAC must be computed over the raw request body, byte for byte, not over a parsed-and-reserialized version of it. Parsing JSON and re-serializing it changes key order, whitespace, and number formatting, which changes the bytes, which breaks the signature even for a perfectly legitimate delivery. Many frameworks parse the body for you before your handler runs, so you must capture the raw body before parsing and verify against that.\n\nA common scheme, used by several payment providers, puts a timestamp and the signature in one header, something like t=1700000000,v1=the-hex-signature, and signs the concatenation of the timestamp, a dot, and the raw body. Including the timestamp in the signed material lets the receiver reject old deliveries: if the timestamp is more than a few minutes from now, reject it even if the signature is valid. That window is what defeats a replay attack, where an attacker captures a legitimate delivery and re-sends it later to trigger the effect twice.\n\nHere is the verification logic in miniature. The lab below uses a small toy hash so the arithmetic is visible and runnable in the browser; real code uses a cryptographic HMAC such as Node's crypto.createHmac with sha256, and a timing-safe comparison so that the time taken to compare does not leak the signature byte by byte.\n\n```\nconst crypto = require('node:crypto');\nfunction verify(rawBody, header, secret, nowSec) {\n  const parts = Object.fromEntries(header.split(',').map(p => p.split('=')));\n  const t = Number(parts.t), v1 = parts.v1;\n  if (!t || !v1) return false;\n  if (Math.abs(nowSec - t) > 300) return false;      // replay window\n  const expected = crypto.createHmac('sha256', secret)\n    .update(parts.t + '.' + rawBody).digest('hex');  // RAW body\n  return crypto.timingSafeEqual(Buffer.from(v1), Buffer.from(expected));\n}\n```\n\nThe two bugs the mutator below asks you to fix are exactly the two that bite in production: signing a re-serialized body instead of the raw one, and forgetting the timestamp window. As written, five of the seven tests pass; the two failures are the re-serialization trap and the replay.\n\n{{widget:be-webhooks-widget-1}}\n\n## The receiver pipeline: verify, dedupe, enqueue, acknowledge\n\nA webhook receiver should do as little work as possible before returning a 2xx. The sender sets a timeout, often five to ten seconds, and if you do not acknowledge within it, the sender treats the delivery as failed and retries. If your handler does heavy work inline, such as calling three downstream services or rendering a PDF, it will time out under load, the sender will retry, and you will process the same event several times.\n\nThe correct shape is a pipeline. Verify the signature against the raw body. Check the event id against a deduplication store, and if you have seen it, return 2xx immediately without reprocessing. Otherwise persist the event and enqueue it for asynchronous handling, then return 2xx. A worker consumes the queue and does the real work, with its own retries and idempotency. This is the outbox-and-queue pattern from the queues lesson applied to inbound events: the HTTP handler is a thin, fast admission layer, and the durable work happens behind it.\n\nDeduplication is not optional. Because the sender retries on any uncertainty, including a timeout where you actually did process the event but the acknowledgement was lost, you will receive duplicates. The deduplication store is typically a unique constraint on the event id in your database, inserted in the same transaction as the effect, so that a duplicate insert fails and the effect is not applied twice. The idempotency lab in the queues module is the same idea; here the event id is the idempotency key.\n\n## The sender side: timeouts, retries, and a dead-letter queue\n\nIf you are the one sending webhooks, you own the delivery guarantee. Set a short timeout on each attempt. Retry failed deliveries on a backoff schedule with jitter, so that a receiver recovering from an outage is not hit by a synchronized thundering herd; the caching module's stampede lab showed why jitter matters. A reasonable schedule is one minute, five minutes, thirty minutes, two hours, twenty-four hours, then stop. After the final attempt, move the event to a dead-letter queue and alert, and provide a way to replay it manually once the receiver is healthy.\n\nKeep an event log so you can re-deliver. A receiver that was down for a day will want the events it missed, and a replay endpoint that re-sends from the log, with the same event ids so the receiver deduplicates correctly, is the difference between a recoverable integration and a permanent data gap. The retry lab below lets you watch how the per-attempt failure rate and the number of attempts decide how many events are eventually delivered, how many are lost, and how many duplicate side effects occur when the receiver does not deduplicate.\n\n## Ordering, duplicates, and the lab\n\nWebhooks do not guarantee order. A created event and an updated event for the same object can arrive in either order, and a retried older event can arrive after a newer one. Design for it: carry a version or an updated-at timestamp in the payload, and when applying an event, ignore it if you already hold a newer version. This is last-write-wins with a version guard, and it is why the envelope's timestamp matters.\n\nThe lab makes the delivery model concrete. With a 30 percent per-attempt failure rate and five attempts, the fraction lost after the final attempt is 0.3 to the fifth power, about 0.243 percent, so roughly two of a thousand events are lost and need the dead-letter queue. Raise attempts to eight and the loss rounds to zero. Turn deduplication off and the ack-lost duplicates become real double side effects. Every input changes the outcome, so try reordering them or separating them with commas; the parser accepts any order.\n\n{{widget:be-webhooks-widget-2}}\n\n## Webhooks versus polling versus SSE\n\nWebhooks are push: the sender tells you when something happens, so you do no work while nothing changes. Polling is pull: you ask on a schedule, which is simpler to build and works through any firewall, but wastes requests when nothing changed and adds latency up to your poll interval. Server-sent events, from the realtime lesson, are a held-open stream suited to a browser or a long-lived client, not to a server-to-server callback that must survive the receiver restarting. Choose webhooks when the source can reach you and you want low latency without polling load; choose polling when you cannot expose a public endpoint or the source cannot send; and never treat any of them as exactly-once.\n\n## Failure modes\n\nSymptom: every signature verification fails even for legitimate deliveries. Diagnosis: the framework parsed the JSON body before your handler ran, and you computed the HMAC over the re-serialized object, so the bytes differ from what the sender signed. Fix: capture the raw body before any parsing and verify against those exact bytes.\n\nSymptom: a customer is charged twice after a provider outage. Diagnosis: your handler did the charge inline and timed out, the provider retried, and you had no deduplication, so the retry applied the effect again. Fix: acknowledge fast, enqueue the work, and deduplicate on the event id with a unique constraint inside the effect's transaction.\n\nSymptom: an attacker re-sends a captured delivery a week later and it is accepted. Diagnosis: you verified the signature but never checked the timestamp, so an old but valid delivery replays forever. Fix: include the timestamp in the signed material and reject deliveries whose timestamp is outside a few-minute window.\n\n## Check yourself\n\n1. Why must the HMAC be computed over the raw body rather than a parsed-and-reserialized one?\n2. A delivery times out after you already processed it. What does the sender do, and what stops the effect from happening twice?\n3. With a 30 percent per-attempt failure rate, what fraction of events is lost after five attempts, and what catches the lost ones?\n4. Why is a timestamp window necessary even when the signature is valid?\n\n## What this lesson does not cover\n\nThe mutator uses a toy hash to make the verification logic runnable in the browser; it is not a cryptographic HMAC and must not be used in real code, which should use a vetted library and a timing-safe comparison. Provider-specific dashboards, secret rotation mechanics, and the SSRF risks of sending webhooks to user-supplied URLs are named but not taught in depth here; the security-depth lesson later in this expansion covers the outbound side. Every figure is a stated model, not a measurement.\n\n## Key takeaways\n\n- A webhook reverses the roles: another backend calls you, so you must verify authenticity, deduplicate, and acknowledge fast.\n- Sign and verify the raw bytes, include a timestamp, and reject replays outside a short window.\n- At-least-once delivery guarantees duplicates; deduplicate on the event id inside the effect's transaction.\n- Acknowledge in under a second and do the real work asynchronously, or timeouts will multiply your side effects.\n- Senders own retries with backoff and jitter, a dead-letter queue, and a replayable event log.",
+        "widgets": [
+          {
+            "id": "be-webhooks-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the webhook signature check",
+              "brokenCode": "function mac(s){var h=2166136261;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return (h>>>0).toString(16);} function verifyWebhook(raw,header,secret,now){var parts=header.split(',');var t=null,v1=null;for(var i=0;i<parts.length;i++){var kv=parts[i].split('=');if(kv[0]==='t')t=kv[1];if(kv[0]==='v1')v1=kv[1];}if(t===null||v1===null)return false;var canon=raw.split('&').sort().join('&');var expected=mac(secret+'|'+t+'.'+canon);return v1===expected;}",
+              "hint": "The signature must be computed over the RAW body, not a re-ordered copy of it. And a valid signature is not enough on its own: reject deliveries whose timestamp is more than 300 seconds from now.",
+              "testCases": [
+                "verifyWebhook('amount=100&currency=usd','t=1700000000,v1=361efcac','whsec_test',1700000100) => true",
+                "verifyWebhook('amount=999&currency=usd','t=1700000000,v1=361efcac','whsec_test',1700000100) => false",
+                "verifyWebhook('currency=usd&amount=100','t=1700000000,v1=f4f32f5c','whsec_test',1700000100) => true",
+                "verifyWebhook('amount=100&currency=usd','t=1700000000,v1=361efcac','whsec_test',1700000301) => false",
+                "verifyWebhook('amount=100&currency=usd','t=1700000000,v1=361efcac','whsec_other',1700000100) => false",
+                "verifyWebhook('amount=100&currency=usd','t=1700000000','whsec_test',1700000100) => false",
+                "verifyWebhook('amount=100&currency=usd','t=1700000000,v1=361efcac','whsec_test',1700000300) => true"
+              ]
+            }
+          },
+          {
+            "id": "be-webhooks-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Webhook delivery & retry lab",
+              "placeholder": "Try attempts=8, dedupe=off, or failpct=100",
+              "initialState": "// How many events survive the retry budget?\nevents=1000 failpct=30 attempts=5 acklosspct=5 dedupe=on",
+              "processFunction": "function process(input) { var defaults = { events: 1000, failpct: 30, attempts: 5, acklosspct: 5, dedupe: 'on' }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { if (key === 'dedupe') { var dv = tokens[j + 1].toLowerCase(); if (dv === 'on' || dv === 'off') { cfg.dedupe = dv; used.dedupe = true; j++; } } else { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg[key] = val; used[key] = true; j++; } } } } if (!(cfg.events >= 1) || cfg.events !== Math.floor(cfg.events)) return 'events must be a positive integer (events sent per day).'; if (!(cfg.failpct >= 0 && cfg.failpct <= 100)) return 'failpct must be between 0 and 100 (per-attempt failure percent).'; if (!(cfg.attempts >= 1 && cfg.attempts <= 10) || cfg.attempts !== Math.floor(cfg.attempts)) return 'attempts must be an integer from 1 to 10.'; if (!(cfg.acklosspct >= 0 && cfg.acklosspct <= 100)) return 'acklosspct must be between 0 and 100 (processed-but-ack-lost percent).'; function fmt(x) { return (Math.round(x * 10) / 10).toString(); } var p = cfg.failpct / 100; var lostFrac = Math.pow(p, cfg.attempts); var lost = Math.round(cfg.events * lostFrac); var delivered = cfg.events - lost; var ackLost = Math.round(cfg.events * cfg.acklosspct / 100); var sideEffects = cfg.dedupe === 'on' ? delivered : delivered + ackLost; var schedule = [60, 300, 1800, 7200, 86400, 86400, 86400, 86400, 86400]; var waits = schedule.slice(0, cfg.attempts - 1); var totalWait = 0; for (var b = 0; b < waits.length; b++) totalWait += waits[b]; var waitsStr = waits.length ? waits.map(function (x) { return x + 's'; }).join(', ') : 'none'; var verdict; if (lost > 0) verdict = 'LOST ' + lost + ' event(s) after the final attempt - they need a dead-letter queue and a replay path. At-least-once is not exactly-once.'; else if (cfg.dedupe === 'off' && ackLost > 0) verdict = 'DUPLICATE SIDE EFFECTS - ' + ackLost + ' ack-lost deliveries were processed twice because dedupe is off. Deduplicate on the event id.'; else verdict = 'SAFE - every event is delivered within the attempt budget and dedupe absorbs the ack-lost duplicates.'; var lines = []; lines.push('events: ' + cfg.events + '   per-attempt failure: ' + fmt(cfg.failpct) + '%'); lines.push('attempts: ' + cfg.attempts + '   backoff waits: ' + waitsStr + ' (fixed schedule)'); lines.push('delivered eventually: ' + delivered + ' of ' + cfg.events); lines.push('lost after final attempt: ' + lost + ' (' + (lostFrac * 100).toFixed(3) + '%)'); lines.push('ack-lost duplicates: ' + ackLost + '   dedupe: ' + cfg.dedupe); lines.push('side effects executed: ' + sideEffects); lines.push('max delivery delay: ' + (totalWait / 3600).toFixed(1) + ' h'); lines.push(verdict); var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-uploads-s3",
+      "title": "File Uploads & Object Storage",
+      "description": "Why your server is the wrong place for upload bytes, how presigned URLs and multipart keep them off it, and the security rules (server-generated keys, size enforcement, short expiry) that keep direct-to-storage from becoming an open door.",
+      "prerequisites": [
+        "be-webhooks"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "uploads",
+          "object-storage",
+          "s3",
+          "presigned-urls",
+          "multipart",
+          "security",
+          "integration"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Uploading a file looks like a form feature and is actually a distributed-systems problem. The bytes are large, the client is slow and untrusted, and your server is the wrong place for those bytes to flow. Get this wrong and a handful of simultaneous uploads saturate your API, time out on mobile links, and double your bandwidth bill. Get it right and your server moves almost no file data at all: it authorizes the upload, hands the client a signed permission slip, and lets the client push the bytes straight to storage. This lesson builds that design and the security rules that keep it from becoming an open door.\n\nThe failure that motivates everything: imagine forty users each uploading a 200 MB video through your API, over a server link of 100 Mbps, while each client has a 20 Mbps uplink. The server must receive all forty streams at once, so they share the 100 Mbps link, 2.5 Mbps each, and every file takes 640 seconds. Then the server pays to send all of it to storage again. The lab below computes exactly this. The fix is to keep the bytes off your server.\n\n## What object storage is\n\nObject storage (S3 and its many compatibles) is a flat key-value store for blobs: you PUT bytes under a key, GET them back, HEAD for metadata, DELETE to remove. There are no real directories; a key like uploads/u1/f9-photo.png just contains slashes as characters, and prefixes are a naming convention, not a filesystem. Objects are immutable: you replace the whole object, you do not append to it. Providers replicate each object across machines and advertise very high durability; S3, for instance, has offered strong read-after-write consistency for PUTs and DELETEs since December 2020, so a successful write is immediately readable. Treat these as provider design claims, not guarantees you get from any compatible store.\n\nWhy not keep files in your database rows or on the container's disk? A database bloats its backups and buffer pool with blobs it cannot index usefully, and a container's filesystem is disposable: it is replaced on every deploy, so anything written locally vanishes. Object storage is built for blobs, is cheap per gigabyte, and survives your process restarts. The rule: metadata in the database, bytes in object storage.\n\n## Three upload architectures\n\nThere are three shapes, and the trade-off below asks you to choose between them for a concrete case.\n\nProxy through your API: the client POSTs the file to your server, which streams it to storage. Simple, works through any firewall, and you can validate before storing. But your server's bandwidth equals the sum of all clients, you pay egress twice, and slow clients hold connections open until timeouts fire. Fine for small files at low volume; wrong for video at scale.\n\nDirect with a presigned URL: your server authorizes the request and returns a URL carrying a signature that grants one operation on one key for a limited time. The client PUTs bytes straight to storage; your server moves nearly nothing. This is the default for user uploads.\n\nMultipart, for large files: the client uploads the object in parts (each 5 MB to 5 GB, at most 10,000 parts), in parallel, and can retry a single failed part instead of the whole file. A complete call assembles the parts. This is what makes a 200 MB upload on a flaky mobile link survivable.\n\n{{widget:be-uploads-s3-widget-2}}\n\n## Presigned URLs: a bearer credential, not a login\n\nA presigned URL is the HMAC idea from the webhooks lesson turned into a permission slip: a signature, computed with your secret key, over the operation, the key, and an expiry. Anyone who holds the URL can use it until it expires; there is no further identity check. So treat it like a bearer token: short expiry (minutes, not the seven-day maximum SigV4 allows), never log it, never put it in a referrer-leaking place, and scope it to exactly one key and one method.\n\nThe trap most tutorials skip: a presigned PUT cannot enforce a size limit. The signature covers the request, not a content-length range, so a client can upload ten gigabytes against a URL you meant for a five-megabyte avatar. A presigned POST policy can include a content-length-range condition; a PUT cannot. If you use PUT, verify after upload (HEAD the object, check size and type) and delete violations, and set bucket-level alarms so a surprise bill pages you. The client's claimed Content-Type is also a claim, not a fact; sniff the actual bytes before you serve them.\n\n## Keys are a security boundary\n\nNever use the client's filename as the key. Filenames carry path traversal (../../etc/passwd), collisions (two users both upload avatar.png and one overwrites the other), and unicode tricks. Generate the key server-side: a per-user prefix, a server-assigned file id, and a sanitized extension from an allowlist. Here is the shape of a safe builder:\n\n```\nfunction buildKey(userId, fileId, filename) {\n  if (filename.indexOf('/') !== -1) return 'REJECT:path';\n  var dot = filename.lastIndexOf('.');\n  if (dot < 1) return 'REJECT:extension';\n  var ext = filename.slice(dot + 1).toLowerCase();\n  if (['png', 'jpg', 'pdf'].indexOf(ext) === -1) return 'REJECT:extension';\n  var name = filename.slice(0, dot).toLowerCase();\n  return 'uploads/' + userId + '/' + fileId + '-' + name + '.' + ext;\n}\n```\n\nThe user id comes from the authenticated session, never from the request body, so one user cannot write into another's prefix. The file id makes keys unique even when names repeat. The extension allowlist stops an executable being stored and later served. Serve user content from a separate domain with a restrictive Content-Disposition so an uploaded HTML file cannot run scripts against your main origin.\n\n## The upload lifecycle\n\nA correct upload is a small state machine, not a single request. Create a database row (status pending, the key, the owner). Presign and return the URL. The client uploads. The client calls your complete endpoint; you HEAD the object to confirm it exists and matches the declared size and type, then mark the row ready in a transaction and emit an event through the outbox for downstream work like thumbnailing or scanning. Two cleanups matter: sweep pending rows older than a threshold, and set a lifecycle rule that aborts incomplete multipart uploads after a few days so abandoned parts do not accrue storage cost forever.\n\n## Multipart mechanics, a little deeper\n\nMultipart is three calls, not one. Create returns an upload id. Each part is PUT with that id and a part number, and the store returns an ETag for the part. Complete sends the list of part numbers and ETags, and the store assembles the object. Two honesty notes. First, the ETag of a multipart object is not the MD5 of the whole file; it is a hash of the part hashes with a part-count suffix, so do not use it as a whole-file checksum. Second, an interrupted multipart leaves paid-for parts behind until you abort it or a lifecycle rule does, which is why the abort rule is not optional. Parts can be uploaded in any order and retried individually, which is exactly why multipart rescues a large upload on a link that drops.\n\n## Request costs and storage classes\n\nEgress is the headline cost, but not the only one. You pay per request (PUTs cost more than GETs), per gigabyte stored per month, and for data transferred between regions. Storage classes trade retrieval speed for price: a hot class for avatars you serve constantly, a cold archive class for old exports you rarely read, with retrieval fees and minimum storage durations that make the wrong class expensive. Lifecycle rules move objects between classes as they age. Model the whole bill, not just the upload: a cheap upload that lands in the wrong class can cost more over a year than the transfer did.\n\n## When the proxy is the right answer\n\nDirect-to-storage is the default, not a religion. Proxy through your API when files are small and volume is low, when you must validate or transform bytes before they are stored, when the client cannot reach the storage endpoint (a locked-down network), or when you need the upload to participate in a database transaction. The arithmetic is the deciding factor: if the sum of client uplinks stays well under your server link and the files are small, the simplicity of the proxy wins. The lab shows the crossover; do not pay multipart's complexity for a profile picture.\n\n## Worked example, matched to the lab\n\nFreeze the scenario from the top: 40 users, 200 MB each, server 100 Mbps, client 20 Mbps, expiry 15 minutes, parts of 8 MB, 4 in parallel. Proxy: 40 clients share 100 Mbps, 2.5 Mbps each, 640 seconds per file, and the server re-sends 8 GB to storage at a list-price model of $0.09 per GB, $0.72 per batch. Direct: each client uses its own 20 Mbps, 80 seconds per file, server moves about zero. Multipart: 25 parts of 8 MB, 4 in parallel, about 20 seconds. The 15-minute expiry is 900 seconds, comfortably above the 80-second worst upload. Set users to 1 and the proxy also fits (16 seconds) but still doubles transfer. Set expiry to 1 minute and the URL expires mid-upload. Set the file to 100000 MB with 5 MB parts and you get 20,000 parts, over the 10,000 limit. Every input changes the outcome; reorder them or separate them with commas and the parser accepts any order.\n\n{{widget:be-uploads-s3-widget-1}}\n\n## Failure modes\n\nSymptom: users' avatars overwrite each other. Diagnosis: the key was the raw filename, so two users uploading avatar.png collided. Fix: server-generated keys namespaced by user and file id.\n\nSymptom: the storage bill explodes after a ten-gigabyte avatar. Diagnosis: a presigned PUT with no size enforcement let the client upload anything. Fix: use a POST policy with content-length-range, or verify-and-quarantine after upload, plus bucket alarms.\n\nSymptom: large uploads fail only on slow links. Diagnosis: the presigned expiry was shorter than the worst-case upload time, so the URL died mid-transfer. Fix: size the expiry to the slowest expected upload and use multipart so a failed part retries alone.\n\n## Check yourself\n\n1. Why does proxying uploads through your API double your bandwidth cost, and what removes the server from the byte path?\n2. A presigned PUT cannot enforce a size limit. What two mechanisms can?\n3. Why must the key be generated server-side rather than taken from the filename?\n4. What does the complete endpoint verify before marking an upload ready, and why HEAD the object?\n\n## What this lesson does not cover\n\nProvider specifics (exact signature format, POST policy fields, lifecycle-rule syntax) vary and are named, not reproduced; the numbers are a stated model with round assumptions and a list-price egress example, not a measurement. Magic-byte sniffing, virus scanning, and the SSRF risk of server-side URL fetches are named for the security-depth lesson. Nothing here uploaded a real file.\n\n## Key takeaways\n\n- Keep bytes off your server: authorize, presign, and let the client upload direct to object storage.\n- A presigned URL is a bearer credential: short expiry, one key, one method, never logged.\n- A presigned PUT cannot cap size; use a POST policy or verify-and-quarantine, and alarm on cost.\n- Generate keys server-side, namespaced by user and file id, with an extension allowlist.\n- Model the upload as a state machine with a complete step, orphan sweep, and multipart-abort lifecycle rule.",
+        "widgets": [
+          {
+            "id": "be-uploads-s3-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Upload path & presign lab",
+              "placeholder": "Try users=1, expirymin=1, or filemb=100000 partmb=5",
+              "initialState": "// Where should 200 MB uploads flow?\nfilemb=200 users=40 servermbps=100 clientmbps=20\nexpirymin=15 partmb=8 parallel=4",
+              "processFunction": "function process(input) { var defaults = { filemb: 200, users: 40, servermbps: 100, clientmbps: 20, expirymin: 15, partmb: 8, parallel: 4 }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg[key] = val; used[key] = true; j++; } } } if (!(cfg.filemb > 0 && cfg.filemb <= 5000000)) return 'filemb must be > 0 and <= 5000000 (one object caps at 5 TB).'; if (!(cfg.users >= 1 && cfg.users <= 100000) || cfg.users !== Math.floor(cfg.users)) return 'users must be a whole number from 1 to 100000.'; if (!(cfg.servermbps > 0)) return 'servermbps must be > 0 (your server link in Mbps).'; if (!(cfg.clientmbps > 0)) return 'clientmbps must be > 0 (each client uplink in Mbps).'; if (!(cfg.expirymin >= 1 && cfg.expirymin <= 10080)) return 'expirymin must be 1 to 10080 (SigV4 caps a presign at 7 days).'; if (!(cfg.partmb >= 5 && cfg.partmb <= 5120)) return 'partmb must be 5 to 5120 (a part is 5 MB to 5 GB).'; if (!(cfg.parallel >= 1 && cfg.parallel <= 32) || cfg.parallel !== Math.floor(cfg.parallel)) return 'parallel must be a whole number from 1 to 32.'; function fmt(x) { return (Math.round(x * 10) / 10).toString(); } var demand = cfg.users * cfg.clientmbps; var share = cfg.servermbps / cfg.users; var proxySec = cfg.filemb * 8 / share; var directSec = cfg.filemb * 8 / cfg.clientmbps; var parts = Math.ceil(cfg.filemb / cfg.partmb); var multiSec = directSec / Math.min(cfg.parallel, parts); var expirySec = cfg.expirymin * 60; var egressGB = cfg.filemb * cfg.users / 1000; var cost = egressGB * 0.09; var fits = directSec <= expirySec; var verdict; if (parts > 10000) verdict = 'TOO MANY PARTS - ' + parts + ' parts exceeds the 10000 limit; raise partmb.'; else if (!fits) verdict = 'URL EXPIRES MID-UPLOAD - the slowest client needs ' + fmt(directSec) + ' s but the URL lives ' + expirySec + ' s. Raise expirymin or use multipart.'; else if (demand > cfg.servermbps) verdict = 'PROXY SATURATED - ' + fmt(demand) + ' Mbps of demand against a ' + fmt(cfg.servermbps) + ' Mbps link. Presign and let clients upload direct.'; else verdict = 'DIRECT PATH OK - the proxy would also fit (' + fmt(proxySec) + ' s) but still doubles transfer; direct keeps bytes off your server.'; var lines = []; lines.push('file: ' + fmt(cfg.filemb) + ' MB x ' + cfg.users + ' uploads   server link: ' + fmt(cfg.servermbps) + ' Mbps   client uplink: ' + fmt(cfg.clientmbps) + ' Mbps'); lines.push('proxy path: ' + cfg.users + ' clients share the link -> ' + fmt(share) + ' Mbps each -> ' + fmt(proxySec) + ' s per file, and the server pays to send it all again'); lines.push('direct path: each client uses its own uplink -> ' + fmt(directSec) + ' s per file; your server moves ~0 MB'); lines.push('multipart: ' + parts + ' parts of ' + fmt(cfg.partmb) + ' MB, ' + cfg.parallel + ' in parallel -> about ' + fmt(multiSec) + ' s'); lines.push('presigned expiry: ' + cfg.expirymin + ' min = ' + expirySec + ' s vs ' + fmt(directSec) + ' s worst upload -> ' + (fits ? 'fits' : 'EXPIRES')); lines.push('proxy egress: ' + fmt(egressGB) + ' GB x $0.09 = $' + cost.toFixed(2) + ' per batch (list-price model); direct: $0.00 through your server'); lines.push(verdict); var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          },
+          {
+            "id": "be-uploads-s3-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your app accepts 200 MB video uploads from mobile clients on slow links, about forty at once. Your server has a 100 Mbps link; each client has 20 Mbps. Which upload architecture do you choose?",
+              "options": [
+                {
+                  "id": "proxy",
+                  "name": "Stream through your API",
+                  "description": "The client POSTs the file to your server, which validates and streams it to object storage.",
+                  "pros": [
+                    "Full control: validate or transform before storing",
+                    "Works through any firewall",
+                    "Simple client code"
+                  ],
+                  "cons": [
+                    "Server bandwidth equals the sum of all clients",
+                    "Pays egress twice",
+                    "Slow clients hold connections until timeout"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 3,
+                    "complexity": 3,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "presigned-put",
+                  "name": "Presigned PUT, direct to storage",
+                  "description": "Your server signs a URL for one key; the client PUTs bytes straight to the bucket.",
+                  "pros": [
+                    "Bytes bypass your server",
+                    "Cheap and fast at scale",
+                    "Short-lived scoped permission"
+                  ],
+                  "cons": [
+                    "A PUT cannot enforce a size limit",
+                    "Must verify after upload",
+                    "Expiry must cover the worst-case upload"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "presigned-multipart",
+                  "name": "Presigned multipart, parallel parts",
+                  "description": "Direct-to-storage plus multipart: the client uploads 5 MB to 5 GB parts in parallel and completes the object.",
+                  "pros": [
+                    "Resumable: retry one failed part",
+                    "Parallel parts cut wall time",
+                    "Best for large files on flaky links"
+                  ],
+                  "cons": [
+                    "More client complexity",
+                    "A complete step and an abort lifecycle rule",
+                    "Still cannot cap size on a PUT"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 9,
+                    "complexity": 7,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "server-fetch",
+                  "name": "Client sends a URL, server fetches",
+                  "description": "The client gives you a source URL and your server downloads it into storage.",
+                  "pros": [
+                    "Good for import-from-third-party flows",
+                    "Client uploads nothing"
+                  ],
+                  "cons": [
+                    "SSRF risk: fetching user-supplied URLs",
+                    "Server still pays the bandwidth",
+                    "Only works when the source is reachable"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 4,
+                    "complexity": 6,
+                    "scalability": 4
+                  }
+                }
+              ],
+              "explanation": "The arithmetic decides it: forty 20 Mbps clients are 800 Mbps of demand against a 100 Mbps server link, so the proxy saturates and every file takes 640 seconds while the server pays egress again. Direct presigned PUT keeps bytes off your server (80 seconds each); multipart adds resumability and parallel parts for large files on flaky links. Server-fetch reintroduces the bandwidth cost and an SSRF surface, so reserve it for imports. Metrics are magnitudes from 1 to 10; for cost and complexity higher means more of each.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-email-smtp",
+      "title": "Transactional Email: SMTP, SPF, DKIM & DMARC",
+      "description": "Why email is a reputation system with gatekeepers, the SMTP conversation and its retry-versus-suppress codes, how SPF/DKIM/DMARC authenticate the From domain, and the outbox-plus-idempotency architecture that keeps a retry from emailing a customer twice.",
+      "prerequisites": [
+        "be-uploads-s3"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "email",
+          "smtp",
+          "spf",
+          "dkim",
+          "dmarc",
+          "deliverability",
+          "integration",
+          "outbox"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Sending email looks like a library call and is actually a reputation system with hostile gatekeepers. A password-reset message that never arrives is not a minor bug; it is a locked-out user and a support ticket, and at scale it is an incident. Transactional email - receipts, resets, alerts, verification codes - is different from marketing email: it is triggered by a user action, it is expected immediately, and it must arrive. This lesson teaches the protocol that actually moves the message, the three authentication records that decide whether it lands in the inbox or the spam folder, and the sending architecture that keeps a retry from emailing a customer twice.\n\nThe mental model: email is a queue with gatekeepers. You hand a message to a sending server, which relays it toward the recipient's mailbox provider, and that provider decides - based on your authentication, your sending reputation, and the message content - whether to inbox it, spam it, or reject it outright. You do not control the last step. You control everything that feeds it.\n\n## The SMTP conversation\n\nSMTP, the Simple Mail Transfer Protocol, is the text conversation that moves a message between servers. It is worth reading once because the status codes are the difference between retry and suppress. A submission looks like this:\n\n```\nEHLO app.example.com\n250-mail.provider.com Hello\nSTARTTLS\n220 Ready to start TLS\nAUTH PLAIN <credentials>\n235 Authentication succeeded\nMAIL FROM:<bounce@app.example.com>\n250 OK\nRCPT TO:<user@gmail.com>\n250 OK\nDATA\n354 End data with <CR><LF>.<CR><LF>\nFrom: App <no-reply@app.example.com>\nTo: user@gmail.com\nSubject: Reset your password\n\nClick the link to reset.\n.\n250 OK: queued as ABC123\nQUIT\n221 Bye\n```\n\nThe codes carry the policy. 2xx means accepted. 4xx is a temporary failure - the recipient server is greylisting or busy - and you retry with backoff. 5xx is permanent - no such user, or rejected as spam - and you must stop and suppress, because retrying a 5xx damages your reputation. Notice the two addresses: MAIL FROM is the envelope sender (where bounces go), and the From header is what the user sees. They can differ, and that gap is exactly what the authentication records below exist to close.\n\n## SPF: who is allowed to send for your domain\n\nSPF, Sender Policy Framework, is a DNS TXT record listing the servers authorized to send mail for your domain. The receiving server checks the envelope sender's domain against that list. If your app sends through a provider, you must include that provider in your SPF record or the check fails.\n\nTwo SPF facts bite people. First, SPF has a hard limit of 10 DNS lookups; every include of a vendor's SPF record counts, and chaining several vendors blows the limit and produces a permerror that fails authentication. You flatten or consolidate to stay under it. Second, SPF breaks on forwarding: when a recipient forwards your mail to another address, the forwarder's IP is not in your SPF record, so SPF fails even though the message is legitimate. That is why SPF alone is not enough.\n\n## DKIM: a signature that survives forwarding\n\nDKIM, DomainKeys Identified Mail, adds a cryptographic signature over selected headers and a hash of the body. The public key lives in a DNS TXT record; the receiver verifies the signature with it. Because the signature travels with the message and covers the body, it survives forwarding - the forwarder does not change the body, so the signature still verifies. DKIM is what SPF cannot be: portable proof that the message really came from your domain and was not altered.\n\n## DMARC: alignment and policy\n\nDMARC ties SPF and DKIM to the From header the user actually sees, and tells receivers what to do on failure. It requires alignment: the domain that passes SPF or DKIM must match the From domain, not just be some valid domain. A spammer can pass SPF for their own domain while forging your From header; DMARC catches that because the domains do not align.\n\nDMARC also sets a policy you roll out in stages: p=none (monitor only, collect reports), p=quarantine (spam-folder failures), p=reject (refuse failures). You start at none, read the aggregate reports (the rua address) to find every legitimate source that is failing, fix them, and only then tighten to reject. Jumping straight to reject without reading reports is how you block your own invoices.\n\nSince 2024, Gmail and Yahoo enforce a bulk-sender floor: anyone sending more than 5,000 messages a day to their users must have SPF and DKIM, a DMARC record at least at p=none, one-click List-Unsubscribe, and a spam-complaint rate kept below 0.3 percent. These are published requirements, not suggestions; below them your mail is rejected or spam-foldered regardless of content.\n\n## The reputation lab\n\nYour sending reputation is a number you earn and can lose. Two rates dominate: the hard-bounce rate (messages to addresses that do not exist) and the complaint rate (recipients who hit spam). Providers throttle or block senders whose bounce rate climbs past a few percent or whose complaint rate passes 0.1 percent. A new sending IP has no reputation, so you warm it up: start small and roughly double the daily volume, letting the provider learn that your mail is wanted. The lab below computes all of this.\n\n{{widget:be-email-smtp-widget-1}}\n\nFreeze the defaults: 50,000 sends, 1,500 hard bounces (3.0 percent), 50 complaints (0.1 percent), DKIM on, DMARC at none, day 7 of a warmup that started at 1,000. The warmup cap on day 7 is 1,000 times 2 to the sixth, 64,000, so 50,000 fits - but the verdict is AT RISK, because the bounce rate is over 2 percent, the complaint rate is at the 0.1 percent threshold, and DMARC is still monitoring. Set bounces to 500, complaints to 10, and dmarc to reject and it turns HEALTHY. Set day to 3 and the cap is 4,000, so 50,000 sends is OVER WARMUP. Set dkim to no and it is REJECT RISK under the bulk-sender rules. Every input changes the outcome; reorder them or separate them with commas and the parser accepts any order.\n\n## The sending architecture\n\nNever send email inline in the request path. An SMTP submission can take seconds, and if it times out after the provider already accepted the message, a retry sends it twice. The correct shape is the one the queues lesson taught: write the intent to an outbox in the same transaction as the action that triggered it, let a worker pick it up, and send from the worker. The worker retries 4xx with backoff and jitter, suppresses on 5xx, and records the outcome.\n\nIdempotency is what stops the double-send. Give each logical email a stable key - the reset-token id, the order id plus template - and record it as sent in the same transaction as the send, so a retry of the same key is a no-op. This is the deduplication rule from the webhooks lesson applied to outbound mail.\n\nBounces and complaints come back as webhooks from your provider, and the webhooks lesson's verification applies: verify the signature, deduplicate, and act. A hard bounce or a spam complaint adds the address to a suppression list, and every future send checks that list first. Sending to a known-bad address is the fastest way to wreck the reputation you just built.\n\n## Feedback loops and list-unsubscribe\n\nA feedback loop (FBL) is a provider telling you, automatically, that a recipient marked your mail as spam. You register for it, verify the report, and treat it as a complaint: suppress the address and count it against your rate. Ignoring FBLs means you keep mailing people who already told you to stop. List-Unsubscribe is the header that lets a mailbox client show a one-click unsubscribe button; for transactional mail you still honor it, because a user who cannot easily opt out will hit spam instead, and a spam complaint costs you more than an unsubscribe. The bulk-sender rules now require the one-click form.\n\n## Choosing a sending path\n\nThe trade-off below asks you to choose for a concrete case. The axes are deliverability (the provider's established reputation and feedback loops), control, cost, and the operational burden of running it yourself. Self-hosting SMTP means owning IP reputation, reverse DNS, every blocklist, and every feedback loop - a job most teams should not take on.\n\n{{widget:be-email-smtp-widget-2}}\n\n## Failure modes\n\nSymptom: every message lands in spam, even to your own test accounts. Diagnosis: DKIM is not configured or DMARC is not aligned, so the mailbox provider cannot authenticate the mail. Fix: sign with DKIM, align the From domain, publish DMARC, and roll the policy from none to reject while reading the reports.\n\nSymptom: customers receive two password-reset emails. Diagnosis: the send ran inline in the request, timed out after the provider accepted it, and the request was retried with no idempotency key. Fix: send from a worker via the outbox and deduplicate on a stable send key.\n\nSymptom: SPF suddenly returns permerror after you added a vendor. Diagnosis: the combined include chain exceeded the 10-DNS-lookup limit. Fix: flatten or consolidate the SPF record to stay under the limit, and re-test.\n\n## Check yourself\n\n1. Why does a 4xx SMTP response mean retry but a 5xx mean suppress?\n2. Why does SPF fail on forwarded mail, and how does DKIM survive it?\n3. What does DMARC alignment check that SPF and DKIM alone do not?\n4. What stops a retried send from emailing a customer twice?\n\n## What this lesson does not cover\n\nRunning a mailbox server (IMAP, storage, spam filtering), marketing automation and segmentation, and BIMI/brand indicators are named, not taught. The reputation thresholds and warmup curve are a stated model with commonly cited figures, not a measurement of any specific provider. Nothing here sent a real email.\n\n## Key takeaways\n\n- Email is a queue with gatekeepers; you control authentication and reputation, not the final inbox decision.\n- 4xx is temporary (retry with backoff); 5xx is permanent (suppress, never retry).\n- SPF authorizes senders but breaks on forwarding; DKIM signs the message and survives it; DMARC aligns both to the From domain and sets policy.\n- Warm up new sending volume, keep bounce and complaint rates low, and honor the bulk-sender rules.\n- Send from a worker via the outbox, deduplicate on a stable key, and suppress hard bounces and complaints.",
+        "widgets": [
+          {
+            "id": "be-email-smtp-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Reputation & warmup lab",
+              "placeholder": "Try dkim=no, day=3, or bounces=500 complaints=10 dmarc=reject",
+              "initialState": "// Will 50,000 transactional emails land in the inbox?\nsends=50000 bounces=1500 complaints=50 dkim=yes dmarc=none day=7 start=1000",
+              "processFunction": "function process(input) { var defaults = { sends: 50000, bounces: 1500, complaints: 50, dkim: 'yes', dmarc: 'none', day: 7, start: 1000 }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { if (key === 'dkim' || key === 'dmarc') { var sv = tokens[j + 1].toLowerCase(); var okv = key === 'dkim' ? (sv === 'yes' || sv === 'no') : (sv === 'none' || sv === 'quarantine' || sv === 'reject'); if (okv) { cfg[key] = sv; used[key] = true; j++; } } else { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg[key] = val; used[key] = true; j++; } } } } if (!(cfg.sends >= 1) || cfg.sends !== Math.floor(cfg.sends)) return 'sends must be a positive integer (messages per day).'; if (!(cfg.bounces >= 0 && cfg.bounces <= cfg.sends) || cfg.bounces !== Math.floor(cfg.bounces)) return 'bounces must be a whole number from 0 to sends.'; if (!(cfg.complaints >= 0 && cfg.complaints <= cfg.sends) || cfg.complaints !== Math.floor(cfg.complaints)) return 'complaints must be a whole number from 0 to sends.'; if (!(cfg.day >= 1 && cfg.day <= 60) || cfg.day !== Math.floor(cfg.day)) return 'day must be a whole number from 1 to 60 (warmup day).'; if (!(cfg.start >= 1) || cfg.start !== Math.floor(cfg.start)) return 'start must be a positive integer (warmup day-1 volume).'; function fmt(x) { return (Math.round(x * 100) / 100).toString(); } var bouncePct = cfg.bounces * 100 / cfg.sends; var compPct = cfg.complaints * 100 / cfg.sends; var bouncePermille = cfg.bounces * 1000 / cfg.sends; var compPermille = cfg.complaints * 1000 / cfg.sends; var warmcap = cfg.start * Math.pow(2, cfg.day - 1); var verdict; if (cfg.dkim === 'no') verdict = 'REJECT RISK - bulk senders without DKIM fail the Gmail/Yahoo floor; sign your mail before anything else.'; else if (bouncePermille > 50 || compPermille > 3) verdict = 'REPUTATION DAMAGE - bounce ' + fmt(bouncePct) + '% or complaint ' + fmt(compPct) + '% is past the blocking threshold. Clean the list and stop mailing bad addresses.'; else if (cfg.sends > warmcap) verdict = 'OVER WARMUP - day ' + cfg.day + ' caps at ' + warmcap + ' but you are sending ' + cfg.sends + '. Ramp roughly x2 per day from ' + cfg.start + '.'; else if (bouncePermille > 20 || compPermille >= 1 || cfg.dmarc === 'none') verdict = 'AT RISK - bounce ' + fmt(bouncePct) + '%, complaint ' + fmt(compPct) + '%, DMARC ' + cfg.dmarc + '. Tighten the list and roll DMARC toward reject.'; else verdict = 'HEALTHY - authenticated, within warmup, and rates under the thresholds. Keep reading the DMARC reports.'; var lines = []; lines.push('sends: ' + cfg.sends + '   bounces: ' + cfg.bounces + ' (' + fmt(bouncePct) + '%)   complaints: ' + cfg.complaints + ' (' + fmt(compPct) + '%)'); lines.push('thresholds: bounce warn >2% block >5%; complaint warn >=0.1% block >0.3%'); lines.push('auth: DKIM ' + cfg.dkim + '   DMARC p=' + cfg.dmarc); lines.push('warmup: day ' + cfg.day + ' cap = ' + cfg.start + ' x 2^' + (cfg.day - 1) + ' = ' + warmcap + ' vs ' + cfg.sends + ' sends'); lines.push(verdict); var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          },
+          {
+            "id": "be-email-smtp-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your SaaS sends about 50,000 transactional emails a day - receipts, password resets, and alerts. Which sending path do you choose?",
+              "options": [
+                {
+                  "id": "api",
+                  "name": "Dedicated transactional API provider",
+                  "description": "A provider focused on transactional mail (Postmark/SES-style) with an HTTP API, established reputation, and bounce/complaint webhooks.",
+                  "pros": [
+                    "Strong deliverability and feedback loops",
+                    "Fast integration via HTTP API",
+                    "Bounce/complaint webhooks built in"
+                  ],
+                  "cons": [
+                    "Per-message cost adds up at volume",
+                    "You depend on their reputation and uptime",
+                    "Template and suppression features vary"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "cloud",
+                  "name": "Cloud email service (SES-style)",
+                  "description": "A cheap cloud sending service you configure yourself: domains, DKIM, suppression, and reputation monitoring.",
+                  "pros": [
+                    "Very low per-message cost",
+                    "Scales to high volume",
+                    "Integrates with the rest of the cloud"
+                  ],
+                  "cons": [
+                    "You own reputation warmup and monitoring",
+                    "More setup (DKIM, suppression, alarms)",
+                    "Deliverability is partly on you"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "marketing",
+                  "name": "Marketing platform for transactional mail",
+                  "description": "Using a marketing/automation suite to send receipts and resets alongside campaigns.",
+                  "pros": [
+                    "One vendor for all email",
+                    "Rich templating and analytics"
+                  ],
+                  "cons": [
+                    "Marketing reputation bleeds into transactional",
+                    "Slower, batch-oriented sending",
+                    "Unsubscribe logic can suppress expected mail"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 4,
+                    "complexity": 5,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "self",
+                  "name": "Self-hosted SMTP (Postfix)",
+                  "description": "Run your own mail server, own the IP reputation, reverse DNS, blocklists, and feedback loops.",
+                  "pros": [
+                    "Full control and no per-message fee",
+                    "No vendor dependency"
+                  ],
+                  "cons": [
+                    "IP reputation is yours to build and defend",
+                    "Blocklists and feedback loops are a job",
+                    "Deliverability is hard and fragile"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 3,
+                    "complexity": 10,
+                    "scalability": 3
+                  }
+                }
+              ],
+              "explanation": "For expected, immediate transactional mail, deliverability dominates: a dedicated transactional API gives established reputation and bounce/complaint webhooks with the least operational burden. A cloud service is cheaper at volume but makes you own warmup and monitoring. A marketing platform risks letting campaign reputation suppress your receipts. Self-hosting means defending your own IP reputation against blocklists - a job most teams should not take on. Metrics are magnitudes from 1 to 10; for cost and complexity higher means more of each, for performance and scalability higher means better.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-cron-jobs",
+      "title": "Scheduled & Distributed Jobs",
+      "description": "Why a schedule fires once per instance, how a unique (job, scheduled instant) claim makes it run exactly once, and the overlap, missed-fire, daylight-saving, and silent-stop failures that make cron a distributed-systems problem.",
+      "prerequisites": [
+        "be-email-smtp"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "cron",
+          "scheduling",
+          "distributed-jobs",
+          "idempotency",
+          "overlap",
+          "dst",
+          "monitoring"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A scheduled job is work that runs because a clock said so, not because a user asked. Every lesson so far began with a request arriving; this one begins with a timer firing. A nightly billing run, an hourly cleanup of expired sessions, a weekly report emailed to every account, a retry sweep that re-drives failed payments: none of these has a human waiting on the other end, and all of them are things a backend engineer is asked to build early and often. They look trivial, a line in a crontab, and they hide one of the most expensive bugs in production: the job that runs more than once, or never, and nobody notices until the invoices are wrong.\n\nThe through-line is that a schedule is a distributed-systems problem the moment you run more than one copy of your service. A single server with a single crontab fires a job once. Three servers behind a load balancer, each with the same crontab, fire it three times. The fix is not to hope the clocks differ; it is to make execution idempotent and to claim each scheduled run so exactly one worker performs it. The queues lesson already gave you at-least-once delivery and deduplication by a stable id; a scheduled job is that same idea, where the stable id is the pair (job name, scheduled instant).\n\n## Cron syntax and its traps\n\nThe classic cron expression has five fields: minute, hour, day-of-month, month, day-of-week. The string 0 2 * * * means at 02:00 every day. An asterisk means every value, a slash means a step (*/15 in the minute field is every fifteen minutes), and a list uses commas. Two traps bite people. First, when both day-of-month and day-of-week are restricted, cron runs when EITHER matches, not both, so 0 0 13 * 5 runs on every Friday AND on the 13th, not only Friday the 13th. Second, many implementations add a seconds field or special strings like @reboot and @daily, and the fields are not portable across cron, systemd timers, and cloud schedulers. Read the dialect you are deploying to.\n\nA third trap is the thundering herd. Scheduling everything at minute zero means every job in the fleet wakes at the top of the hour and stampedes the database at once. Spread schedules with a per-job offset or a jitter, the same reason the caching module's stampede lab added jitter to expiry.\n\n## Three kinds of schedule\n\nA cron schedule is wall-clock: run at 02:00 local. An interval schedule is elapsed: run every 60 minutes from the last start. A one-shot schedule is at a specific instant: run once at 09:00 tomorrow, then stop. They fail differently. A wall-clock schedule is sensitive to daylight saving and time zones; an interval schedule drifts if you anchor it to the previous finish rather than a fixed cadence; a one-shot is sensitive to the scheduler being down at its instant. Pick the kind that matches the intent: billing wants a calendar day, a health ping wants a fixed interval, a reminder wants a one-shot.\n\n## The double-fire problem\n\nThis is the heart of the lesson. Suppose you deploy three instances of your service for availability, and each runs the same crontab with a nightly billing job. At 02:00 all three wake and all three run the job. Every customer is charged three times. The bug is not in the job body; it is in assuming a schedule fires once when your topology fires it N times.\n\nThe simplest correct fix needs no new infrastructure: claim the run in the database. Before doing the work, each instance tries to INSERT a row keyed by (job_name, scheduled_instant) with a unique constraint. Exactly one INSERT succeeds; the others hit a unique-violation and skip. This is the unique constraint from the transactions lesson and the idempotency key from the queues lesson, aimed at the clock. The scheduled instant, not the current wall time, is the key, so a retry of the same tick deduplicates but the next tick is a new claim.\n\n```\nINSERT INTO job_runs (job_name, scheduled_at, status)\nVALUES ('nightly-billing', '2026-03-01T02:00:00Z', 'running')\nON CONFLICT (job_name, scheduled_at) DO NOTHING;\n-- proceed only if the insert affected one row\n```\n\nLeader election and a distributed lock are the other ways to pick one runner, and the distributed-data module covers them in depth; a lock is a lease with the pause-and-expiry hazards taught there. For a scheduled job the unique claim is usually enough and is the easiest to reason about, because the database, not a lock service, is the source of truth for who ran.\n\n{{widget:be-cron-jobs-widget-1}}\n\n## Overlap: when a run outlives its interval\n\nA job that takes 70 minutes scheduled every 60 minutes will still be running when the next tick fires. Now two runs overlap, contending for the same rows or, worse, both processing the same backlog. The unique claim on the instant does not prevent this, because the two runs are different instants. You need an overlap policy: skip-if-running (a singleton guard that refuses to start while a previous run is active), queue the new run behind the old, or explicitly allow concurrency because the work is partitioned. Skip-if-running is the safe default for a job that processes a shared backlog; allow is correct only when each run owns a disjoint slice.\n\n## Missed fires and catch-up\n\nIf the scheduler is down for three hours and an hourly job was due three times, what should happen on recovery? Catch-up runs all three missed ticks; coalesce runs once for the whole gap; skip ignores them. The right answer depends on whether the work is additive. A metrics backfill is additive, so catch-up is correct. A nightly charge is not additive across a gap you can recompute, so coalesce to a single run. An anacron-style scheduler exists precisely to run missed daily jobs once on reboot rather than N times. Decide the policy explicitly; the default of many libraries is to silently skip, which is how a weekly report quietly stops arriving.\n\n## Daylight saving and time\n\nA wall-clock schedule has two odd hours a year. In a zone that springs forward, 02:30 never occurs one morning, so a job scheduled then is skipped; in the fall-back hour an instant occurs twice, so a job can run twice. The data-and-time module covers this in depth; the operational rule here is to schedule in UTC or on a monotonic cadence for intervals, and for genuine wall-clock jobs to use a zone-aware scheduler with an explicit gap and fold policy plus the same (job, scheduled instant) claim so a repeated hour cannot double-charge.\n\n## The two guards, in code\n\nThe mutator below asks you to fix the decision every instance makes at a tick. Two guards are missing: only the instance that won the unique claim may run, and a still-running job must not be started again when the overlap policy is skip. As written the function returns true for everyone, which is exactly the double-fire and overlap bug. Three of the six tests pass on the broken code; the three failures are the lost-claim and overlap cases.\n\n{{widget:be-cron-jobs-widget-2}}\n\n## Cron triggers, the queue executes\n\nDo not do heavy work inside the cron tick. The tick should claim the run and enqueue a job, then return; a worker pool consumes the queue with its own timeouts, retries, and dead-letter queue, exactly as the queues and webhooks lessons taught. This keeps the scheduler cheap, lets the work scale independently, and means a slow run does not block the next tick. The job body must be idempotent, because a worker can crash after the side effect but before the ack, and the retry will re-drive it.\n\n## Monitor the job that silently stops\n\nThe scariest scheduled-job failure is not an error; it is silence. A job that fails to fire produces no error logs and no failed requests, so an error-rate dashboard stays green while the invoices stop going out. Monitor for the absence of success: each job emits a heartbeat on completion, and an alert fires if the heartbeat is missing past its expected cadence. This dead-man's-switch pattern is the only alert that catches a scheduler that died, a crontab that was never installed, or a job stuck behind a lock. Alert on missing success, not just present errors.\n\n## Failure modes\n\nSymptom: every customer is charged three times on the first of the month. Diagnosis: three instances each ran the same crontab with no claim, so the job fired once per instance. Fix: a unique (job_name, scheduled_at) claim so exactly one instance performs the work.\n\nSymptom: a cleanup job corrupts state under load. Diagnosis: a 70-minute job scheduled every 60 minutes overlapped itself, and two runs processed the same rows. Fix: a skip-if-running guard, or partition the work so concurrent runs own disjoint slices.\n\nSymptom: the weekly report stops arriving and nobody is paged. Diagnosis: the scheduler died and a missing fire produces no error, so error-rate alerts stayed green. Fix: a completion heartbeat with a missing-success alert.\n\n## Check yourself\n\n1. Why does deploying three instances of a service with the same crontab triple-charge customers, and what single database object stops it?\n2. A 70-minute job is scheduled every 60 minutes. Why does the unique-instant claim not prevent the resulting problem, and what does?\n3. The scheduler is down for three hours of an hourly job. When is catch-up correct and when is coalesce correct?\n4. Why does an error-rate dashboard fail to catch a job that silently stops, and what alert catches it?\n\n## What this lesson does not cover\n\nCron dialects, systemd timer syntax, and cloud-scheduler specifics vary and are named, not reproduced. Distributed locks and leader election are pointed to the distributed-data module rather than taught here. Every figure is computed from the stated model, not measured on a live scheduler; nothing here actually ran a job.\n\n## Key takeaways\n\n- A schedule fires once per instance, so N instances fire N times unless you claim the run.\n- Claim each (job, scheduled instant) with a unique constraint; only the winning insert performs the work.\n- Add an overlap policy for jobs that outlive their interval, and an explicit missed-fire policy for downtime.\n- Schedule intervals in UTC or monotonic time; give wall-clock jobs a gap/fold policy and the same claim.\n- Cron triggers and the queue executes; monitor for missing success, not just errors.",
+        "widgets": [
+          {
+            "id": "be-cron-jobs-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Distributed scheduler lab",
+              "placeholder": "Try lock=yes, intervalmin=60, or downtime=180 policy=coalesce",
+              "initialState": "// Does this job run once, or once per instance?\ninstances=3 intervalmin=1440 runmin=70 lock=no downtime=0 policy=catchup",
+              "processFunction": "function process(input) { var defaults = { instances: 3, intervalmin: 1440, runmin: 70, lock: 'no', downtime: 0, policy: 'catchup' }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { if (key === 'lock') { var lv = tokens[j + 1].toLowerCase(); if (lv === 'yes' || lv === 'no') { cfg.lock = lv; used.lock = true; j++; } } else if (key === 'policy') { var pv = tokens[j + 1].toLowerCase(); if (pv === 'catchup' || pv === 'coalesce' || pv === 'skip') { cfg.policy = pv; used.policy = true; j++; } } else { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg[key] = val; used[key] = true; j++; } } } } if (!(cfg.instances >= 1 && cfg.instances <= 1000) || cfg.instances !== Math.floor(cfg.instances)) return 'instances must be a whole number from 1 to 1000.'; if (!(cfg.intervalmin >= 1 && cfg.intervalmin <= 1440) || cfg.intervalmin !== Math.floor(cfg.intervalmin)) return 'intervalmin must be a whole number from 1 to 1440.'; if (!(cfg.runmin > 0 && cfg.runmin <= 100000)) return 'runmin must be > 0 and <= 100000 (job runtime in minutes).'; if (!(cfg.downtime >= 0 && cfg.downtime <= 1000000)) return 'downtime must be 0 to 1000000 (minutes the scheduler was down).'; function fmt(x) { return (Math.round(x * 10) / 10).toString(); } var jobsPerDay = Math.floor(1440 / cfg.intervalmin); var firesPerTick = cfg.lock === 'yes' ? 1 : cfg.instances; var execPerDay = jobsPerDay * firesPerTick; var overlap = cfg.runmin > cfg.intervalmin; var missed = Math.floor(cfg.downtime / cfg.intervalmin); var catchupRuns = cfg.policy === 'catchup' ? missed : (cfg.policy === 'coalesce' ? (missed > 0 ? 1 : 0) : 0); var verdict; if (cfg.lock === 'no' && cfg.instances > 1) verdict = 'DOUBLE FIRE - ' + cfg.instances + ' instances each fire; ' + execPerDay + ' executions/day instead of ' + jobsPerDay + '. Claim the (job, scheduled instant) row so only one insert wins.'; else if (overlap) verdict = 'OVERLAP - a ' + fmt(cfg.runmin) + ' min job fires every ' + cfg.intervalmin + ' min; runs stack. Use skip-if-running or lengthen the interval.'; else if (missed > 0 && cfg.policy === 'catchup') verdict = 'CATCH-UP BURST - ' + missed + ' missed fires all run at once on recovery; coalesce if the work is not additive.'; else verdict = 'SINGLE RUN - one execution per scheduled instant, no overlap, no missed-fire backlog.'; var lines = []; lines.push('schedule: every ' + cfg.intervalmin + ' min -> ' + jobsPerDay + (jobsPerDay === 1 ? ' run' : ' runs') + '/day per claim'); lines.push('instances: ' + cfg.instances + '   claim lock: ' + cfg.lock); lines.push('executions per tick: ' + firesPerTick + '   executions/day: ' + execPerDay); lines.push('job runtime: ' + fmt(cfg.runmin) + ' min vs interval ' + cfg.intervalmin + ' min -> ' + (overlap ? 'OVERLAP' : 'no overlap')); lines.push('downtime: ' + fmt(cfg.downtime) + ' min -> ' + missed + ' missed fires   policy: ' + cfg.policy + ' -> ' + catchupRuns + ' catch-up runs'); lines.push(verdict); var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          },
+          {
+            "id": "be-cron-jobs-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the run decision",
+              "brokenCode": "function shouldExecute(claim, running, overlap) { return true; }",
+              "hint": "Two guards are missing. Only the instance that won the unique (job, scheduled instant) claim may run, and a still-running job must not be started again when the overlap policy is skip.",
+              "testCases": [
+                "shouldExecute('won', false, 'skip') => true",
+                "shouldExecute('lost', false, 'skip') => false",
+                "shouldExecute('won', true, 'skip') => false",
+                "shouldExecute('won', true, 'allow') => true",
+                "shouldExecute('lost', true, 'skip') => false",
+                "shouldExecute('won', false, 'allow') => true"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
