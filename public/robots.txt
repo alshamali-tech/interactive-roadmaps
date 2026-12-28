@@ -1,5 +1,8 @@
-# Matches the `noindex, nofollow` meta tag in index.html.
-# To make the deployment crawlable, change BOTH this file and that meta tag —
-# leaving one of them alone is how a site ends up half-indexed.
+# Interactive Roadmaps — crawlable.
+# Kept in sync with the "index, follow" meta tag in index.html. To take the site
+# private again, set "Disallow: /" here AND "noindex, nofollow" there — changing
+# only one of the two is how a site ends up half-indexed.
 User-agent: *
-Disallow: /
+Allow: /
+
+Sitemap: https://interactive-roadmaps.pages.dev/sitemap.xml
