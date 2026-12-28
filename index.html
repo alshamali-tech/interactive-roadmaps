@@ -17,13 +17,16 @@
       property="og:description"
       content="Turn any article or roadmap into an interactive course with AI tutoring, code sandboxes and instant feedback. Runs entirely in your browser."
     />
-    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:card" content="summary" />
+    <meta property="og:url" content="https://interactive-roadmaps.pages.dev/" />
+    <link rel="canonical" href="https://interactive-roadmaps.pages.dev/" />
     <!--
-      Indexing is intentionally still OFF. Flip this single line to
-      "index, follow" (and update public/robots.txt) when the demo should be
-      crawlable; per-route titles/descriptions are already handled by usePageMeta.
+      Indexing is ON, matched by public/robots.txt (Allow: /). To take the site
+      private again, flip this to "noindex, nofollow" AND set Disallow: / in
+      public/robots.txt — changing only one leaves the site half-indexed.
+      Per-route titles/descriptions are handled by usePageMeta.
     -->
-    <meta name="robots" content="noindex, nofollow" />
+    <meta name="robots" content="index, follow" />
     <title>Interactive Roadmaps — learn engineering by doing</title>
   </head>
   <body>
