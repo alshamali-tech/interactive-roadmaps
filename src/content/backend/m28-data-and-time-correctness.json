@@ -1,0 +1,470 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m28-data-and-time-correctness",
+    "title": "Data & Time Correctness",
+    "order": 28,
+    "description": "The correctness bugs that hide in plain sight: time stored as a naive local string, a scheduled job that skips or doubles across a DST transition, text that compares unequal because of normalization, and the advanced SQL and distributed-transaction patterns that keep data consistent. Each lesson turns a subtle bug into a model you can compute."
+  },
+  "lessons": [
+    {
+      "id": "be-time-encoding",
+      "title": "Timezones, UTC & Encoding",
+      "description": "Instants versus wall-clock time, why offsets are not zones, the two odd DST hours that skip or double a scheduled job, and the bytes/code-points/graphemes model behind normalization, truncation, and mojibake bugs.",
+      "prerequisites": [
+        "be-transactions"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "timezones",
+          "utc",
+          "dst",
+          "unicode",
+          "encoding",
+          "normalization",
+          "correctness"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Three production bugs that look unrelated share one root. A daily billing job runs twice on one November morning and charges every customer twice. A unique-email constraint lets the same address register two accounts. A display name truncated to fit a column turns into a replacement character. None of these is a logic error in the usual sense; each comes from treating time or text as a simple number or string when it is actually a layered model. This lesson builds the two models you need: instants versus wall-clock time, and bytes versus code points versus graphemes.\n\nThe through-line is that the database and the wire deal in unambiguous values, while humans deal in local, ambiguous readings. Your job is to convert at the edges and never let an ambiguous reading leak into storage or comparison. The transactions lesson gave you the unique constraint and the atomic write; here you learn what to feed them so they mean what you intend.\n\n## Two kinds of time\n\nAn instant is a point on the universal timeline, independent of any observer: the moment a payment settled. A wall time is a local reading: 09:00 in Amman. An instant plus a time zone renders a wall time; a wall time plus a zone resolves to an instant, except during the two odd hours of a daylight-saving transition. Store instants, not wall readings, for things that happened.\n\nAn offset is not a zone. +03:00 is a number; Asia/Amman is a rulebook with history. A zone knows that the offset was different last year and may change by law next year. Jordan, for example, moved to a permanent +03:00 and stopped switching clocks, so a hardcoded rule that still springs forward there is now wrong. This is why you use the IANA time-zone database, not a fixed offset you typed once: the rules are data that changes, and your library should read them, not you.\n\n## Storage rules\n\nFor things that happened, store UTC. In PostgreSQL use timestamptz, which stores an instant and converts at the edges; timestamp without time zone is a wall reading with no zone attached, the dangerous default that silently means whatever the reader assumes. Epoch milliseconds in a bigint is an equally unambiguous alternative. Never store a naive local string for an event.\n\nFor a future wall-clock event, the rule inverts. A meeting at 09:00 local next March should be stored as the wall time plus the zone id, not as a frozen UTC instant, because the zone's rules may change before the event and 09:00 must still mean 09:00. Freezing it to UTC now would shift the meeting by an hour if the law changes. Past instants go to UTC; future scheduled wall times keep their zone.\n\n```\nCREATE TABLE payments (\n  id        bigint PRIMARY KEY,\n  paid_at   timestamptz NOT NULL,      -- an instant, stored UTC\n  amount    bigint NOT NULL            -- cents\n);\nCREATE TABLE meetings (\n  id        bigint PRIMARY KEY,\n  wall_time timestamp NOT NULL,        -- 09:00, a local reading\n  zone      text NOT NULL              -- Asia/Amman, the rulebook\n);\n```\n\n## The two odd hours, made concrete\n\nIn US Eastern, spring forward happens on the second Sunday of March (2026-03-08): at 02:00 the clock jumps to 03:00, so 02:00 to 02:59 does not exist, and that local day is 23 hours long. Fall back happens on the first Sunday of November (2026-11-01): at 02:00 the clock returns to 01:00, so 01:00 to 01:59 happens twice, and that day is 25 hours long.\n\nNow schedule a daily job at 02:30 local. On the spring day it is skipped, because 02:30 never occurs. Schedule it at 01:30 instead and on the fall day it runs twice, because 01:30 occurs twice. A fixed 24-hour interval timer has the opposite problem: after the spring day it fires an hour late, after the fall day an hour early, drifting permanently. The lab below lets you watch all four outcomes. The fix for intervals is to schedule in UTC or on a monotonic clock; the fix for wall-clock jobs is a zone-aware scheduler with an explicit gap and fold policy, plus a unique constraint on (job, scheduled instant) so a repeated hour cannot double-charge. That constraint is the same tool the transactions lesson used for idempotency, aimed at time.\n\n{{widget:be-time-encoding-widget-1}}\n\n## Durations are not wall differences\n\nMeasure elapsed time with a monotonic clock, not by subtracting two wall readings. Wall clocks step: NTP corrects them, operators change them, and DST shifts them, so a wall difference can be negative or an hour off. Twenty-four hours is not one calendar day. For timeouts, retries, and latency, use the monotonic source; for display, use the wall source. Leap seconds are the rare wrinkle: UTC occasionally has a 61-second minute, most systems smear it, and you should not build sub-second financial math on wall deltas across a leap.\n\n## Comparing instants\n\nNormalize to UTC before comparing. 10:00+03:00 and 09:00+02:00 are the same instant, both 07:00 UTC, but a string sort says 10:00 is later. ISO 8601 strings sort correctly only when they share an offset; mixed offsets break lexical order. The mutator below compares two readings by local minutes and ignores the offset, the classic bug; the fix converts both to UTC minutes first. Note the half-hour zones: India is +05:30 (330 minutes) and Nepal +05:45 (345), so an offset is minutes, not hours.\n\n{{widget:be-time-encoding-widget-2}}\n\n## Text: bytes, code points, graphemes\n\nText has three layers. Bytes are the encoded form (UTF-8). Code points are the numbered characters Unicode defines. Graphemes are what a human sees as one character. They do not line up. The letter e-with-acute can be one code point (U+00E9) or two (e plus a combining acute U+0301); both render identically but are different strings. NFC normalization composes to the single code point, NFD decomposes. The word cafe in NFC is 4 code points and 5 UTF-8 bytes; in NFD it is 5 code points and 6 bytes. If you do not normalize before a unique check, the same email in two forms creates two accounts. Normalize NFC and case-fold before comparing or storing identifiers.\n\nEmoji make the byte layer visible. A thumbs-up is one code point, two UTF-16 code units (so JavaScript .length is 2), and four UTF-8 bytes. Truncating a string by code-unit count can split a surrogate pair and leave a lone surrogate, which renders as a replacement character or errors on insert. PostgreSQL character(n) counts characters, not bytes, but MySQL's old utf8 is three bytes and rejects emoji outright; utf8mb4 is real UTF-8. For user-facing length limits, count graphemes (Intl.Segmenter), and for storage limits, count bytes. Case-folding has locale traps too: Turkish dotless i means toLowerCase and a Turkish-aware fold disagree, so pick one documented rule for identifiers.\n\n## Encoding at the boundaries\n\nDeclare UTF-8 everywhere: in the Content-Type charset, in the database, in the files you read. Mojibake is what happens when UTF-8 bytes are decoded as Latin-1: the two bytes of e-with-acute become the two characters A-tilde and copyright. Do not guess an encoding; fix the declared one. Percent-encode URLs (the frontend lesson's encodeURIComponent), and base64-encode binary you must put in JSON, accepting the four-thirds size increase. The wire and the database should agree on one encoding end to end.\n\n## Testing time-dependent code\n\nTime bugs hide because the wall clock is an ambient global your code reads directly. Make the clock a dependency you inject, so a test can freeze it at 01:30 on the fall-back morning and assert the job runs once, not twice. Freeze it at the spring gap and assert the scheduler skips or fires per its stated policy. Test the instant comparison with mixed offsets and a half-hour zone, and the unique check with both NFC and NFD forms of the same email. A test that reads the real current time is a test that passes today and fails twice a year; injecting the clock turns those two days into ordinary, repeatable cases you can run on demand.\n\n## Failure modes\n\nSymptom: a daily job charges everyone twice on one November morning. Diagnosis: it was scheduled at a local time inside the repeated hour, so it ran twice. Fix: a zone-aware scheduler with a fold policy and a unique (job, scheduled instant) constraint.\n\nSymptom: the same email registers two accounts despite a unique constraint. Diagnosis: one signup sent NFC and the other NFD, so the strings differed. Fix: normalize NFC and case-fold before the unique check.\n\nSymptom: a truncated name becomes a replacement character. Diagnosis: the cut split a surrogate pair. Fix: segment by grapheme for display limits and count bytes for storage.\n\n## Check yourself\n\n1. Why store a past payment as UTC but a future meeting as wall time plus zone?\n2. A job scheduled at 02:30 local is skipped one day a year; at 01:30 it runs twice. Which days, and why?\n3. Why does comparing 10:00+03:00 and 09:00+02:00 as strings give the wrong answer?\n4. How many code points, UTF-16 units, and UTF-8 bytes is a thumbs-up emoji, and why does that matter for truncation?\n\n## What this lesson does not cover\n\nThe lab models US Eastern rules only; other zones differ (Lord Howe shifts thirty minutes, many zones have no DST), and the IANA database is the source of truth. Full Unicode segmentation, collation, and normalization forms beyond NFC/NFD are named, not taught. Leap-second smearing policies and locale-aware case-folding tables are out of scope. Every figure is computed from the stated model, not measured on a live system.\n\n## Key takeaways\n\n- Store past instants in UTC; store future wall-clock events as local time plus zone id.\n- An offset is a number; a zone is a rulebook that changes by law, so use the IANA database.\n- Schedule intervals in UTC or monotonic time; give wall-clock jobs a gap/fold policy and a dedupe constraint.\n- Normalize text NFC and case-fold before unique checks; count graphemes for display, bytes for storage.\n- Declare UTF-8 end to end; normalize to UTC before comparing instants.",
+        "widgets": [
+          {
+            "id": "be-time-encoding-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "DST scheduler lab",
+              "placeholder": "Try mode=wall day=fall hour=1, or mode=fixed day=spring",
+              "initialState": "// What happens to a daily 02:30 job across DST?\nmode=wall day=spring hour=2 minute=30",
+              "processFunction": "function process(input) { var defaults = { mode: 'wall', day: 'spring', hour: 2, minute: 30 }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { if (key === 'mode' || key === 'day') { var sv = tokens[j + 1].toLowerCase(); var ok = (key === 'mode' && (sv === 'wall' || sv === 'fixed')) || (key === 'day' && (sv === 'spring' || sv === 'fall' || sv === 'normal')); if (!ok) return key + ' must be ' + (key === 'mode' ? 'wall or fixed' : 'spring, fall or normal') + '.'; cfg[key] = sv; used[key] = true; j++; } else { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg[key] = val; used[key] = true; j++; } } } } if (!(cfg.hour >= 0 && cfg.hour <= 23) || cfg.hour !== Math.floor(cfg.hour)) return 'hour must be a whole number from 0 to 23.'; if (!(cfg.minute >= 0 && cfg.minute <= 59) || cfg.minute !== Math.floor(cfg.minute)) return 'minute must be a whole number from 0 to 59.'; function pad(n) { return (n < 10 ? '0' : '') + n; } var dayHours = cfg.day === 'spring' ? 23 : (cfg.day === 'fall' ? 25 : 24); var sched = pad(cfg.hour) + ':' + pad(cfg.minute); var what, verdict; if (cfg.mode === 'wall') { if (cfg.day === 'spring' && cfg.hour === 2) { what = 'SKIPPED - 02:xx does not exist on this day (the clock jumps 02:00 -> 03:00).'; verdict = 'JOB SKIPPED'; } else if (cfg.day === 'fall' && cfg.hour === 1) { what = 'RUNS TWICE - 01:xx happens twice (the clock falls back 02:00 -> 01:00).'; verdict = 'DOUBLE RUN'; } else { what = 'runs once at ' + sched + ' local.'; verdict = 'ON TIME'; } } else { var drift = cfg.day === 'spring' ? 60 : (cfg.day === 'fall' ? -60 : 0); var nm = ((cfg.hour * 60 + cfg.minute + drift) % 1440 + 1440) % 1440; var ns = pad(Math.floor(nm / 60)) + ':' + pad(nm % 60); what = 'fires every 24 h; after this day the local fire time moves from ' + sched + ' to ' + ns + '.'; verdict = drift !== 0 ? 'DRIFTED' : 'ON TIME'; } var lines = []; lines.push('this local day is ' + dayHours + ' h long (' + cfg.day + ')'); lines.push('schedule: daily at ' + sched + ' local, mode = ' + cfg.mode); lines.push(what); lines.push('Intervals: schedule in UTC or a monotonic clock. Wall-clock: use a zone-aware scheduler with an explicit gap/fold policy.'); lines.push('Dedupe runs with a unique (job, scheduled_instant) constraint so a repeated hour cannot double-charge.'); lines.push(verdict); var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          },
+          {
+            "id": "be-time-encoding-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the instant comparison",
+              "brokenCode": "function compareInstants(aH,aM,aOff,bH,bM,bOff){var a=aH*60+aM;var b=bH*60+bM;return a<b?-1:(a>b?1:0);}",
+              "hint": "Local readings are not instants. Convert both sides to UTC minutes first: local minutes minus the offset in minutes. India is +330, not +300.",
+              "testCases": [
+                "compareInstants(10,0,180,9,0,120) => 0",
+                "compareInstants(8,0,0,9,0,120) => 1",
+                "compareInstants(9,0,120,8,0,0) => -1",
+                "compareInstants(12,0,0,13,0,0) => -1",
+                "compareInstants(11,0,330,8,0,0) => -1",
+                "compareInstants(1,0,-300,5,30,0) => 1"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-sql-advanced",
+      "title": "Window Functions, CTEs & Upsert",
+      "description": "The three tools that replace correlated subqueries and self-joins: window functions that keep every row, CTEs that name the steps, and upserts that insert-or-update atomically - each with the tie, frame and conflict trap that produces silently wrong numbers.",
+      "prerequisites": [
+        "be-time-encoding",
+        "be-query-profiling"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "sql",
+          "window-functions",
+          "cte",
+          "upsert",
+          "ranking",
+          "postgres",
+          "correctness"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Three reporting questions break the SQL you learned in the relational module. What is each customer's most recent order? What is the running balance of an account after every transaction? Which three products sell best in each category? GROUP BY cannot answer any of them, because grouping collapses rows: you get one row per group and lose the individual rows the question is about. The old workarounds - a correlated subquery per row, or a self-join that pairs every row with every other - are slow and hard to read. Window functions, common table expressions and upserts are the three tools that replace those workarounds, and each one has a trap that produces silently wrong numbers rather than an error.\n\n## The mental model: keep the rows, add a column\n\nGROUP BY takes n rows and returns one row per group. A window function takes n rows and returns all n rows, each with an extra column computed from a window of related rows. The syntax is one clause:\n\n```\nSELECT id, customer, amount,\n       SUM(amount) OVER (PARTITION BY customer\n                         ORDER BY id\n                         ROWS UNBOUNDED PRECEDING) AS running\nFROM orders;\n```\n\nThree parts control the window. PARTITION BY restarts the computation for each group, like GROUP BY but without collapsing. ORDER BY sequences the rows inside each partition. The frame - ROWS UNBOUNDED PRECEDING here - says which rows around the current one participate: everything from the partition's first row up to this one. Change the frame and you change the answer without changing a single row of data.\n\n## Worked example: a running balance\n\nTake eight orders: customer a has amounts 100, 50, 50, 20 (ids 1, 3, 5, 7), customer b has 200, 80, 80 (ids 2, 4, 6), customer c has 300 (id 8). The query above returns, for customer a, running values 100, 150, 200, 220; for b, 200, 280, 360; for c, 300. Every original row survives, and the running column is the account balance after each event. One detail matters: ROWS counts physical rows, while the default frame, RANGE, treats rows with equal ORDER BY values as peers and includes them all at once. If two orders share a timestamp, RANGE adds both to both running totals; ROWS adds them one at a time. When you want a strict per-row balance, order by a unique column and say ROWS explicitly.\n\n## Ranking: three functions, three answers\n\nROW_NUMBER, RANK and DENSE_RANK all number rows inside a partition, and they differ only on ties. For customer a's amounts 100, 50, 50, 20: ROW_NUMBER gives 1, 2, 3, 4 (ties broken by the next ORDER BY column); RANK gives 1, 2, 2, 4 (the tie shares a place, then a gap appears, like a race podium); DENSE_RANK gives 1, 2, 2, 3 (the tie shares a place, no gap). Pick by meaning: deterministic pagination and top-N want ROW_NUMBER with an explicit tiebreaker; competition places want RANK; tiers such as bronze-silver-gold want DENSE_RANK. Choosing the wrong one is not a syntax error - it is a report that quietly returns five rows where you asked for three.\n\n## Top-N per group, and the mutator that gets it wrong\n\nThe standard pattern wraps the ranking in a CTE and filters outside it:\n\n```\nWITH ranked AS (\n  SELECT id, customer, amount,\n         ROW_NUMBER() OVER (PARTITION BY customer\n                            ORDER BY amount DESC, id) AS rn\n  FROM orders\n)\nSELECT * FROM ranked WHERE rn <= 2;\n```\n\nThe SQL basics lesson explained why the filter cannot live in the same SELECT as the window function: WHERE runs before SELECT in the logical pipeline, so rn does not exist yet. The CTE (or a subquery) materialises the numbering first, then filters. With n = 2 this returns at most two rows per customer: a gets 100 and 50, b gets 200 and 80, and c keeps its single 300. Notice the tie at the cutoff: a's second and third amounts are both 50. ROW_NUMBER picks id 3 deterministically; RANK <= 2 would return three rows for a. Neither is wrong - they answer different questions - but you must choose deliberately. The classic bug is forgetting the partition entirely: sort all rows by amount, take the global top n, and call it top-per-customer. The mutator below contains exactly that bug. It passes four of six tests - the single-group and empty cases - and fails precisely the two multi-group tests, which is how this bug survives a thin test suite.\n\n{{widget:be-sql-advanced-widget-2}}\n\n## LAG, LEAD and the frame gotcha\n\nLAG(amount) OVER (PARTITION BY customer ORDER BY id) returns the previous row's amount, so amount minus that value is the change since the last event: for customer a the deltas are NULL, -50, 0, -30. The first row of each partition has no previous row, so LAG returns NULL - handle it explicitly rather than letting NULL poison a sum. LEAD looks forward. The related trap is LAST_VALUE: with the default frame ending at the current row, LAST_VALUE returns the current row, not the partition's last. To get the true last value you must widen the frame to ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING. This surprises everyone once; the lab below lets you watch all four modes - running, rank, topn, lag - on the eight-row dataset, with n controlling how many rows per customer are shown.\n\n{{widget:be-sql-advanced-widget-1}}\n\n## CTEs: named steps, not optimisation fences\n\nWITH gives a subquery a name, which turns a nested puzzle into a paragraph: ranked, then filtered, then joined. Two facts keep you honest. First, since PostgreSQL 12 a CTE referenced once is inlined into the outer query - it is a readability tool, not a materialisation barrier; older advice that CTEs force a temp result is out of date, and you can force the old behaviour with the MATERIALIZED keyword when you actually want it. Second, a CTE referenced twice may be computed twice when inlined; if the step is expensive, measure with the plan tools from the profiling lesson rather than assuming. Recursive CTEs extend WITH to hierarchies: an anchor SELECT plus UNION ALL plus a recursive term that joins the CTE to the next level, such as employees to managers. Always bound the recursion - a depth column with WHERE depth < 10 - because a cycle in the data otherwise loops until the statement is cancelled; PostgreSQL 14 adds a CYCLE clause for exactly this.\n\n## Upserts: INSERT ... ON CONFLICT\n\nAn upsert inserts a row, or updates it when a uniqueness conflict occurs, in one atomic statement:\n\n```\nINSERT INTO counters (tenant_id, key, hits)\nVALUES (1, 'home', 1)\nON CONFLICT (tenant_id, key)\nDO UPDATE SET hits = counters.hits + 1\nRETURNING hits;\n```\n\nFour rules make it correct. The conflict target must match a real unique constraint - here (tenant_id, key), not just key, or one tenant's write collides with another's. DO UPDATE SET hits = counters.hits + 1 increments the stored value; the tempting hits = EXCLUDED.hits assigns the incoming 1 and silently resets the counter on every repeat, the most common upsert bug. DO NOTHING turns the statement into idempotent ingest: re-delivering the same event inserts zero rows and raises no error, which is exactly what a message queue that may deliver the same event twice needs. And an upsert still takes row locks: two transactions upserting overlapping key sets in different orders can deadlock, so sort each batch by the conflict key before sending it. One more refinement: DO UPDATE fires even when nothing changed, writing WAL and bloating the table; add WHERE counters.payload IS DISTINCT FROM EXCLUDED.payload to skip no-op updates. RETURNING gives you the resulting row without a second query.\n\n## Failure modes\n\nSymptom: the top-three-per-category report returns five rows for some categories. Diagnosis: RANK was used and ties at the cutoff share a place. Fix: ROW_NUMBER with an explicit tiebreaker when you need exactly N, or accept the extra rows deliberately and document it.\n\nSymptom: a nightly import deadlocks under concurrency, but each worker runs fine alone. Diagnosis: two workers upsert overlapping keys in different orders and each holds a lock the other needs. Fix: order every batch by the conflict key, keep transactions short, and retry the deadlock victim.\n\nSymptom: a hit counter resets to 1 every time the job re-runs. Diagnosis: DO UPDATE SET hits = EXCLUDED.hits overwrites with the incoming value instead of incrementing the stored one. Fix: reference the table's own column, counters.hits + 1, and add a test that upserts twice and asserts 2.\n\n## Check yourself\n\n1. Why can a window function not appear in WHERE, and what are the two ways around it?\n2. amounts 90, 85, 85, 70: what do ROW_NUMBER, RANK and DENSE_RANK each return, and which would you use for a podium?\n3. Why does LAST_VALUE return the current row by default, and what frame fixes it?\n4. In the counters upsert, what does EXCLUDED.hits mean, and why is assigning it a bug?\n\n## What this lesson does not cover\n\nThe lab computes over a fixed eight-row dataset, not a live engine; frame clauses beyond ROWS/RANGE (GROUPS, EXCLUDE), the SQL-standard MERGE statement, and engine-specific upsert syntax (MySQL's ON DUPLICATE KEY UPDATE, SQLite's ON CONFLICT) are named, not taught. Recursive CTE evaluation strategy and planner behaviour for MATERIALIZED are engine-version details to verify with EXPLAIN on your own database. Every figure here is computed from the stated dataset, not measured on a live system.\n\n## Key takeaways\n\n- Window functions keep every row and add a computed column; GROUP BY collapses rows. Choose the tool by which shape the question needs.\n- ROW_NUMBER for exact top-N, RANK for podiums, DENSE_RANK for tiers; ties are the whole difference.\n- Filter window results in a CTE or subquery - WHERE runs before SELECT.\n- Upserts need a matching unique constraint, the table's own column for increments, and key-sorted batches to avoid deadlocks.\n- LAST_VALUE and LAG have edge behaviour you must state explicitly; NULL at partition edges is a decision, not an accident.",
+        "widgets": [
+          {
+            "id": "be-sql-advanced-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Window-function lab",
+              "placeholder": "Try mode=topn n=2, mode=rank n=4, or mode=lag n=3",
+              "initialState": "// Window lab: mode=running|rank|topn|lag, n = rows shown per customer\nmode=running n=2",
+              "processFunction": "function process(input) { var defaults = { mode: 'running', n: 2 }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { if (key === 'mode') { var sv = tokens[j + 1].toLowerCase(); if (sv !== 'running' && sv !== 'rank' && sv !== 'topn' && sv !== 'lag') return 'mode must be running, rank, topn or lag.'; cfg.mode = sv; used.mode = true; j++; } else { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg.n = val; used.n = true; j++; } } } } if (!(cfg.n >= 1 && cfg.n <= 8) || cfg.n !== Math.floor(cfg.n)) return 'n must be a whole number from 1 to 8 (rows shown per customer).'; var orders = [ [1,'a',100],[2,'b',200],[3,'a',50],[4,'b',80],[5,'a',50],[6,'b',80],[7,'a',20],[8,'c',300] ]; var customers = ['a','b','c']; function rowsOf(c) { var r = []; for (var x = 0; x < orders.length; x++) if (orders[x][1] === c) r.push(orders[x]); return r; } var lines = []; lines.push('dataset: 8 orders, customers a/b/c; mode = ' + cfg.mode + ', showing first ' + cfg.n + ' per customer'); var verdict = ''; if (cfg.mode === 'running') { lines.push('SUM(amount) OVER (PARTITION BY customer ORDER BY id ROWS UNBOUNDED PRECEDING)'); for (var ci = 0; ci < customers.length; ci++) { var rs = rowsOf(customers[ci]); var run = 0; var parts = []; for (var x2 = 0; x2 < rs.length; x2++) { run += rs[x2][2]; if (x2 < cfg.n) parts.push('id' + rs[x2][0] + ' ' + rs[x2][2] + ' -> ' + run); } lines.push(customers[ci] + ': ' + parts.join(', ')); } verdict = 'ROWS counts physical rows; the default RANGE frame folds ties into one step.'; } else if (cfg.mode === 'rank' || cfg.mode === 'topn') { lines.push(cfg.mode === 'topn' ? 'WITH ranked AS (... ROW_NUMBER() OVER (PARTITION BY customer ORDER BY amount DESC, id) rn) SELECT * WHERE rn <= ' + cfg.n : 'ROW_NUMBER / RANK / DENSE_RANK OVER (PARTITION BY customer ORDER BY amount DESC, id)'); var tieAtCutoff = false; var anyTies = false; for (var ci2 = 0; ci2 < customers.length; ci2++) { var rs2 = rowsOf(customers[ci2]).slice().sort(function(p, q) { return q[2] - p[2] || p[0] - q[0]; }); var parts2 = []; for (var y = 0; y < rs2.length; y++) { var rn = y + 1; var rank = 1; for (var z = 0; z < y; z++) if (rs2[z][2] > rs2[y][2]) rank++; var dense = 1; var seen = {}; for (var z2 = 0; z2 < y; z2++) { var v = rs2[z2][2]; if (v > rs2[y][2] && !seen[v]) { seen[v] = true; dense++; } } if (y > 0 && rs2[y][2] === rs2[y-1][2]) anyTies = true; if (y === cfg.n - 1 && y + 1 < rs2.length && rs2[y+1][2] === rs2[y][2]) tieAtCutoff = true; if (y < cfg.n) { if (cfg.mode === 'topn') parts2.push('id' + rs2[y][0] + ' ' + rs2[y][2] + ' (rn ' + rn + ')'); else parts2.push('id' + rs2[y][0] + ' ' + rs2[y][2] + ' rn' + rn + '/r' + rank + '/d' + dense); } } lines.push(customers[ci2] + ': ' + parts2.join(', ')); } if (cfg.mode === 'topn') { if (tieAtCutoff) { lines.push('Tie at the cutoff: RANK <= n would return extra rows; ROW_NUMBER breaks the tie by id.'); verdict = 'TIE AT CUTOFF'; } else verdict = 'EXACT N PER GROUP'; } else { lines.push('Ties: RANK shares a place then gaps (1,2,2,4); DENSE_RANK shares without gaps (1,2,2,3).'); verdict = anyTies ? 'TIES PRESENT - THREE NUMBERINGS DIFFER' : 'NO TIES - ALL THREE AGREE'; } } else { lines.push('LAG(amount) OVER (PARTITION BY customer ORDER BY id); delta = amount - previous'); for (var ci3 = 0; ci3 < customers.length; ci3++) { var rs3 = rowsOf(customers[ci3]); var parts3 = []; for (var x3 = 0; x3 < rs3.length && x3 < cfg.n; x3++) { var d = x3 === 0 ? 'NULL' : String(rs3[x3][2] - rs3[x3-1][2]); parts3.push('id' + rs3[x3][0] + ' ' + rs3[x3][2] + ' delta ' + d); } lines.push(customers[ci3] + ': ' + parts3.join(', ')); } verdict = 'FIRST ROW PER PARTITION IS NULL - HANDLE IT EXPLICITLY'; } lines.push(verdict); var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          },
+          {
+            "id": "be-sql-advanced-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix top-N per group",
+              "brokenCode": "function topPerGroup(rows, n){var sorted=rows.slice().sort(function(x,y){return y[1]-x[1];});var out=[];for(var i=0;i<sorted.length&&i<n;i++)out.push(sorted[i][1]);return out;}",
+              "hint": "The sort is global, so taking the first n rows ignores the groups. Partition rows by rows[i][0] in first-appearance order, sort each group by value descending (stable for ties), then take n from each group and concatenate.",
+              "testCases": [
+                "topPerGroup([['a',9],['a',7],['a',5]], 2) => [9,7]",
+                "topPerGroup([['a',9],['b',8]], 1) => [9,8]",
+                "topPerGroup([['a',9],['a',9],['a',7]], 2) => [9,9]",
+                "topPerGroup([['a',9]], 5) => [9]",
+                "topPerGroup([['a',9],['a',7],['b',8],['b',6],['a',5]], 2) => [9,7,8,6]",
+                "topPerGroup([], 3) => []"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-saga-events",
+      "title": "Sagas, Event Sourcing & Compensation",
+      "description": "Run one business operation across services without a shared transaction: local steps, explicit compensations, a persisted orchestrator, and event logs you can replay.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "saga",
+          "compensation",
+          "event-sourcing",
+          "outbox",
+          "distributed-transactions"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "be-sql-advanced",
+        "be-monolith-microservices"
+      ],
+      "content": {
+        "markdown": "A saga is a way to run one business operation across several services when no single database transaction can span all of them. Your checkout now touches inventory, payments and shipping - three services, three databases - and the architecture lesson priced why you split them. The split also broke the guarantee you were relying on: inside one database, either everything commits or nothing does. Across three services there is no such switch, and pretending there is one is how you get orders that are paid but never shipped. A saga replaces that missing all-or-nothing with something weaker but honest: a sequence of local transactions, each with a written-down undo. Event sourcing is the related idea of storing what happened rather than what is true now, and it is what makes those undo paths auditable. This lesson teaches both, and teaches when to reach for neither.\n\n## The boundary a transaction cannot cross\n\nThe transactions lesson gave you ACID inside one database: atomicity, consistency, isolation, durability, enforced by one engine. That boundary is the whole point. The moment a write spans two services, you have two commit points, and a crash can land between them. The naive fix - call inventory, then payments, then shipping, best-effort - has exactly this hole: crash after the charge and before the shipment and the customer has paid for nothing. The classic database answer, two-phase commit (2PC, a coordinator that asks every participant to prepare and then to commit), buys atomicity at a price the queues lesson already priced: participants hold locks across network round-trips, a coordinator crash leaves everyone blocked, and availability multiplies - three 99.9 percent services in a synchronous chain give 0.999^3 = 99.70 percent. Most modern payment and shipping APIs do not expose a prepare phase at all, so 2PC is not even on the menu. A saga takes the other road: each step commits locally and immediately, and failure is handled by running compensations - explicit undo operations - rather than by holding anything open.\n\n## Worked example: the order saga\n\nThree steps, each a local transaction in its own service: T1 reserves stock, T2 charges payment, T3 creates the shipment. Each compensatable step declares its undo: C1 releases the reservation, C2 refunds the charge. If T3 fails, the saga runs C2 then C1 - reverse order, because later steps may depend on earlier ones. Price it with the queue lesson's Little's Law: at 40 orders per minute a 3-second saga keeps 40/60 x 3 = 2 sagas in flight on average, and a day carries 40 x 1440 = 57,600 orders. If 5 percent fail at T3, that is 2,880 compensations a day, each at least two writes (refund plus release), so 5,760 extra writes the happy path never shows you. The compensation path is not an edge case; it is a production workload with its own capacity, its own retries and its own monitoring.\n\n{{widget:be-saga-events-widget-1}}\n\n## Compensation is not rollback\n\nA rollback never happened: the row is gone, no one saw it, the log is the only trace. A compensation is a new transaction that everyone can see. The refund appears on the customer's statement, takes days to settle, and may itself fail - so it needs the same retry and idempotency machinery as the charge. Some steps cannot be undone at all: an email is read, a courier has the parcel. This forces the most important design decision in a saga: choose the pivot transaction, the point of no return. Steps before the pivot are compensatable; steps after it must be retried until they succeed (forward recovery), because going back is no longer possible. The design rule that follows: put irreversible steps last, and make the step just before them the pivot. In the order saga, handing the parcel to the courier is irreversible, so it goes last; payment capture can be deferred until the shipment is confirmed, turning the charge into an authorization hold that expires on its own if the saga dies. Reordering steps to shrink the irreversible window is saga design, not an optimization.\n\n## Orchestration vs choreography\n\nTwo ways to coordinate the steps. An orchestrator is a component that owns the state machine: it tells inventory to reserve, waits, tells payments to charge, waits, and decides what runs next. The flow is written down in one place, which is exactly what you want at 02:00 with a stuck order. Choreography has no center: each service emits an event and the next service reacts - StockReserved triggers ChargePayment, PaymentCharged triggers CreateShipment. No extra component, services stay autonomous, but the flow is implicit: to answer 'what happens after payment?' you must grep every consumer, and a careless new listener can create a cycle. The rule of thumb: three steps and two services tolerate choreography; money, many steps, or timeouts and deadlines want an orchestrator with a persisted state machine. Neither choice removes the hard parts below - they only decide where the hard parts live.\n\n{{widget:be-saga-events-widget-2}}\n\n## The orchestrator must survive its own crash\n\nAn orchestrator that keeps saga state in memory is an outage waiting for a deploy: restart the process and every in-flight order is forgotten - paid, never shipped, and now invisible. The fix is the same pattern the queues lesson taught for dual-writes: persist the state transition and the outgoing command in one local transaction (the outbox), so 'I decided to charge' and 'the charge command exists' commit together or not at all. On restart, the orchestrator replays its log and resumes every unfinished saga. A minimal ledger makes this concrete:\n\n```\nCREATE TABLE saga_steps (\n  saga_id   UUID NOT NULL,\n  step      TEXT NOT NULL,\n  status    TEXT NOT NULL,      -- pending | done | compensated\n  command   JSONB NOT NULL,\n  PRIMARY KEY (saga_id, step)\n);\n```\n\nThe primary key is the dedupe: inserting the same (saga_id, step) twice does nothing, so a resumed orchestrator cannot issue a step twice. Because delivery is at-least-once, every step and every compensation must be idempotent: dedupe by (saga_id, step) with a unique constraint, exactly the upsert lesson's DO NOTHING pattern. And a timeout is not a failure: a charge that timed out may have succeeded, so the retry must carry the same idempotency key and the payment service must return the original result. Skip that and the arithmetic is brutal: 2,880 compensations a day with a 1 percent dedupe miss is 28.8 double refunds a day - about 29 customers refunded twice, $1,152 daily at a $40 average order, from one missing constraint.\n\n## Isolation is the letter you lose\n\nSagas keep A, C and D per step; the I does not survive. Between T1 and T3 the world sees intermediate states: stock is reserved but the order is unconfirmed; another customer sees fewer units available; an analytics job counting orders counts one that will be cancelled. There is no lock you can hold across services to hide this - that is 2PC again. The countermeasures are semantic, not transactional. Semantic locks: mark the order PENDING and make every reader treat PENDING honestly (the UI says 'confirming', the revenue report excludes it - otherwise revenue is overstated by exactly the compensation rate, 5 percent in our example). Commutative updates: decrement stock rather than set it, so concurrent sagas compose. Reread-before-commit: re-check the precondition inside the final local transaction. And version checks: reject a step whose input version moved. These do not restore isolation; they make its absence survivable, and you must say so in the design instead of pretending the saga is ACID.\n\n## Event sourcing: store the facts, derive the state\n\nEvent sourcing flips the storage model: instead of updating an order row, you append facts - OrderPlaced, StockReserved, PaymentCharged, OrderShipped - to an append-only log, and the current state is a fold over those events. The log is the source of truth; every table, cache and read model is a derived projection, rebuildable by replay. This is the same derived-copy rule the caching lesson applies to caches: the copy may lag, but it must be rebuildable and deletions must propagate. The costs are arithmetic. An order that was one 400-byte row becomes 6 events x 400 bytes = 2,400 bytes, 6x the storage: 57,600 orders a day is 138.24 MB of events daily, 414.72 MB at 3 replicas, 151.37 GB a year - cheap, and the reason retention is a policy decision, not an afterthought. Replay is the other cost: folding 10,000 events at 0.1 ms each is 1,000 ms per aggregate load; a snapshot every 100 events turns that into a 5 ms snapshot load plus the tail - 5 ms total here, 200x faster, and 10 ms at 10,050 events. Snapshots are a cache, never the truth. And events are forever: you cannot rewrite history when the schema changes, so you version events and upcast v1 to v2 on read. If a user demands erasure, you cannot delete individual events from an immutable log without breaking replay - the standard answer is crypto-shredding: encrypt per-user data with a per-user key and delete the key, leaving the events unreadable.\n\n## When not to reach for either\n\nBoth patterns are expensive, and the architecture lesson's monolith-first rule applies with full force: if the whole operation fits in one database, use one transaction and skip the saga entirely - no compensation code, no idempotency keys, real isolation. Split a service out only when a measured constraint forces it, and accept that every saga you add is a small distributed system with its own failure modes. Event sourcing earns its complexity only when the event log itself is a requirement: audit that must prove what happened, temporal queries ('what did we know on March 1?'), or multiple read models rebuilt from one truth. For ordinary CRUD it triples the operational surface - projections, upcasters, snapshots, erasure - and buys nothing you needed. The honest default: relational rows plus an outbox, and adopt these patterns per aggregate when a requirement names them.\n\n## Failure modes\n\nSymptom: customers report two refunds for one cancelled order. Diagnosis: the compensation retried after a timeout and the refund had no idempotency key, so the payment service executed it twice. Fix: dedupe every compensation by (saga_id, step) with a unique constraint inside the refund transaction, and make the payment API return the original result for a repeated key.\n\nSymptom: after a deploy, a batch of orders is stuck PAID_NOT_SHIPPED and no worker is acting on them. Diagnosis: the orchestrator kept saga state in memory; the restart erased every in-flight saga. Fix: persist each state transition with its outgoing command in one local transaction (outbox), and replay unfinished sagas on boot.\n\nSymptom: a cancelled order still shipped; the customer got the goods and the refund. Diagnosis: the saga compensated after the pivot - the courier had already collected the parcel, and the refund ran anyway. Fix: mark the handoff as the pivot; after it, only forward recovery (retry shipment or reroute), never compensation; move irreversible steps to the end of the saga.\n\n## Check yourself\n\n1. Why does 2PC not solve the cross-service checkout, and what does a saga give up instead?\n2. What is the pivot transaction, and why must irreversible steps come after every compensatable one?\n3. Why must compensations be idempotent even when the forward steps already are?\n4. An order aggregate has 10,050 events and a snapshot every 100. What does a load cost, and what is the snapshot's role?\n\n## What this lesson does not cover\n\nThe diagram is a teaching model, not a running orchestrator; no saga framework (Temporal, Camunda, MassTransit) is taught, and their durable-execution mechanics deserve their own study. Event-carried state transfer, CQRS as a separate architecture, and the full consistency catalogue (semantic locks, reread-value, version files) are named, not exhausted. Every figure here is computed from the stated assumptions - 40 orders/min, 5 percent failure, 400-byte events - not measured on a live system.\n\n## Key takeaways\n\n- A saga is a sequence of local transactions plus explicit compensations; it trades isolation for availability and honesty.\n- Compensation is a new, visible transaction - idempotent, retriable, and sometimes impossible; design the pivot and order the steps around it.\n- Orchestration writes the flow down in one persisted state machine; choreography hides it in event subscriptions. Choose by step count, money and debuggability.\n- Persist the saga log with the outbox pattern; at-least-once delivery makes every step and every undo idempotent by constraint.\n- Event sourcing stores facts and derives state; snapshots and upcasters keep it fast and evolvable, and most CRUD services should not use it.",
+        "widgets": [
+          {
+            "id": "be-saga-events-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "The order saga and its undo path",
+                "nodes": [
+                  {
+                    "id": "start",
+                    "label": "Order placed",
+                    "type": "input",
+                    "description": "Checkout accepted; the orchestrator opens saga order-4711 and persists step 0."
+                  },
+                  {
+                    "id": "reserve",
+                    "label": "Reserve stock",
+                    "type": "process",
+                    "description": "T1: local transaction in the inventory service. Compensation C1 releases the reservation."
+                  },
+                  {
+                    "id": "charge",
+                    "label": "Charge payment",
+                    "type": "process",
+                    "description": "T2: local transaction in the payment service, keyed by an idempotency key. Compensation C2 refunds."
+                  },
+                  {
+                    "id": "gate",
+                    "label": "Ship created?",
+                    "type": "decision",
+                    "description": "T3 asks the shipping service to create the shipment. Success confirms; failure starts the undo path."
+                  },
+                  {
+                    "id": "confirm",
+                    "label": "Order confirmed",
+                    "type": "output",
+                    "description": "All three local transactions committed; the saga reaches its end state."
+                  },
+                  {
+                    "id": "refund",
+                    "label": "Refund payment",
+                    "type": "process",
+                    "description": "C2: a NEW transaction, not a rollback. Idempotent by (saga_id, step) so a retry cannot refund twice."
+                  },
+                  {
+                    "id": "release",
+                    "label": "Release stock",
+                    "type": "process",
+                    "description": "C1: releases the reservation so the units can sell again. Runs after C2, in reverse order."
+                  },
+                  {
+                    "id": "cancelled",
+                    "label": "Order cancelled",
+                    "type": "output",
+                    "description": "The customer sees a cancellation and a refund reference; the saga log records every step."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "start",
+                    "to": "reserve"
+                  },
+                  {
+                    "from": "reserve",
+                    "to": "charge"
+                  },
+                  {
+                    "from": "charge",
+                    "to": "gate"
+                  },
+                  {
+                    "from": "gate",
+                    "to": "confirm",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "gate",
+                    "to": "refund",
+                    "label": "no"
+                  },
+                  {
+                    "from": "refund",
+                    "to": "release"
+                  },
+                  {
+                    "from": "release",
+                    "to": "cancelled"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-saga-events-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Checkout now spans inventory, payments and shipping services. How should the order flow be coordinated?",
+              "options": [
+                {
+                  "id": "one-tx",
+                  "name": "One database, one transaction",
+                  "description": "Keep the write path in a single service and database; no saga at all.",
+                  "pros": [
+                    "Real ACID isolation - no intermediate states visible",
+                    "No compensation code, no idempotency keys to maintain"
+                  ],
+                  "cons": [
+                    "The services must share one database and deploy together",
+                    "Gives up the independent scaling that motivated the split"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "choreography",
+                  "name": "Event choreography",
+                  "description": "Each service emits events; the next service reacts. No central coordinator.",
+                  "pros": [
+                    "No extra component to run or make highly available",
+                    "Services stay autonomous and loosely coupled"
+                  ],
+                  "cons": [
+                    "The flow is implicit - debugging reconstructs it from logs",
+                    "A careless new listener can create a cycle or a duplicate effect"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "orchestration",
+                  "name": "Persistent orchestrator",
+                  "description": "A state machine owns the flow, persists every transition, and resumes after crashes.",
+                  "pros": [
+                    "The flow is written down in one readable place",
+                    "Timeouts, deadlines and compensation order are explicit"
+                  ],
+                  "cons": [
+                    "One more component that must itself be persistent and HA",
+                    "The orchestrator can become a throughput bottleneck"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "two-pc",
+                  "name": "2PC / XA across services",
+                  "description": "A coordinator prepares every participant, then commits - distributed atomicity.",
+                  "pros": [
+                    "Looks like one transaction to the caller",
+                    "No compensation code when every participant supports prepare"
+                  ],
+                  "cons": [
+                    "Locks held across network round-trips; coordinator crash blocks all",
+                    "Most external payment/shipping APIs do not expose a prepare phase"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 3,
+                    "complexity": 8,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "Metrics are magnitudes from 1 to 10: higher cost means more expensive, higher performance means faster, higher complexity means harder to build and operate, higher scalability means more headroom. If the write fits one database, one transaction wins outright. Once it truly spans services, choreography suits short flows; money and many steps want a persisted orchestrator. 2PC is rarely available across external APIs and couples availability.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-multi-tenancy",
+      "title": "Multi-Tenancy & Row-Level Security",
+      "description": "The three isolation models, why the tenant id is a session-derived security boundary, how PostgreSQL row-level security with SET LOCAL and FORCE makes a forgotten filter safe, and the noisy-neighbor, sharding, and cross-path leak surfaces.",
+      "prerequisites": [
+        "be-saga-events"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "multi-tenancy",
+          "rls",
+          "postgres",
+          "isolation",
+          "idor",
+          "sharding",
+          "saas"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Multi-tenancy is one running system serving many customers, each of whom must never see another's data. A tenant is one customer organization: a company on your SaaS, a school on your platform, a team in your tool. Their users, rows, files, and jobs all live in the same deployment, and the single most important property of that deployment is isolation: tenant A cannot read, write, list, or even infer tenant B's data. Get this right and you have a cheap, efficient SaaS. Get it wrong by one missing filter and you have the worst bug in the business: a cross-tenant data leak, where one customer sees another's invoices or users. This lesson builds the isolation models, the database mechanism that makes a forgotten filter safe, and the leak surfaces that hide outside the SQL you remember to write.\n\nThe through-line is that the tenant id is a security boundary, not a query parameter. It comes from the authenticated session, never from the request body or URL, and it must be enforced everywhere data is touched, not just in the one query you were thinking about. The IDOR lesson taught that a user must not reach another user's row by guessing an id; multi-tenancy is that same rule one level up, where the boundary is the whole customer, and a single dropped tenant filter exposes every row of every customer at once.\n\n## The three isolation models\n\nThere are three ways to separate tenants, and the trade-off below asks you to choose. They differ on cost, isolation strength, and operational blast radius.\n\nSilo: a dedicated database (or schema, or whole stack) per tenant. Strongest isolation, easiest per-tenant restore and per-tenant compliance, and a noisy tenant cannot touch another's database. But cost scales linearly with tenant count, and you now run N databases to migrate, monitor, back up, and patch. A thousand tenants is a thousand databases.\n\nBridge: one database, a schema per tenant. Better isolation than shared tables, cheaper than a database each, but migrations must run across every schema and connection routing gets fiddly.\n\nPool: shared tables with a tenant_id column on every row, and row-level security to enforce the filter. Cheapest and most efficient at high tenant count, scales to millions of tenants, but every query must be tenant-scoped and a single bug can leak across tenants. This is the default for high-volume B2C and most B2B SaaS, and it is the model the rest of this lesson hardens.\n\n{{widget:be-multi-tenancy-widget-2}}\n\n## The tenant id is a security boundary\n\nThe tenant id must be derived from the authenticated session, the same place the user id comes from, and never accepted from the client. If your endpoint reads tenant_id from the request body, an attacker changes it to another tenant and reads their data; this is IDOR at the tenant level. Derive it server-side from the session, bind it to the request context, and use that bound value in every query, cache key, and message. The client never gets to assert which tenant it belongs to.\n\n## Row-level security: the database enforces the filter\n\nThe danger of the pool model is the forgotten WHERE. One query in one endpoint omits AND tenant_id = :tid, and it returns every tenant's rows. Code review cannot reliably catch every omission across a growing codebase. Row-level security moves the enforcement into the database, so a query that forgets the filter still cannot see other tenants' rows.\n\nIn PostgreSQL you enable RLS on the table and write a policy that compares each row's tenant_id to a per-request setting. The application sets that setting at the start of each transaction, and the database applies the policy to every read and write automatically.\n\n```\nALTER TABLE invoices ENABLE ROW LEVEL SECURITY;\nALTER TABLE invoices FORCE ROW LEVEL SECURITY;\nCREATE POLICY tenant_isolation ON invoices\n  USING (tenant_id = current_setting('app.tenant_id')::uuid);\n-- per request, inside the transaction:\nSET LOCAL app.tenant_id = '...the session tenant...';\n```\n\nTwo details decide whether this actually protects you. First, use SET LOCAL, not SET: SET LOCAL scopes the setting to the current transaction, so it is reset when the transaction ends. With a connection pool, a plain SET leaks the setting to the next request that reuses the connection, and that request now runs as the previous tenant. Second, FORCE ROW LEVEL SECURITY matters because the table owner normally bypasses RLS; without FORCE, your application's owner role sees everything. The policy is only as good as the discipline around setting the tenant and connecting as a non-bypassing role.\n\n## Reads and writes need different clauses\n\nThe USING clause filters which existing rows a query can see, so it governs SELECT, UPDATE, and DELETE targets. It does not govern what a new row may contain. Without a WITH CHECK clause, a tenant could INSERT a row tagged with another tenant's id, planting data in someone else's space, or UPDATE a row to reassign it to another tenant. A complete policy pairs USING with WITH CHECK on the same tenant comparison, so the database both hides other tenants' rows and refuses writes that would cross the boundary. The lesson's lab models the read leak because it is the common one, but a production policy must cover writes too, and a test that only reads will miss a missing WITH CHECK.\n\n## The noisy-neighbor problem\n\nIsolation of data is not isolation of performance. In the pool model one tenant's runaway query or import can consume the connection pool, CPU, and IO that every other tenant shares, so a single whale degrades the whole fleet. This is the noisy-neighbor problem, and data isolation alone does not solve it. You add per-tenant quotas: a statement_timeout so one query cannot run forever, a per-tenant connection cap so one tenant cannot exhaust the pool, and per-tenant rate limits on expensive endpoints. The reliability module covers rate limiting and bulkheads in depth; the point here is that fair resource sharing is a separate axis from data isolation, and the pool model needs both.\n\n## Sharding by tenant\n\nWhen the pool outgrows one database node, the natural shard key is the tenant id: all of one tenant's rows live on one shard, so most queries stay single-shard and a tenant's data stays together. You route by a directory (tenant to shard) or by consistent hashing of the tenant id, the same ring the caching module used. The distributed-data module covers sharding mechanics in depth; the tenant-specific wrinkle is the whale. A tenant that outgrows a shard cannot be split across shards without losing single-shard queries, so you promote it to its own shard or its own silo database. Tenant migration between shards is then a routine operation: copy the tenant's rows, dual-write briefly, cut over, and delete from the source, all behind the directory entry.\n\n## The hybrid model and the audited escape hatch\n\nIn practice you rarely pick one model for every tenant. The realistic answer is a hybrid: pool with RLS for the long tail of small tenants, and a dedicated silo for the few enterprise customers who demand isolation, a specific region, or their own encryption key. The tenant directory records which model each tenant uses, and the data layer routes accordingly, so promoting a whale from pool to silo is a directory change plus a migration, not a rewrite. The other cross-tenant reality is support and admin tooling that legitimately needs to see across tenants. That path must be explicit, separate from the tenant-scoped application role, audited per access, and never reachable from a normal user request; an escape hatch that any request can reach is not an escape hatch, it is the leak. Keep the cross-tenant role out of the connection pool the application uses.\n\n## The leak surface beyond SQL\n\nThe forgotten WHERE is the famous leak, but the tenant id can be dropped anywhere data flows, and each is a separate leak. A cache key without the tenant id serves tenant A's cached response to tenant B; the caching lesson's rule that the key includes the tenant applies here. A queue message without the tenant id makes a worker process the job in the wrong tenant context; the message must carry the tenant, as the queues lesson required. A search query that filters by tenant after retrieval, rather than inside the query, leaks counts and facets across tenants; the search module covers that. An object-storage key without a per-tenant prefix lets one tenant guess another's file path; the uploads lesson's server-generated, tenant-namespaced keys prevent it. A log or metric that records raw tenant data, or a dashboard without a tenant scope, leaks through observability. The unifying rule: every place a tenant id could be dropped is a leak, so enumerate the data paths and assert the tenant is bound in each.\n\n## Worked example, matched to the lab\n\nFreeze a concrete case: 100 tenants, 50,000 rows each, so 5,000,000 rows total. Silo at 20 dollars per tenant database per month is 100 times 20, 2,000 dollars a month. Pool is a 50 dollar shared base plus storage at 2 micro-dollars per row per month: 5,000,000 times 2 is 10 dollars, so 60 dollars a month, about 33 times cheaper. That is why pool wins at scale. But the blast radius of a forgotten filter without RLS is all 5,000,000 rows across 100 tenants; with RLS it is contained to one tenant's 50,000. Set tenants to 1 and silo at 20 dollars beats pool at 50 dollars and change, which is why a single large enterprise customer is often a silo. Turn RLS on and the verdict flips from LEAK RISK to POOL ECONOMICAL. Every input changes the outcome; reorder them or separate them with commas and the parser accepts any order.\n\n{{widget:be-multi-tenancy-widget-1}}\n\n## Testing isolation\n\nIsolation is a property you test with two tenants, not one. A suite that only ever uses tenant A cannot catch a missing filter, because there is no tenant B data to leak. The rule is to add a second tenant to every test and assert that tenant A cannot read, write, list, or count tenant B's rows through every endpoint, and through the cache and queue paths too. For RLS specifically, write a test that sets the tenant to A, inserts an A row and a B row directly, and asserts a plain SELECT returns only A's row; then set the tenant to B and assert the reverse. A test that connects as the table owner without FORCE will pass even when RLS is broken, so test as the application's non-bypassing role. The two-tenant suite is the only thing that turns isolation from a hope into a checked property.\n\n## Failure modes\n\nSymptom: a customer reports seeing another company's invoices. Diagnosis: one endpoint omitted the tenant filter and there was no RLS backstop, so the query returned every tenant's rows. Fix: derive the tenant from the session, scope every query, and enable RLS with FORCE so a forgotten filter cannot leak.\n\nSymptom: requests intermittently run as the wrong tenant under load. Diagnosis: the tenant was set with SET instead of SET LOCAL, so it leaked across pooled connections to the next request. Fix: use SET LOCAL inside the transaction so the setting resets at commit.\n\nSymptom: the whole platform slows when one tenant runs a big import. Diagnosis: the pool model shares connections and IO, and one tenant exhausted them. Fix: per-tenant connection caps, statement_timeout, and rate limits on expensive endpoints.\n\n## Check yourself\n\n1. Why must the tenant id come from the session rather than the request, and what attack does accepting it from the client enable?\n2. How does row-level security make a forgotten WHERE clause safe, and why are SET LOCAL and FORCE both required?\n3. Name three places outside the SQL query where a dropped tenant id causes a cross-tenant leak.\n4. Why does a one-tenant test suite fail to catch isolation bugs, and what is the minimal fix?\n\n## What this lesson does not cover\n\nPer-tenant encryption keys, tenant-aware backup and restore, and the exact RLS syntax for writes (WITH CHECK) and for joins across tables are named, not fully taught. Sharding mechanics, rate limiting, and the search and storage leak surfaces are pointed to their own modules rather than reproduced. The cost figures are a stated model with round assumptions, not a quote from any provider; nothing here provisioned a real database.\n\n## Key takeaways\n\n- The tenant id is a security boundary derived from the session, never accepted from the client.\n- Pool with row-level security is cheapest at scale; silo is strongest isolation and suits whales and compliance.\n- RLS plus SET LOCAL plus FORCE makes a forgotten filter safe; a plain SET leaks tenants across pooled connections.\n- Data isolation and performance isolation are separate axes; the pool model needs per-tenant quotas too.\n- Every data path can drop the tenant id; test isolation with two tenants through every endpoint, cache, and queue.",
+        "widgets": [
+          {
+            "id": "be-multi-tenancy-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Tenant isolation & cost lab",
+              "placeholder": "Try rls=yes, tenants=1, or perrow=0",
+              "initialState": "// Pool or silo, and what does a forgotten filter expose?\ntenants=100 rowsper=50000 silocost=20 poolbase=50 perrow=2 rls=no",
+              "processFunction": "function process(input) { var defaults = { tenants: 100, rowsper: 50000, silocost: 20, poolbase: 50, perrow: 2, rls: 'no' }; var cfg = {}; var k; for (k in defaults) cfg[k] = defaults[k]; var sep = ' ,;:=' + String.fromCharCode(9) + String.fromCharCode(13) + String.fromCharCode(10); var tokens = []; var cur = ''; for (var i = 0; i < input.length; i++) { var ch = input.charAt(i); if (sep.indexOf(ch) >= 0) { if (cur.length) { tokens.push(cur); cur = ''; } } else { cur += ch; } } if (cur.length) tokens.push(cur); var used = {}; for (var j = 0; j < tokens.length; j++) { var key = tokens[j].toLowerCase(); if (Object.prototype.hasOwnProperty.call(defaults, key) && j + 1 < tokens.length) { if (key === 'rls') { var rv = tokens[j + 1].toLowerCase(); if (rv === 'yes' || rv === 'no') { cfg.rls = rv; used.rls = true; j++; } } else { var val = Number(tokens[j + 1]); if (isFinite(val)) { cfg[key] = val; used[key] = true; j++; } } } } if (!(cfg.tenants >= 1 && cfg.tenants <= 1000000) || cfg.tenants !== Math.floor(cfg.tenants)) return 'tenants must be a whole number from 1 to 1000000.'; if (!(cfg.rowsper >= 0 && cfg.rowsper <= 100000000) || cfg.rowsper !== Math.floor(cfg.rowsper)) return 'rowsper must be a whole number from 0 to 100000000.'; if (!(cfg.silocost > 0 && cfg.silocost <= 100000)) return 'silocost must be > 0 and <= 100000 (dollars per tenant database per month).'; if (!(cfg.poolbase >= 0 && cfg.poolbase <= 1000000)) return 'poolbase must be 0 to 1000000 (shared pool base dollars per month).'; if (!(cfg.perrow >= 0 && cfg.perrow <= 1000000) || cfg.perrow !== Math.floor(cfg.perrow)) return 'perrow must be a whole number 0 to 1000000 (micro-dollars per row per month).'; function money(x) { return x.toFixed(2); } function fmt(x) { return (Math.round(x * 10) / 10).toString(); } var tw = cfg.tenants === 1 ? 'tenant' : 'tenants'; var totalRows = cfg.tenants * cfg.rowsper; var siloTotal = cfg.tenants * cfg.silocost; var poolTotal = cfg.poolbase + totalRows * cfg.perrow / 1000000; var blast = cfg.rls === 'yes' ? cfg.rowsper : totalRows; var ratio = poolTotal > 0 ? siloTotal / poolTotal : 0; var verdict; if (cfg.rls === 'no') verdict = 'LEAK RISK - a forgotten tenant filter exposes ' + blast + ' rows across all ' + cfg.tenants + ' ' + tw + '. Enable RLS so the database enforces the filter.'; else if (siloTotal < poolTotal) verdict = 'SILO CHEAPER - at ' + cfg.tenants + ' ' + tw + ' silo ($' + money(siloTotal) + ') beats pool ($' + money(poolTotal) + '); usually only at low tenant counts or strict isolation needs.'; else verdict = 'POOL ECONOMICAL - $' + money(poolTotal) + '/mo vs $' + money(siloTotal) + '/mo silo (' + fmt(ratio) + 'x), with RLS containing a forgotten filter to one tenant (' + cfg.rowsper + ' rows).'; var lines = []; lines.push('tenants: ' + cfg.tenants + '   rows/tenant: ' + cfg.rowsper + '   total rows: ' + totalRows); lines.push('silo: ' + cfg.tenants + ' databases x $' + cfg.silocost + ' = $' + money(siloTotal) + '/mo'); lines.push('pool: $' + cfg.poolbase + ' base + ' + totalRows + ' rows x ' + cfg.perrow + ' micro$/row = $' + money(poolTotal) + '/mo'); lines.push('RLS: ' + cfg.rls + '   blast radius of a forgotten filter: ' + blast + ' rows (' + (cfg.rls === 'yes' ? 'one tenant' : 'all tenants') + ')'); lines.push(verdict); var missing = []; for (k in defaults) if (!used[k]) missing.push(k); if (missing.length) lines.push('Using defaults for: ' + missing.join(', ')); return lines.join(String.fromCharCode(10)); }"
+            }
+          },
+          {
+            "id": "be-multi-tenancy-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You run a B2B SaaS with about 100 small tenants today and a few enterprise prospects who demand isolation or their own region. Which tenant isolation model do you choose?",
+              "options": [
+                {
+                  "id": "pool-rls",
+                  "name": "Pool: shared tables + row-level security",
+                  "description": "One database, a tenant_id column on every row, and RLS enforcing the filter so a forgotten WHERE cannot leak.",
+                  "pros": [
+                    "Cheapest and most efficient at high tenant count",
+                    "Scales to millions of tenants",
+                    "One schema to migrate and monitor"
+                  ],
+                  "cons": [
+                    "Every query must be tenant-scoped",
+                    "RLS, SET LOCAL, and FORCE discipline required",
+                    "Noisy neighbors share resources"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "bridge",
+                  "name": "Bridge: a schema per tenant",
+                  "description": "One database, a separate schema per tenant, routed by the connection.",
+                  "pros": [
+                    "Better isolation than shared tables",
+                    "Cheaper than a database per tenant",
+                    "Per-tenant schema clarity"
+                  ],
+                  "cons": [
+                    "Migrations run across every schema",
+                    "Connection routing gets fiddly",
+                    "Schema count grows with tenants"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 6,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "silo",
+                  "name": "Silo: a database per tenant",
+                  "description": "A dedicated database (or stack) per tenant, fully separated.",
+                  "pros": [
+                    "Strongest isolation and per-tenant restore",
+                    "Meets strict compliance and region demands",
+                    "A noisy tenant cannot touch another"
+                  ],
+                  "cons": [
+                    "Cost scales linearly with tenant count",
+                    "N databases to migrate, monitor, back up",
+                    "Operationally heavy at high tenant count"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 5,
+                    "complexity": 8,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "hybrid",
+                  "name": "Hybrid: pool default, silo for whales",
+                  "description": "Pool with RLS for the long tail; promote enterprise or oversized tenants to a dedicated silo via a tenant directory.",
+                  "pros": [
+                    "Cheap for the many, isolated for the few",
+                    "Promotion is a directory change plus migration",
+                    "Matches real B2B SaaS demand"
+                  ],
+                  "cons": [
+                    "Two code paths to maintain",
+                    "Routing and migration logic to build",
+                    "More moving parts than a single model"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 8,
+                    "complexity": 7,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "At 100 small tenants the pool model is about 33 times cheaper than a database each, so pool with RLS is the default; the cost lab shows the crossover. Silo is strongest isolation and suits a whale or a compliance-bound enterprise, but running N databases is operationally heavy. The realistic answer is the hybrid: pool for the long tail, silo for the few who need it, with a tenant directory routing each. Metrics are magnitudes from 1 to 10; for cost and complexity higher means more of each, for performance and scalability higher means better.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
