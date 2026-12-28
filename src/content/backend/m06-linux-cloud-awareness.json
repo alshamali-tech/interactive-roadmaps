@@ -1,0 +1,391 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m06-linux-cloud-awareness",
+    "title": "Linux & Cloud Awareness",
+    "description": "The shell, permissions and processes; cloud service models and regions; and your first deploy — the OS and platform literacy the rest of the track assumes.",
+    "order": 6
+  },
+  "lessons": [
+    {
+      "id": "be-shell",
+      "title": "The Shell, Permissions & Processes",
+      "description": "File-permission bits, the process lifecycle and signals, and why your shell is not the service's shell.",
+      "prerequisites": [
+        "be-packages-server"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": [
+          "linux",
+          "shell",
+          "permissions",
+          "processes"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The shell is a text window into the operating system: you type a command, the OS runs a program, and you read what it prints. Every backend service you will ever deploy runs inside an OS with a file-permission model and a process model, and most 'it works on my machine but not on the server' incidents are really permission or process misunderstandings. This lesson gives you the ideas that prevent them: the filesystem permission bits, the process lifecycle, and the difference between your shell and the service's environment.\n\n## What is the shell?\n\nA shell (bash, zsh, sh) is a program that reads commands and asks the kernel to run other programs. The kernel is the core of the OS that actually talks to hardware; the shell is just a convenient front end. When you type `node server.js`, the shell finds the `node` executable on your `PATH` (a list of directories the shell searches), starts it as a new process, and wires its input and output to your terminal. Nothing magic happens: a process is a running program with its own memory, an owner, and a process id (PID).\n\nTwo shells matter to you. Your interactive shell is where you type. The service's shell is the environment the platform starts your process in: a different user, a different working directory, different environment variables. Assuming they are the same is the root of many deploy failures.\n\n## Why does this matter?\n\nBecause the server is not your laptop. On your laptop you own every file and run as yourself. On a server the service runs as a restricted user, the files are owned by someone else, and the platform, not you, decides the port and the working directory. If you do not understand permissions you will meet `EACCES: permission denied` and not know why. If you do not understand processes you will not know why a service that 'crashed' is actually being restarted in a loop, or why `kill -9` is the wrong first move.\n\n## How do permissions work?\n\nEvery file has three permission triplets: one for the owner, one for the group, one for everyone else. Each triplet is three bits, read (r = 4), write (w = 2), execute (x = 1), added together into a single octal digit. So `640` means owner 6 (rw-), group 4 (r--), other 0 (---). The leading digit you sometimes see (like `0640`) is just a leading zero. `chmod 640 file` sets exactly those bits; `chown app:app file` sets the owner and group.\n\nThe rule the kernel applies is ordered: if you are the owner, the owner triplet decides; else if you are in the group, the group triplet decides; else the other triplet decides. It does not add them up. A file `077` (owner ---, group rwx, other rwx) denies the owner everything even though everyone else has full access, surprising until you remember the order.\n\nExecute on a directory means 'may enter and traverse it', not 'may run it'. A common bug: a service user can read a file but cannot reach it because a parent directory lacks the execute bit for that user.\n\nYou can read the same bits in human form with `ls -l`. A line like `-rw-r----- 1 app app 4096 ... data.db` reads as: a regular file (the leading `-`), owner `rw-`, group `r--`, other `---`, owned by user `app` and group `app`. That is exactly mode 640. Learning to read that string at a glance saves you from guessing.\n\n{{widget:be-shell-widget-1}}\n\nTry the lab: `mode=640 who=group want=r` is ALLOW (group has read). Change to `want=w` and it is DENY. Set `mode=600 who=other want=r` and it is DENY, because other has nothing. Reorder the fields or separate them with commas; the lab reads them in any order.\n\n## How do processes work?\n\nA process has a lifecycle: started, running, and terminated. You signal it to ask it to stop. `SIGTERM` (signal 15) is the polite request: 'finish what you are doing and exit'; a well-written server closes its connections and flushes. `SIGKILL` (signal 9) cannot be caught or ignored; the kernel removes the process immediately, with no cleanup. Always try SIGTERM first and give the process a grace period; reach for SIGKILL only when it refuses to die. This is exactly the shutdown contract the containers and deploy lessons rely on.\n\n`ps` lists processes, `top` shows live CPU and memory, and `kill <pid>` sends SIGTERM by default. A zombie is a process that exited but whose parent has not read its exit status; a process stuck at 100% CPU is usually an infinite loop, not a memory problem. Knowing which signal and which tool to reach for is the difference between a clean restart and corrupted state.\n\n## Your shell is not the service's shell\n\nThree things differ between your terminal and the running service, and each causes a classic bug. The user differs: you are you, the service is a restricted account, so file ownership that 'just works' for you fails for it. The working directory differs: a relative path like `./data.db` resolves against wherever the platform started the process, not your project folder, so use absolute paths or resolve from a known base. The environment differs: variables you exported in your shell are not present in the service unless the platform sets them. Commands like `whoami` (which user am I), `id` (my groups), `pwd` (where am I) and `which node` (which executable will run) are how you confirm the service's reality instead of assuming your own.\n\n## Running as the right user\n\nThe single most important habit: run the service as a dedicated non-root user, not as root. Root can do anything, so any code-execution bug in your service becomes a full-host compromise. A dedicated user with only the files it needs limits the blast radius to one service.\n\n{{widget:be-shell-widget-2}}\n\nPick the option you would choose for a production service on a shared host and justify it before reading the consequences. The dedicated non-root user is the production default; root is acceptable only inside a disposable, isolated container, and even then it is a smell.\n\n## A failure mode, start to finish\n\nSymptom: the service starts on your laptop but on the server logs `EACCES: permission denied, open '/var/app/data.db'`. Diagnosis: the file is owned by root with mode 600, but the service runs as the `app` user, which is neither the owner nor in the group, so the 'other' triplet (---) applies. Fix: `chown app:app /var/app/data.db` and `chmod 640` so the owner can read and write. Do not 'fix' it with `chmod 777`: that grants every user on the host write access to your database, trading a permission error for a security hole.\n\n## Check yourself\n\nBefore reading on: a file is mode `640`, owned by `app:app`. The service runs as user `www-data`, which is in the `app` group. Can it write the file? (No: the group triplet is `r--`, read only.) What single chmod makes group write possible without touching other? (`chmod 660`.)\n\n## Honest scope\n\nThis lesson covers the permission bits, the process lifecycle and signals, the your-shell-versus-service-shell gap, and the run-as-non-root habit. It does not cover shell scripting in depth, systemd unit files, cron, or container isolation; those live in the containers, deploy and scheduled-jobs lessons later in the track. The goal here is that you never again mistake a permission or process problem for an application bug.",
+        "widgets": [
+          {
+            "id": "be-shell-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Permissions lab",
+              "initialState": "mode=640 who=group want=r",
+              "placeholder": "mode=640 who=group want=r",
+              "processFunction": "function process(input) {\n  var defaults = { mode: '640', who: 'group', want: 'r' };\n  var found = {};\n  var re = /([a-z]+) *= *([a-z0-9]+)/gi;\n  var m;\n  while ((m = re.exec(input)) !== null) { found[m[1].toLowerCase()] = m[2].toLowerCase(); }\n  var usedDefaults = [];\n  var keys = ['mode', 'who', 'want'];\n  for (var i = 0; i < keys.length; i++) { if (!(keys[i] in found)) { found[keys[i]] = defaults[keys[i]]; usedDefaults.push(keys[i]); } }\n  var mode = found.mode, who = found.who, want = found.want;\n  if (!/^[0-7]{1,3}$/.test(mode)) return 'Invalid mode: use 1-3 octal digits 0-7, e.g. 640.';\n  mode = mode.padStart(3, '0');\n  if (['owner', 'group', 'other'].indexOf(who) === -1) return 'Invalid who: use owner, group or other.';\n  if (!/^[rwx]+$/.test(want)) return 'Invalid want: use any of r, w, x (e.g. rw).';\n  var digits = { owner: +mode[0], group: +mode[1], other: +mode[2] };\n  function triplet(d) { return (d & 4 ? 'r' : '-') + (d & 2 ? 'w' : '-') + (d & 1 ? 'x' : '-'); }\n  var lines = [];\n  lines.push('mode ' + mode + '  ->  owner ' + triplet(digits.owner) + '  group ' + triplet(digits.group) + '  other ' + triplet(digits.other));\n  var d = digits[who];\n  var bits = { r: 4, w: 2, x: 1 };\n  var missing = [];\n  for (var j = 0; j < want.length; j++) { var c = want[j]; if (!(d & bits[c])) missing.push(c); }\n  var verdict = missing.length === 0 ? 'ALLOW' : 'DENY';\n  lines.push(who + ' wants ' + want + '  ->  ' + verdict + (missing.length ? ' (missing: ' + missing.join('') + ')' : ''));\n  if (usedDefaults.length) lines.push('Using defaults for: ' + usedDefaults.join(', '));\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "be-shell-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A production service must run on a shared host. Which user should the process run as?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "root",
+                  "name": "Run as root",
+                  "description": "The process has full privileges over the whole machine.",
+                  "pros": [
+                    "No permission friction during setup",
+                    "Every file and port is accessible"
+                  ],
+                  "cons": [
+                    "Any code-execution bug becomes a full-host compromise",
+                    "Blast radius is the entire machine",
+                    "Fails most compliance baselines"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "dedicated",
+                  "name": "Dedicated non-root user",
+                  "description": "A service account that owns only the files it needs.",
+                  "pros": [
+                    "Least privilege limits the blast radius to one service",
+                    "File ownership is explicit and auditable",
+                    "The standard for production services"
+                  ],
+                  "cons": [
+                    "Ownership and permissions must be set up once",
+                    "Some setup steps need sudo"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 5,
+                    "complexity": 4,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "sudo",
+                  "name": "sudo for specific commands",
+                  "description": "Run unprivileged, elevate only for named operations.",
+                  "pros": [
+                    "Elevates only when a task needs it",
+                    "Actions are auditable via sudo logs"
+                  ],
+                  "cons": [
+                    "A loose sudoers rule can still grant too much",
+                    "Interactive password prompts break automation"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 5,
+                    "complexity": 5,
+                    "scalability": 5
+                  }
+                }
+              ],
+              "explanation": "Least privilege is the deciding principle. A dedicated non-root user is the production default: a bug in the service then compromises only that service, not the host. Root is acceptable only inside a disposable, isolated container, and even there it is a smell. sudo suits occasional administrative tasks, not a long-running daemon."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-cloud-models",
+      "title": "Cloud Service Models & Regions",
+      "description": "IaaS/PaaS/FaaS/SaaS, the shared responsibility split, regions and the speed-of-light latency floor.",
+      "prerequisites": [
+        "be-hosting",
+        "be-shell"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": [
+          "cloud",
+          "iaas",
+          "paas",
+          "faas",
+          "regions",
+          "latency"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Cloud computing is renting someone else's computers instead of buying your own. That sentence hides the only decision that actually matters: how much of the stack you manage yourself versus how much the provider manages for you. The service models, IaaS, PaaS, FaaS, SaaS, are points on that ladder, and the region you deploy into decides how fast your service feels to real users. This lesson teaches both, with the speed-of-light arithmetic that makes regions concrete.\n\n## What are the service models?\n\nThink of running a pizza business. You could rent an empty kitchen and bring your own ovens and staff (IaaS), rent a kitchen with ovens and staff provided so you only bring recipes (PaaS), pay per pizza made with no kitchen at all (FaaS), or just order finished pizzas from someone else (SaaS). Each step up the ladder trades control for convenience.\n\n- IaaS (Infrastructure as a Service): you rent virtual machines. You install the OS patches, the runtime, and your app. Full control, full responsibility.\n- PaaS (Platform as a Service): the platform runs your code. You push an app; it handles the OS, scaling, TLS and routing. You give up OS-level control.\n- FaaS (Function as a Service, 'serverless'): you deploy individual functions that run per invocation and scale to zero when idle. You pay per use, but accept cold starts and execution limits.\n- SaaS (Software as a Service): you consume finished software through an API or UI. You build nothing; you configure.\n\n## Why does this matter?\n\nBecause choosing the wrong rung costs you either money or sleep. Run a tiny API on a fleet of VMs and you will spend your weekends patching an OS nobody asked you to manage. Run a latency-sensitive, always-busy service on FaaS and cold starts plus per-invocation pricing will bite. The skill is matching the workload to the model, not picking the most fashionable one.\n\n## The shared responsibility model\n\nEach rung also moves security work between you and the provider. On IaaS the provider secures the physical data center and the hypervisor, but you patch the OS, configure the firewall, and harden the runtime. On PaaS the provider takes the OS and runtime too, and you are responsible for your code, your dependencies, and your data. On FaaS you are responsible for the function code and its permissions, almost nothing below. On SaaS you are responsible mainly for who you grant access to and what data you put in. The phrase to remember is 'security of the cloud versus security in the cloud': the provider secures the infrastructure, you secure what you put on it. Moving up the ladder shrinks your patching burden but never removes your responsibility for your own code and data.\n\n## How do regions and latency work?\n\nA cloud is divided into regions, physical clusters of data centers in specific places (Frankfurt, Virginia, Singapore). Within a region, availability zones are separate data centers with independent power and network, close enough for low-latency links but far enough that one failure does not take the others down. Deploying across zones is how you survive a single data-center outage; deploying across regions is how you survive a whole-region outage and serve distant users.\n\nYour users' requests travel as light through fiber, and light has a speed limit. In fiber, signals travel at roughly 200,000 km per second (about two-thirds the speed of light in vacuum). So a user 3,400 km from your region pays a hard floor of about 34 ms round-trip just for the distance, before any server does any work. You cannot optimize below the speed of light; you can only move the server closer (a CDN or edge region) or stop making the trip (cache the answer near the user).\n\nWorse, distance multiplies with chatty protocols. Ten serial requests each pay the full round-trip, so 46 ms becomes 460 ms of pure waiting. This is the 'chatty I/O' antipattern: the fix is fewer round-trips (batch, pipeline, or move compute to the data), not a faster CPU.\n\n{{widget:be-cloud-models-widget-2}}\n\nThe lab computes the speed-of-light floor. Defaults `km=3400 hops=6 requests=10` give a 46 ms round-trip and 460 ms for ten serial calls, within a 500 ms budget. Set `requests=20` and it blows the budget; set `km=12000` and even ten calls are hopeless. The lesson: pick a region near your users, and do not be chatty across it.\n\n## The shape of the cost\n\nThe models bill differently, and the shape matters more than the sticker price. IaaS bills for provisioned capacity whether you use it or not: an idle VM still costs its hourly rate, so low-utilization workloads waste money. FaaS bills per invocation and scales to zero, so an idle function costs nothing, but a constantly-busy function can cost more than a reserved VM. PaaS sits between, billing for running instances. The trap is matching the billing shape to the traffic shape: spiky or rarely-used work favors scale-to-zero; steady high traffic favors reserved capacity. Estimate your utilization before choosing, not after the bill arrives.\n\nA concrete shape makes it real. A function invoked one million times a month at 200 ms and 256 MB costs a few dollars, and an idle month costs nothing. The same traffic on an always-on VM costs its full monthly rate whether busy or idle. But at a hundred million invocations the per-use bill can overtake the reserved VM. The crossover is a utilization question, not a loyalty question: estimate your duty cycle first.\n\n## Choosing a model\n\n{{widget:be-cloud-models-widget-1}}\n\nFor a small web API the sweet spot is usually PaaS: no OS to patch, built-in TLS and scaling, fast deploys. Choose FaaS for spiky or event-driven work that is idle most of the time. Choose IaaS when you genuinely need the OS (a custom kernel module, a database the platform does not offer). Choose SaaS when you should not be building the thing at all. Justify your pick before reading the consequences.\n\n## A failure mode, start to finish\n\nSymptom: an API hosted in one region feels instant for you but users on another continent report 1-2 second page loads. Diagnosis: the speed-of-light round-trip is about 140 ms, and the page makes a dozen serial API calls, so the latency is multiplied into seconds; the server is fast, the distance is not. Fix: serve static assets and cacheable responses from a CDN near users, batch the dozen calls into one or two, and consider a region closer to the user base. Adding CPU to the origin does nothing, because the time is spent in transit, not in compute.\n\n## Check yourself\n\nBefore reading on: your users are 6,000 km away and each page load makes 8 serial requests. Roughly what round-trip floor does each request pay, and what is the total transit time? (About 60 ms each, about 480 ms total, before any server work.) Name one change that cuts it without moving the server. (Batch the 8 calls into fewer round-trips, or cache near the user.)\n\n## Honest scope\n\nThis lesson covers the four service models, the shared responsibility split, regions versus availability zones, the speed-of-light latency floor with chatty-I/O multiplication, and the shape of cost. It does not cover specific vendors' pricing, autoscaling configuration, or multi-region failover; those live in the deploy, serverless and distributed-data lessons. The goal is that you can name the right rung for a workload and explain why a distant region feels slow even when the server is idle.",
+        "widgets": [
+          {
+            "id": "be-cloud-models-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You must run a small web API. Which cloud service model fits best?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "iaas",
+                  "name": "IaaS (virtual machines)",
+                  "description": "Rent VMs; you manage OS, runtime and app.",
+                  "pros": [
+                    "Full control over the whole stack",
+                    "Runs any workload, including custom OS needs"
+                  ],
+                  "cons": [
+                    "You patch and harden the OS",
+                    "You build and operate scaling yourself"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "paas",
+                  "name": "PaaS (managed app platform)",
+                  "description": "Push your code; the platform runs and scales it.",
+                  "pros": [
+                    "No OS to manage",
+                    "Built-in TLS, routing and scaling",
+                    "Fast deploys"
+                  ],
+                  "cons": [
+                    "Less low-level control",
+                    "Platform constraints",
+                    "Cost can rise at scale"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "faas",
+                  "name": "FaaS (serverless functions)",
+                  "description": "Per-invocation functions that scale to zero.",
+                  "pros": [
+                    "Scales to zero; pay per use",
+                    "No servers to operate"
+                  ],
+                  "cons": [
+                    "Cold starts add latency",
+                    "Execution time and size limits",
+                    "Vendor lock-in"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 5,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "saas",
+                  "name": "SaaS (consume a product)",
+                  "description": "Use finished software via API or UI; build nothing.",
+                  "pros": [
+                    "Zero build and ops burden",
+                    "Fastest time to value"
+                  ],
+                  "cons": [
+                    "Least customizable",
+                    "You do not own the capability"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 1,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "It is a control-versus-convenience ladder. For a small API, PaaS is usually the sweet spot: no OS to patch, built-in TLS and scaling. FaaS suits spiky or event-driven work that is idle most of the time. IaaS is for when you genuinely need the OS. SaaS is for when you should not be building the thing at all. Match the billing shape to the traffic shape."
+            }
+          },
+          {
+            "id": "be-cloud-models-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Region latency lab",
+              "initialState": "km=3400 hops=6 requests=10",
+              "placeholder": "km=3400 hops=6 requests=10",
+              "processFunction": "function process(input) {\n  var defaults = { km: '3400', hops: '6', requests: '10' };\n  var found = {};\n  var re = /([a-z]+) *= *([0-9]+)/gi;\n  var m;\n  while ((m = re.exec(input)) !== null) { found[m[1].toLowerCase()] = m[2]; }\n  var usedDefaults = [];\n  var keys = ['km', 'hops', 'requests'];\n  for (var i = 0; i < keys.length; i++) { if (!(keys[i] in found)) { found[keys[i]] = defaults[keys[i]]; usedDefaults.push(keys[i]); } }\n  var km = +found.km, hops = +found.hops, requests = +found.requests;\n  if (!(km > 0)) return 'Invalid km: must be a positive number.';\n  if (!(hops >= 0)) return 'Invalid hops: must be zero or more.';\n  if (!(requests > 0)) return 'Invalid requests: must be a positive number.';\n  var propRtt = 2 * km / 200;\n  var hopDelay = hops * 2;\n  var rtt = propRtt + hopDelay;\n  var total = requests * rtt;\n  var budget = 500;\n  var lines = [];\n  lines.push('distance ' + km + ' km  ->  speed-of-light RTT floor ' + propRtt.toFixed(1) + ' ms');\n  lines.push('routing ' + hops + ' hops x 2 ms  =  ' + hopDelay + ' ms');\n  lines.push('round-trip ' + rtt.toFixed(1) + ' ms  x  ' + requests + ' serial requests  =  ' + total.toFixed(1) + ' ms');\n  lines.push('budget ' + budget + ' ms  ->  ' + (total <= budget ? 'WITHIN BUDGET (spare ' + (budget - total).toFixed(1) + ' ms)' : 'OVER BUDGET by ' + (total - budget).toFixed(1) + ' ms'));\n  if (total > budget) lines.push('Fix: fewer round-trips (batch/pipeline), a CDN/edge near users, or a closer region.');\n  if (usedDefaults.length) lines.push('Using defaults for: ' + usedDefaults.join(', '));\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-first-deploy",
+      "title": "Deploy Your First Service",
+      "description": "The deploy pipeline, the bind-and-port contract, environment config, health checks and rollback.",
+      "prerequisites": [
+        "be-cloud-models",
+        "be-capstone-crud-api"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": [
+          "deploy",
+          "paas",
+          "config",
+          "health-check"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Deploying is taking the code that runs on your laptop and making it run, reliably, on a machine other people can reach. The first deploy teaches a small set of ideas that every later deploy reuses: the platform owns the environment, your process must listen where the platform expects, configuration comes from environment variables, and a release is only done when a health check says so. This lesson walks one service from a git push to a live URL, and shows the bugs that cause most first-deploy failures.\n\n## What is a deploy?\n\nA deploy is a pipeline, not a copy-paste. You push code; a build step turns it into a runnable artifact (install dependencies, compile if needed); tests run; if they pass, a release step starts the new version; a health check probes it; and only then does traffic move over. If the health check fails, the platform rolls back to the previous version. Understanding this shape means you stop thinking of deploy as 'upload files' and start thinking of it as 'prove the new version is healthy before trusting it'.\n\n{{widget:be-first-deploy-widget-1}}\n\nFollow the diagram: push, build, test, then the 'Tests pass?' gate. A failed test routes to roll back, not forward. After release, the 'Healthy?' gate decides live versus roll back. Click both decisions to see the two paths.\n\n## Why does this matter?\n\nBecause the platform, not you, decides the runtime contract. On your laptop you chose port 3000 and bound to localhost. On a PaaS the platform assigns a port through an environment variable and probes your container on its external network interface. If your process ignores that port, or binds only to loopback, the platform's health check cannot reach it and marks the deploy failed, even though the process is 'running'. This is the single most common first-deploy failure, and it is invisible until you know the contract.\n\n## The build artifact and its dependencies\n\nThe build step produces an artifact: your code plus its dependencies, frozen. The freeze matters. A lockfile (package-lock.json, poetry.lock, go.sum) pins exact versions so the build is reproducible: the same commit builds the same artifact today and next month. Installing from a loose range instead of the lockfile is how a deploy 'works in CI but breaks in prod' because a dependency published a new patch in between. Use the clean-install command that respects the lockfile (npm ci, not npm install) and build once, then promote that same artifact through staging to production rather than rebuilding per environment. Rebuilding per environment reintroduces the drift the lockfile exists to prevent.\n\n## How does the platform tell your process what to do?\n\nThrough environment variables and a bind contract. The platform sets `PORT` (and often `HOST`) in the process environment. Your server must read `process.env.PORT`, convert it to a number (it arrives as a string), fall back to a sane default when absent, and bind to `0.0.0.0`, the wildcard address meaning 'all interfaces', rather than `127.0.0.1`, which only accepts connections from the same machine. Binding to loopback is why a service can answer `curl localhost` on the box but fail the platform's external probe.\n\nConfiguration follows the same rule: secrets and settings come from the environment, never hard-coded. A database URL, an API key, a feature toggle, all read from `process.env`, so the same artifact runs in staging and production with different values. This is the twelve-factor config principle, and it is what makes one build promotable across environments.\n\n## The two bugs, in code\n\nHere is a server configuration function with the classic bug: it ignores the platform's port and hard-codes 3000.\n\n{{widget:be-first-deploy-widget-2}}\n\nRun the tests as-is: exactly one passes (the case where `PORT` happens to be '3000'), and the rest fail because the function never reads the environment. Fix it to read `Number(env.PORT) || 8080` and every test passes. The hint nudges you toward the environment variable and its string type without giving the answer.\n\n## What the health check actually checks\n\nThe health check is an HTTP request the platform repeats on a schedule. Two flavors matter. A liveness probe asks 'is the process alive at all'; failing it restarts the container. A readiness probe asks 'can it serve traffic right now'; failing it pulls the instance out of rotation without restarting it. A good readiness endpoint checks the things that make a request succeed: can it reach the database, is it warmed up. A common mistake is a readiness check that always returns 200: it tells the platform nothing, so a broken instance keeps receiving traffic. Make the probe reflect real ability to serve, and give it a timeout shorter than the platform's patience.\n\n## Logs: where to look when it fails\n\nWhen a deploy fails, the answer is almost always in the logs, and knowing which logs saves an hour. Build logs tell you if dependencies failed to install or compile. Release logs tell you if the process crashed on startup (a missing env var, a syntax error). Health-check logs tell you if the process started but did not answer the probe (the bind/port bug). Runtime logs are your application's own output after it is live. Read them in that order: build, release, health, runtime. A process that 'starts' but fails the health check is a bind/port problem, not a crash, and the runtime logs will look perfectly healthy while the platform logs show the probe failing.\n\n## Rollback is a feature, not a failure\n\nA failed health check that triggers an automatic rollback is the system working, not breaking. The previous version is still running and serving; the new version was rejected before it could take traffic. Treat a rollback as information: read the logs, find why the new version was unhealthy, fix it, and deploy again. Never disable the health check to 'make the deploy succeed', because that removes the only thing standing between a broken version and your users.\n\n## A failure mode, start to finish\n\nSymptom: the deploy logs show the process started, but the platform reports 'health check failed' and rolls back. Diagnosis: the server bound to `127.0.0.1`, so the platform's probe, which arrives on the container's external interface, is refused; the process is up but unreachable. Fix: bind to `0.0.0.0` and listen on `Number(process.env.PORT) || 8080`. Verify by checking the platform's probe turns green. A second, related failure: hard-coding a secret in the artifact, which then leaks when the image is shared; fix by reading it from the environment and rotating the exposed value.\n\n## Check yourself\n\nBefore reading on: the platform sets `PORT=8080` and your code does `app.listen(3000, '127.0.0.1')`. Name the two reasons the health check fails. (Wrong port: the probe hits 8080, nothing listens there; and loopback bind: even the right port would refuse external connections.) What is the corrected listen call? (`app.listen(Number(process.env.PORT) || 8080, '0.0.0.0')`.)\n\n## Honest scope\n\nThis lesson covers the deploy pipeline shape, the build artifact and lockfile, the bind-and-port contract, environment-based config, where to read logs, and health-check gating with rollback. It does not cover container images, infrastructure as code, secrets management or zero-downtime rollout mechanics; those live in the containers, IaC, secrets and progressive-delivery lessons later in the track. The goal is that your first deploy goes live because you understood the platform's contract, not because you guessed until the light turned green.",
+        "widgets": [
+          {
+            "id": "be-first-deploy-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Push to production",
+                "nodes": [
+                  {
+                    "id": "git",
+                    "label": "Git push",
+                    "type": "input",
+                    "description": "You push a commit; the platform watches the branch and starts a pipeline."
+                  },
+                  {
+                    "id": "build",
+                    "label": "Build",
+                    "type": "process",
+                    "description": "Install dependencies from the lockfile and compile if needed, producing a frozen artifact."
+                  },
+                  {
+                    "id": "test",
+                    "label": "Tests",
+                    "type": "process",
+                    "description": "Run the test suite against the artifact. A failure here must stop the release."
+                  },
+                  {
+                    "id": "gate",
+                    "label": "Tests pass?",
+                    "type": "decision",
+                    "description": "Green tests go forward to release; red tests route to roll back, never to live."
+                  },
+                  {
+                    "id": "release",
+                    "label": "Release",
+                    "type": "process",
+                    "description": "Start the new version with the platform's PORT and environment, bound to 0.0.0.0."
+                  },
+                  {
+                    "id": "health",
+                    "label": "Healthy?",
+                    "type": "decision",
+                    "description": "The platform probes the new version. Healthy moves traffic over; unhealthy rolls back."
+                  },
+                  {
+                    "id": "live",
+                    "label": "Live",
+                    "type": "output",
+                    "description": "Traffic now reaches the new version. The deploy is done only at this point."
+                  },
+                  {
+                    "id": "rollback",
+                    "label": "Roll back",
+                    "type": "process",
+                    "description": "Restore the previous known-good version. A rollback is the system working, not failing."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "git",
+                    "to": "build"
+                  },
+                  {
+                    "from": "build",
+                    "to": "test"
+                  },
+                  {
+                    "from": "test",
+                    "to": "gate"
+                  },
+                  {
+                    "from": "gate",
+                    "to": "release",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "gate",
+                    "to": "rollback",
+                    "label": "no"
+                  },
+                  {
+                    "from": "release",
+                    "to": "health"
+                  },
+                  {
+                    "from": "health",
+                    "to": "live",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "health",
+                    "to": "rollback",
+                    "label": "no"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-first-deploy-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Listen where the platform looks",
+              "brokenCode": "function serverConfig(env) {\n  // The platform assigns the port; this ignores it.\n  return { host: '0.0.0.0', port: 3000 };\n}",
+              "hint": "The platform tells your process which port to listen on through an environment variable, and it arrives as a string. What should the code read, what type must it become, and what is a sensible fallback when the variable is absent?",
+              "testCases": [
+                "serverConfig({}) => { host: '0.0.0.0', port: 8080 }",
+                "serverConfig({ PORT: '8080' }) => { host: '0.0.0.0', port: 8080 }",
+                "serverConfig({ PORT: '3000' }) => { host: '0.0.0.0', port: 3000 }",
+                "serverConfig({ PORT: '5000' }) => { host: '0.0.0.0', port: 5000 }",
+                "serverConfig({ PORT: '0' }) => { host: '0.0.0.0', port: 8080 }"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
