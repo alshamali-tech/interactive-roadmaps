@@ -68,11 +68,10 @@ Turn any article, documentation page, or roadmap into a personalized interactive
 - **Model-Aware Adaptation** — Automatically adjusts stage complexity and widget availability based on whether you are using a weak local model (7B) or a strong cloud model (GPT-4/Claude).
 - **Coherent Context Passing** — Each stage receives a structured context summary of previous stages to ensure narrative flow.
 
-### 🏭 MCP-Powered Content Engine (For Maintainers)
-- **Cyborg Workflow** — We use the **Model Context Protocol (MCP)** to connect local AI agents (like Qwen/Claude Desktop) directly to the filesystem.
-- **MCP server** — `mcp-server/server.mjs` is a dependency-free stdio server exposing nine authoring tools (draft a lesson, validate against the real Zod schemas, promote with automatic rollback). Setup for Claude Desktop and Qwen: [docs/MCP_SERVER_SETUP.md](docs/MCP_SERVER_SETUP.md). Self-check: `node mcp-server/server.mjs --smoke`.
-- **Live bridge** — `mcp-server/bridge.mjs` serves drafts read-only on `127.0.0.1` so a running dev site can preview agent-authored content before it is promoted.
-- **Automated Drafting** — The AI reads `docs/MCP_INSTRUCTIONS.md`, drafts lessons, validates them against the Zod schemas through the terminal, and appends them to module bundles. No custom CLI scripts to maintain — validation runs through the existing Vitest runner (`src/engine/contentValidation.test.ts`).
+### 🏭 Content Authoring (For Maintainers)
+- **JSON-first curriculum** — Authored lessons ship as pure-data `track-module` JSON bundles under `src/content/<track>/`, auto-merged by `src/curriculum/jsonTracks.ts` with no `graph.ts` edit. New tracks (System Design, Software Design & Architecture) are added the same way.
+- **Agent playbook** — `AGENTS.md` is the single working contract for AI coding agents: the depth floors, lesson rubric, widget catalog, prerequisite-honesty rule, and the execute-to-verify protocol.
+- **Validation is a test, not a script** — `npx vitest run src/engine/contentValidation.test.ts` parses every authored lesson with the full Zod schema and checks widget/marker parity. No custom CLI scripts to maintain.
 
 ### 🛡️ Production Hardening
 - **Crash isolation** — A shared `ErrorBoundary` wraps every route (keyed by pathname) in addition to the per-widget boundaries, so a broken widget cannot blank a lesson.

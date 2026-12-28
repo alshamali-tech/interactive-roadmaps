@@ -4,9 +4,7 @@ import { getAllCustomCourses, deleteCustomCourse } from '@/engine/localCourses';
 import { openSettings } from '@/components/core/settingsGate';
 import { clearLessonHistory, pruneHistory, scopedLessonId } from '@/engine/generationHistory';
 import { clearConversationsMatching } from '@/engine/chatHistory';
-import { isDraftPreview } from '@/engine/mcpBridge';
 import { track } from '@/engine/analytics';
-import { McpDraftsPanel } from '@/components/core/McpDraftsPanel';
 import { LearningStatsPanel } from '@/components/core/LearningStatsPanel';
 import { isResumable, loadSession, pendingLessonCount } from '@/engine/generationSession';
 import type { GenerationSession } from '@/engine/generationSession';
@@ -21,7 +19,6 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Card,
@@ -204,11 +201,6 @@ export function MyCourses() {
         <LearningStatsPanel />
       </div>
 
-      {/* MCP drafts the agent has not promoted yet; hidden when the bridge is off */}
-      <div className="mb-8">
-        <McpDraftsPanel />
-      </div>
-
       {courses.length === 0 ? (
         <Card>
           <CardContent className="py-16 text-center">
@@ -237,11 +229,6 @@ export function MyCourses() {
                 <CardHeader>
                   <CardTitle className="text-lg line-clamp-2">
                     {course.title}
-                    {isDraftPreview(course.id) && (
-                      <Badge variant="outline" className="ml-2 align-middle text-[0.6rem]">
-                        draft preview
-                      </Badge>
-                    )}
                   </CardTitle>
                   {course.description && (
                     <CardDescription className="line-clamp-2">{course.description}</CardDescription>

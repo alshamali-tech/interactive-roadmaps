@@ -21,7 +21,6 @@ const LABELS: Record<string, string> = {
   study_session_completed: 'Study sessions finished',
   course_saved: 'Courses saved',
   course_deleted: 'Courses deleted',
-  mcp_draft_previewed: 'MCP drafts previewed',
   progress_reset: 'Progress resets',
 };
 

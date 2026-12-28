@@ -30,7 +30,6 @@ export type AnalyticsEventName =
   | 'study_session_completed'
   | 'course_saved'
   | 'course_deleted'
-  | 'mcp_draft_previewed'
   | 'progress_reset'
   | 'offline_session';
 
