@@ -443,10 +443,40 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
 
           {/* Content - Scrollable area */}
           <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
-            {/* What is actually in effect, and the only obvious way to turn it off.
-                Disconnecting used to be reachable solely through the In-Browser
-                toggle, and Save rejected provider 'none' anyway. */}
-            {aiSettings.provider !== 'none' && (
+            {/* What is in effect. Turning AI off stays a staged edit like everything else
+                in this dialog — applying it directly would re-seed the draft from the
+                store and wipe unsaved key or model edits. It used to be staged silently,
+                so the click only enabled the Save button far below and looked dead. */}
+            {draft.provider === 'none' && aiSettings.provider !== 'none' ? (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border
+                           border-amber-400/60 bg-amber-500/10 px-3 py-2.5"
+              >
+                <p className="text-xs text-amber-800 dark:text-amber-200">
+                  AI will be <strong>off</strong> once you press Save Settings.
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => {
+                    updateDraft({ provider: aiSettings.provider });
+                    setErrors([]);
+                  }}
+                >
+                  Undo
+                </Button>
+              </div>
+            ) : aiSettings.provider === 'none' ? (
+              <div
+                role="status"
+                className="rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground"
+              >
+                AI is off. Chat, the tutor, interviews and course generation stay closed until you
+                connect a model below.
+              </div>
+            ) : (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
                 <p className="text-xs text-muted-foreground">
                   In use:{' '}

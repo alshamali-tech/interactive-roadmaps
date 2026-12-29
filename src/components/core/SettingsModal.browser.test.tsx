@@ -125,7 +125,59 @@ describe('SettingsModal — disconnecting', () => {
   it('does not offer Turn off AI when nothing is configured', () => {
     render(<SettingsModal open onClose={() => {}} />);
     expect(screen.queryByRole('button', { name: /Turn off AI/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/AI is off/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save Settings' })).toBeDisabled();
+  });
+
+  it('announces the pending disconnect when Turn off AI is pressed', async () => {
+    useSettingsStore.setState({
+      aiSettings: {
+        provider: 'ollama',
+        apiKey: '',
+        baseUrl: 'http://localhost:11434/v1',
+        model: 'llama3.2',
+        generationMode: 'focused',
+      },
+      isAIConnected: true,
+    });
+
+    render(<SettingsModal open onClose={() => {}} />);
+    expect(screen.getByText(/In use:/i)).toHaveTextContent('ollama');
+
+    await userEvent.click(screen.getByRole('button', { name: /Turn off AI/i }));
+
+    // The click used to change nothing on screen except enabling a Save button far
+    // below the fold, so it read as a dead control.
+    expect(
+      screen.getByText((_, el) => el?.textContent === 'AI will be off once you press Save Settings.')
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Settings' })).toBeEnabled();
+    // Still staged: nothing is written until Save.
+    expect(useSettingsStore.getState().aiSettings.provider).toBe('ollama');
+  });
+
+  it('Undo returns to the provider in use', async () => {
+    useSettingsStore.setState({
+      aiSettings: {
+        provider: 'groq',
+        apiKey: 'gsk_x',
+        baseUrl: '',
+        model: 'llama-3.1-8b-instant',
+        generationMode: 'focused',
+      },
+      isAIConnected: true,
+    });
+
+    render(<SettingsModal open onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: /Turn off AI/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^Undo$/i }));
+
+    expect(
+      screen.queryByText((_, el) => el?.textContent === 'AI will be off once you press Save Settings.')
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/In use:/i)).toHaveTextContent('groq');
+    // The provider radio is back, so Save is valid again on the cloud tab.
+    expect(screen.getByRole('button', { name: 'Save Settings' })).toBeEnabled();
   });
 
   it('lets a connected learner save a return to no provider', async () => {
