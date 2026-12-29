@@ -1,6 +1,10 @@
-﻿import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { useProgressStore } from './progress';
 
+// These tests exercise the REAL shipped graph. The legacy demo lessons
+// (lesson-1/2/3) were removed with the placeholder tracks, so they now use
+// backend lessons whose prerequisites are known: be-internet has none, and
+// be-hosting recommends be-internet + be-dns-domains.
 describe('Progress Store', () => {
   beforeEach(() => {
     useProgressStore.setState({ completedLessons: [] });
@@ -13,48 +17,49 @@ describe('Progress Store', () => {
 
   it('markComplete adds a lesson ID', () => {
     const { markComplete } = useProgressStore.getState();
-    markComplete('lesson-1');
+    markComplete('be-internet');
     const { completedLessons } = useProgressStore.getState();
-    expect(completedLessons).toContain('lesson-1');
+    expect(completedLessons).toContain('be-internet');
   });
 
   it('markComplete does not duplicate lesson IDs', () => {
     const { markComplete } = useProgressStore.getState();
-    markComplete('lesson-1');
-    markComplete('lesson-1');
-    const { completedLessons } = useProgressStore.getState();
-    expect(completedLessons).toHaveLength(1);
+    markComplete('be-internet');
+    markComplete('be-internet');
+    expect(useProgressStore.getState().completedLessons).toHaveLength(1);
   });
 
   it('getLessonStatus returns available for lessons with no prerequisites', () => {
     const { getLessonStatus } = useProgressStore.getState();
-    // lesson-1 is in the actual curriculum graph with no prerequisites
-    expect(getLessonStatus('lesson-1')).toBe('available');
+    expect(getLessonStatus('be-internet')).toBe('available');
   });
 
   it('getLessonStatus never locks: unmet prerequisites stay available (open curriculum)', () => {
     const { getLessonStatus } = useProgressStore.getState();
-    // lesson-2 depends on lesson-1, but prerequisites are recommendations,
-    // not gates — a senior engineer can open any lesson directly.
-    expect(getLessonStatus('lesson-2')).toBe('available');
+    // be-hosting recommends be-internet + be-dns-domains, but prerequisites are
+    // recommendations, not gates — a senior engineer can open any lesson directly.
+    expect(getLessonStatus('be-hosting')).toBe('available');
   });
 
   it('getPrereqGap lists unmet prerequisites as advice, not locks', () => {
     const { getPrereqGap, markComplete } = useProgressStore.getState();
-    expect(getPrereqGap('lesson-2')).toContain('lesson-1');
-    markComplete('lesson-1');
-    expect(useProgressStore.getState().getPrereqGap('lesson-2')).toEqual([]);
+    expect(getPrereqGap('be-hosting')).toContain('be-internet');
+    expect(getPrereqGap('be-hosting')).toContain('be-dns-domains');
+    markComplete('be-internet');
+    markComplete('be-dns-domains');
+    expect(useProgressStore.getState().getPrereqGap('be-hosting')).toEqual([]);
   });
 
   it('getLessonStatus returns available when all prerequisites are met', () => {
     const { markComplete, getLessonStatus } = useProgressStore.getState();
-    markComplete('lesson-1');
-    expect(getLessonStatus('lesson-2')).toBe('available');
+    markComplete('be-internet');
+    markComplete('be-dns-domains');
+    expect(getLessonStatus('be-hosting')).toBe('available');
   });
 
   it('getLessonStatus returns completed for completed lessons', () => {
     const { markComplete, getLessonStatus } = useProgressStore.getState();
-    markComplete('lesson-1');
-    expect(getLessonStatus('lesson-1')).toBe('completed');
+    markComplete('be-internet');
+    expect(getLessonStatus('be-internet')).toBe('completed');
   });
 });
