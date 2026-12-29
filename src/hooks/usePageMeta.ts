@@ -5,9 +5,11 @@
  * and link previews only ever see what is written into the live document. This
  * hook upserts the tags a page needs. It is intentionally dependency-free.
  *
- * Note: search engines and most crawlers will still see the static shell first.
- * Genuinely indexed per-route content needs prerendering at build time — recorded
- * in the architecture notes rather than solved here.
+ * Note: search engines and most crawlers still see the static shell first on
+ * client-side navigation. Build-time prerendering (scripts/prerender.mjs, run by
+ * `npm run build`) writes the real per-lesson head + a no-JS summary into dist,
+ * so direct hits and crawlers get real content; this hook keeps the head in sync
+ * when the learner navigates inside the app.
  */
 import { useEffect } from 'react';
 
@@ -42,7 +44,10 @@ function upsertMeta(selector: string, attrs: Record<string, string>): void {
 
 function canonicalFromPath(): string {
   const { origin, pathname } = window.location;
-  return `${origin}${pathname.replace(/\/$/, '')}` || origin;
+  // Keep the home canonical as origin + '/' (matches index.html); strip trailing
+  // slashes only on deeper routes so /lesson/x/ and /lesson/x agree.
+  if (pathname === '/' || pathname === '') return `${origin}/`;
+  return `${origin}${pathname.replace(/\/$/, '')}`;
 }
 
 export function usePageMeta({
@@ -77,13 +82,45 @@ export function usePageMeta({
 
     upsertMeta('meta[property="og:type"]', { property: 'og:type', content: type });
     upsertMeta('meta[property="og:site_name"]', { property: 'og:site_name', content: SITE_NAME });
+    // A real share image exists (scripts/og-image.mjs -> public/og-image.png), so
+    // the honest card is summary_large_image. Matches index.html.
     upsertMeta('meta[name="twitter:card"]', { name: 'twitter:card', content: 'summary_large_image' });
     upsertMeta('meta[property="og:url"]', { property: 'og:url', content: canonicalFromPath() });
 
-    if (image) {
-      upsertMeta('meta[property="og:image"]', { property: 'og:image', content: image });
-      upsertMeta('meta[name="twitter:image"]', { name: 'twitter:image', content: image });
+    // Keep the canonical in sync on client-side navigation: the prerendered page
+    // ships its own canonical, and without this a SPA navigation would leave the
+    // previous page's canonical (or the home canonical) pointing at the wrong URL.
+    let canonical = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
     }
+    canonical.href = canonicalFromPath();
+
+    // OpenGraph/Twitter crawlers require an ABSOLUTE image URL. A relative
+    // '/og-image.png' resolves for a browser but is ignored by link-preview
+    // fetchers, so absolutize against the current origin on client navigation.
+    const rawImage = image ?? '/og-image.png';
+    const ogImage = /^https?:\/\//.test(rawImage)
+      ? rawImage
+      : `${window.location.origin}${rawImage.startsWith('/') ? '' : '/'}${rawImage}`;
+    upsertMeta('meta[property="og:image"]', { property: 'og:image', content: ogImage });
+    upsertMeta('meta[name="twitter:image"]', { name: 'twitter:image', content: ogImage });
+
+    // SPA navigations do not announce a page change to screen readers. A single
+    // polite live region, updated to the new title, gives AT users the same
+    // "you are on a new page" cue a full reload would. One region, reused.
+    let announcer = document.getElementById('route-announcer');
+    if (!announcer) {
+      announcer = document.createElement('div');
+      announcer.id = 'route-announcer';
+      announcer.setAttribute('aria-live', 'polite');
+      announcer.setAttribute('aria-atomic', 'true');
+      announcer.className = 'sr-only';
+      document.body.appendChild(announcer);
+    }
+    announcer.textContent = title;
 
     // Exactly one managed JSON-LD node: leaving stale schemas on the page is worse
     // than none, because a crawler can act on the wrong course.
