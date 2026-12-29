@@ -10,7 +10,7 @@
  *     unfiltered glob must still see them, or the test would pass vacuously).
  */
 import { describe, it, expect } from 'vitest';
-import { buildJsonTracks, loadJsonTracks, JsonModuleBundleSchema } from './jsonTracks';
+import { buildJsonTracks, loadJsonTracks, parseContentFiles, JsonModuleBundleSchema } from './jsonTracks';
 import type { Lesson } from './schema';
 
 // ─── fixtures ────────────────────────────────────────────────────────────────
@@ -164,6 +164,52 @@ describe('JsonModuleBundleSchema', () => {
 
 // ─── the real content tree ───────────────────────────────────────────────────
 
+describe('parseContentFiles (raw text in, entries + problems out)', () => {
+  it('turns a malformed bundle into a message naming the file and position', () => {
+    // "trailing characters" was the failure that used to abort `vite build` with no
+    // file name at all.
+    const text = '{"kind":"track-module","lessons":[]}]]';
+    const { entries, problems } = parseContentFiles({ '../content/x/bad.json': text });
+
+    expect(entries).toEqual([]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('../content/x/bad.json');
+    expect(problems[0]).toMatch(/not valid JSON/);
+    expect(problems[0]).toMatch(/line \d+, column \d+/);
+  });
+
+  it('accepts a valid track-module bundle', () => {
+    const bundle = { kind: 'track-module', track: {}, module: {}, lessons: [] };
+    const { entries, problems } = parseContentFiles({
+      '../content/x/good.json': JSON.stringify(bundle),
+    });
+
+    expect(problems).toEqual([]);
+    expect(entries).toEqual([{ path: '../content/x/good.json', data: bundle }]);
+  });
+
+  it('ignores non-content JSON without reporting a problem', () => {
+    const { entries, problems } = parseContentFiles({
+      '../content/x/topics.json': JSON.stringify({ estimates: { lessons: 3 } }),
+    });
+
+    expect(entries).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
+  it('reports a non-string payload instead of throwing', () => {
+    const { problems } = parseContentFiles({ '../content/x/weird.json': 42 as unknown as string });
+    expect(problems[0]).toMatch(/expected raw file text, received number/);
+  });
+
+  it('quotes the offending text so a long single-line bundle is findable', () => {
+    const padded = `{"lessons": [ ${JSON.stringify({ id: 'a' })} ` + 'x'.repeat(60);
+    const { problems } = parseContentFiles({ '../content/x/big.json': padded });
+
+    expect(problems[0]).toContain('near:');
+  });
+});
+
 describe('loadJsonTracks (shipped content)', () => {
   it('loads without throwing and keeps the Lesson contract', () => {
     const tracks = loadJsonTracks();
@@ -180,14 +226,18 @@ describe('loadJsonTracks (shipped content)', () => {
   it('excludes _drafts from the live glob (and the exclusion is not vacuous)', () => {
     // Keep these patterns in sync with loadJsonTracks in jsonTracks.ts —
     // import.meta.glob requires literal patterns, so they cannot be shared.
+    // `?raw` so a malformed content file cannot abort the test run the way a
+    // JSON-module glob does — the loader owns that diagnosis now.
     const live = import.meta.glob(['../content/**/*.json', '!../content/_drafts/**'], {
       eager: true,
+      query: '?raw',
       import: 'default',
-    }) as Record<string, unknown>;
+    }) as Record<string, string>;
     const all = import.meta.glob('../content/**/*.json', {
       eager: true,
+      query: '?raw',
       import: 'default',
-    }) as Record<string, unknown>;
+    }) as Record<string, string>;
 
     expect(Object.keys(live).some((k) => k.includes('_drafts'))).toBe(false);
     // Non-vacuous guard: JSON drafts exist today, so the unfiltered glob MUST

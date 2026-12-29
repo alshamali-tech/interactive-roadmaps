@@ -4,7 +4,7 @@
  * equal-but-new object literal does not keep rewriting it.
  */
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, within } from '@testing-library/react';
 import { usePageMeta } from './usePageMeta';
 
 function MetaProbe({ title, withJsonLd = true }: { title: string; withJsonLd?: boolean }) {
@@ -24,12 +24,18 @@ function ldNode(): HTMLScriptElement | null {
 
 afterEach(() => {
   ldNode()?.remove();
+  // The announcer is appended to document.body by the hook, not to RTL's container,
+  // so cleanup() leaves it behind for the next test.
+  document.getElementById('route-announcer')?.remove();
 });
 
 describe('usePageMeta', () => {
   it('writes one JSON-LD script with the serialized schema', () => {
-    render(<MetaProbe title="Indexes in Postgres" />);
-    expect(screen.getByText('Indexes in Postgres')).toBeInTheDocument();
+    const { container } = render(<MetaProbe title="Indexes in Postgres" />);
+    // Scoped: the hook also mirrors the title into the #route-announcer live region,
+    // so an unscoped query matches both.
+    expect(within(container).getByText('Indexes in Postgres')).toBeInTheDocument();
+    expect(document.getElementById('route-announcer')?.textContent).toBe('Indexes in Postgres');
     const nodes = document.querySelectorAll('#page-json-ld');
     expect(nodes).toHaveLength(1);
     expect(JSON.parse(ldNode()!.textContent ?? '{}')).toMatchObject({

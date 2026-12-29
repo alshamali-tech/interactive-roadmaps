@@ -25,13 +25,26 @@ interface LooseLesson {
   content?: { markdown?: string; widgets?: WidgetConfig[] };
 }
 
+// Raw + guarded parse: a malformed bundle must surface as a named test failure, not
+// kill the suite at load time with an unattributed Vite JSON error.
 const jsonFiles = import.meta.glob('../content/**/*.json', {
   eager: true,
+  query: '?raw',
   import: 'default',
-}) as Record<string, unknown>;
+}) as Record<string, string>;
+
+const unreadableJson: string[] = [];
+const parsedJson: [string, unknown][] = [];
+for (const [filePath, text] of Object.entries(jsonFiles)) {
+  try {
+    parsedJson.push([filePath, JSON.parse(text)]);
+  } catch (error) {
+    unreadableJson.push(`${filePath}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 
 const widgets: { lessonId: string; widget: WidgetConfig }[] = [];
-for (const [filePath, data] of Object.entries(jsonFiles)) {
+for (const [filePath, data] of parsedJson) {
   if (filePath.includes('/_drafts/')) continue;
   if (!data || typeof data !== 'object') continue;
   const obj = data as { kind?: unknown; lessons?: unknown };
@@ -112,6 +125,12 @@ const toleranceFindings: string[] = [];
 const deadKeyFindings: string[] = [];
 
 describe('widget audit — census', () => {
+  it('every content JSON file parses', () => {
+    // The app now skips an unparseable bundle instead of failing to build, so without
+    // this assertion a broken file would only ever show up as a missing module.
+    expect(unreadableJson).toEqual([]);
+  });
+
   it('collects widgets non-vacuously and reports the type census', () => {
     expect(widgets.length).toBeGreaterThan(0);
     const census: Record<string, number> = {};
@@ -129,20 +148,35 @@ describe('widget audit — sandbox runs on its default', () => {
     (lessonId, widgetId, widget) => {
       const props = (widget as { props: { processFunction?: string; initialState: string } }).props;
       if (!props.processFunction) return; // echo sandbox: input passes through, nothing to run
-      const { err } = runSandbox(props.processFunction, props.initialState);
+      // Capture into a const: TS property narrowing does not survive the .some()
+      // callback below, so passing props.processFunction there is string|undefined.
+      const pf = props.processFunction;
+      const { err } = runSandbox(pf, props.initialState);
       expect(err, `sandbox ${widgetId} in ${lessonId} threw on its own default: ${err}`).toBeNull();
 
       // Report-only: key=value labs should tolerate reordering and have no dead keys.
-      const pairs = props.initialState.match(/[A-Za-z]+ *= *[A-Za-z0-9]+/g);
-      if (pairs && pairs.length >= 2 && /^\s*[A-Za-z]+ *=/.test(props.initialState)) {
-        const base = runSandbox(props.processFunction, props.initialState).out;
-        const reordered = runSandbox(props.processFunction, [...pairs].reverse().join(' ')).out;
+      // Extract COMPLETE pairs: keys may contain digits (e2e, n1) and values may
+      // be decimals (tls=1.3, avail=99.9). The old [A-Za-z]+ *= *[A-Za-z0-9]+
+      // pattern truncated those, which manufactured false tolerance/dead-key
+      // findings for labs whose parsers were already tolerant.
+      const pairs = props.initialState.match(/[A-Za-z][A-Za-z0-9]*\s*[=:]\s*[A-Za-z0-9._-]+/g);
+      if (pairs && pairs.length >= 2 && /^\s*[A-Za-z][A-Za-z0-9]*\s*[=:]/.test(props.initialState)) {
+        const base = runSandbox(pf, props.initialState).out;
+        const reordered = runSandbox(pf, [...pairs].reverse().join(' ')).out;
         if (reordered !== base) toleranceFindings.push(`${lessonId}/${widgetId}: reorder changes output`);
+        const TOGGLE: Record<string, string> = { no: 'yes', yes: 'no', open: 'closed', closed: 'open', up: 'down', down: 'up', on: 'off', off: 'on', true: 'false', false: 'true', fixed: 'sliding', sliding: 'fixed' };
         for (const pair of pairs) {
-          const key = pair.split('=')[0].trim();
-          const perturbed = props.initialState.replace(pair, `${key}=999999`);
-          if (runSandbox(props.processFunction, perturbed).out === base) {
-            deadKeyFindings.push(`${lessonId}/${widgetId}: key "${key}" may not change output`);
+          const key = pair.split(/[=:]/)[0].trim();
+          const val = pair.split(/[=:]/)[1].trim();
+          // Perturb with a value that can actually flip behaviour (numeric bump
+          // or enum toggle), and also try removing the key. A key is only flagged
+          // when NONE of those change the output - and even then it is usually a
+          // conditional key, not a defect, so the label says verify.
+          const alts = /^\d+(\.\d+)?$/.test(val) ? [String(Number(val) + 1), '999999'] : [(TOGGLE[val.toLowerCase()] || val + 'x'), '999999'];
+          const removed = runSandbox(pf, props.initialState.replace(pair, '')).out;
+          const changed = removed !== base || alts.some((alt) => runSandbox(pf, props.initialState.replace(pair, `${key}=${alt}`)).out !== base);
+          if (!changed) {
+            deadKeyFindings.push(`${lessonId}/${widgetId}: key "${key}" shows no output change under perturbation or removal (likely conditional/enum - verify manually)`);
           }
         }
       }

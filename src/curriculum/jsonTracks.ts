@@ -29,10 +29,13 @@
  *   an omission, so the schema requires them rather than defaulting.
  * - Module display order is the explicit numeric `order` (ties broken by id);
  *   tracks are ordered by id. No reliance on filesystem enumeration order.
- * - Invalid live content fails fast with every error listed (file + field path).
- *   CI catches this first: contentValidation.test.ts parses every JSON lesson
- *   with the full GeneratedLessonSchema, and schema.test.ts DAG-checks the merged
- *   graph that graph.ts builds from these tracks.
+ * - `buildJsonTracks` reports every error (file + field path) and is strict: a bad
+ *   bundle never half-merges. `loadJsonTracks` is deliberately more forgiving at
+ *   runtime — it skips the offending file, logs each problem with its path, and keeps
+ *   the rest of the curriculum loadable, because one malformed JSON file must not be
+ *   able to blank the whole app. Authoring errors are caught first by
+ *   contentValidation.test.ts (full GeneratedLessonSchema per lesson) and schema.test.ts
+ *   (DAG check on the merged graph).
  */
 import { z } from 'zod';
 import { GeneratedLessonSchema, WidgetConfigSchema } from '@/engine/generatorSchema';
@@ -181,30 +184,117 @@ export function buildJsonTracks(entries: BundleEntry[]): { tracks: Track[]; erro
 }
 
 /**
+ * Turn a JSON syntax error into a `line:col` pointer.
+ *
+ * V8 reports only a character offset ("at position 39968"), which is useless inside an
+ * 80 KB content bundle. Converting it to line/column and quoting the surrounding text
+ * is what makes the message actionable instead of a guess.
+ */
+function describeJsonError(text: string, error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const match = /position (\d+)/.exec(message);
+  if (!match) return message;
+
+  const offset = Number(match[1]);
+  if (!Number.isFinite(offset)) return message;
+
+  const upto = text.slice(0, offset);
+  const line = upto.split('\n').length;
+  const column = offset - (upto.lastIndexOf('\n') + 1) + 1;
+  const around = text.slice(Math.max(0, offset - 40), offset + 40).replace(/\s+/g, ' ');
+  // V8 already appends "(line L column C)" on recent runtimes; don't say it twice.
+  const cleaned = message.replace(/\s*\(line \d+ column \d+\)/, '');
+
+  return `${cleaned} at line ${line}, column ${column} — near: …${around}…`;
+}
+
+/**
  * Load every live JSON bundle and merge it into tracks. Called once by graph.ts.
  *
- * The glob is a compile-time Vite transform (literal patterns required), placed
- * inside this function so merely importing the module — as the validation tests
- * do — never executes content validation or throws.
+ * Files are read as **raw text** (`?raw`) rather than as JSON modules, and that is the
+ * point. With `import: 'default'` Vite parses every matched file at build time, so a
+ * single malformed content bundle aborts `vite build` with a bare
+ * `builtin:vite-json … trailing characters at line 1 column 39971` and nothing runs —
+ * one bad file took down every track. Raw text keeps the failure inside our own
+ * try/catch, where it can be attributed to a file and skipped.
  *
- * `_drafts` is excluded: drafts are authored-but-inert until promoted.
+ * A file that cannot be parsed, or whose bundle fails validation, is dropped with a
+ * loud per-file report; the rest of the curriculum still loads. Authoring mistakes are
+ * still caught strictly by contentValidation.test.ts — the test suite is where an
+ * author should meet them, but the app must not go white-screen over them.
+ *
+ * The glob is a compile-time Vite transform (literal patterns required), placed inside
+ * this function so merely importing the module — as the validation tests do — never
+ * executes content loading. `_drafts` is excluded: drafts stay inert until promoted.
  */
-export function loadJsonTracks(): Track[] {
-  const files = import.meta.glob(['../content/**/*.json', '!../content/_drafts/**'], {
-    eager: true,
-    import: 'default',
-  }) as Record<string, unknown>;
-
+/**
+ * Pure: raw file map → loadable entries + per-file problems. Kept separate from the
+ * glob so malformed content, silent skips and the error wording are unit-testable
+ * with synthetic fixtures, exactly like `buildJsonTracks`.
+ */
+export function parseContentFiles(files: Record<string, unknown>): {
+  entries: BundleEntry[];
+  problems: string[];
+} {
+  const problems: string[] = [];
   const entries: BundleEntry[] = [];
-  for (const [path, data] of Object.entries(files)) {
+
+  for (const [path, text] of Object.entries(files)) {
+    if (typeof text !== 'string') {
+      problems.push(`${path}: expected raw file text, received ${typeof text}.`);
+      continue;
+    }
+
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch (error) {
+      problems.push(`${path}: not valid JSON — ${describeJsonError(text, error)}`);
+      continue;
+    }
+
+    // Other JSON under src/content (plans, topic maps) is not curriculum content.
     if (data && typeof data === 'object' && (data as { kind?: unknown }).kind === 'track-module') {
       entries.push({ path, data });
     }
   }
 
-  const { tracks, errors } = buildJsonTracks(entries);
+  return { entries, problems };
+}
+
+export function loadJsonTracks(): Track[] {
+  const files = import.meta.glob(['../content/**/*.json', '!../content/_drafts/**'], {
+    eager: true,
+    query: '?raw',
+    import: 'default',
+  }) as Record<string, string>;
+
+  const { entries, problems } = parseContentFiles(files);
+
+  let { tracks, errors } = buildJsonTracks(entries);
+
   if (errors.length > 0) {
-    throw new Error(`Invalid JSON curriculum content:\n${errors.join('\n')}`);
+    problems.push(...errors);
+    // Drop only the implicated files and merge what remains, so one bad module
+    // cannot hide all the others.
+    const bad = new Set(
+      errors
+        .map((message) => /^([^:]+\.json):/.exec(message)?.[1])
+        .filter((path): path is string => Boolean(path))
+    );
+    ({ tracks, errors } = buildJsonTracks(entries.filter((entry) => !bad.has(entry.path))));
+    if (errors.length > 0) problems.push(...errors);
   }
+
+  if (problems.length > 0) {
+    console.error(
+      [
+        `[curriculum] ${problems.length} problem(s) in JSON content — the affected module(s) were skipped; the rest of the curriculum loaded:`,
+        ...problems.map((problem) => `  - ${problem}`),
+        'Fix the file(s) above. The same rules are checked by `npx vitest run src/engine/contentValidation.test.ts`.',
+      ].join('\n')
+    );
+  }
+
   return tracks;
 }

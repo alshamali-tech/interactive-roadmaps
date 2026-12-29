@@ -1,10 +1,10 @@
 /**
  * Authored content validation.
  *
- * `docs/MCP_INSTRUCTIONS.md` tells the MCP content factory to validate generated
- * lessons against the Zod schemas before appending them to a module bundle. This
- * suite is that check, running on every `npm test` — so an invalid hand-authored
- * widget fails CI instead of being silently stripped by lessonParser at runtime.
+ * `AGENTS.md` tells content authors to validate lessons against the Zod schemas
+ * before appending them to a module bundle. This suite is that check, running on
+ * every `npm test` — so an invalid hand-authored widget fails CI instead of being
+ * silently stripped by lessonParser at runtime.
  *
  * It exists so the workflow needs no bespoke CLI script: Vite resolves the
  * TypeScript sources and the `@` alias here, which plain `node` cannot do for
@@ -56,16 +56,45 @@ const collected = Object.entries(contentModules).flatMap(([filePath, module]) =>
 // Files without lessons (course metadata, plans) are skipped. A lessons-bearing
 // file OUTSIDE _drafts that lacks the kind marker is flagged: the loader would
 // silently ignore it, which is exactly the failure mode this suite exists to kill.
+// Read raw and parse here. With `import: 'default'` a malformed bundle aborts the
+// whole suite at load time with Vite's bare `trailing characters at line 1 column N`
+// and no file name — the opposite of what this suite is for.
 const jsonFiles = import.meta.glob('../content/**/*.json', {
   eager: true,
+  query: '?raw',
   import: 'default',
-}) as Record<string, unknown>;
+}) as Record<string, string>;
 
 const jsonCollected: { filePath: string; lesson: LooseLesson }[] = [];
 const jsonBundles: { filePath: string; data: unknown }[] = [];
 const jsonShapeErrors: string[] = [];
 
-for (const [filePath, data] of Object.entries(jsonFiles)) {
+function describeJsonError(text: string, error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const offset = Number(/position (\d+)/.exec(message)?.[1]);
+  if (!Number.isFinite(offset)) return message;
+  const upto = text.slice(0, offset);
+  const line = upto.split('\n').length;
+  const column = offset - (upto.lastIndexOf('\n') + 1) + 1;
+  const around = text.slice(Math.max(0, offset - 40), offset + 40).replace(/\s+/g, ' ');
+  const cleaned = message.replace(/\s*\(line \d+ column \d+\)/, '');
+  return `${cleaned} at line ${line}, column ${column} — near: …${around}…`;
+}
+
+const parsedJson: [string, unknown][] = [];
+for (const [filePath, text] of Object.entries(jsonFiles)) {
+  if (typeof text !== 'string') {
+    jsonShapeErrors.push(`${filePath}: expected raw JSON text, received ${typeof text}`);
+    continue;
+  }
+  try {
+    parsedJson.push([filePath, JSON.parse(text)]);
+  } catch (error) {
+    jsonShapeErrors.push(`${filePath}: not valid JSON — ${describeJsonError(text, error)}`);
+  }
+}
+
+for (const [filePath, data] of parsedJson) {
   if (!data || typeof data !== 'object') continue;
   const obj = data as { kind?: unknown; lessons?: unknown };
   const isDraft = filePath.includes('/_drafts/');
@@ -127,11 +156,11 @@ describe('authored content validation', () => {
     expect(collected.length).toBeGreaterThan(0);
     // `integration-test.ts` exports one bare lesson, not an array — the collector
     // used to skip that shape and never validate the module holding all 5 widgets.
+    // The legacy TS tracks (ai-engineer, software-engineering) were removed to
+    // _removed/, so the integration fixture is the only remaining TS content;
+    // real curriculum is JSON and is validated by the JSON suite below.
     expect([...new Set(collected.map((c) => c.filePath))]).toEqual(
-      expect.arrayContaining([
-        '../content/ai-engineer/module-01-foundations.ts',
-        '../content/test/integration-test.ts',
-      ])
+      expect.arrayContaining(['../content/test/integration-test.ts'])
     );
   });
 
