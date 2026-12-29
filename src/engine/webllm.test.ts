@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isWebLLMSupported,
   parseModelId,
+  describeFailure,
   resolveChatApi,
   toSSEResponse,
   WEBLLM_MODELS,
@@ -200,5 +201,42 @@ describe('resolveChatApi', () => {
     expect(() =>
       resolveChatApi({ chat: { completions: {} } } as never)
     ).toThrow(/chat\.completions\.create/);
+  });
+});
+
+/**
+ * The mapping adds advice; it must not erase the reason. Every branch used to return a
+ * canned sentence, so an ad-blocked CDN, a blocked huggingface host and a genuinely
+ * offline machine were indistinguishable and unreportable.
+ */
+describe('describeFailure', () => {
+  it('keeps the original message and sets it as the cause', () => {
+    const raw = new Error('Failed to fetch');
+    const wrapped = describeFailure(raw);
+
+    expect(wrapped).toBeInstanceOf(WebLLMError);
+    expect(wrapped.message).toContain('Failed to fetch');
+    expect(wrapped.message).toMatch(/ad blocker|internet/);
+    expect((wrapped as { cause?: unknown }).cause).toBe(raw);
+  });
+
+  it('separates an adapter failure from any message merely mentioning a GPU', () => {
+    expect(describeFailure(new Error('RequestAdapter is not available')).message).toMatch(
+      /hardware acceleration/
+    );
+    // "gpu" alone must not collapse into the adapter sentence.
+    const other = describeFailure(new Error('tokenizer failed on the gpu path'));
+    expect(other.message).not.toMatch(/hardware acceleration/);
+    expect(other.message).toContain('tokenizer failed on the gpu path');
+  });
+
+  it('names out-of-memory as its own actionable case', () => {
+    const message = describeFailure(new Error('CUDA out of memory')).message;
+    expect(message).toMatch(/smaller one/i);
+    expect(message).toMatch(/CUDA out of memory/);
+  });
+
+  it('still wraps a non-Error throw', () => {
+    expect(describeFailure('boom').message).toContain('boom');
   });
 });

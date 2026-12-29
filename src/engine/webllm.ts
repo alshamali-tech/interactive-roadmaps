@@ -83,7 +83,18 @@ export function resolveChatApi(engine: WebLLMEngine): NonNullable<
   return api;
 }
 
-export class WebLLMError extends Error {}
+export class WebLLMError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message);
+    this.name = 'WebLLMError';
+    if (options && 'cause' in options) {
+      // ES2022 target supports Error.cause natively; assigned defensively because the
+      // lib target may not type it, and losing the original error is the whole problem
+      // this class exists to avoid.
+      (this as { cause?: unknown }).cause = options.cause;
+    }
+  }
+}
 
 /** WebGPU is the hard requirement; without it the option should not even be offered. */
 export function isWebLLMSupported(): boolean {
@@ -104,19 +115,35 @@ export function parseModelId(candidate: string | undefined): string {
   return match.id;
 }
 
-function describeFailure(error: unknown): WebLLMError {
+/**
+ * Turns a raw WebLLM/CDN/WebGPU failure into a sentence a learner can act on.
+ *
+ * The interpretation is added, never substituted: the original message is kept and set
+ * as `cause`. Dropping it (which this used to do) made the two mapped branches the only
+ * thing anyone ever saw, so a CORS block, an offline huggingface request and a genuine
+ * missing internet connection all looked identical and could not be reported accurately.
+ * The `/gpu/i` test was also too wide — any message merely mentioning a GPU collapsed
+ * into "reported WebGPU but could not initialise".
+ */
+export function describeFailure(error: unknown): WebLLMError {
   const message = error instanceof Error ? error.message : String(error);
-  if (/failed to fetch|networkerror|load dynamically/i.test(message)) {
-    return new WebLLMError(
-      'Could not download the WebLLM runtime. It is loaded from a CDN, so this needs an internet connection on first use.'
-    );
+  const detail = `(${message})`;
+
+  let advice: string;
+  if (/failed to fetch|networkerror|load dynamically|dynamically import/i.test(message)) {
+    advice =
+      'Could not download the WebLLM runtime. It loads from a CDN, so first use needs internet — an ad blocker, strict tracker blocking or a blocked huggingface.co request produces the same failure.';
+  } else if (/no webgpu|gpu is not available|requestadapter|not supported/i.test(message)) {
+    advice =
+      'This browser reported WebGPU but the adapter could not be created — enable hardware acceleration and reload.';
+  } else if (/out of memory|oom|failed to allocate|insufficient/i.test(message)) {
+    advice =
+      'The GPU ran out of memory for this model. Pick a smaller one (Llama 3.2 1B) and close other GPU-heavy tabs.';
+  } else {
+    advice = 'WebLLM failed.';
   }
-  if (/webgpu|gpu/i.test(message)) {
-    return new WebLLMError(
-      'This browser reported WebGPU but the model could not initialise — check that hardware acceleration is enabled.'
-    );
-  }
-  return new WebLLMError(`WebLLM error: ${message}`);
+
+  return new WebLLMError(`WebLLM error: ${advice} ${detail}`, { cause: error });
 }
 
 async function loadEngine(modelId: string, onProgress?: (text: string) => void): Promise<WebLLMEngine> {
