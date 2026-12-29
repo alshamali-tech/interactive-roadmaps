@@ -6,11 +6,14 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && node scripts/og-image.mjs && vite build && node scripts/prerender.mjs",
+    "og-image": "node scripts/og-image.mjs",
+    "prerender": "node scripts/prerender.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest",
-    "test:run": "vitest run"
+    "test:run": "vitest run",
+    "audit:words": "node scripts/word-audit.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

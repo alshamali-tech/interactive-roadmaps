@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Generated share image (scripts/og-image.mjs writes it before `vite build`).
+public/og-image.png
+
 # Output of the live A/B harness (docs/EVALUATION.md). Contains generated lessons for a
 # human to read; regenerated on demand, so it is never worth committing.
 ab-results/
