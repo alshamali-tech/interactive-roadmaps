@@ -705,8 +705,10 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
         // Fallback if parsing fails
         setChallengeEvaluation({
           correct: false,
-          score: 50,
-          explanation: 'Could not parse evaluation. Your answer has been received.',
+          score: 0,
+          ungraded: true,
+          explanation:
+            'The model replied in a shape the grader could not read, so this answer was not marked. Your answer is saved — use Reveal & Self-check to grade it yourself against the model answer.',
           modelAnswer: currentChallenge.modelAnswer,
         });
       }
@@ -957,13 +959,17 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
               <div
                 className={cn(
                   'rounded-lg p-4 border-2',
-                  challengeEvaluation.correct
+                  challengeEvaluation.ungraded
+                    ? 'bg-muted/40 border-border'
+                    : challengeEvaluation.correct
                     ? 'bg-green-50 dark:bg-green-950/20 border-green-300 dark:border-green-700'
                     : 'bg-red-50 dark:bg-red-950/20 border-red-300 dark:border-red-700'
                 )}
               >
                 <div className="flex items-center gap-2 mb-2">
-                  {challengeEvaluation.correct ? (
+                  {challengeEvaluation.ungraded ? (
+                    <AlertCircle className="size-5 text-muted-foreground" />
+                  ) : challengeEvaluation.correct ? (
                     <CheckCircle2 className="size-5 text-green-600 dark:text-green-400" />
                   ) : (
                     <XCircle className="size-5 text-red-600 dark:text-red-400" />
@@ -971,23 +977,31 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
                   <span
                     className={cn(
                       'font-bold text-lg',
-                      challengeEvaluation.correct
+                      challengeEvaluation.ungraded
+                        ? 'text-muted-foreground'
+                        : challengeEvaluation.correct
                         ? 'text-green-700 dark:text-green-300'
                         : 'text-red-700 dark:text-red-300'
                     )}
                   >
-                    {challengeEvaluation.correct ? 'Correct!' : 'Incorrect'}
+                    {challengeEvaluation.ungraded
+                      ? 'Not graded'
+                      : challengeEvaluation.correct
+                      ? 'Correct!'
+                      : 'Incorrect'}
                   </span>
-                  <span
-                    className={cn(
-                      'ml-auto text-sm font-mono font-bold px-2 py-0.5 rounded',
-                      challengeEvaluation.correct
-                        ? 'bg-green-200 dark:bg-green-900/50 text-green-800 dark:text-green-200'
-                        : 'bg-red-200 dark:bg-red-900/50 text-red-800 dark:text-red-200'
-                    )}
-                  >
-                    {challengeEvaluation.score}/100
-                  </span>
+                  {!challengeEvaluation.ungraded && (
+                    <span
+                      className={cn(
+                        'ml-auto text-sm font-mono font-bold px-2 py-0.5 rounded',
+                        challengeEvaluation.correct
+                          ? 'bg-green-200 dark:bg-green-900/50 text-green-800 dark:text-green-200'
+                          : 'bg-red-200 dark:bg-red-900/50 text-red-800 dark:text-red-200'
+                      )}
+                    >
+                      {challengeEvaluation.score}/100
+                    </span>
+                  )}
                   {selfCheck && (
                     <span className="text-[0.6rem] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
                       Self-checked
@@ -1018,7 +1032,9 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
 
               {/* Action Buttons */}
               <div className="flex items-center gap-2 pt-2">
-                {!challengeEvaluation.correct && challengeRetries < MAX_CHALLENGE_RETRIES && (
+                {!challengeEvaluation.ungraded &&
+                  !challengeEvaluation.correct &&
+                  challengeRetries < MAX_CHALLENGE_RETRIES && (
                   <button
                     type="button"
                     onClick={handleTryAgain}

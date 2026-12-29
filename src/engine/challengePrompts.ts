@@ -64,6 +64,12 @@ export interface ChallengeEvaluation {
   score: number;
   explanation: string;
   modelAnswer: string;
+  /**
+   * Set when the answer could not be graded at all. `correct`/`score` are then
+   * placeholders and the UI must not present them as a verdict — inventing a mark for
+   * a learner's work is worse than saying the grader failed.
+   */
+  ungraded?: boolean;
 }
 
 export const parseChallengeEvaluation = (content: string): ChallengeEvaluation | null => {
