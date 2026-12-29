@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
+import { useState, useCallback, useRef, useMemo, useEffect, useId } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -156,8 +156,16 @@ export function Mutator({
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [hintsUsed, setHintsUsed] = useState(0);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  /** The success overlay is a celebration, not a cage: dismissing it returns the
+      learner to their own fixed code so they can re-read and re-run it. */
+  const [successDismissed, setSuccessDismissed] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(false);
+
+  // Unique per instance: a lesson can hold several mutators, and a shared static
+  // id made every dialog label point at the first one.
+  const resetTitleId = useId();
+  const resetDescId = useId();
 
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const testTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -205,6 +213,7 @@ export function Mutator({
 
     setRunState('running');
     setResults(null);
+    setSuccessDismissed(false);
 
     // Clear any pending timeout from a previous run
     if (testTimeoutRef.current !== null) {
@@ -291,6 +300,7 @@ export function Mutator({
     }
     setResults(null);
     setRunState('idle');
+    setSuccessDismissed(false);
     setFailedAttempts(0);
     setHintsUsed(0);
     setHintExpanded(false);
@@ -304,6 +314,13 @@ export function Mutator({
   };
 
   const handleHintClick = () => {
+    // A real toggle: once the hint is open the button collapses it again without
+    // spending another hint. It used to read "Hide Hint" while disabled — a dead
+    // affordance that promised an action it could not perform.
+    if (hintExpanded) {
+      setHintExpanded(false);
+      return;
+    }
     if (!canShowHint) return;
     setHintsUsed(prev => prev + 1);
     setHintExpanded(true);
@@ -343,6 +360,8 @@ export function Mutator({
         {results && (
           <div className="ml-auto flex items-center gap-2">
             <span
+              role="status"
+              aria-live="polite"
               className={cn(
                 'text-xs font-semibold px-2.5 py-1 rounded-full',
                 allPassed
@@ -362,7 +381,8 @@ export function Mutator({
           className="absolute inset-0 bg-background/80 backdrop-blur-sm z-20 flex items-center justify-center p-4 animate-in fade-in duration-200"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="mutator-reset-title"
+          aria-labelledby={resetTitleId}
+          aria-describedby={resetDescId}
         >
           <div
             tabIndex={-1}
@@ -374,9 +394,9 @@ export function Mutator({
           >
             <div className="flex items-center gap-3">
               <AlertTriangle className="size-6 text-amber-500" />
-              <h4 id="mutator-reset-title" className="text-lg font-semibold">Reset Code?</h4>
+              <h4 id={resetTitleId} className="text-lg font-semibold">Reset Code?</h4>
             </div>
-            <p className="text-sm text-muted-foreground">
+            <p id={resetDescId} className="text-sm text-muted-foreground">
               This will erase all your changes and restore the original broken code. Are you sure?
             </p>
             <div className="flex gap-2 justify-end">
@@ -388,7 +408,7 @@ export function Mutator({
       )}
 
       {/* Success Overlay */}
-      {allPassed && (
+      {allPassed && !successDismissed && (
         <div className="absolute inset-0 bg-background/95 backdrop-blur-sm z-10 flex flex-col items-center justify-center p-6 text-center animate-in fade-in duration-300">
           <div className="animate-bounce mb-4">
             <div className="size-20 rounded-full bg-green-100 dark:bg-green-900/40 flex items-center justify-center">
@@ -414,6 +434,14 @@ export function Mutator({
               <ArrowRight className="size-4" />
             </Button>
           )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-3"
+            onClick={() => setSuccessDismissed(true)}
+          >
+            Review my fix
+          </Button>
         </div>
       )}
 
@@ -444,7 +472,8 @@ export function Mutator({
               <textarea
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                className="w-full h-48 p-3 rounded-lg border border-border bg-background font-mono text-sm resize-y focus:outline-none focus:ring-2 focus:ring-primary"
+                aria-label="Your fix"
+                className="w-full h-48 p-3 rounded-lg border border-border bg-background font-mono text-base resize-y focus:outline-none focus:ring-2 focus:ring-primary"
                 spellCheck={false}
               />
             </div>
@@ -531,7 +560,7 @@ export function Mutator({
                       )}
                       <span
                         className={cn(
-                          'text-[0.65rem] font-bold uppercase tracking-wider',
+                          'text-xs font-bold uppercase tracking-wider',
                           result.passed
                             ? 'text-green-700 dark:text-green-400'
                             : 'text-red-700 dark:text-red-400'
@@ -542,14 +571,14 @@ export function Mutator({
                     </div>
 
                     {/* Call expression */}
-                    <div className="font-mono text-[0.7rem] bg-white/50 dark:bg-black/20 rounded px-2 py-1 mb-2">
+                    <div className="font-mono text-xs bg-white/50 dark:bg-black/20 rounded px-2 py-1 mb-2">
                       <span className="text-muted-foreground">call: </span>
                       <span className="text-foreground">{result.call}</span>
                     </div>
 
                     {/* Expected vs Actual */}
                     {!result.passed && (
-                      <div className="space-y-1 text-[0.65rem] font-mono ml-5">
+                      <div className="space-y-1 text-xs font-mono ml-5">
                         <div>
                           <span className="text-muted-foreground">expected </span>
                           <span className="text-green-600 dark:text-green-400 font-semibold">
@@ -621,10 +650,11 @@ export function Mutator({
         <div className="border-t border-border p-3 bg-muted/20">
           <button
             onClick={handleHintClick}
-            disabled={!canShowHint}
+            disabled={!hintExpanded && !canShowHint}
+            aria-expanded={hintExpanded}
             className={cn(
               "w-full flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all",
-              canShowHint
+              hintExpanded || canShowHint
                 ? "bg-amber-50 dark:bg-amber-950/20 text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950/40 border border-amber-200 dark:border-amber-800"
                 : "bg-muted text-muted-foreground cursor-not-allowed opacity-60"
             )}

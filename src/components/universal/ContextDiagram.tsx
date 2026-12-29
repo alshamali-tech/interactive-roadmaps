@@ -61,6 +61,7 @@ import {
   MessageCircle,
   X,
   ChevronDown,
+  ArrowRight,
   AlertTriangle,
   Server,
   Layers,
@@ -209,6 +210,21 @@ const READ_ONLY_HANDLE = {
   isConnectableEnd: false,
 } as const;
 
+/**
+ * Short type badges for the mobile card stack. Words are deliberately NOT the
+ * same as common node labels ("Start"/"End") so a badge never duplicates a
+ * label in the accessibility tree / text queries. Shape + word carry meaning
+ * without relying on colour alone.
+ */
+const nodeTypeBadge: Record<DiagramNodeType, string> = {
+  input: 'Begin',
+  process: 'Step',
+  decision: 'Choice',
+  output: 'Finish',
+  storage: 'Store',
+  service: 'Service',
+};
+
 const nodeIcons: Record<DiagramNodeType, React.ComponentType<{ className?: string }>> = {
   input: CirclePlay,
   process: Settings,
@@ -331,6 +347,7 @@ function DiagramNodeComponent({ data, type }: NodeProps<CustomNode>) {
         role="button"
         tabIndex={0}
         aria-label={data.label}
+        aria-haspopup={data.description ? 'dialog' : undefined}
         className={cn(
           'relative cursor-pointer transition-[filter] duration-150 hover:drop-shadow-lg',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -413,6 +430,7 @@ function DiagramNodeComponent({ data, type }: NodeProps<CustomNode>) {
       role="button"
       tabIndex={0}
       aria-label={data.label}
+      aria-haspopup={data.description ? 'dialog' : undefined}
       className={cn(
         'border-2 shadow-md cursor-pointer transition-shadow hover:shadow-lg flex items-center justify-center text-sm font-medium px-4 py-3 w-[190px]',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
@@ -518,6 +536,16 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
   const [revealedFor, setRevealedFor] = useState<Diagram | null>(null);
   const edgesVisible = revealedFor === diagram;
   const popoverRef = useRef<HTMLDivElement>(null);
+  // Mobile card anchors so a branch chip can scroll to its target card.
+  const cardRefs = useRef<Map<string, HTMLDivElement | null>>(new Map());
+
+  const jumpTo = (id: string) => {
+    cardRefs.current.get(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // Keyboard/AT users land on the target card, not just a scroll position.
+    cardRefs.current.get(id)?.focus({ preventScroll: true });
+    const orig = diagram.nodes.find((n) => n.id === id);
+    if (orig?.description) setSelection({ diagram, node: orig });
+  };
 
   const isValidShape =
     !!diagram && Array.isArray(diagram.nodes) && Array.isArray(diagram.edges);
@@ -665,6 +693,12 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
     };
   }, [selectedNode]);
 
+  // Move focus into the detail panel when it opens so a screen reader reads the
+  // description instead of leaving the learner on the node they tapped.
+  useEffect(() => {
+    if (selectedNode) popoverRef.current?.focus();
+  }, [selectedNode]);
+
   // Malformed data → throw into the error boundary (graceful fallback UI).
   if (!isValidShape) {
     throw new Error('ContextDiagram: invalid diagram data — nodes and edges must be arrays.');
@@ -691,8 +725,9 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
           exit={{ opacity: 0, y: 20 }}
           role="dialog"
           aria-label={`${selectedNode.label} details`}
+          tabIndex={-1}
           className={cn(
-            'absolute z-20 bg-card border border-border rounded-lg shadow-xl p-4',
+            'absolute z-20 bg-card border border-border rounded-lg shadow-xl p-4 focus:outline-none',
             isMobile ? 'bottom-2 left-2 right-2' : 'bottom-4 right-4 w-80'
           )}
         >
@@ -717,6 +752,11 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
       )}
     </AnimatePresence>
   );
+
+  // Flow/sequence read top-to-bottom; relationship/architecture do NOT imply a
+  // sequence, so their cards show "connects to" chips instead of down-arrows.
+  const sequential = diagram.type === 'flow' || diagram.type === 'sequence';
+  const orderIndex = new Map(layoutNodes.map((n, i) => [n.id, i]));
 
   // ── Mobile: vertical card stack (no graph canvas) ──
   if (isMobile) {
@@ -746,12 +786,17 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
                 transition={{ delay: idx * 0.1 }}
               >
                 <div
+                  ref={(el) => {
+                    cardRefs.current.set(node.id, el);
+                  }}
                   data-testid="diagram-card"
+                  data-node-id={node.id}
                   data-node-type={nodeType}
                   data-icon={iconName}
                   data-color={originalNode?.color}
                   role={hasDescription ? 'button' : undefined}
                   tabIndex={hasDescription ? 0 : undefined}
+                  aria-haspopup={hasDescription ? 'dialog' : undefined}
                   className={cn(
                     'p-3 rounded-lg border-2 shadow-sm',
                     style,
@@ -767,8 +812,22 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
                   }}
                 >
                   <div className="flex items-center gap-2 font-medium text-sm">
+                    {sequential && (
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-[0.65rem] font-bold text-foreground">
+                        {idx + 1}
+                      </span>
+                    )}
                     <Icon className="size-4 shrink-0" />
-                    <span>{node.data.label}</span>
+                    <span className="min-w-0 flex-1">{node.data.label}</span>
+                    <span className="ml-auto shrink-0 rounded bg-foreground/5 px-1.5 py-0.5 text-[0.6rem] font-semibold uppercase tracking-wide text-muted-foreground">
+                      {sequential
+                        ? nodeTypeBadge[nodeType]
+                        : nodeType === 'input'
+                          ? 'Input'
+                          : nodeType === 'output'
+                            ? 'Output'
+                            : nodeTypeBadge[nodeType]}
+                    </span>
                   </div>
                   {originalNode?.description && (
                     <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
@@ -776,16 +835,41 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
                     </p>
                   )}
                 </div>
-                {outEdges.length > 0 && (
-                  <div className="flex flex-col items-center py-1 text-muted-foreground">
-                    {outEdges.map((e, i) => (
-                      <div key={i} className="flex flex-col items-center">
-                        {e.label && <span className="text-xs font-medium">{e.label}</span>}
-                        <ChevronDown className="size-4" />
-                      </div>
-                    ))}
-                  </div>
-                )}
+                {outEdges.length > 0 &&
+                  (sequential &&
+                  outEdges.length === 1 &&
+                  orderIndex.get(outEdges[0].to) === idx + 1 ? (
+                    /* Linear next-step: a plain down arrow reads cleanly. */
+                    <div className="flex flex-col items-center py-1 text-muted-foreground">
+                      {outEdges[0].label && (
+                        <span className="text-xs font-medium">{outEdges[0].label}</span>
+                      )}
+                      <ChevronDown className="size-4" />
+                    </div>
+                  ) : (
+                    /* Branch / skip / non-flow: name the TARGET so the learner knows
+                       where this edge goes, and tap to jump to that card. */
+                    <div className="flex flex-wrap gap-1.5 py-1.5 pl-1">
+                      {outEdges.map((e, i) => {
+                        const target = diagram.nodes.find((n) => n.id === e.to);
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => jumpTo(e.to)}
+                            aria-label={`${e.label ? `${e.label}: ` : ''}Go to ${target?.label ?? e.to}`}
+                            className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2.5 py-1.5 min-h-8 text-xs font-medium text-foreground hover:bg-muted transition-colors"
+                          >
+                            {e.label && (
+                              <span className="font-semibold text-primary">{e.label}</span>
+                            )}
+                            <ArrowRight className="size-3 shrink-0" />
+                            <span className="max-w-[140px] truncate">{target?.label ?? e.to}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
               </motion.div>
             );
           })}

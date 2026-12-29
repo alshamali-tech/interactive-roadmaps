@@ -72,9 +72,19 @@ function JsonNode({ data, name, depth = 0, defaultExpanded = false }: JsonNodePr
   return (
     <div>
       <div
-        className="flex items-center gap-1 py-0.5 cursor-pointer hover:bg-muted/30 rounded"
+        className="flex items-center gap-1 py-0.5 cursor-pointer hover:bg-muted/30 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         style={{ paddingLeft: depth * 16 }}
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        aria-label={`${name ?? 'root'}: ${expanded ? 'collapse' : 'expand'} ${count} ${isArray ? 'items' : 'keys'}`}
         onClick={() => setExpanded(!expanded)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setExpanded(!expanded);
+          }
+        }}
       >
         {expanded ? (
           <ChevronDown className="size-3 text-muted-foreground shrink-0" />
@@ -401,7 +411,7 @@ export function Sandbox({
               </span>
               <button
                 onClick={handleReset}
-                className="text-[0.65rem] font-medium normal-case tracking-normal text-primary/70 hover:text-primary transition-colors"
+                className="text-[0.65rem] font-medium normal-case tracking-normal text-primary/70 hover:text-primary transition-colors px-2 py-1.5 min-h-8"
                 type="button"
                 aria-label="Reset to initial state"
               >
@@ -412,7 +422,14 @@ export function Sandbox({
 
           {/* Token limit progress bar */}
           {tokenLimit && (
-            <div className="h-1 bg-muted/30">
+            <div
+              className="h-1 bg-muted/30"
+              role="progressbar"
+              aria-label="Token usage"
+              aria-valuenow={tokenCount}
+              aria-valuemin={0}
+              aria-valuemax={tokenLimit}
+            >
               <div
                 className={cn(
                   'h-full transition-all duration-300',
@@ -440,7 +457,7 @@ export function Sandbox({
                     aria-label={`Edit ${key}`}
                     title={`Click to edit ${key} (currently ${val || 'empty'})`}
                     className={cn(
-                      'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[0.65rem] font-mono transition-colors',
+                      'inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 min-h-8 text-xs font-mono transition-colors',
                       live !== null
                         ? 'border-primary/30 bg-primary/5 text-foreground hover:bg-primary/15'
                         : 'border-border text-muted-foreground hover:bg-muted/60'
@@ -480,9 +497,10 @@ export function Sandbox({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={placeholder}
+                aria-label={`${label} input`}
                 spellCheck={inputType !== 'code'}
                 className={cn(
-                  'flex-1 min-h-[220px] w-full p-4 text-sm resize-none',
+                  'flex-1 min-h-[220px] w-full p-4 text-base md:text-sm resize-none',
                   'focus:outline-none focus:ring-1 focus:ring-primary/30',
                   'border-0',
                   inputType === 'code'
@@ -503,7 +521,7 @@ export function Sandbox({
           <div className="flex items-center gap-1 px-3 py-2 border-t border-border bg-muted/10">
             <button
               onClick={handleClear}
-              className="inline-flex items-center gap-1 px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-2 min-h-9 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded transition-colors"
               type="button"
               aria-label="Clear input"
               title="Clear input"
@@ -513,7 +531,7 @@ export function Sandbox({
             </button>
             <button
               onClick={() => handleCopy(input, 'input')}
-              className="inline-flex items-center gap-1 px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-2 min-h-9 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded transition-colors"
               type="button"
               aria-label="Copy to clipboard"
               title="Copy input"
@@ -524,13 +542,14 @@ export function Sandbox({
             <button
               onClick={handleCompare}
               className={cn(
-                'inline-flex items-center gap-1 px-2 py-1 text-xs rounded transition-colors',
+                'inline-flex items-center gap-1 px-2.5 py-2 min-h-9 text-xs rounded transition-colors',
                 compareOutput !== null
                   ? 'text-primary bg-primary/10 hover:bg-primary/20'
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
               )}
               type="button"
               aria-label="Compare outputs"
+              aria-pressed={compareOutput !== null}
               title="Save output for A/B comparison"
             >
               <GitCompare className="size-3" />
@@ -540,15 +559,24 @@ export function Sandbox({
             <div className="ml-auto relative">
               <button
                 onClick={() => setShowSettings(!showSettings)}
-                className="inline-flex items-center gap-1 px-2 py-1 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded transition-colors"
+                className="inline-flex items-center gap-1 px-2.5 py-2 min-h-9 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded transition-colors"
                 type="button"
                 aria-label="Settings"
+                aria-expanded={showSettings}
+                aria-haspopup="dialog"
                 title="Settings"
               >
                 <Settings className="size-3" />
               </button>
               {showSettings && (
-                <div className="absolute right-0 bottom-full mb-1 bg-card border border-border rounded-lg shadow-lg p-2 z-10 min-w-[180px]">
+                <div
+                  role="dialog"
+                  aria-label="Sandbox settings"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setShowSettings(false);
+                  }}
+                  className="absolute right-0 bottom-full mb-1 bg-card border border-border rounded-lg shadow-lg p-2 z-10 min-w-[180px]"
+                >
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-xs font-medium text-foreground">Settings</span>
                     <button
@@ -576,7 +604,19 @@ export function Sandbox({
         </div>
 
         {/* ─── Output Pane ─────────────────────────────────────────── */}
-        <div className="flex flex-col">
+        <div className="flex flex-col" role="region" aria-label={`${label} output`}>
+          {/* Screen-reader feedback: the output pane re-renders on every debounced
+              keystroke, but a sighted-only update channel left AT users guessing
+              whether their input did anything. */}
+          <span className="sr-only" role="status">
+            {error
+              ? `Error: ${error}`
+              : isProcessing
+                ? 'Computing output…'
+                : output
+                  ? `Output updated: ${output.length} characters`
+                  : 'Output is empty'}
+          </span>
           <div className="flex items-center justify-between px-3 py-1.5 text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground bg-muted/20 border-b border-border">
             <span className="flex items-center gap-2">
               Output
@@ -600,8 +640,9 @@ export function Sandbox({
               )}
               <button
                 onClick={() => handleCopy(output, 'output')}
-                className="inline-flex items-center gap-1 text-[0.65rem] font-medium normal-case tracking-normal text-primary/70 hover:text-primary transition-colors"
+                className="inline-flex items-center gap-1 text-xs font-medium normal-case tracking-normal text-primary/70 hover:text-primary transition-colors"
                 type="button"
+                aria-label="Copy output"
               >
                 {copied === 'output' ? <Check className="size-3 text-green-500" /> : <Copy className="size-3" />}
                 {copied === 'output' ? 'Copied!' : 'Copy'}
@@ -611,7 +652,7 @@ export function Sandbox({
 
           {/* Error display */}
           {error ? (
-            <div className="flex-1 min-h-[220px] p-4 bg-red-50/50 dark:bg-red-950/20 overflow-auto">
+            <div role="status" aria-live="polite" className="flex-1 min-h-[220px] p-4 bg-red-50/50 dark:bg-red-950/20 overflow-auto">
               <div className="flex items-start gap-2 text-sm font-mono text-red-700 dark:text-red-400">
                 <AlertTriangle className="size-4 shrink-0 mt-0.5" />
                 <pre className="whitespace-pre-wrap break-words">{error}</pre>

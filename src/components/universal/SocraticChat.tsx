@@ -836,7 +836,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
                 placeholder="Type your answer here..."
                 aria-label="Challenge answer input"
                 disabled={challengeEvaluating}
-                className="w-full rounded-lg border border-purple-300 dark:border-purple-700 p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-500 bg-background text-foreground disabled:opacity-60"
+                className="w-full rounded-lg border border-purple-300 dark:border-purple-700 p-3 text-base md:text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-500 bg-background text-foreground disabled:opacity-60"
               />
               <div className="flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">
@@ -944,7 +944,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
 
           {/* Evaluation Results */}
           {challengeSubmitted && challengeEvaluation && (
-            <div className="mt-4 space-y-3">
+            <div className="mt-4 space-y-3" role="status" aria-live="polite">
               {/* User's Answer */}
               <div className="rounded-lg p-3 bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800">
                 <div className="text-xs font-medium text-blue-700 dark:text-blue-300 mb-1">
@@ -1188,7 +1188,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
                 rows={4}
                 placeholder="Notes: where you hesitated, what you could not explain, what you would look up..."
                 aria-label="Self-run interview notes"
-                className="w-full rounded-lg border border-purple-300 dark:border-purple-700 p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-500 bg-background text-foreground"
+                className="w-full rounded-lg border border-purple-300 dark:border-purple-700 p-3 text-base md:text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-500 bg-background text-foreground"
               />
               <div className="flex items-center gap-3">
                 <button
@@ -1214,7 +1214,11 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
               </div>
             </>
           ) : done ? (
-            <div className="rounded-lg border-2 border-purple-200 dark:border-purple-800 bg-purple-50/50 dark:bg-purple-950/20 p-4 space-y-3">
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-lg border-2 border-purple-200 dark:border-purple-800 bg-purple-50/50 dark:bg-purple-950/20 p-4 space-y-3"
+            >
               <div className="flex items-center gap-2">
                 <Award className="size-5 text-purple-600 dark:text-purple-400" />
                 <span className="font-bold text-foreground">Self-run complete</span>
@@ -1281,7 +1285,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
                   placeholder="Write your answer before revealing — retrieval first is the point..."
                   aria-label="Interview answer input"
                   disabled={offlineRevealed}
-                  className="w-full rounded-lg border border-purple-300 dark:border-purple-700 p-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-500 bg-background text-foreground disabled:opacity-70"
+                  className="w-full rounded-lg border border-purple-300 dark:border-purple-700 p-3 text-base md:text-sm resize-none focus:outline-none focus:ring-2 focus:ring-purple-500 bg-background text-foreground disabled:opacity-70"
                 />
                 {!offlineRevealed ? (
                   <button
@@ -1484,7 +1488,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
         aria-live="polite"
         className={cn(
           'overflow-y-auto p-4 flex flex-col gap-3 bg-background',
-          variant === 'card' ? 'h-[300px]' : 'flex-1'
+          variant === 'card' ? 'h-[300px] max-h-[50dvh]' : 'flex-1'
         )}
       >
         {visibleMessages.length === 0 ? (
@@ -1791,6 +1795,11 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
+            onFocus={(e) => {
+              // Card variant on a phone: bring the composer above the fold when
+              // the soft keyboard opens. jsdom has no scrollIntoView — optional call.
+              e.currentTarget.scrollIntoView?.({ block: 'nearest' });
+            }}
             rows={1}
             placeholder={
               placeholder ||
@@ -1803,7 +1812,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
             aria-label="Chat message input"
             disabled={isLoading || !aiConnected}
             className={cn(
-              'flex-1 rounded-lg border border-border p-3 text-sm',
+              'flex-1 rounded-lg border border-border p-3 text-base md:text-sm',
               'resize-none focus:outline-none focus:ring-2',
               mode === 'tutor'
                 ? 'focus:ring-blue-500'
@@ -1821,7 +1830,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
             aria-label={isLoading ? 'Stop generation' : 'Send message'}
             disabled={!isLoading && (!input.trim() || !aiConnected)}
             className={cn(
-              'rounded-lg p-3 transition-colors',
+              'rounded-lg p-3.5 transition-colors',
               isLoading
                 ? 'bg-red-500 hover:bg-red-600 text-white'
                 : cn(

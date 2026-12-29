@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useMemo } from 'react';
+import { useState, useCallback, useRef, useMemo, useId } from 'react';
 import { cn } from '@/lib/utils';
 import {
   Coins,
@@ -113,6 +113,10 @@ export function TradeOff({
   // Memoised: a fresh array every render made every callback below depend on a new
   // identity, which is what the React Compiler could not preserve.
   const options = useMemo(() => rawOptions.slice(0, 5), [rawOptions]);
+
+  // Unique per instance: lessons can hold two trade-offs, and a shared static id
+  // made the second widget's label focus the first widget's textarea.
+  const justificationId = useId();
 
   const aiSettings = useSettingsStore((s) => s.aiSettings);
   const isAIConnected = useSettingsStore((s) => s.isAIConnected);
@@ -282,6 +286,7 @@ export function TradeOff({
               role="button"
               tabIndex={0}
               aria-pressed={isSelected}
+              aria-label={`Option ${String.fromCharCode(65 + index)}: ${option.name}`}
               onClick={() => handleSelect(option.id)}
               onKeyDown={(e) => handleKeyDown(e, option.id)}
               className={cn(
@@ -317,17 +322,17 @@ export function TradeOff({
           data-testid="justification-panel"
           className="rounded-lg border-2 border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20 p-4 space-y-2"
         >
-          <label htmlFor="tradeoff-justification" className="block text-sm font-semibold text-foreground">
+          <label htmlFor={justificationId} className="block text-sm font-semibold text-foreground">
             Why did you choose {selectedOption.name}?
           </label>
           <textarea
-            id="tradeoff-justification"
+            id={justificationId}
             aria-label="Justification input"
             value={justification}
             onChange={(e) => setJustification(e.target.value)}
             rows={3}
             placeholder="Explain your reasoning — weigh at least one alternative and one concrete constraint..."
-            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-3 text-sm resize-y focus:outline-none focus:ring-2 focus:ring-blue-500 bg-background text-foreground"
+            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-3 text-base md:text-sm resize-y focus:outline-none focus:ring-2 focus:ring-blue-500 bg-background text-foreground"
           />
           <div className="flex items-center justify-between gap-2">
             <span data-testid="sentence-count" className="text-xs text-muted-foreground">
@@ -361,6 +366,8 @@ export function TradeOff({
       {justificationSubmitted && (feedbackLoading || feedback) && (
         <div
           data-testid="justification-feedback"
+          role="status"
+          aria-live="polite"
           className="rounded-lg border border-border bg-card p-4 space-y-2"
         >
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -415,7 +422,7 @@ export function TradeOff({
                       {score}/10
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
+                  <div className="w-full h-2 bg-muted rounded-full overflow-hidden" aria-hidden="true">
                     <div
                       className={cn('h-full rounded-full transition-all duration-500', BUCKET_BAR[bucket])}
                       style={{ width: `${score * 10}%` }}
@@ -450,7 +457,7 @@ export function TradeOff({
                 title={s.hint}
                 onClick={() => handleWhatIf(s.id)}
                 className={cn(
-                  'px-3 py-1.5 text-xs rounded-full border transition-colors',
+                  'px-3 py-2 text-xs rounded-full border transition-colors',
                   activeWhatIf === s.id
                     ? 'bg-purple-600 text-white border-purple-600'
                     : 'border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/40'
@@ -513,7 +520,13 @@ export function TradeOff({
 
       {/* ─── Section H: Full comparison table (all options) ─────────── */}
       {showConsequences && selectedOption && (
-        <div data-testid="comparison-table-wrapper" className="overflow-x-auto rounded-lg border border-border bg-card">
+        <div
+          data-testid="comparison-table-wrapper"
+          role="region"
+          aria-label="Trade-off comparison table"
+          tabIndex={0}
+          className="overflow-x-auto rounded-lg border border-border bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           <table className="w-full min-w-[560px] text-sm">
             <thead>
               <tr className="border-b border-border bg-muted/50">

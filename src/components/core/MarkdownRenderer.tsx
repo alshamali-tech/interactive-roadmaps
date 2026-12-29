@@ -64,15 +64,16 @@ function CodeBlock({ children, handleCopyCode, className, node: _node, ...props 
     <div className="relative group mb-4">
       <pre
         ref={preRef}
-        className={`bg-[#1e1e2e] rounded-lg p-4 overflow-x-auto text-sm pr-10 ${className || ''}`}
+        tabIndex={0}
+        className={`bg-[#1e1e2e] rounded-lg p-4 overflow-x-auto text-sm pr-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${className || ''}`}
         {...props}
       >
         {children}
       </pre>
       <button
         onClick={handleCopy}
-        className="absolute top-2 right-2 p-1.5 rounded bg-[#313244] hover:bg-[#45475a] text-[#cdd6f4] transition-colors opacity-0 group-hover:opacity-100"
-        aria-label="Copy code"
+        className="absolute top-2 right-2 p-2 rounded bg-[#313244] hover:bg-[#45475a] text-[#cdd6f4] transition-colors opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100"
+        aria-label={isCopied ? 'Copied' : 'Copy code'}
         title="Copy code"
       >
         {isCopied ? (
@@ -81,6 +82,9 @@ function CodeBlock({ children, handleCopyCode, className, node: _node, ...props 
           <Copy className="size-3.5" />
         )}
       </button>
+      <span className="sr-only" role="status">
+        {isCopied ? 'Code copied to clipboard' : ''}
+      </span>
     </div>
   );
 }
@@ -140,11 +144,28 @@ export function MarkdownRenderer({
       </h3>
     ),
     pre: (props) => <CodeBlock {...props} handleCopyCode={handleCopyCode} />,
+    // GFM tables can be wider than a phone. Wrap them in their own horizontal
+    // scroller so the PAGE never overflow-x scrolls (the widget-audit / mobile
+    // integration check asserts no page-level horizontal overflow).
+    table: ({ node: _node, ...props }) => (
+      <div
+        role="region"
+        aria-label="Data table"
+        tabIndex={0}
+        className="my-4 overflow-x-auto rounded-lg border border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <table {...props} className="w-full text-sm" />
+      </div>
+    ),
+    img: ({ node: _node, ...props }) => (
+      <img {...props} className="max-w-full h-auto rounded-lg" loading="lazy" />
+    ),
     a: ({ node: _node, children, ...props }) => (
       // Links come from model-produced text: open externally and never let the
       // target reach back to this origin (which holds the API keys).
       <a {...props} target="_blank" rel="noopener noreferrer">
         {children}
+        <span className="sr-only"> (opens in a new tab)</span>
       </a>
     ),
     code: ({ className, children, node: _node, ...props }) => {

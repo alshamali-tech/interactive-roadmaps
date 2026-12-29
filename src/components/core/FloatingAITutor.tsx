@@ -73,6 +73,29 @@ export function FloatingAITutor({
   const panelRef = useRef<HTMLDivElement>(null);
   const isAIConnected = useSettingsStore((s) => s.isAIConnected);
 
+  // ── Soft-keyboard fit (phones) ────────────────────────────────────────
+  // On iOS the layout viewport does NOT shrink when the keyboard opens, so a
+  // full-height panel keeps its composer hidden behind the keyboard. The visual
+  // viewport does shrink: when it is meaningfully shorter than the layout
+  // viewport, size the panel to it. jsdom has no visualViewport, so this is a
+  // no-op in tests and on desktop.
+  const [keyboardViewport, setKeyboardViewport] = useState<{ height: number; top: number } | null>(null);
+  useEffect(() => {
+    const viewport = typeof window !== 'undefined' ? window.visualViewport : undefined;
+    if (!viewport) return;
+    const update = () => {
+      const keyboardOpen = window.innerHeight - viewport.height > 120;
+      setKeyboardViewport(keyboardOpen ? { height: viewport.height, top: viewport.offsetTop } : null);
+    };
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+    };
+  }, []);
+
   const handleClose = () => {
     setClosing(true);
     setTimeout(() => {
@@ -142,7 +165,7 @@ export function FloatingAITutor({
     <button
       ref={fabRef}
       onClick={() => onOpenChange(true)}
-      className="fixed bottom-6 right-6 z-50 group"
+      className="tutor-fab fixed bottom-6 right-6 z-50 group"
       aria-label="Open AI Tutor (Ctrl+K)"
       title="Open AI Tutor (Ctrl+K)"
     >
@@ -202,6 +225,11 @@ export function FloatingAITutor({
                         w-full sm:w-[450px] md:w-[500px]
                         ${panelTranslate}
                         ${maximized ? 'sm:w-full md:w-full' : ''}`}
+            style={
+              keyboardViewport
+                ? { height: keyboardViewport.height, top: keyboardViewport.top, bottom: 'auto' }
+                : undefined
+            }
           >
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card">
@@ -258,13 +286,26 @@ export function FloatingAITutor({
 
             {/* Mode tabs + study-session launcher */}
             <div className="border-b border-border bg-card">
-              <div className="flex items-center gap-1 px-3 pt-2" role="tablist" aria-label="Chat mode">
+              <div
+                className="flex items-center gap-1 px-3 pt-2"
+                role="tablist"
+                aria-label="Chat mode"
+                onKeyDown={(e) => {
+                  // APG tabs pattern: arrows move between the two tabs.
+                  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                  e.preventDefault();
+                  const next = tab === 'tutor' ? 'study' : 'tutor';
+                  setTab(next);
+                  document.getElementById(`${next}-tab-${lessonId}`)?.focus();
+                }}
+              >
                 <button
                   type="button"
                   role="tab"
                   id={`tutor-tab-${lessonId}`}
                   aria-controls={`chat-panel-${lessonId}`}
                   aria-selected={tab === 'tutor'}
+                  tabIndex={tab === 'tutor' ? 0 : -1}
                   onClick={() => setTab('tutor')}
                   className={
                     tab === 'tutor'
@@ -281,6 +322,7 @@ export function FloatingAITutor({
                   id={`study-tab-${lessonId}`}
                   aria-controls={`chat-panel-${lessonId}`}
                   aria-selected={tab === 'study'}
+                  tabIndex={tab === 'study' ? 0 : -1}
                   onClick={() => setTab('study')}
                   className={
                     tab === 'study'
