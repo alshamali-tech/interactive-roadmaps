@@ -1,0 +1,661 @@
+/**
+ * TrackMap — the whole track as a readable roadmap (/track/:id/map).
+ *
+ * Two views of the SAME derived data (src/curriculum/trackMap.ts):
+ *
+ *  - Journey (default): semantic phase sections with module cards, progress and
+ *    an expandable lesson list. Readable at 100% zoom, keyboard/screen-reader
+ *    friendly, and the view a first-time visitor should see. Nothing is locked.
+ *  - Graph: a React Flow canvas of phase panels + module cards laid out
+ *    left→right by phase. It opens focused on YOUR current module at a readable
+ *    zoom (not fit-to-a-3600px-chain), with "You are here" / "Fit" controls.
+ *
+ * Why not one fit-to-screen graph: a 31-module longest-path chain is ~3600px
+ * tall, so fitView zooms to ~0.18 and every card is unreadable. Phases + a
+ * readable default zoom fix that; the Journey view avoids it entirely.
+ *
+ * Open curriculum: every module and lesson is reachable from the first visit;
+ * prerequisites are recommendations, not gates.
+ */
+import { useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams, Link } from 'react-router-dom';
+import {
+  ReactFlow,
+  Background,
+  Controls,
+  MiniMap,
+  Handle,
+  Position,
+  MarkerType,
+  type Node,
+  type Edge,
+  type NodeProps,
+  type ReactFlowInstance,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  CirclePlay,
+  Circle,
+  Clock,
+  Map as MapIcon,
+  List,
+  Crosshair,
+  Maximize2,
+  ChevronRight,
+} from 'lucide-react';
+import { tracks } from '@/curriculum/graph';
+import {
+  buildTrackPhases,
+  buildPhaseGraph,
+  moduleProgress,
+  nextLessonInModule,
+  PHASE_CARD_WIDTH,
+  PHASE_CARD_HEIGHT,
+  type ModuleState,
+  type PhaseModule,
+} from '@/curriculum/trackMap';
+import { useProgressStore } from '@/engine/progress';
+import { usePageMeta } from '@/hooks/usePageMeta';
+import { formatDuration } from '@/lib/duration';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+
+const STATE_LABEL: Record<ModuleState, string> = {
+  complete: 'Complete',
+  'in-progress': 'In progress',
+  'not-started': 'Not started',
+};
+
+const STATE_ICON: Record<ModuleState, typeof CheckCircle2> = {
+  complete: CheckCircle2,
+  'in-progress': CirclePlay,
+  'not-started': Circle,
+};
+
+const STATE_CARD: Record<ModuleState, string> = {
+  complete: 'border-green-500/60 bg-green-50/60 dark:bg-green-950/20',
+  'in-progress': 'border-primary bg-primary/5',
+  'not-started': 'border-border bg-card',
+};
+
+const STATE_ICON_COLOR: Record<ModuleState, string> = {
+  // green-700 on white is 5.02:1 (AA normal text); green-600 was 3.3:1 and
+  // green-500 2.28:1 — both failed for the small "Complete" label.
+  complete: 'text-green-700 dark:text-green-400',
+  'in-progress': 'text-primary',
+  'not-started': 'text-muted-foreground',
+};
+
+const STATE_BAR: Record<ModuleState, string> = {
+  complete: 'bg-green-500',
+  'in-progress': 'bg-primary',
+  'not-started': 'bg-muted-foreground/40',
+};
+
+const EDGE_COLOR: Record<ModuleState, string> = {
+  // Non-text contrast needs 3:1. green-500 (2.28:1) and slate-400 (2.56:1)
+  // failed; green-600 (3.3:1) and slate-500 (4.76:1) pass on white.
+  complete: '#16a34a',
+  'in-progress': '#6366f1',
+  'not-started': '#64748b',
+};
+
+function ProgressBar({
+  percent,
+  state,
+  label,
+}: {
+  percent: number;
+  state: ModuleState;
+  label: string;
+}) {
+  return (
+    <div
+      role="progressbar"
+      aria-valuenow={percent}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={label}
+      className="h-1.5 w-full rounded-full bg-muted overflow-hidden"
+    >
+      <div
+        className={cn('h-full rounded-full motion-reduce:transition-none transition-all duration-500', STATE_BAR[state])}
+        style={{ width: `${percent}%` }}
+      />
+    </div>
+  );
+}
+
+// ─── Journey view ────────────────────────────────────────────────────────────
+
+function JourneyModuleCard({
+  mod,
+  completedLessons,
+  isCurrent,
+  titles,
+}: {
+  mod: PhaseModule;
+  completedLessons: string[];
+  isCurrent: boolean;
+  /** lessonId -> title for this track. Passed in rather than read from module state. */
+  titles: Map<string, string>;
+}) {
+  const navigate = useNavigate();
+  const progress = moduleProgress(mod.lessonIds, completedLessons);
+  const Icon = STATE_ICON[progress.state];
+  const done = new Set(completedLessons);
+  const action =
+    progress.state === 'complete' ? 'Review' : progress.state === 'in-progress' ? 'Continue' : 'Start';
+  return (
+    <div
+      className={cn(
+        'rounded-lg border-2 p-4 flex flex-col gap-3 shadow-sm',
+        STATE_CARD[progress.state],
+        isCurrent && 'ring-2 ring-ring ring-offset-2 ring-offset-background'
+      )}
+    >
+      <div className="flex items-start gap-2">
+        <Icon className={cn('size-5 shrink-0 mt-0.5', STATE_ICON_COLOR[progress.state])} aria-hidden="true" />
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-semibold text-foreground leading-snug">{mod.title}</h3>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {progress.completed}/{progress.total} lessons · {formatDuration(mod.minutes)}
+          </p>
+        </div>
+        {isCurrent && (
+          <span className="shrink-0 text-xs font-semibold uppercase tracking-wide text-primary bg-primary/10 rounded-full px-2 py-0.5">
+            You are here
+          </span>
+        )}
+      </div>
+
+      <ProgressBar
+        percent={progress.percent}
+        state={progress.state}
+        label={`${mod.title}: ${progress.completed} of ${progress.total} lessons complete`}
+      />
+
+      <div className="flex items-center justify-between gap-2">
+        <span className={cn('text-xs font-medium', STATE_ICON_COLOR[progress.state])}>
+          {STATE_LABEL[progress.state]}
+        </span>
+        <Button size="sm" onClick={() => navigate(`/lesson/${nextLessonInModule(mod, completedLessons)}`)}>
+          {action}
+          <ChevronRight className="size-3.5" aria-hidden="true" />
+        </Button>
+      </div>
+
+      <details className="group">
+        <summary className="cursor-pointer select-none text-xs font-medium text-primary hover:text-primary/80 list-none inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+          <ChevronRight className="size-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+          Show lessons
+        </summary>
+        <ol className="mt-2 space-y-1 border-l border-border pl-3">
+          {mod.lessonIds.map((id, i) => {
+            const isDone = done.has(id);
+            return (
+              <li key={id}>
+                <Link
+                  to={`/lesson/${id}`}
+                  className="flex items-center gap-2 text-xs text-foreground/90 hover:text-primary rounded px-1 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {isDone ? (
+                    <CheckCircle2 className="size-3.5 text-green-600 dark:text-green-400 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Circle className="size-3.5 text-muted-foreground shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="truncate">
+                    {i + 1}. {titles.get(id) ?? id}
+                  </span>
+                  {isDone && <span className="sr-only">(complete)</span>}
+                </Link>
+              </li>
+            );
+          })}
+        </ol>
+      </details>
+    </div>
+  );
+}
+
+// Lesson titles come from the live track so the list shows real names, not ids.
+// Built once per page render (cheap: ~122 entries) and passed down as a prop.
+
+// ─── Graph view ──────────────────────────────────────────────────────────────
+
+const READ_ONLY_HANDLE = {
+  isConnectable: false,
+  isConnectableStart: false,
+  isConnectableEnd: false,
+} as const;
+const HANDLE_CLASS = '!size-2 !opacity-0';
+
+interface ModuleNodeData extends Record<string, unknown> {
+  title: string;
+  lessonCount: number;
+  minutes: number;
+  completed: number;
+  percent: number;
+  state: ModuleState;
+  isCurrent: boolean;
+  onOpen: () => void;
+}
+type ModuleNode = Node<ModuleNodeData, 'moduleCard'>;
+
+function GraphModuleCard({ data }: NodeProps<ModuleNode>) {
+  const Icon = STATE_ICON[data.state];
+  return (
+    <button
+      type="button"
+      onClick={data.onOpen}
+      aria-label={`${data.title} — ${STATE_LABEL[data.state]}, ${data.completed} of ${data.lessonCount} lessons complete. Open lesson.`}
+      className={cn(
+        'w-full h-full text-left rounded-lg border-2 shadow-sm cursor-pointer transition-shadow hover:shadow-md',
+        'px-3 py-2 flex flex-col gap-1.5',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        STATE_CARD[data.state],
+        data.isCurrent && 'ring-2 ring-ring'
+      )}
+      style={{ width: PHASE_CARD_WIDTH, height: PHASE_CARD_HEIGHT }}
+    >
+      <Handle type="target" position={Position.Left} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+      <div className="flex items-start gap-1.5">
+        <Icon className={cn('size-4 shrink-0 mt-0.5', STATE_ICON_COLOR[data.state])} aria-hidden="true" />
+        <span className="text-xs font-semibold text-foreground leading-snug line-clamp-2">{data.title}</span>
+      </div>
+      <div className="flex items-center justify-between text-xs text-muted-foreground">
+        <span>
+          {data.completed}/{data.lessonCount}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Clock className="size-3" aria-hidden="true" />
+          {formatDuration(data.minutes)}
+        </span>
+      </div>
+      <ProgressBar percent={data.percent} state={data.state} label={`${data.title} progress`} />
+      <Handle type="source" position={Position.Right} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+    </button>
+  );
+}
+
+interface PhasePanelData extends Record<string, unknown> {
+  label: string;
+  lessonCount: number;
+  minutes: number;
+  width: number;
+  height: number;
+}
+type PhasePanelNode = Node<PhasePanelData, 'phasePanel'>;
+
+function PhasePanel({ data }: NodeProps<PhasePanelNode>) {
+  return (
+    <div
+      aria-hidden="true"
+      className="rounded-xl border border-dashed border-border/70 bg-muted/20 pointer-events-none"
+      style={{ width: data.width, height: data.height }}
+    >
+      <div className="px-3 pt-2">
+        <span className="text-xs font-bold uppercase tracking-wide text-foreground/80">{data.label}</span>
+        <span className="ml-2 text-xs text-muted-foreground">
+          {data.lessonCount} lessons · {formatDuration(data.minutes)}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+const nodeTypes = { moduleCard: GraphModuleCard, phasePanel: PhasePanel };
+
+function GraphView({ trackId }: { trackId: string }) {
+  const navigate = useNavigate();
+  const completedLessons = useProgressStore((s) => s.completedLessons);
+  const track = tracks.find((t) => t.id === trackId)!;
+  const graph = useMemo(() => buildPhaseGraph(track), [track]);
+  const flowRef = useRef<ReactFlowInstance | null>(null);
+
+  const stateOf = useMemo(() => {
+    const m = new Map<string, ModuleState>();
+    for (const n of graph.nodes) m.set(n.id, moduleProgress(n.lessonIds, completedLessons).state);
+    return m;
+  }, [graph, completedLessons]);
+
+  const currentId = useMemo(() => {
+    return (
+      graph.nodes.find((n) => stateOf.get(n.id) === 'in-progress')?.id ??
+      graph.nodes.find((n) => stateOf.get(n.id) === 'not-started')?.id ??
+      graph.nodes[0]?.id
+    );
+  }, [graph, stateOf]);
+
+  const nodes = useMemo<Node[]>(() => {
+    const panels: PhasePanelNode[] = graph.groups.map((g) => ({
+      id: g.id,
+      type: 'phasePanel' as const,
+      position: g.position,
+      draggable: false,
+      selectable: false,
+      focusable: false,
+      zIndex: -1,
+      style: { width: g.width, height: g.height, padding: 0, border: 'none', background: 'transparent', boxShadow: 'none' },
+      data: { label: g.label, lessonCount: g.lessonCount, minutes: g.minutes, width: g.width, height: g.height },
+    }));
+    const cards: ModuleNode[] = graph.nodes.map((n) => {
+      const p = moduleProgress(n.lessonIds, completedLessons);
+      return {
+        id: n.id,
+        type: 'moduleCard' as const,
+        position: n.position,
+        draggable: false,
+        selectable: true,
+        focusable: false,
+        zIndex: 1,
+        style: { width: PHASE_CARD_WIDTH, height: PHASE_CARD_HEIGHT, padding: 0, border: 'none', background: 'transparent', boxShadow: 'none' },
+        data: {
+          title: n.title,
+          lessonCount: n.lessonCount,
+          minutes: n.minutes,
+          completed: p.completed,
+          percent: p.percent,
+          state: p.state,
+          isCurrent: n.id === currentId,
+          onOpen: () => navigate(`/lesson/${nextLessonInModule(n, completedLessons)}`),
+        },
+      };
+    });
+    return [...panels, ...cards];
+  }, [graph, completedLessons, currentId, navigate]);
+
+  const edges = useMemo<Edge[]>(
+    () =>
+      graph.edges.map((e) => {
+        const done = stateOf.get(e.from) === 'complete' && stateOf.get(e.to) === 'complete';
+        const stroke = done ? '#22c55e' : 'var(--muted-foreground)';
+        return {
+          id: `e-${e.from}-${e.to}`,
+          source: e.from,
+          target: e.to,
+          type: 'smoothstep',
+          style: { stroke, strokeWidth: 2, opacity: done ? 0.9 : 0.45 },
+          markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
+        };
+      }),
+    [graph, stateOf]
+  );
+
+  const centerOn = (id: string | undefined, zoom = 0.8) => {
+    const n = graph.nodes.find((x) => x.id === id);
+    if (n && flowRef.current) {
+      flowRef.current.setCenter(n.position.x + PHASE_CARD_WIDTH / 2, n.position.y + PHASE_CARD_HEIGHT / 2, { zoom, duration: 300 });
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" onClick={() => centerOn(currentId)}>
+          <Crosshair className="size-3.5 mr-1" aria-hidden="true" /> You are here
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => flowRef.current?.fitView({ padding: 0.1, duration: 300 })}>
+          <Maximize2 className="size-3.5 mr-1" aria-hidden="true" /> Fit whole track
+        </Button>
+        <div className="flex flex-wrap items-center gap-1.5 ml-auto" role="group" aria-label="Jump to phase">
+          {graph.groups.map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              onClick={() => centerOn(graph.nodes.find((n) => n.parentId === g.id)?.id, 0.7)}
+              className="text-[0.7rem] font-medium rounded-full border border-border px-2.5 py-1 text-foreground/80 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {g.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <p className="sr-only">
+        Interactive graph of the track. Each module is a button; activate it to open its next lesson.
+        Use the phase buttons above to jump, or the zoom controls. Nothing is locked.
+      </p>
+
+      <div className="rounded-lg border border-border overflow-hidden bg-background h-[calc(100dvh-16rem)] min-h-[420px]">
+        <ReactFlow
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onInit={(inst) => {
+            flowRef.current = inst;
+            // Open focused on the learner's current module at a readable zoom,
+            // not fit-to-the-whole-chain (which is unreadable at ~0.18).
+            const n = graph.nodes.find((x) => x.id === currentId);
+            if (n) inst.setCenter(n.position.x + PHASE_CARD_WIDTH / 2, n.position.y + PHASE_CARD_HEIGHT / 2, { zoom: 0.8 });
+          }}
+          minZoom={0.3}
+          maxZoom={1.6}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          edgesReconnectable={false}
+          elementsSelectable={true}
+          disableKeyboardA11y={true}
+          deleteKeyCode={null}
+          edgesFocusable={false}
+          zoomOnScroll={true}
+          zoomOnDoubleClick={true}
+          preventScrolling={true}
+          panOnDrag={true}
+          zoomOnPinch={true}
+          attributionPosition="bottom-right"
+        >
+          <Background color="var(--border)" gap={20} />
+          <Controls
+            className="!bg-card !border-border [&_button]:!bg-card [&_button]:!border-border [&_button]:!text-foreground [&_button]:hover:!bg-muted"
+            showInteractive={false}
+          />
+          <MiniMap
+            className="!bg-card !border-border hidden md:block"
+            ariaLabel="Track overview minimap"
+            nodeColor={(n) => (n.type === 'moduleCard' ? EDGE_COLOR[(n.data as ModuleNodeData).state] : 'transparent')}
+            pannable
+            zoomable
+          />
+        </ReactFlow>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Scroll to zoom, drag to pan. Click a module to open its next lesson — nothing is locked;
+        prerequisites are recommendations.
+      </p>
+    </div>
+  );
+}
+
+// ─── Page ────────────────────────────────────────────────────────────────────
+
+export function TrackMap() {
+  const { trackId } = useParams<{ trackId: string }>();
+  const navigate = useNavigate();
+  const completedLessons = useProgressStore((s) => s.completedLessons);
+  const track = tracks.find((t) => t.id === trackId);
+  // View choice persists (localStorage) and is deep-linkable (?view=graph), so a
+  // returning learner keeps their view and a shared link opens the right one.
+  const [view, setViewState] = useState<'journey' | 'graph'>(() => {
+    if (typeof window === 'undefined') return 'journey';
+    const param = new URLSearchParams(window.location.search).get('view');
+    if (param === 'graph' || param === 'journey') return param;
+    try {
+      const saved = localStorage.getItem('trackmap-view');
+      if (saved === 'graph' || saved === 'journey') return saved;
+    } catch {
+      /* localStorage unavailable */
+    }
+    return 'journey';
+  });
+  const setView = (v: 'journey' | 'graph') => {
+    setViewState(v);
+    try {
+      localStorage.setItem('trackmap-view', v);
+    } catch {
+      /* ignore */
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', v);
+    window.history.replaceState(null, '', url.toString());
+  };
+
+  usePageMeta({
+    title: track ? `${track.title} — Roadmap · Interactive Roadmaps` : 'Roadmap · Interactive Roadmaps',
+    description:
+      track?.description ?? 'The whole track as a readable roadmap: phases, modules, prerequisites and your progress.',
+  });
+
+  const phases = useMemo(() => (track ? buildTrackPhases(track) : []), [track]);
+
+  // Rebuild the lesson-title index for the Journey lesson lists. Used to be a
+  // module-level `let` reassigned inside a side-effect useMemo, which made it
+  // shared mutable state across instances and invisible to the render model.
+  const lessonTitles = useMemo(() => {
+    const map = new Map<string, string>();
+    if (track) for (const m of track.modules) for (const l of m.lessons) map.set(l.id, l.title);
+    return map;
+  }, [track]);
+
+  const currentModuleId = useMemo(() => {
+    for (const ph of phases) {
+      for (const m of ph.modules) {
+        if (moduleProgress(m.lessonIds, completedLessons).state === 'in-progress') return m.id;
+      }
+    }
+    for (const ph of phases) {
+      for (const m of ph.modules) {
+        if (moduleProgress(m.lessonIds, completedLessons).state === 'not-started') return m.id;
+      }
+    }
+    return phases[0]?.modules[0]?.id;
+  }, [phases, completedLessons]);
+
+  const currentModule = useMemo(() => {
+    for (const ph of phases) for (const m of ph.modules) if (m.id === currentModuleId) return m;
+    return phases[0]?.modules[0];
+  }, [phases, currentModuleId]);
+
+  if (!track) {
+    return (
+      <div className="max-w-xl mx-auto py-16 text-center space-y-4">
+        <p className="text-muted-foreground">No track named “{trackId}” exists.</p>
+        <Button onClick={() => navigate('/')}>
+          <ArrowLeft className="size-4 mr-1" aria-hidden="true" /> All tracks
+        </Button>
+      </div>
+    );
+  }
+
+  const totalLessons = phases.reduce((s, p) => s + p.lessonCount, 0);
+  const totalMinutes = phases.reduce((s, p) => s + p.minutes, 0);
+  const doneLessons = phases.reduce(
+    (s, p) => s + p.modules.reduce((x, m) => x + moduleProgress(m.lessonIds, completedLessons).completed, 0),
+    0
+  );
+
+  return (
+    <div className="space-y-4" data-testid="track-map">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="ghost" size="sm" onClick={() => navigate(`/track/${track.id}`)} className="-ml-2 text-muted-foreground">
+          <ArrowLeft className="size-4 mr-1" aria-hidden="true" />
+          {track.title}
+        </Button>
+        <h1 className="text-lg font-bold text-foreground tracking-tight">Roadmap</h1>
+        <span className="text-xs text-muted-foreground">
+          {doneLessons}/{totalLessons} lessons · {formatDuration(totalMinutes)} · {phases.reduce((s, p) => s + p.modules.length, 0)} modules
+        </span>
+        <div className="ml-auto flex items-center gap-3">
+          <div role="group" aria-label="Roadmap view" className="inline-flex rounded-lg border border-border overflow-hidden">
+            <button
+              type="button"
+              aria-pressed={view === 'journey'}
+              onClick={() => setView('journey')}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                view === 'journey' ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground/80 hover:bg-muted'
+              )}
+            >
+              <List className="size-3.5" aria-hidden="true" /> Journey
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === 'graph'}
+              onClick={() => setView('graph')}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                view === 'graph' ? 'bg-primary text-primary-foreground' : 'bg-card text-foreground/80 hover:bg-muted'
+              )}
+            >
+              <MapIcon className="size-3.5" aria-hidden="true" /> Graph
+            </button>
+          </div>
+          <Link to={`/track/${track.id}`} className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:text-primary/80">
+            <List className="size-3.5" aria-hidden="true" /> List view
+          </Link>
+        </div>
+      </div>
+
+      <ul className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground list-none p-0 m-0">
+        <li className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-green-600" aria-hidden="true" /> complete</li>
+        <li className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-primary" aria-hidden="true" /> in progress</li>
+        <li className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-muted-foreground/60" aria-hidden="true" /> not started</li>
+      </ul>
+
+      {currentModule && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-xs font-medium uppercase tracking-wide text-primary">Continue where you left off</p>
+            <p className="text-sm font-semibold text-foreground truncate">{currentModule.title}</p>
+          </div>
+          <Button onClick={() => navigate(`/lesson/${nextLessonInModule(currentModule, completedLessons)}`)}>
+            {moduleProgress(currentModule.lessonIds, completedLessons).state === 'not-started' ? 'Start' : 'Continue'}
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </Button>
+        </div>
+      )}
+
+      {view === 'journey' ? (
+        <div className="space-y-8">
+          {phases.map((phase) => {
+            const phaseDone = phase.modules.reduce((s, m) => s + moduleProgress(m.lessonIds, completedLessons).completed, 0);
+            const headingId = `phase-heading-${phase.id}`;
+            return (
+              <section key={phase.id} aria-labelledby={headingId} className="space-y-3">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border pb-2">
+                  <h2 id={headingId} className="text-base font-bold text-foreground">
+                    <span className="text-muted-foreground font-medium mr-2">Phase {phase.index + 1}</span>
+                    {phase.label}
+                  </h2>
+                  <span className="text-xs text-muted-foreground">
+                    {phaseDone}/{phase.lessonCount} lessons · {formatDuration(phase.minutes)} · {phase.modules.length} modules
+                  </span>
+                </div>
+                <ProgressBar
+                  percent={phase.lessonCount > 0 ? Math.round((phaseDone / phase.lessonCount) * 100) : 0}
+                  state={phase.lessonCount > 0 && phaseDone === phase.lessonCount ? 'complete' : phaseDone > 0 ? 'in-progress' : 'not-started'}
+                  label={`${phase.label} progress`}
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {phase.modules.map((mod) => (
+                    <JourneyModuleCard
+                      key={mod.id}
+                      mod={mod}
+                      completedLessons={completedLessons}
+                      isCurrent={mod.id === currentModuleId}
+                      titles={lessonTitles}
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <GraphView trackId={track.id} />
+      )}
+    </div>
+  );
+}
