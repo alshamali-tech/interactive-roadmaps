@@ -33,6 +33,21 @@ export default defineConfig({
         // graph that reaches it, so adding a lazy-only dependency (xyflow, the
         // markdown pipeline, monaco) would drag it back into first paint.
         manualChunks(id) {
+          // Split the JSON lesson corpus per module file. It is ~2 MB of the
+          // entry chunk; one chunk per module keeps every chunk well under the
+          // 500 kB warning and lets a content edit invalidate only that module's
+          // chunk for returning visitors. The glob is eager, so all chunks still
+          // load at startup — this is a caching/size win, not a lazy-load change.
+          const posix = id.replace(/\\/g, '/')
+          // Strip any Vite query (`?raw`, `?url`, …) before testing the extension:
+          // the curriculum loader reads content as `?raw`, so a plain
+          // endsWith('.json') check silently stops matching and the whole corpus
+          // collapses back into the entry chunk.
+          const path = posix.split('?')[0]
+          if (path.includes('/src/content/') && path.endsWith('.json')) {
+            const file = path.split('/').pop()!.replace(/\.json$/, '')
+            return 'content-' + file
+          }
           if (!id.includes('node_modules')) return
           if (['react', 'react-dom', 'scheduler', 'react-router', 'react-router-dom'].includes(packageOf(id))) {
             return 'react'
