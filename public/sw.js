@@ -13,7 +13,7 @@
  * - Hashed build assets are cache-first (immutable); anything else is stale-while-revalidate.
  */
 
-const CACHE = 'interactive-roadmaps-v1';
+const CACHE = 'interactive-roadmaps-v2';
 const SHELL = ['/', '/index.html', '/favicon.svg', '/icons.svg'];
 
 self.addEventListener('install', (event) => {
@@ -57,12 +57,17 @@ self.addEventListener('fetch', (event) => {
       fetch(request)
         .then((response) => {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('/index.html', copy));
+          // Cache each navigation under its OWN url: build-time prerendering
+          // (scripts/prerender.mjs) gives /lesson/<id> its own HTML, and caching
+          // every navigation as '/index.html' would serve one lesson's shell for
+          // all offline reloads. The generic shell stays the final fallback.
+          caches.open(CACHE).then((cache) => cache.put(request, copy));
           return response;
         })
         .catch(() =>
           caches
-            .match('/index.html')
+            .match(request)
+            .then((cached) => cached || caches.match('/index.html'))
             .then((cached) => cached || caches.match('/'))
         )
     );

@@ -1,8 +1,48 @@
-# Interactive Roadmaps — crawlable.
+# Interactive Roadmaps ??? crawlable by search AND answer engines.
 # Kept in sync with the "index, follow" meta tag in index.html. To take the site
-# private again, set "Disallow: /" here AND "noindex, nofollow" there — changing
+# private again, set "Disallow: /" here AND "noindex, nofollow" there ??? changing
 # only one of the two is how a site ends up half-indexed.
+
 User-agent: *
+Allow: /
+
+# GEO: explicitly allow the answer-engine / AI crawlers so lessons can be cited.
+# These fetch static HTML (they do not run JS), which is why scripts/prerender.mjs
+# ships real prose + JSON-LD per lesson and /llms.txt exists.
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: Claude-User
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Perplexity-User
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: Applebot-Extended
+Allow: /
+
+User-agent: CCBot
+Allow: /
+
+User-agent: cohere-ai
 Allow: /
 
 Sitemap: https://interactive-roadmaps.pages.dev/sitemap.xml

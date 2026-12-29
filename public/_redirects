@@ -1,10 +1,17 @@
-# Cloudflare Pages SPA fallback.
+# Cloudflare Pages — NO catch-all rewrite here, on purpose.
 #
-# The app routes with React Router (BrowserRouter), so URLs like /lesson/lesson-1 or
-# /course/custom-123 exist only in the client. Without this file, loading or refreshing
-# one of those URLs directly returns Pages' 404 instead of booting the app — which breaks
-# every shared deep link and a browser refresh anywhere except the home page.
+# Pages has a BUILT-IN SPA fallback: when no static asset matches a request it
+# serves the root index.html with a 200, so React Router handles client routes
+# (/course/custom-123, /track/backend/map, ...) without any rule in this file.
 #
-# 200 (rewrite) rather than 301/302: the URL stays as the learner typed it, and React
-# Router does the routing from there.
-/*    /index.html   200
+# The old `/* /index.html 200` rule was actively harmful once build-time
+# prerendering landed (scripts/prerender.mjs): the Pages docs state "Redirects
+# are always followed, regardless of whether or not an asset matches the
+# incoming request" — so a catch-all rewrite shadows the prerendered
+# dist/lesson/<id>.html files and every lesson URL would serve the generic
+# shell again, defeating per-lesson SEO.
+#
+# With no rules: /lesson/be-internet matches the prerendered asset (Pages serves
+# foo.html at the clean URL /foo and 308s /foo.html -> /foo); unmatched app
+# routes fall back to index.html via the built-in behavior. Do not re-add a
+# catch-all unless you also stop prerendering.

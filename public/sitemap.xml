@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Static route map for the SPA on its real Cloudflare Pages domain. Lesson and
-  course URLs are generated at runtime and cannot be enumerated here, which is
-  the practical limit of SEO for a client-rendered app: crawlers see this shell,
-  not per-lesson content. Publishing real per-lesson pages requires build-time
-  prerendering (see docs/ARCHITECTURE.md).
+  Dev-time fallback route map. At build time scripts/prerender.mjs OVERWRITES
+  dist/sitemap.xml with the full list: home, the tool routes, every track page
+  and every lesson page (one static HTML file per lesson is generated alongside).
+  Edit route priorities in the script, not here.
 -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
