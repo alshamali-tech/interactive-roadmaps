@@ -80,8 +80,7 @@ describe('streamChatCompletion', () => {
     expect(headers).not.toHaveProperty('Authorization');
   });
 
-  it('normalizes Ollama baseUrl trailing slashes', async () => {
-    const ollamaSettings: AISettings = {
+  it('normalizes Ollama baseUrl trailing slashes', async () => {    const ollamaSettings: AISettings = {
       ...baseSettings,
       provider: 'ollama',
       apiKey: '',
@@ -113,6 +112,79 @@ describe('streamChatCompletion', () => {
 
     const callArgs = mockFetch.mock.calls[0];
     expect(callArgs[1].headers['Authorization']).toBe('Bearer ollama-secret');
+  });
+
+  // The base URL is free-form settings, and settings can arrive from an imported
+  // backup file, so it is treated as untrusted input.
+  it('refuses to send a key to a remote host over plaintext http', async () => {
+    const lanSettings: AISettings = {
+      ...baseSettings,
+      provider: 'ollama',
+      apiKey: 'sk-sensitive',
+      baseUrl: 'http://192.168.1.20:11434/v1',
+      model: 'llama3',
+    };
+
+    await expect(
+      streamChatCompletion([{ role: 'user', content: 'hi' }], lanSettings)
+    ).rejects.toThrow(/unencrypted http/);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('sends a key to a remote host when the transport is https', async () => {
+    const remote: AISettings = {
+      ...baseSettings,
+      provider: 'ollama',
+      apiKey: 'sk-sensitive',
+      baseUrl: 'https://gpu.example.com/v1',
+      model: 'llama3',
+    };
+    await streamChatCompletion([{ role: 'user', content: 'hi' }], remote);
+
+    expect(mockFetch.mock.calls[0][0]).toBe('https://gpu.example.com/v1/chat/completions');
+    expect(mockFetch.mock.calls[0][1].headers['Authorization']).toBe('Bearer sk-sensitive');
+  });
+
+  it('rejects a non-http base URL instead of handing it to fetch', async () => {
+    const bad: AISettings = {
+      ...baseSettings,
+      provider: 'ollama',
+      apiKey: '',
+      baseUrl: 'file:///etc/passwd',
+      model: 'llama3',
+    };
+
+    await expect(streamChatCompletion([{ role: 'user', content: 'hi' }], bad)).rejects.toThrow(
+      /must use http/
+    );
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects a malformed base URL with an actionable message', async () => {
+    const bad: AISettings = {
+      ...baseSettings,
+      provider: 'ollama',
+      apiKey: '',
+      baseUrl: 'not a url',
+      model: 'llama3',
+    };
+
+    await expect(streamChatCompletion([{ role: 'user', content: 'hi' }], bad)).rejects.toThrow(
+      /Expected an http\(s\) address/
+    );
+  });
+
+  it('sends no key to the local endpoint when none is stored', async () => {
+    // Regression guard: the loopback exception must not start attaching headers.
+    const local: AISettings = {
+      ...baseSettings,
+      provider: 'ollama',
+      apiKey: '',
+      baseUrl: 'http://localhost:11434/v1',
+      model: 'llama3',
+    };
+    await streamChatCompletion([{ role: 'user', content: 'hi' }], local);
+    expect(mockFetch.mock.calls[0][1].headers).not.toHaveProperty('Authorization');
   });
 
   it('provides helpful error message on Ollama network failure', async () => {

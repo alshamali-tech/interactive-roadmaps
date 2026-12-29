@@ -55,6 +55,7 @@ beforeEach(() => {
     studySessions: 1,
     progress: true,
     settings: true,
+    warnings: [],
   });
 });
 
@@ -120,6 +121,7 @@ describe('DataBackupPanel', () => {
       studySessions: 0,
       progress: false,
       settings: false,
+      warnings: [],
     });
     render(<DataBackupPanel />);
     upload(JSON.stringify(bundle));

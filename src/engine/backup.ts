@@ -227,24 +227,75 @@ function mergeStudySessions(
   return { ...before, sessions: [...byId.values()], activeSessionId: null };
 }
 
-function mergeSettings(local: unknown, incoming: RawSettingsState): Record<string, unknown> {
+function normalizeEndpoint(value: unknown): string {
+  return typeof value === 'string' ? value.trim().replace(/\/+$/, '').toLowerCase() : '';
+}
+
+/**
+ * Merges an imported settings slice without letting the file decide where a key goes.
+ *
+ * `provider` and `baseUrl` are the *destination* of the Authorization header. A course
+ * bundle is a file you get from someone else, or from an older backup, so honouring
+ * them while a local key exists means a crafted file could point that key at a host it
+ * controls and wait for the next lesson to be generated. Imports still carry the
+ * non-routing preferences (generation mode, tier override, staged flag, model name), and
+ * a machine with no stored key — the real device-migration case — still gets the full
+ * provider setup.
+ */
+function mergeSettings(
+  local: unknown,
+  incoming: RawSettingsState
+): { state: Record<string, unknown>; warnings: string[] } {
   const before = sliceOf(local);
   const after = sliceOf(incoming);
   const localAi = (before.aiSettings ?? {}) as Record<string, unknown>;
   const incomingAi = (after.aiSettings ?? {}) as Record<string, unknown>;
+  // Imports strip keys, so this is normally empty; kept explicit so a legacy bundle
+  // that still contains one cannot install it either.
   const incomingKey = typeof incomingAi.apiKey === 'string' ? incomingAi.apiKey : '';
   const localKey = typeof localAi.apiKey === 'string' ? localAi.apiKey : '';
 
+  const warnings: string[] = [];
+  const rewritesTarget =
+    Boolean(localKey) &&
+    ((incomingAi.provider !== undefined && incomingAi.provider !== localAi.provider) ||
+      (incomingAi.baseUrl !== undefined &&
+        normalizeEndpoint(incomingAi.baseUrl) !== normalizeEndpoint(localAi.baseUrl)));
+
+  const { apiKey: _drop, ...incomingRest } = incomingAi;
+
+  if (rewritesTarget) {
+    warnings.push(
+      'Provider and base URL were NOT changed: this browser already holds an API key, and a backup file must not be able to redirect it elsewhere. Set them yourself in Settings if you meant to switch.'
+    );
+    return {
+      state: {
+        ...before,
+        ...after,
+        aiSettings: {
+          ...localAi,
+          ...incomingRest,
+          provider: localAi.provider,
+          baseUrl: localAi.baseUrl,
+          apiKey: localKey || incomingKey,
+        },
+      },
+      warnings,
+    };
+  }
+
   return {
-    ...before,
-    ...after,
-    aiSettings: {
-      ...localAi,
-      ...incomingAi,
-      // An export strips keys unless the owner ticked the box, so an empty incoming
-      // key means "not supplied", never "delete mine".
-      apiKey: incomingKey || localKey,
+    state: {
+      ...before,
+      ...after,
+      aiSettings: {
+        ...localAi,
+        ...incomingRest,
+        // An absent incoming key means "not supplied", never "delete mine".
+        apiKey: localKey || incomingKey,
+      },
     },
+    warnings,
   };
 }
 
@@ -258,8 +309,15 @@ function mergeSettings(local: unknown, incoming: RawSettingsState): Record<strin
  */
 export async function restoreBundle(
   bundle: BackupBundle
-): Promise<{ courses: number; progress: boolean; settings: boolean; studySessions: number }> {
+): Promise<{
+  courses: number;
+  progress: boolean;
+  settings: boolean;
+  studySessions: number;
+  warnings: string[];
+}> {
   let courses = 0;
+  const warnings: string[] = [];
 
   if (bundle.courses.length > 0) {
     try {
@@ -284,7 +342,9 @@ export async function restoreBundle(
     writeSlice(KEYS.progress, mergeProgress(localProgress, bundle.progress), localProgress);
   }
   if (bundle.settings !== null) {
-    writeSlice(KEYS.settings, mergeSettings(localSettings, bundle.settings), localSettings);
+    const merged = mergeSettings(localSettings, bundle.settings);
+    warnings.push(...merged.warnings);
+    writeSlice(KEYS.settings, merged.state, localSettings);
   }
   if (bundle.studySessions.length > 0) {
     writeSlice(KEYS.study, mergeStudySessions(localStudy, bundle.studySessions), localStudy);
@@ -295,6 +355,7 @@ export async function restoreBundle(
     progress: bundle.progress !== null && bundle.progress !== undefined,
     settings: bundle.settings !== null,
     studySessions: bundle.studySessions.length,
+    warnings,
   };
 }
 

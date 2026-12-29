@@ -59,7 +59,10 @@ export function DataBackupPanel() {
           (result.studySessions ? `, ${result.studySessions} study session(s)` : '') +
           (result.progress ? ', progress' : '') +
           (result.settings ? ', settings' : '') +
-          '. Reload to apply provider settings everywhere.'
+          '. Reload to apply provider settings everywhere.' +
+          // A file is not allowed to move an existing key to a new host; say so
+          // instead of letting the import appear to have changed the provider.
+          (result.warnings.length ? ` ${result.warnings.join(' ')}` : '')
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Import failed');

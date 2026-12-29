@@ -123,6 +123,7 @@ describe('restoreBundle', () => {
       progress: true,
       settings: true,
       studySessions: 1,
+      warnings: [],
     });
     // zustand/persist reads `{ state, version }`. The earlier version of this test
     // asserted a bare slice, which is exactly the shape that rehydrates to nothing —

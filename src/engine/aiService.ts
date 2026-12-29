@@ -28,6 +28,48 @@ export interface LessonContext {
 // Internal helpers
 // ───────────────────────────────────────────────────────────────
 
+/**
+ * A user-supplied Ollama endpoint, checked before it is ever fetched.
+ *
+ * The base URL is free-form settings — and settings can arrive from an imported
+ * backup file — so it is treated as untrusted input rather than as something the
+ * user obviously means well by. Two concrete problems this closes:
+ * - a non-http(s) scheme (`file://`, `javascript://`) reaching `fetch`;
+ * - a bearer key travelling in cleartext to a machine on someone's LAN.
+ * Loopback http stays allowed: that is the normal local Ollama setup, and the
+ * existing tests depend on it.
+ */
+function resolveLocalEndpoint(baseUrl: string, apiKey: string): { url: string; host: string; secure: boolean } {
+  const trimmed = (baseUrl ?? '').trim().replace(/\/+$/, '');
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(
+      `Invalid base URL "${baseUrl}". Expected an http(s) address such as http://localhost:11434/v1`
+    );
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(
+      `Base URL must use http:// or https://, received "${parsed.protocol}//".`
+    );
+  }
+  const host = parsed.hostname.toLowerCase();
+  const secure =
+    parsed.protocol === 'https:' ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host.startsWith('127.');
+  if (apiKey && !secure) {
+    throw new Error(
+      'Refusing to send your API key to a non-local address over unencrypted http. ' +
+        'Use an https endpoint, or run the model locally.'
+    );
+  }
+  return { url: `${trimmed}/chat/completions`, host, secure };
+}
+
 function getEndpointAndHeaders(
   settings: AISettings
 ): { url: string; headers: Record<string, string> } {
@@ -47,11 +89,11 @@ function getEndpointAndHeaders(
         headers: { ...headers, Authorization: `Bearer ${settings.apiKey}` },
       };
     case 'ollama': {
-      const normalizedBaseUrl = settings.baseUrl.replace(/\/+$/, '');
+      const { url } = resolveLocalEndpoint(settings.baseUrl, settings.apiKey);
       if (settings.apiKey) {
         headers['Authorization'] = `Bearer ${settings.apiKey}`;
       }
-      return { url: `${normalizedBaseUrl}/chat/completions`, headers };
+      return { url, headers };
     }
     case 'none':
     default:

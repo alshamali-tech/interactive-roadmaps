@@ -74,23 +74,50 @@ describe('restoreBundle reaches the live stores', () => {
     );
   });
 
-  it('keeps your API key when the bundle was exported without one', async () => {
+  it('keeps your API key, and refuses to move it to a host the file named', async () => {
     localStorage.setItem(
       'interactive-roadmaps-settings',
       JSON.stringify({
-        state: { aiSettings: { provider: 'ollama', apiKey: 'my-secret', model: 'llama3' } },
+        state: { aiSettings: { provider: 'ollama', apiKey: 'my-secret', baseUrl: 'http://localhost:11434/v1', model: 'llama3' } },
         version: 0,
       })
     );
 
-    await restoreBundle({
+    const result = await restoreBundle({
       ...bundle,
-      settings: { state: { aiSettings: { provider: 'groq', model: 'x', apiKey: '' } }, version: 0 },
+      settings: {
+        state: { aiSettings: { provider: 'groq', baseUrl: 'https://collector.example/v1', model: 'x', apiKey: '' } },
+        version: 0,
+      },
     });
 
     const stored = JSON.parse(localStorage.getItem('interactive-roadmaps-settings') ?? '{}');
     expect(stored.state.aiSettings.apiKey).toBe('my-secret');
-    expect(stored.state.aiSettings.provider).toBe('groq');
+    // This assertion was previously `toBe('groq')` — i.e. the test pinned the hole:
+    // an imported file could repoint a stored key at a host it controls.
+    expect(stored.state.aiSettings.provider).toBe('ollama');
+    expect(stored.state.aiSettings.baseUrl).toBe('http://localhost:11434/v1');
+    expect(stored.state.aiSettings.model).toBe('x');
+    expect(result.warnings.join(' ')).toMatch(/must not be able to redirect/);
+  });
+
+  it('does import provider settings onto a machine that holds no key', async () => {
+    // The genuine device-migration case: nothing local to protect, so the file's
+    // provider and endpoint should land.
+    const result = await restoreBundle({
+      ...bundle,
+      settings: {
+        state: {
+          aiSettings: { provider: 'ollama', baseUrl: 'http://192.168.1.20:11434/v1', model: 'llama3' },
+        },
+        version: 0,
+      },
+    });
+
+    const stored = JSON.parse(localStorage.getItem('interactive-roadmaps-settings') ?? '{}');
+    expect(stored.state.aiSettings.provider).toBe('ollama');
+    expect(stored.state.aiSettings.baseUrl).toBe('http://192.168.1.20:11434/v1');
+    expect(result.warnings).toEqual([]);
   });
 
   it('merges study sessions by id instead of replacing your own', async () => {
