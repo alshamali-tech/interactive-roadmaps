@@ -23,9 +23,12 @@ import {
   FolderOpen,
   GraduationCap,
   MessageSquareText,
+  Map as MapIcon,
+  Zap,
 } from 'lucide-react';
 import type { Difficulty } from '@/curriculum/schema';
 import { usePageMeta } from '@/hooks/usePageMeta';
+import { formatDuration } from '@/lib/duration';
 
 export function Home() {
   const navigate = useNavigate();
@@ -38,6 +41,19 @@ export function Home() {
     : tracks;
 
   const activeTrack = trackId ? displayTracks[0] : undefined;
+
+  // First-paint promise: concrete totals + a one-tap start, so a visitor knows
+  // what this is and can begin within seconds (no signup, no AI key required).
+  const allLessons = tracks.flatMap((t) => t.modules.flatMap((m) => m.lessons));
+  const totalLessonsAll = allLessons.length;
+  const totalWidgetsAll = allLessons.reduce((s, l) => s + l.content.widgets.length, 0);
+  const startFirstTrack = () => {
+    const t = tracks[0];
+    if (!t) return;
+    const lessons = t.modules.flatMap((m) => m.lessons);
+    const next = lessons.find((l) => getLessonStatus(l.id) === 'available') ?? lessons[0];
+    if (next) navigate(`/lesson/${next.id}`);
+  };
 
   // P3: pages own their document head.
   usePageMeta({
@@ -62,19 +78,43 @@ export function Home() {
           All tracks
         </Button>
       )}
-      {/* Hero */}
-      <div className="space-y-3">
+      {/* Hero — the 3-second promise */}
+      <div className="space-y-4">
         <Badge variant="secondary" className="text-xs font-medium">
-          🚀 Welcome to the Academy
+          🚀 Free · offline-friendly · no signup
         </Badge>
-        <h2 className="text-3xl md:text-4xl font-bold text-foreground tracking-tight">
-          {trackId ? displayTracks[0]?.title ?? 'Track' : 'Learning Tracks'}
-        </h2>
-        <p className="text-muted-foreground text-lg">
+        <h1 className="text-3xl md:text-5xl font-bold text-foreground tracking-tight text-balance">
+          {trackId
+            ? displayTracks[0]?.title ?? 'Track'
+            : 'Learn engineering by doing, not by watching.'}
+        </h1>
+        <p className="text-muted-foreground text-lg max-w-2xl">
           {trackId
             ? displayTracks[0]?.description ?? ''
-            : 'Choose a track — or jump straight to any lesson. Every lesson is open: prerequisites are recommendations, not locks, and no lesson needs an AI provider.'}
+            : 'Interactive lessons with live sandboxes, broken-code drills, trade-off simulations and diagrams. Every lesson is open and works without an AI key — connect your own model only if you want a tutor.'}
         </p>
+        {!trackId && (
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3 pt-1">
+            <Button size="lg" onClick={startFirstTrack} className="gap-2">
+              Start learning free
+              <ArrowRight className="size-4" />
+            </Button>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <BookOpen className="size-4" />
+                {totalLessonsAll} lessons
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Zap className="size-4" />
+                {totalWidgetsAll} interactive widgets
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircle2 className="size-4 text-green-600 dark:text-green-400" />
+                Works offline
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Overall Progress */}
@@ -88,64 +128,8 @@ export function Home() {
         </div>
       </div>
 
-      {/* Entry points for the two things this app does beyond the curriculum */}
-      <div className="grid md:grid-cols-2 gap-6">
-        <Card className="bg-gradient-to-br from-primary/10 via-primary/5 to-transparent border-primary/20">
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-primary/20 rounded-lg">
-                <Sparkles className="size-5 text-primary" />
-              </div>
-              <div>
-                <CardTitle className="text-xl">Generate Your Own Course</CardTitle>
-                <CardDescription>
-                  Transform any article, blog post, or documentation into an interactive learning
-                  experience
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="flex gap-3">
-            <Button onClick={() => navigate('/generate')} className="flex-1">
-              <Sparkles className="size-4 mr-2" />
-              Generate New Course
-            </Button>
-            <Button onClick={() => navigate('/my-courses')} variant="outline" className="flex-1">
-              <FolderOpen className="size-4 mr-2" />
-              My Courses
-            </Button>
-          </CardContent>
-        </Card>
-
-        <Card className="border-emerald-500/20 bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent">
-          <CardHeader>
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-emerald-500/20 rounded-lg">
-                <GraduationCap className="size-5 text-emerald-600 dark:text-emerald-400" />
-              </div>
-              <div>
-                <CardTitle className="text-xl">Study with Prof. Stack</CardTitle>
-                <CardDescription>
-                  Chunked tutoring on any narrow topic: you predict first, get corrected, and your
-                  weak spots come back two sessions later
-                </CardDescription>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <Button
-              onClick={() => navigate('/study')}
-              variant="outline"
-              className="w-full border-emerald-500/30 hover:border-emerald-500/60"
-            >
-              <MessageSquareText className="size-4 mr-2" />
-              Start a study session
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-
       {/* Track Cards */}
+      <h2 className="text-xl font-semibold text-foreground">Learning Tracks</h2>
       <div className="grid md:grid-cols-2 gap-6">
         {displayTracks.map((track) => {
           const totalLessons = track.modules.reduce((sum, m) => sum + m.lessons.length, 0);
@@ -197,7 +181,7 @@ export function Home() {
                   </span>
                   <span className="flex items-center gap-1.5">
                     <Clock className="size-4" />
-                    {totalDuration} min
+                    {formatDuration(totalDuration)}
                   </span>
                   <span className="flex items-center gap-1.5">
                     <Hash className="size-4" />
@@ -209,7 +193,7 @@ export function Home() {
                   {allTags.map((tag) => (
                     <span
                       key={tag}
-                      className="inline-flex items-center text-[0.65rem] bg-muted/60 text-muted-foreground rounded-full px-2 py-0.5"
+                      className="inline-flex items-center text-xs bg-muted/60 text-muted-foreground rounded-full px-2 py-0.5"
                     >
                       {tag}
                     </span>
@@ -221,9 +205,16 @@ export function Home() {
                     <span>Progress</span>
                     <span>{progressPercent}%</span>
                   </div>
-                  <div className="h-2 bg-muted rounded-full overflow-hidden">
+                  <div
+                    role="progressbar"
+                    aria-valuenow={progressPercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`${track.title} progress`}
+                    className="h-2 bg-muted rounded-full overflow-hidden"
+                  >
                     <div
-                      className="h-full bg-primary rounded-full transition-all duration-500"
+                      className="h-full bg-primary rounded-full transition-all duration-500 motion-reduce:transition-none"
                       style={{ width: `${progressPercent}%` }}
                     />
                   </div>
@@ -249,7 +240,7 @@ export function Home() {
                           <span className="ml-2">— {mod.lessons.length} lessons</span>
                         </div>
                         {modCompleted > 0 && (
-                          <span className="text-green-600 dark:text-green-400 font-medium">
+                          <span className="text-green-700 dark:text-green-400 font-medium">
                             {modCompleted}/{mod.lessons.length}
                           </span>
                         )}
@@ -269,7 +260,7 @@ export function Home() {
                   )}
                 </div>
               </CardContent>
-              <CardFooter>
+              <CardFooter className="flex gap-2">
                 <Button
                   onClick={() => {
                     // Navigate to the FIRST UNCOMPLETED available lesson,
@@ -289,15 +280,88 @@ export function Home() {
                     }
                     navigate('/');
                   }}
-                  className="w-full"
+                  className="flex-1"
                 >
                   {completedInTrack > 0 ? 'Continue Track' : 'Start Track'}
                   <ArrowRight className="size-4 ml-1" />
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => navigate(`/track/${track.id}/map`)}
+                  aria-label={`Open the ${track.title} roadmap`}
+                  title="Open the roadmap"
+                  className="gap-1.5"
+                >
+                  <MapIcon className="size-4" />
+                  <span className="hidden sm:inline">Roadmap</span>
                 </Button>
               </CardFooter>
             </Card>
           );
         })}
+      </div>
+
+      {/* Optional AI-powered extras — below the free curriculum, never the first thing a visitor sees */}
+      <div className="space-y-3">
+        <h2 className="text-xl font-semibold text-foreground">Beyond the curriculum</h2>
+        <p className="text-sm text-muted-foreground">
+          These two tools use your own connected model. The courses above never require one.
+        </p>
+        <div className="grid md:grid-cols-2 gap-6">
+          <Card className="bg-gradient-to-br from-primary/10 via-primary/5 to-transparent border-primary/20">
+            <CardHeader>
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-primary/20 rounded-lg">
+                  <Sparkles className="size-5 text-primary" />
+                </div>
+                <div>
+                  <CardTitle className="text-xl">Generate Your Own Course</CardTitle>
+                  <CardDescription>
+                    Transform any article, blog post, or documentation into an interactive learning
+                    experience
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="flex gap-3">
+              <Button onClick={() => navigate('/generate')} className="flex-1">
+                <Sparkles className="size-4 mr-2" />
+                Generate New Course
+              </Button>
+              <Button onClick={() => navigate('/my-courses')} variant="outline" className="flex-1">
+                <FolderOpen className="size-4 mr-2" />
+                My Courses
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card className="border-emerald-500/20 bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent">
+            <CardHeader>
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-emerald-500/20 rounded-lg">
+                  <GraduationCap className="size-5 text-emerald-600 dark:text-emerald-400" />
+                </div>
+                <div>
+                  <CardTitle className="text-xl">Study with Prof. Stack</CardTitle>
+                  <CardDescription>
+                    Chunked tutoring on any narrow topic: you predict first, get corrected, and your
+                    weak spots come back two sessions later
+                  </CardDescription>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <Button
+                onClick={() => navigate('/study')}
+                variant="outline"
+                className="w-full border-emerald-500/30 hover:border-emerald-500/60"
+              >
+                <MessageSquareText className="size-4 mr-2" />
+                Start a study session
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
       </div>
     </div>
   );
@@ -326,7 +390,7 @@ function DifficultyBadge({ difficulty }: { difficulty: Difficulty }) {
   };
   const { label, icon: Icon, className } = config[difficulty];
   return (
-    <Badge variant="secondary" className={`text-[0.65rem] ${className}`}>
+    <Badge variant="secondary" className={`text-xs ${className}`}>
       <Icon className="size-3" />
       {label}
     </Badge>

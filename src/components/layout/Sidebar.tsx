@@ -20,6 +20,7 @@ import {
   PanelLeftClose,
   PanelLeft,
   Search,
+  Map as MapIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { NAV_ITEMS } from './navItems';
@@ -317,12 +318,26 @@ export function Sidebar() {
                   </span>
                   <span>{trackPercent}%</span>
                 </div>
-                <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+                <div
+                  className="h-1.5 bg-muted rounded-full overflow-hidden"
+                  role="progressbar"
+                  aria-valuenow={trackPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`${activeTrack.title} progress`}
+                >
                   <div
-                    className="h-full bg-primary rounded-full transition-all duration-500"
+                    className="h-full bg-primary rounded-full transition-all duration-500 motion-reduce:transition-none"
                     style={{ width: `${trackPercent}%` }}
                   />
                 </div>
+                <NavLink
+                  to={`/track/${activeTrack.id}/map`}
+                  className="inline-flex items-center gap-1.5 pt-0.5 text-[0.65rem] font-medium text-primary hover:text-primary/80"
+                >
+                  <MapIcon className="size-3" />
+                  Track map
+                </NavLink>
               </div>
             )}
             <div className="relative">
@@ -398,7 +413,7 @@ export function Sidebar() {
                         className={cn(
                           'size-4 shrink-0 transition-colors',
                           allCompleted
-                            ? 'text-green-500'
+                            ? 'text-green-600'
                             : expanded
                               ? 'text-primary'
                               : 'text-muted-foreground'
@@ -413,7 +428,7 @@ export function Sidebar() {
                         </div>
                       </div>
                       {allCompleted && (
-                        <CheckCircle2 className="size-3.5 text-green-500 shrink-0" />
+                        <CheckCircle2 className="size-3.5 text-green-600 shrink-0" />
                       )}
                     </button>
 
@@ -475,7 +490,7 @@ export function Sidebar() {
 
 function StatusIcon({ status }: { status: 'locked' | 'available' | 'completed' }) {
   if (status === 'completed')
-    return <CheckCircle2 className="size-3.5 text-green-500 shrink-0" />;
+    return <CheckCircle2 className="size-3.5 text-green-600 shrink-0" />;
   if (status === 'available')
     return <CirclePlay className="size-3.5 text-primary shrink-0" />;
   return <Lock className="size-3.5 text-muted-foreground shrink-0" />;

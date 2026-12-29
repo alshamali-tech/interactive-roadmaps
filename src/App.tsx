@@ -26,6 +26,7 @@ const CustomCourse = lazy(() =>
   import('@/pages/CustomCourse').then((m) => ({ default: m.CustomCourse }))
 );
 const Study = lazy(() => import('@/pages/Study').then((m) => ({ default: m.Study })));
+const TrackMap = lazy(() => import('@/pages/TrackMap').then((m) => ({ default: m.TrackMap })));
 
 function App() {
   return (
@@ -33,6 +34,7 @@ function App() {
       <Route element={<Layout />}>
         <Route path="/" element={<Home />} />
         <Route path="/track/:trackId" element={<Home />} />
+        <Route path="/track/:trackId/map" element={<TrackMap />} />
         <Route path="/lesson/:lessonId" element={<Lesson />} />
         <Route path="/study" element={<Study />} />
         <Route path="/generate" element={<CourseGenerator />} />

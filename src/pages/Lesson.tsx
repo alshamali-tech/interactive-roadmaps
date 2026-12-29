@@ -74,13 +74,13 @@ export function Lesson() {
     jsonLd: lesson
       ? {
           '@context': 'https://schema.org',
-          '@type': 'Course',
+          '@type': 'LearningResource',
           name: lesson.title,
           description: lesson.description ?? '',
           provider: { '@type': 'Organization', name: 'Interactive Roadmaps' },
           educationalLevel: lesson.metadata.difficulty,
           timeRequired: `PT${lesson.metadata.estimatedMinutes}M`,
-          isPartOf: { '@type': 'CourseList', name: moduleName },
+          isPartOf: { '@type': 'Course', name: moduleName },
           url: `${window.location.origin}/lesson/${lesson.id}`,
         }
       : undefined,
@@ -182,6 +182,19 @@ export function Lesson() {
     parentModule?.lessons.findIndex((l) => l.id === lessonId) ?? -1;
   const prevLesson = lessonIndex > 0 ? parentModule?.lessons[lessonIndex - 1] : undefined;
   const nextLesson = parentModule?.lessons[lessonIndex + 1];
+
+  // Shared by the in-card footer button and the phone quick-action bar, so the
+  // two controls can never drift into different completion behaviour. Captured as
+  // a const: `lesson` is a mutable let, and TS narrowing does not reach into closures.
+  const currentLesson = lesson;
+  const toggleComplete = () => {
+    if (isCompleted) {
+      markIncomplete(currentLesson.id);
+    } else {
+      markComplete(currentLesson.id);
+      track('lesson_completed', { lessonId: currentLesson.id });
+    }
+  };
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
@@ -351,14 +364,7 @@ export function Lesson() {
           <>
               <div className="flex gap-2 w-full">
                 <Button
-                  onClick={() => {
-                    if (isCompleted) {
-                      markIncomplete(lesson!.id);
-                    } else {
-                      markComplete(lesson!.id);
-                      track('lesson_completed', { lessonId: lesson!.id });
-                    }
-                  }}
+                  onClick={toggleComplete}
                   variant={isCompleted ? 'outline' : 'default'}
                   size="lg"
                   className="flex-1"
@@ -413,6 +419,60 @@ export function Lesson() {
             </>
         </CardFooter>
       </Card>
+
+      {/* Phone quick-action bar: completion + prev/next stay reachable without
+          scrolling past a 2,000-word lesson. sm+ keeps the in-card footer only.
+          Accessible names differ from the footer buttons so the two controls are
+          distinguishable in the accessibility tree; the bar is display:none at
+          sm+ and leaves the tree entirely. The tutor FAB is lifted above this
+          bar in index.css (body:has(...) .tutor-fab). */}
+      <div
+        data-testid="lesson-mobile-bar"
+        className="fixed inset-x-0 bottom-0 z-40 sm:hidden border-t border-border
+                   bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/85
+                   pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="flex items-center gap-2 px-3 py-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-11 shrink-0"
+            disabled={!prevLesson}
+            aria-label="Previous lesson"
+            title={prevLesson?.title}
+            onClick={() => prevLesson && navigate(`/lesson/${prevLesson.id}`)}
+          >
+            <ChevronLeft className="size-4" />
+          </Button>
+          <Button
+            variant={isCompleted ? 'outline' : 'default'}
+            className="min-h-11 flex-1"
+            aria-pressed={isCompleted}
+            aria-label={isCompleted ? 'Mark lesson incomplete' : 'Mark lesson complete'}
+            onClick={toggleComplete}
+          >
+            {isCompleted ? (
+              <>
+                <CheckCircle2 className="size-4 mr-1 text-green-600 dark:text-green-400" />
+                Completed
+              </>
+            ) : (
+              'Mark complete'
+            )}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-11 shrink-0"
+            disabled={!nextLesson}
+            aria-label="Next lesson"
+            title={nextLesson?.title}
+            onClick={() => nextLesson && navigate(`/lesson/${nextLesson.id}`)}
+          >
+            <ChevronRight className="size-4" />
+          </Button>
+        </div>
+      </div>
 
       <FloatingAITutor
           open={aiOpen}

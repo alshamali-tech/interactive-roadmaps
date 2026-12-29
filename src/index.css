@@ -157,3 +157,45 @@ textarea.code-editor {
     scroll-behavior: smooth;
   }
 }
+
+/* ── Accessibility ──────────────────────────────────────────────────────── */
+/* A visible keyboard focus indicator everywhere, even on elements that reset
+   outline. :focus-visible only fires for keyboard/AT focus, not mouse clicks. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  /* Respect reduced-motion: kill smooth scroll AND every animation/transition
+     (framer-motion reveals, sidebar slides, widget card-ins), not just three
+     utility classes. A learner who asks for reduced motion gets a static UI. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      scroll-behavior: auto !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* TrackMap graph: React Flow marks non-draggable nodes pointer-events:none,
+   which made the module cards unclickable. The cards are real buttons and must
+   receive clicks; phase panels stay click-through. */
+.react-flow__node-moduleCard {
+  pointer-events: all;
+}
+.react-flow__node-phasePanel {
+  pointer-events: none;
+}
+
+/* Lesson phone quick-action bar owns the bottom edge; lift the tutor FAB above
+   it so the two never overlap. :has() is supported by every browser that ships
+   dvh (Safari 15.4+, Chrome 105+); without it the FAB simply keeps its old spot. */
+@media (max-width: 639px) {
+  body:has([data-testid='lesson-mobile-bar']) .tutor-fab {
+    bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  }
+}
