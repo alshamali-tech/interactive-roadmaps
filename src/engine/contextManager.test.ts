@@ -23,7 +23,10 @@ describe('buildContextWindow', () => {
       { role: 'assistant', content: 'hello' },
     ];
     const result = buildContextWindow(system, msgs, 8000);
-    expect(result[0]).toBe(system);
+    // Content equality, not identity: the system message is rebuilt when a caller
+    // prompt is merged or a trim note is folded in.
+    expect(result[0].role).toBe('system');
+    expect(result[0].content).toBe('SYSTEM');
     expect(result.length).toBe(3);
   });
 
@@ -103,18 +106,88 @@ describe('buildContextWindow', () => {
     expect(result).toEqual([system]);
   });
 
-  it('drops a system message the caller left in the history', () => {
+  it('never drops the newest message, even when the system prompt fills the window', () => {
+    // The WebLLM blank-answer path: a long merged system prompt left a budget of 0, the
+    // walk broke on the first (newest) message, and the request went out as a persona
+    // with no question in it. The model then produced nothing at all.
+    const result = buildContextWindow(
+      { role: 'system', content: 'S'.repeat(12000) },
+      [
+        { role: 'user', content: 'older context that will not fit' },
+        { role: 'user', content: 'why is my query slow' },
+      ],
+      1400
+    );
+
+    expect(result[result.length - 1].content).toBe('why is my query slow');
+    expect(result.some((m) => m.content.includes('older context'))).toBe(false);
+    expect(result.filter((m) => m.role === 'system')).toHaveLength(1);
+  });
+
+  it('keeps a caller-supplied leading system prompt instead of discarding it', () => {
+    // SocraticChat sends the persona (anti-cheat rules, lesson context, study memory)
+    // as messages[0]. The service layer passes a generic default alongside it. Dropping
+    // the caller's copy — which an earlier revision did — left every provider running on
+    // the generic prompt only, so the tutor stopped behaving like a tutor.
+    const persona: ChatMessage = {
+      role: 'system',
+      content: 'NEVER GIVE DIRECT ANSWERS. Lesson: Postgres indexes.',
+    };
+
+    const result = buildContextWindow(
+      system,
+      [persona, { role: 'user', content: 'why is my query slow' }],
+      8000
+    );
+
+    expect(result.filter((m) => m.role === 'system')).toHaveLength(1);
+    expect(result[0].content).toContain('SYSTEM');
+    expect(result[0].content).toContain('NEVER GIVE DIRECT ANSWERS');
+    expect(result[1].content).toBe('why is my query slow');
+  });
+
+  it('still merges the caller prompt when the conversation has to be trimmed', () => {
+    const persona: ChatMessage = { role: 'system', content: 'PERSONA' };
     const result = buildContextWindow(
       system,
       [
-        { role: 'system', content: 'a second prompt' },
+        persona,
+        { role: 'user', content: 'a'.repeat(4000) },
+        { role: 'assistant', content: 'b'.repeat(4000) },
+        { role: 'user', content: 'latest' },
+      ],
+      700
+    );
+
+    const systemMessages = result.filter((m) => m.role === 'system');
+    expect(systemMessages).toHaveLength(1);
+    expect(systemMessages[0].content).toContain('PERSONA');
+    expect(systemMessages[0].content).toMatch(/Conversation trimmed/);
+  });
+
+  it('does not duplicate an identical caller prompt', () => {
+    const result = buildContextWindow(system, [system, { role: 'user', content: 'hi' }], 8000);
+    expect(result[0].content).toBe('SYSTEM');
+    expect(result).toHaveLength(2);
+  });
+
+  it('drops an interior system message while keeping the leading one', () => {
+    // Only index 0 is treated as the caller's prompt. A system role buried mid-history
+    // would be a second system message after the merged one, which WebLLM rejects.
+    const result = buildContextWindow(
+      system,
+      [
+        { role: 'system', content: 'PERSONA' },
         { role: 'user', content: 'hello' },
+        { role: 'system', content: 'sneaked in mid-conversation' },
+        { role: 'assistant', content: 'hi there' },
       ],
       8000
     );
 
     expect(result.filter((m) => m.role === 'system')).toHaveLength(1);
-    expect(result[0].content).toBe('SYSTEM');
-    expect(result.map((m) => m.content)).not.toContain('a second prompt');
+    expect(result[0].content).toContain('PERSONA');
+    expect(result.map((m) => m.content)).not.toContain('sneaked in mid-conversation');
+    expect(result.map((m) => m.role)).toEqual(['system', 'user', 'assistant']);
   });
 });

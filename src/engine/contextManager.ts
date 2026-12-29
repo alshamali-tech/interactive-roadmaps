@@ -30,7 +30,21 @@ export function buildContextWindow(
   messages: ChatMessage[],
   maxTokens: number = 8000
 ): ChatMessage[] {
-  const systemTokens = estimateTokens(systemMessage.content);
+  // A caller such as SocraticChat already leads with its own system message: the
+  // persona built for the current mode, lesson and memory block. The service layer
+  // passes a generic default alongside it. Discarding the caller's prompt (which a
+  // previous revision did while deduplicating system roles) silently strips the
+  // anti-cheat rules, the lesson context and the study memory for EVERY provider, so
+  // the two are merged into one prompt instead.
+  const callerSystem = messages[0]?.role === 'system' ? messages[0] : null;
+  const history = callerSystem ? messages.slice(1) : messages;
+
+  const mergedContent =
+    callerSystem && callerSystem.content.trim() && callerSystem.content !== systemMessage.content
+      ? `${systemMessage.content}\n\n${callerSystem.content}`
+      : systemMessage.content;
+
+  const systemTokens = estimateTokens(mergedContent);
   let budget = Math.max(0, maxTokens - systemTokens);
 
   const kept: ChatMessage[] = [];
@@ -38,15 +52,19 @@ export function buildContextWindow(
   // Walk from newest to oldest, keeping messages that fit.
   // Reserve ~20 tokens per message for role/overhead.
   const PER_MSG_OVERHEAD = 20;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const msg = messages[i];
+  for (let i = history.length - 1; i >= 0; i--) {
+    const msg = history[i];
     const msgTokens = estimateTokens(msg.content) + PER_MSG_OVERHEAD;
-    if (msgTokens > budget) break;
+    // The newest turn is the question being asked. It is kept even when it busts the
+    // budget: without it the request is a system prompt with nothing to answer, and a
+    // model asked that returns an empty completion. Trimming may make the answer worse;
+    // dropping the question makes it meaningless.
+    if (msgTokens > budget && i !== history.length - 1) break;
     kept.unshift(msg);
-    budget -= msgTokens;
+    budget = Math.max(0, budget - msgTokens);
   }
 
-  const droppedCount = messages.length - kept.length;
+  const droppedCount = history.length - kept.length;
 
   // The trim note is folded into the single system message rather than unshifted as a
   // second one. WebLLM validates that the system prompt is the FIRST message and
@@ -57,17 +75,15 @@ export function buildContextWindow(
   const system: ChatMessage =
     droppedCount > 0
       ? {
-          ...systemMessage,
+          role: 'system',
           content:
-            `${systemMessage.content}\n\n[Conversation trimmed: ${droppedCount} older message${
+            `${mergedContent}\n\n[Conversation trimmed: ${droppedCount} older message${
               droppedCount > 1 ? 's were' : ' was'
             } removed to fit the context window. Continue based on what remains below, and ask the user to restate important context if needed.]`,
         }
-      : systemMessage;
+      : { ...systemMessage, content: mergedContent };
 
-  // A caller may still hand us history containing its own system message; keeping it
-  // would put a second one after the first. Drop those here so the invariant holds
-  // regardless of what the caller passed.
+  // Any *interior* system message would break the same invariant, so it is dropped.
   const conversation = kept.filter((msg) => msg.role !== 'system');
 
   return [system, ...conversation];

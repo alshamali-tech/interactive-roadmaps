@@ -288,4 +288,51 @@ describe('streamChatCompletion', () => {
       !includedContents.some((c: string) => c.includes('oldest-2'));
     expect(droppedAtLeastOne).toBe(true);
   });
+
+  // The tutor builds its persona prompt upstream and passes it as messages[0]. The
+  // service layer adds a generic default; merging (rather than replacing) is what keeps
+  // the persona in front of the model. This is provider-independent — it was breaking
+  // OpenAI/Groq/Ollama exactly as much as WebLLM.
+  it('preserves the caller persona prompt for a cloud provider', async () => {
+    await streamChatCompletion(
+      [
+        {
+          role: 'system',
+          content: 'NEVER GIVE DIRECT ANSWERS. Guide with questions about indexes.',
+        },
+        { role: 'user', content: 'why is my query slow' },
+      ],
+      baseSettings
+    );
+
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    const systems = body.messages.filter((m: ChatMessage) => m.role === 'system');
+    const systemContent: string = body.messages[0].content;
+
+    expect(systems).toHaveLength(1);
+    expect(body.messages[0].role).toBe('system');
+    expect(systemContent).toContain('NEVER GIVE DIRECT ANSWERS');
+    expect(body.messages[1].content).toBe('why is my query slow');
+  });
+
+  it('keeps exactly one system message when the persona forces trimming', async () => {
+    const big = (s: string): ChatMessage => ({ role: 'user', content: s.repeat(3200) });
+
+    await streamChatCompletion(
+      [
+        { role: 'system', content: 'PERSONA' },
+        big('oldest'),
+        big('middle'),
+        { role: 'user', content: 'latest question' },
+      ],
+      baseSettings
+    );
+
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    const systems = body.messages.filter((m: ChatMessage) => m.role === 'system');
+
+    expect(systems).toHaveLength(1);
+    expect(systems[0].content).toContain('PERSONA');
+    expect(body.messages.some((m: ChatMessage) => m.content === 'latest question')).toBe(true);
+  });
 });
