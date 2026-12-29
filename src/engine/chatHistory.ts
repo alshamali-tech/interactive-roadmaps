@@ -32,6 +32,12 @@ export interface MessageMetadata {
   hiringRecommendation?: string;
   justification?: string;
   isFinalEvaluation?: boolean;
+  /**
+   * Marks a system-role message that is a *notice for the learner* (an error, a warning)
+   * rather than the persona prompt. The transcript hides system prompts but must keep
+   * showing these — otherwise a failed request renders nothing at all.
+   */
+  notice?: boolean;
 }
 
 export interface StoredMessage {

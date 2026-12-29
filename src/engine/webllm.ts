@@ -218,6 +218,34 @@ export async function unloadModel(): Promise<void> {
   await settled?.unload?.();
 }
 
+/**
+ * Pulls the answer out of a completion response, refusing to pass an empty one along.
+ *
+ * Kept separate from the request so the failure modes are unit-testable without WebGPU:
+ * the whole class of "engine ran, bubble stayed blank" bugs lives in this mapping.
+ */
+export function extractContent(response: unknown): string {
+  const content = (
+    response as { choices?: Array<{ message?: { content?: unknown } }> } | undefined
+  )?.choices?.[0]?.message?.content;
+
+  if (typeof content !== 'string') {
+    throw new WebLLMError('WebLLM returned no message content.');
+  }
+  // An empty string is a *successful* call that produced nothing, and it used to be
+  // returned as-is: the tutor rendered a blank bubble with no error, so the failure was
+  // invisible. The usual reason on these builds is the narrow sliding window.
+  if (!content.trim()) {
+    throw new WebLLMError(
+      'The browser model finished without producing any text. Its attention window ' +
+        'is narrow (a 2048-token sliding window on the bundled Llama builds), so a long ' +
+        'lesson context can push the question out of what the model can see. Ask something ' +
+        'shorter, or switch to Ollama or a cloud provider for long material.'
+    );
+  }
+  return content;
+}
+
 /** Runs a chat completion to completion. WebLLM's API mirrors OpenAI's shape. */
 export async function generateWithWebLLM(
   messages: ChatMessage[],
@@ -236,20 +264,32 @@ export async function generateWithWebLLM(
       model: modelId,
       messages: messages.map((message) => ({ role: message.role, content: message.content })),
       temperature: options.temperature ?? 0.3,
-      max_tokens: options.maxTokens ?? 2048,
+      // Asking for 2048 output tokens from a model whose attention covers 2048 in total
+      // leaves nothing for the reply. A capped answer that arrives beats a complete one
+      // that never does; tutor chunks are written to stay well under this.
+      max_tokens: Math.min(options.maxTokens ?? 1024, 1024),
       stream: false,
     });
 
-    const content = response.choices?.[0]?.message?.content;
-    if (typeof content !== 'string') {
-      throw new WebLLMError('WebLLM returned no message content.');
-    }
-    return content;
+    return extractContent(response);
   } catch (error) {
     if (error instanceof WebLLMError) throw error;
     throw describeFailure(error);
   }
 }
+
+/**
+ * Input budget for the browser models, in tokens.
+ *
+ * The bundled builds (`Llama-3.2-1B-Instruct-q4f16_1-MLC` and siblings) declare
+ * `sliding_window: 2048`: attention only covers the most recent 2048 tokens. The generic
+ * context window used for cloud providers is 8000, so a lesson's system prompt plus
+ * history could fill the frame and push the learner's actual question past the end of
+ * what the model attends to — the request then succeeds and answers with nothing.
+ * Keeping input well under the sliding window leaves the question visible and room for
+ * the reply.
+ */
+export const WEBLLM_INPUT_TOKEN_BUDGET = 1400;
 
 /**
  * Wraps a finished completion as an OpenAI-style SSE body so the existing streaming

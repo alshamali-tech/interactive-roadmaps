@@ -1,6 +1,6 @@
 import { SYSTEM_PROMPT, buildLessonContext } from './prompts';
 import { buildContextWindow } from './contextManager';
-import { generateWithWebLLM, toSSEResponse } from './webllm';
+import { generateWithWebLLM, toSSEResponse, WEBLLM_INPUT_TOKEN_BUDGET } from './webllm';
 import { throwIfAborted } from './retry';
 import type { AISettings } from './settings';
 
@@ -103,8 +103,7 @@ function getEndpointAndHeaders(
   }
 }
 
-function wrapNetworkError(error: unknown, provider: string): unknown {
-  if (
+function wrapNetworkError(error: unknown, provider: string): unknown {  if (
     error instanceof TypeError &&
     error.message.includes('Failed to fetch')
   ) {
@@ -137,7 +136,13 @@ export async function streamChatCompletion(
     content: fullSystemPrompt,
   };
 
-  const payloadMessages = buildContextWindow(systemMessage, messages);
+  // WebLLM's bundled builds attend over only the last ~2048 tokens, so the generic
+  // 8000-token window is trimmed to fit the model that actually has to read it.
+  const payloadMessages = buildContextWindow(
+    systemMessage,
+    messages,
+    settings.provider === 'webllm' ? WEBLLM_INPUT_TOKEN_BUDGET : undefined
+  );
 
   // P5: a local engine has no SSE endpoint, so the completed answer is wrapped in
   // one so the existing stream reader consumes it unchanged. The tutor receives
@@ -199,7 +204,11 @@ export async function generateChatCompletion(
     content: fullSystemPrompt,
   };
 
-  const payloadMessages = buildContextWindow(systemMessage, messages);
+  const payloadMessages = buildContextWindow(
+    systemMessage,
+    messages,
+    settings.provider === 'webllm' ? WEBLLM_INPUT_TOKEN_BUDGET : undefined
+  );
 
   if (settings.provider === 'webllm') {
     return generateWithWebLLM(payloadMessages, {

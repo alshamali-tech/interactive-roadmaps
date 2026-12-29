@@ -431,6 +431,7 @@ export function SocraticChat({
             role: 'system',
             content: `⚠️ ${error}`,
             timestamp: new Date(),
+            metadata: { notice: true },
           },
         ]);
       }
@@ -664,7 +665,11 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
    * It used to render as a red bubble, so the learner was shown the whole anti-cheat
    * prompt — including the rules meant to stop them getting answers.
    */
-  const visibleMessages = messages.filter((msg) => msg.role !== 'system');
+  // The persona prompt is an instruction to the model, never a turn in the conversation.
+  // Notices stay visible: they share the system role but carry `metadata.notice`.
+  const visibleMessages = messages.filter(
+    (msg) => msg.role !== 'system' || msg.metadata?.notice
+  );
 
   const submitChallengeAnswer = async () => {
     if (!challengeInput.trim() || challengeEvaluating || !currentChallenge) return;
@@ -1532,6 +1537,8 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
                     'rounded-lg p-3 max-w-[80%] text-sm leading-relaxed whitespace-pre-wrap',
                     msg.role === 'user'
                       ? 'bg-blue-500 text-white'
+                      : msg.role === 'system'
+                      ? 'bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
                       : persona.colorTheme.secondary + ' text-foreground'
                   )}
                 >

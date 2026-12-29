@@ -11,6 +11,7 @@ import {
   isWebLLMSupported,
   parseModelId,
   describeFailure,
+  extractContent,
   resolveChatApi,
   toSSEResponse,
   WEBLLM_MODELS,
@@ -238,5 +239,40 @@ describe('describeFailure', () => {
 
   it('still wraps a non-Error throw', () => {
     expect(describeFailure('boom').message).toContain('boom');
+  });
+});
+
+/**
+ * The "engine ran, GPU was busy, nothing came back" class of failure lived entirely in
+ * this mapping: an empty string passed the old `typeof content === 'string'` check and
+ * was handed to the UI as a successful, blank answer.
+ */
+describe('extractContent', () => {
+  it('returns the assistant text', () => {
+    expect(extractContent({ choices: [{ message: { content: 'An index speeds reads.' } }] })).toBe(
+      'An index speeds reads.'
+    );
+  });
+
+  it('rejects a blank completion with an explanation, not silence', () => {
+    expect(() => extractContent({ choices: [{ message: { content: '' } }] })).toThrow(WebLLMError);
+    expect(() => extractContent({ choices: [{ message: { content: '   \n ' } }] })).toThrow(
+      /without producing any text/
+    );
+    expect(() => extractContent({ choices: [{ message: { content: '' } }] })).toThrow(
+      /sliding window/
+    );
+  });
+
+  it('rejects a missing message object', () => {
+    expect(() => extractContent({ choices: [{}] })).toThrow(/no message content/);
+    expect(() => extractContent({})).toThrow(/no message content/);
+    expect(() => extractContent(undefined)).toThrow(/no message content/);
+  });
+
+  it('rejects a null content rather than coercing it', () => {
+    expect(() => extractContent({ choices: [{ message: { content: null } }] })).toThrow(
+      /no message content/
+    );
   });
 });

@@ -13,7 +13,7 @@ vi.stubGlobal('crypto', {
 const mockAIStream = vi.hoisted(() => ({
   streamingText: '',
   isLoading: false,
-  error: null,
+  error: null as string | null,
   startStream: vi.fn(),
   abortStream: vi.fn(),
 }));
@@ -116,6 +116,25 @@ describe('SocraticChat', () => {
     expect(screen.queryByText(/YOUR TEACHING PHILOSOPHY/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Never give direct answers/i)).not.toBeInTheDocument();
     expect(screen.getByText('Hello!')).toBeInTheDocument();
+  });
+
+  it('still shows a failed request, which shares the system role with the prompt', async () => {
+    const user = userEvent.setup();
+    mockAIStream.error = null;
+    mockAIStream.startStream.mockImplementationOnce(async () => {
+      mockAIStream.error = 'The browser model finished without producing any text.';
+    });
+
+    render(<SocraticChat />);
+    await user.type(screen.getByLabelText('Chat message input'), 'Hello!');
+    await user.click(screen.getByLabelText('Send message'));
+
+    // Hiding the persona prompt must not hide diagnostics: both are system-role
+    // messages, and a blank transcript is exactly the bug being reported.
+    expect(await screen.findByText(/finished without producing any text/i)).toBeInTheDocument();
+    expect(screen.queryByText(/YOUR TEACHING PHILOSOPHY/i)).not.toBeInTheDocument();
+
+    mockAIStream.error = null;
   });
 
   it('shows appropriate UI when AI is disconnected', () => {
