@@ -1,0 +1,288 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "software-architecture",
+    "title": "Software Design & Architecture",
+    "description": "From clean code and design principles to architectural styles, domain-driven design, and architecture in practice - the judgment layer that turns a working system into a maintainable one. Reuses the backend craft modules rather than re-teaching them."
+  },
+  "module": {
+    "id": "sa01-oop-principles",
+    "title": "OOP & Design Principles",
+    "order": 1,
+    "description": "The four pillars as one idea - state traveling with its rules - plus the principles beyond SOLID that decide where change hurts: composition, Demeter, Hollywood, tell-don't-ask, DRY and YAGNI."
+  },
+  "lessons": [
+    {
+      "id": "sa-oop-deep",
+      "title": "OOP: Encapsulation to Polymorphism",
+      "description": "The four pillars as one idea - state traveling with its rules: invariants versus getters, anemic versus rich models, class variants, visibility, and polymorphism without inheritance, with a discount-rule mutator.",
+      "prerequisites": [
+        "sa-paradigms",
+        "be-oop-solid"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "oop",
+          "encapsulation",
+          "polymorphism",
+          "domain-model"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "An online shop ran a promotion and its finance team spent a week chasing pennies. Every discounted order was off by exactly one cent, and the daily totals never reconciled. The cause was not the database or the payment provider: six different services each computed the discount themselves, and one of them rounded down where the others rounded to nearest. Object-oriented design exists to prevent exactly this class of bug. Its four pillars are usually taught as a vocabulary list, but they are really one idea: state should travel together with the rules that protect it, and callers should depend on contracts, not on internals. This lesson turns that idea into decisions you can make on a real codebase.\n\n## The four pillars as one idea\n\nEncapsulation means data and the operations allowed on it live in one unit, and that unit refuses illegal changes. Abstraction means the caller sees a small contract - apply a discount - and never the mechanism of caps, flags and rounding. Inheritance means a new class reuses and extends an existing class's implementation; it is the strongest coupling in the toolbox, and a later section prices it. Polymorphism means one call site, many behaviors: checkout calls processor.pay(total), a card processor and a wallet processor answer differently, and the caller never branches on type. The caller depends on the promise that pay exists and returns a receipt, not on who keeps the promise. The backend track's OOP and SOLID lesson introduced SOLID and the class vocabulary; this lesson goes one level down into modeling. Polymorphism and visibility are taught here in full, because naming them changes how you read every framework you will ever use.\n\n```javascript\nfunction checkout(processor, total) {\n  return processor.pay(total);\n}\nconst card = { pay: (t) => 'card:' + t };\nconst wallet = { pay: (t) => 'wallet:' + t };\ncheckout(card, 849);\ncheckout(wallet, 849);\n```\n\nRead the snippet the way a caller does: checkout never asks what kind of processor it holds. There is no extends keyword anywhere - the two objects simply keep the same promise, and that is enough. This is polymorphism in its cheapest form, sometimes called duck typing: if it answers to pay, it can play the role. A statically typed language would declare the promise as an interface and check it at compile time; the design is identical, only the enforcement differs. When you can swap card for wallet without editing checkout, you have replaced a conditional with a contract.\n\n## Encapsulation is invariants, not getters\n\nTake an Order with three rules: at most one discount ever applies, the percent must be between 1 and 50, and money is integer cents rounded to nearest. In an anemic design the order is a bag of public fields and every calling service enforces the rules itself. Count the enforcement points: 6 call sites times 3 rules is 18 places that must all stay correct, forever. In a rich design the object owns the rules: 3 places, full stop. The penny incident is what 18 points looks like in production. A 999-cent item at 15 percent: rounding to nearest gives 150 off, total 849; rounding down gives 149 off, total 850. One cent per affected order. At 4,000 discounted orders a day that is 4,000 cents - 40 dollars a day of reconciliation noise. Small money, big trust cost. Symptom: finance is off by pennies. Diagnosis: a search found six discount computations, one of them using a floor where the rest rounded. Fix: one method owns the rule and the five copies are deleted. A class with public getTotal and setTotal is a struct with extra typing; encapsulation is the ability to say no.\n\n## Anemic versus rich: where behavior lives\n\nMartin Fowler named the anemic domain model: objects that are pure data bags, with all behavior in service classes that reach in and mutate them. The rich alternative puts behavior on the object that owns the data - order.applyDiscount(percent) is the only door. Be honest about the trade: anemic code is fine for simple CRUD with few invariants, and a transaction script that reads top to bottom ships fast. The cost appears when rules multiply and callers multiply, because every new caller is a fresh chance to forget a rule - that is the 18-point arithmetic again. A workable rule of thumb: count invariants times call sites. When the product grows past a handful, move behavior to the data. The Domain-Driven Design module later in this track turns this into aggregates with transactional boundaries; here we do the object-scale version, which is where the habit is built.\n\n## Fix it: make the object own its rules\n\nThe exercise below is the anemic service as shipped: applyDiscount(order, percent) applies any percent, any number of times, and rounds down. The contract the hidden tests enforce: refuse a second discount, refuse a percent outside 1 to 50, and round to nearest cent. As shipped it passes exactly 2 of 6 tests - the two happy paths whose arithmetic is exact, 10 percent and 50 percent of 10000 - and fails the over-cap, the negative, the repeat and the rounding cases. Your fix should pass all six without touching the tests. Notice what the two surviving tests have in common: they are the cases where doing it wrong happens to look right.\n\n{{widget:sa-oop-deep-widget-1}}\n\n## Class variants: abstract, concrete, interface\n\nA concrete class is instantiable and is your default. An abstract class cannot be instantiated; it carries a shared skeleton plus a contract, and it earns its place only when subclasses genuinely share implementation - a template method with hooks. An interface is a pure contract with no implementation; use it for roles that unrelated classes can play, like TaxRule or PaymentProcessor. Prefer interfaces for roles, abstract classes for real shared skeletons, concrete classes when there is one obvious thing. One more distinction that pays early: value objects versus entities. A Money of 500 USD is interchangeable with any other Money of 500 USD - equality is by value. An Order is itself even when every field matches another order - equality is by identity. The distinction decides your equals logic, your caching and your copying, and the DDD module later formalizes it.\n\n## Scope and visibility\n\nVisibility levels are promises to crowds of different sizes: private is a promise to this class, protected to subclasses, package or module scope to neighbors, public to everyone including strangers not yet born. Start private and widen only with a reason. Protected is the sneakiest level: it looks restricted, but every future subclass anywhere inherits the access, so it is effectively public to an open-ended crowd. Here is a failure mode worth memorizing. Symptom: an order's line items reorder themselves with no call to any method. Diagnosis: getItems returned the live internal array and a caller sorted it in place. Fix: return a copy or an immutable view. A getter that hands out mutable internals is a public field with extra typing - the encapsulation you thought you had does not exist.\n\n## Inheritance is the strongest coupling\n\nInheritance is white-box reuse: the subclass sees the parent's internals, so a change up there can break children silently - the fragile base class problem. The classic trap: Square extends Rectangle. Rectangle's contract says width and height vary independently; Square cannot honor that, so code written against Rectangle breaks when handed a Square. That is a Liskov violation - the L from the backend SOLID lesson - and it is why is-a in the type system must mean is-substitutable, not just sounds-like-a. The escape is that polymorphism does not require inheritance at all: an interface plus independent implementations gives one call site many behaviors with none of the shared-internals risk. Define the contract, implement it separately, assemble at runtime. Inheritance earns its place for a genuine is-a with a stable shared skeleton - never as a shortcut for reusing code.\n\n## Model-driven design and the domain language\n\nA model is not a diagram of the database; it is a distillation chosen for a purpose. The same shop needs a pricing model of rules and rounding, a fulfillment model of picking and shipping, and an accounting model of ledger entries. One giant Order class serving all three becomes a god object that every team edits and no team understands. Name things as the experts speak: if the warehouse says shipment, the code should not say deliveryPackage. When code language drifts from business language, every conversation becomes a translation, and every translation is a bug opportunity. The same word can also mean different things to different teams - account is a login to the identity team and a billing relationship to finance. Let each context keep its own model; the bounded-contexts lesson later in this track is the full treatment. The placement rule meanwhile: the domain layer depends on nothing technical, application code orchestrates it, and databases and frameworks plug in from the outside.\n\nThe same decision at team scale - where should the rules live? Make the call, write your justification, then compare consequences:\n\n{{widget:sa-oop-deep-widget-2}}\n\n## Check yourself\n\nThe discount cap moves from 50 percent to 40. In the anemic design with six calling services, how many places must change - and how many in the rich design? Answer before reading on. Six places, plus every future caller must remember the new cap; one place in the rich model, because the rule has a single home. If your answer was one grep away, remember that a grep finds today's callers. Encapsulation also binds the callers nobody has written yet, which is the entire point.\n\n## Honest scope\n\nThis lesson is object-scale design. It does not cover the pattern catalog - that is the next module. Component-level coupling and dependency metrics come with Architectural Principles later in this track; aggregates and bounded contexts get their full treatment in the DDD module. SOLID itself lives in the backend OOP lesson, and this lesson assumed only its vocabulary, not its proofs.\n\n## Key takeaways\n\n- The four pillars are one idea: state travels with its rules, and callers depend on contracts.\n- Encapsulation is the ability to refuse; getters that leak mutable internals are public fields.\n- Count invariants times call sites - that product is the real price of an anemic model.\n- Polymorphism needs a contract, not a parent class; inheritance is the strongest coupling you can write.\n- Name the model in the experts' language, and let each context keep its own.",
+        "widgets": [
+          {
+            "id": "sa-oop-deep-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Make the object own its rules",
+              "brokenCode": "function applyDiscount(order, percent) {\n  // Anemic style: a service edits the order from outside,\n  // so every rule lives in the caller's head.\n  order.total = order.total - Math.floor(order.total * percent / 100);\n  order.discounted = true;\n  return order.total;\n}",
+              "hint": "Three rules belong to the order, not to its callers: at most one discount ever, a percent between 1 and 50, and one rounding convention. Run the tests and look at which four fail - what do the two survivors have in common, and what does the 15 percent case say about the rounding function?",
+              "testCases": [
+                "applyDiscount({ total: 10000, discounted: false }, 10) => 9000",
+                "applyDiscount({ total: 10000, discounted: false }, 50) => 5000",
+                "applyDiscount({ total: 10000, discounted: false }, 60) => 10000",
+                "applyDiscount({ total: 10000, discounted: false }, -10) => 10000",
+                "applyDiscount({ total: 9000, discounted: true }, 10) => 9000",
+                "applyDiscount({ total: 999, discounted: false }, 15) => 849"
+              ]
+            }
+          },
+          {
+            "id": "sa-oop-deep-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Where should the rules that protect an order live? Your team is starting the orders service for a growing shop: today three rules, next year probably thirty.",
+              "options": [
+                {
+                  "id": "anemic-services",
+                  "name": "Anemic model + services",
+                  "description": "Order is a data bag; each service enforces the rules it remembers.",
+                  "pros": [
+                    "Simplest to read for CRUD flows",
+                    "Trivial serialization - the object is the row",
+                    "Familiar to most teams; zero modeling debate"
+                  ],
+                  "cons": [
+                    "Every caller is a fresh chance to forget a rule",
+                    "Invariants enforced by convention, not construction",
+                    "Services grow toward one god object"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 7,
+                    "complexity": 7,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "rich-domain",
+                  "name": "Rich domain model",
+                  "description": "Order owns its rules; applyDiscount is the only door.",
+                  "pros": [
+                    "One enforcement point per rule",
+                    "Illegal states refused at the boundary",
+                    "Core rules unit-testable without a database"
+                  ],
+                  "cons": [
+                    "More upfront modeling effort",
+                    "ORM mapping friction for behavior-rich objects",
+                    "Overkill for pure CRUD screens"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "transaction-script",
+                  "name": "Transaction script per use case",
+                  "description": "One procedure per operation, reading top to bottom.",
+                  "pros": [
+                    "Fastest to ship the first version",
+                    "No object graph to learn",
+                    "Easy to trace a single flow end to end"
+                  ],
+                  "cons": [
+                    "Rules duplicated as scripts multiply",
+                    "Cross-script drift is invisible until audit",
+                    "Refactoring later touches every script"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 7,
+                    "complexity": 8,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "functional-core",
+                  "name": "Functional core, imperative shell",
+                  "description": "Pure functions compute decisions; a thin shell applies state changes.",
+                  "pros": [
+                    "Rules are pure and trivially testable",
+                    "State changes explicit and auditable at the edge",
+                    "Deterministic replay for debugging"
+                  ],
+                  "cons": [
+                    "Discipline required to keep the core pure",
+                    "Immutable copies cost memory on hot paths",
+                    "Team learning curve"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "Bars are favorable ratings out of 10: cost 10 means cheapest to build and run, complexity 10 means simplest to work with. The decision variable is invariants times call sites, not fashion: a handful of rules and callers tolerates scripts; a growing rulebook wants one owner per rule, whether that owner is a method or a pure function.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-design-principles",
+      "title": "Design Principles Beyond SOLID",
+      "description": "The principles beyond SOLID that decide where change hurts: composition over inheritance, encapsulate what varies, abstractions, Hollywood, Demeter, tell-don't-ask, DRY and YAGNI - with a train-wreck mutator.",
+      "prerequisites": [
+        "sa-oop-deep"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "design-principles",
+          "demeter",
+          "composition",
+          "dry",
+          "yagni"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A two-line price change should touch one file. On a codebase I audited it touched eleven: the fee was computed in a base class, overridden in three subclasses, re-derived in two controllers, and duplicated in a report. Every one of those places was a small, reasonable decision; together they were a tax on every future change. The principles in this lesson are older than SOLID and smaller than architecture, and they all answer one question: when requirements move, how far does the pain spread? Composition, encapsulate what varies, program against abstractions, Hollywood, Demeter, tell-don't-ask, DRY and YAGNI are not slogans. Each is a lever you can pull today, and each has a price.\n\n## Composition over inheritance\n\nHere is the arithmetic that settles the argument. A coffee shop sells 2 bases - coffee and tea - with 3 milk options - none, dairy, oat - in 2 sizes. Model every combination as a class and you get 2 times 3 times 2, which is 12 concrete classes: LargeOatCoffee, RegularDairyTea, and ten more files. Add one size and the catalog becomes 18 classes: six new files for one menu change. Model the axes as composable pieces instead: 2 base behaviors plus 3 milk behaviors plus 2 size behaviors is 7 pieces, and any drink is assembled at runtime. Add the size and you write 1 piece; the catalog is 8. Inheritance binds at compile time and exposes the parent's internals - white-box reuse. Composition binds at runtime behind a contract - black-box reuse - and can be swapped per object, not per class. The Gang of Four's advice to favor object composition over class inheritance is this arithmetic, not taste. Inheritance still wins for a genuine is-a with a stable shared skeleton, as the previous lesson argued.\n\n## Encapsulate what varies\n\nThis is the meta-principle hiding behind most design patterns: find the axis that changes and put a seam around it. Tax rules vary by country and by year; invoice layout varies by customer tier; the checkout flow itself is stable. Wrap each varying axis - a TaxRule seam, an InvoiceTemplate seam - and the stable code stops being edited for business churn. Strategy is this principle wearing a class diagram, and the patterns module next door gives the full catalog. The discipline is naming the axis honestly: if you cannot say in one sentence what varies, you are not ready to abstract it. Encapsulate what varies is a targeting rule, not a license to wrap everything.\n\n## Program against abstractions\n\nDepend on the contract, not the construction. A checkout that news up a concrete payment gateway welds itself to one vendor and needs the network to be tested. Accept the contract from outside - a constructor parameter typed to the interface - and tests pass a fake while production passes the real adapter. The caller's code never changes when the vendor does. Now the honest cost: every interface is a hop the reader must jump to find real behavior, and an interface with exactly one implementation and no variation in sight is speculation dressed as architecture. Pair this principle with YAGNI below: abstract where variation is real or imminent, not everywhere. The goal is callers that survive change, not a directory full of I-prefixed ghosts.\n\n## The Hollywood principle\n\nDon't call us, we'll call you. In a library, you own the loop and call the code. In a framework, the loop owns you and calls your hooks. That inversion of control is why framework code should stay at the edge of your system: your domain objects should be constructible and testable without the framework booting. Dependency injection is Hollywood applied to construction - a container builds your collaborators and hands them to you. Lifecycle hooks are Hollywood applied to time. The test of whether you got it right is blunt: can you exercise your core rules in a plain unit test with no framework imports? If the answer is no, the framework is not serving your design; your design is serving the framework.\n\n## The Law of Demeter\n\nTalk only to immediate friends: your own fields, your parameters, objects you create, your direct components. The expression customer.address.country.taxRate is a train wreck. The caller now knows three extra types it should never have heard of, and every hop is a null that can crash it - a customer with no address on file is enough. The repair is not optional chaining sprayed along the chain; that hides the coupling and keeps it. The repair is asking the friend: customer.taxOn(subtotal). Now the customer owns missing addresses and exemptions, and the caller knows one type and one method. Honest exceptions: Demeter governs behavior-rich objects. Pure data bags - DTOs whose whole job is carrying fields - are meant to be traversed, and fluent chains that keep returning the same object, like builder.name(...).price(...), violate nothing. Count distinct objects reached, not dots.\n\n## Tell, don't ask\n\nAsk style pulls state out and decides outside: if the balance is at least 80, subtract 80. Two concurrent requests both read 100, both pass the check, both write - and the account ends at minus 60. The check and the change were separate steps, so the rule had a gap you could drive a race through. Tell style sends intent instead: account.withdraw(80). The object checks and decrements as one atomic step; one request succeeds and leaves 20, the other is refused. The slogan is really about ownership: decisions belong where the data lives, because that is the only place they can be made atomic. This is the previous lesson's encapsulation viewed from the caller's side - the object that can say no is the object you should tell, not interrogate.\n\n```javascript\n// ask style: the rule lives outside the data\nif (account.balance >= 80) account.balance -= 80;\n// tell style: the rule lives with the data\naccount.withdraw(80);\n```\n\nOne honest footnote on atomicity: inside a single process, a synchronous withdraw method runs to completion before other code in that process touches the balance, so the check and the change cannot interleave. Across processes or machines the method alone is not enough - the same shape becomes a conditional update in the database, where the store itself guarantees that only one writer wins. The backend track's transactions lesson owns that machinery; the design principle here is unchanged: state the intent once, let the owner enforce it, and never re-implement the check on the outside.\n\n## Fix it: one dot, one owner\n\nThe exercise below is the train wreck in miniature. invoiceTotal(customer, subtotal) reaches through address.country.taxRate, while the customer already ships a taxOn method that owns exemptions and missing addresses. As shipped, the function passes exactly 3 of 6 tests - the two straightforward cases and the rounding case - and it crashes on a missing address, crashes on a null country, and overcharges a tax-exempt customer because it re-derives what the owner already decided. Delegate to the friend and all six pass. The fix is one line; finding the right line is the lesson.\n\n{{widget:sa-design-principles-widget-1}}\n\n## DRY is about knowledge, YAGNI about timing\n\nDRY says every piece of knowledge gets one authoritative representation. Knowledge, not text: a shipping fee and a gift-wrap fee might both be 5 plus 2 per kilo today, but they change for different reasons - carrier contracts versus packaging costs. Merging them because they look alike couples two unrelated business decisions, and the next carrier negotiation edits your gift wrap. That is coincidental duplication, and tolerating it is better than the wrong abstraction. The rule of three arbitrates: tolerate the second occurrence, extract on the third, when the shape of the variation is finally visible. YAGNI prices the other direction: the cheapest code is the code you never wrote. Speculative interfaces and configuration knobs carry reading, testing and documenting costs from day one and pay off only in a future that usually never arrives. The two principles keep each other honest. DRY without YAGNI abstracts too early; YAGNI without DRY copies knowledge until the copies drift.\n\nWhere do you set the dial on a young codebase? Commit to a position and defend it before the consequences appear:\n\n{{widget:sa-design-principles-widget-2}}\n\n## Failure mode: the abstraction that froze the domain\n\nSymptom: adding gift-wrap pricing took four files and caused a regression in shipping. Diagnosis: a premature BaseFeeCalculator had merged the two lookalike formulas into one hierarchy, so gift-wrap's change rode straight into shipping's override. Fix: split the hierarchy, let the two formulas look alike in peace, and extract a shared helper only if a third real fee appears with the same shape. The abstraction was not wrong because it was an abstraction; it was wrong because it was built before the variation was known. Write the duplication you understand before the abstraction you imagine.\n\n## Check yourself\n\nCheckout reads customer.address.country.taxRate. Name the two distinct failure classes this invites, and the one-line repair. Answer before reading on. First, any missing hop crashes the caller - a null country is enough. Second, the caller is coupled to three types it should not know, and it can silently disagree with the owner's rules, like a tax exemption the fields do not reflect. The repair: customer.taxOn(subtotal). If you reached for optional chaining, reread the Demeter section - a quieter crash still leaves the coupling exactly where it was.\n\n## Honest scope\n\nSOLID itself lives in the backend OOP lesson. The pattern catalog that operationalizes these principles is the next module, and component-scale coupling - the dependency principles and their metrics - comes with Architectural Principles later in this track. This lesson is object-scale judgment: what to hide, what to own, and when to abstract.\n\n## Key takeaways\n\n- Composition beats inheritance by arithmetic: 7 pieces grow by 1 where 12 classes grow by 6.\n- Encapsulate the axis that varies; name it in one sentence or do not abstract it yet.\n- Demeter: ask the friend, do not reach through it; data bags and fluent chains are exempt.\n- Tell, don't ask is ownership plus atomicity - ask-style checks have race-shaped gaps.\n- DRY deduplicates knowledge, not text; YAGNI prices every speculative seam; the rule of three arbitrates.",
+        "widgets": [
+          {
+            "id": "sa-design-principles-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "One dot, one owner",
+              "brokenCode": "function invoiceTotal(customer, subtotal) {\n  // Train wreck: four types deep, and every hop can be missing.\n  const rate = customer.address.country.taxRate;\n  return subtotal + Math.round(subtotal * rate / 100);\n}",
+              "hint": "The customer already knows how to tax an amount - it ships a taxOn method that owns exemptions and missing addresses. Who should decide the tax: the caller reaching through three fields, or the object that owns the data? The fix is shorter than the wreck.",
+              "testCases": [
+                "invoiceTotal({ address: { country: { taxRate: 15 } }, taxOn: (s) => Math.round(s * 15 / 100) }, 10000) => 11500",
+                "invoiceTotal({ address: { country: { taxRate: 15 } }, taxOn: (s) => Math.round(s * 15 / 100) }, 0) => 0",
+                "invoiceTotal({ taxOn: (s) => 0 }, 10000) => 10000",
+                "invoiceTotal({ address: { country: { taxRate: 15 } }, taxOn: (s) => 0 }, 10000) => 10000",
+                "invoiceTotal({ address: { country: null }, taxOn: (s) => Math.round(s * 5 / 100) }, 2000) => 2100",
+                "invoiceTotal({ address: { country: { taxRate: 7.5 } }, taxOn: (s) => Math.round(s * 7.5 / 100) }, 999) => 1074"
+              ]
+            }
+          },
+          {
+            "id": "sa-design-principles-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "How much abstraction should a two-month-old codebase carry? The team is four engineers, the domain is still moving weekly, and investors demo on Fridays.",
+              "options": [
+                {
+                  "id": "interface-everything",
+                  "name": "Interface everything up front",
+                  "description": "Every class behind an interface, DI wired from day one.",
+                  "pros": [
+                    "Variation is cheap when it finally arrives",
+                    "Tests can always fake collaborators"
+                  ],
+                  "cons": [
+                    "Every reader pays an indirection hop",
+                    "Most interfaces keep exactly one implementation forever",
+                    "Speculative seams rot while the domain moves"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "concrete-first",
+                  "name": "Concrete first, extract on the third case",
+                  "description": "Write concrete code; introduce a seam when the rule of three fires.",
+                  "pros": [
+                    "Least code and fewest hops today",
+                    "Abstractions shaped by real variation, not guesses",
+                    "Refactoring tools make later extraction cheap"
+                  ],
+                  "cons": [
+                    "The third case costs a small refactor",
+                    "Discipline needed to actually extract, not copy again"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 8,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "inheritance-reuse",
+                  "name": "Inheritance hierarchies for reuse",
+                  "description": "Base classes capture shared behavior; subclasses specialize.",
+                  "pros": [
+                    "Shared code written once",
+                    "Framework-friendly extension points"
+                  ],
+                  "cons": [
+                    "Compile-time white-box coupling",
+                    "Class explosion as axes multiply: 12 classes, then 18",
+                    "Fragile base class: parent edits break children silently"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "copy-paste-always",
+                  "name": "Copy freely, never abstract",
+                  "description": "Duplicate on every variation; no seams at all.",
+                  "pros": [
+                    "Zero indirection; every flow reads locally",
+                    "No wrong abstractions possible"
+                  ],
+                  "cons": [
+                    "Knowledge drifts as copies diverge",
+                    "Bug fixes must find every copy",
+                    "The eleven-file price change becomes your normal"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "Bars are favorable ratings out of 10. DRY and YAGNI pull in opposite directions; the rule of three is the arbiter. Extract when variation is observed twice and a third case arrives - not before, and not never.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
