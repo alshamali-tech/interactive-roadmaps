@@ -12,8 +12,10 @@ articles/roadmaps into interactive engineering courses. No server, no database, 
 settings and learner progress live in `localStorage`, generated courses in IndexedDB
 (Dexie), and AI calls go straight from the browser to OpenAI / Groq / Ollama.
 
-Design philosophy worth preserving: **no custom CLI scripts, no build complexity, works
-offline, phone-first.** Propose a Vitest-powered solution before proposing a new script.
+Design philosophy worth preserving: **works offline, phone-first, validation is a test not a
+script.** Propose a Vitest-powered solution before proposing a new script. The two existing
+scripts are build/audit *transforms*, not validation: `scripts/word-audit.mjs` (measured word
+audit) and `scripts/prerender.mjs` (per-lesson SEO HTML, run by `npm run build`).
 
 ## Commands
 
@@ -23,7 +25,9 @@ offline, phone-first.** Propose a Vitest-powered solution before proposing a new
 | Full test suite | `npx vitest run` |
 | Single file | `npx vitest run src/engine/contentValidation.test.ts` |
 | Typecheck | `npx tsc -b` (must be clean; **run it — Vitest strips types without checking**) |
-| Build | `npm run build` (`tsc -b && vite build`) |
+| Build | `npm run build` (`tsc -b && vite build && node scripts/prerender.mjs`) |
+| Word audit | `npm run audit:words` (`--write` records totals into backend topics.json) |
+| SEO prerender | `npm run prerender` (standalone, after a build; also run by `build`) |
 | Lint | `npx eslint <paths>` — see baseline warning below |
 | Validate authored content | `npx vitest run src/engine/contentValidation.test.ts` |
 
@@ -50,12 +54,14 @@ src/components/core/        SettingsModal, MarkdownRenderer, FloatingAITutor,
                             settingsGate.ts (openSettings())
 src/components/layout/      Header, Sidebar, Layout, themeStore, sidebarStore,
                             navItems.ts (the one section list)
-src/pages/                  Home, Lesson, CourseGenerator, MyCourses, CustomCourse, Study (/study)
+src/pages/                  Home, Lesson, TrackMap (/track/:id/map), CourseGenerator, MyCourses,
+                            CustomCourse, Study (/study)
 src/lib/        utils (cn), diagramLayout + tokenCounter + tradeOffScenarios (widget internals),
-                wordStats (the one countWords/stripMarkdown)
+                wordStats (the one countWords/stripMarkdown), duration (human time totals)
 src/content/    authored curriculum: backend/*.json (live), _drafts/ (inert plans + briefs)
 src/curriculum/ graph.ts (tracks/modules/lessons), jsonTracks.ts (JSON loader),
-                schema.ts — types DERIVED from generatorSchema's Zod via z.infer/z.input
+                trackMap.ts (pure module-map derivation), schema.ts — types DERIVED from Zod
+scripts/        word-audit.mjs (audit:words), prerender.mjs (per-lesson SEO HTML + sitemap)
 docs/           ARCHITECTURE.md, EVALUATION.md, OLLAMA_SETUP.md, COURSE_GENERATION_PLAN.md
 ```
 
@@ -111,7 +117,9 @@ No upper word limit. Write as long as the topic genuinely needs. **Padding to hi
 forbidden** — if a topic needs fewer words it is two lessons merged or one lesson split.
 `metadata.estimatedMinutes` is schema-capped at 1–60; the true effort of a multi-hour project
 lives in its written brief, not this field. Word counts are measured with the app's own
-`src/lib/wordStats.ts` (`countWords`/`stripMarkdown`) — code blocks count; do not hand-wave.
+`src/lib/wordStats.ts` (`countWords`/`stripMarkdown`) for the **prose** count, which strips fenced and inline
+code; the `scripts/word-audit.mjs` gate counts **raw** whitespace-split words, where code blocks DO count.
+Clear the floor under BOTH methods (prose >= floor implies raw >= floor); do not hand-wave.
 
 **Every lesson MUST also carry (the rubric):**
 1. A concrete **worked example** with real numbers or real code the learner follows line by line.
@@ -265,8 +273,10 @@ The agent runs Python ports and byte/decode checks. The following are **the user
 - **No lesson is blocked by an AI provider.** Every authored widget must be usable offline (see §4
   socratic self-check/self-run). The chat tutor is optional chrome, not lesson content.
 - **One track at a time in the sidebar** (`sidebarStore.activeTrackId`), with a lesson filter box,
-  per-track progress bar and Expand all / Collapse all. Home caps module lists at 5 with a
-  *View all N modules* link to `/track/:id`. Long flat lists are the failure this replaces.
+  per-track progress bar, Expand all / Collapse all, and a **Track map** link to `/track/:id/map`
+  (React Flow module map derived from the lesson DAG by `curriculum/trackMap.ts`). Home caps module
+  lists at 5 with a *View all N modules* link to `/track/:id` and a map button per track. Long flat
+  lists are the failure this replaces.
 - **Prerequisites stay honest even though nothing locks** (§3): an open curriculum makes the
   self-contained-minimum rule *more* important, because learners will jump in mid-track.
 
@@ -274,9 +284,49 @@ The agent runs Python ports and byte/decode checks. The following are **the user
 
 - **backend** — COMPLETE (31 modules / 122 lessons / 255 widgets incl. m06-linux-cloud-awareness and
   the P0/P1/P2 production expansion).
-- **system-design** — NEXT. Plan: `src/content/_drafts/system-design/{PLAN.md,topics.json}`.
-- **software-architecture** — AFTER system-design. Plan: `src/content/_drafts/software-architecture/`.
-- **frontend** — LOW PRIORITY (user's explicit ordering).
+- **system-design** — COMPLETE (11 modules / 45 lessons / 91 widgets: sd00–sd06, sd08, sd09-data-in-motion,
+  sd10, sd11-mastery). Plan + promotion log: `src/content/_drafts/system-design/{PLAN.md,topics.json}`.
+  The 12-lesson breadth expansion (sd08–sd10) is PROMOTED — scripts/promote-sd08b.mjs and promote-sd10b.mjs
+  ran 2026-12-30 (sd08 3 lessons, sd10 6 lessons). Mastery was renumbered sd07-mastery → sd11-mastery
+  (module id/order only; lesson ids and bytes unchanged) so sd08–sd10 precede it in display order and the
+  Journey phase view. Naming fixes: all 5 applied 2026-12-30 (be-oop-solid polymorphism, sd-perf-scale +
+  sd-lb service discovery, sd-messaging-patterns pub/sub + choreography, sd-caching-strategies
+  client/browser-cache). The caching fix landed on the re-run after its stale-parse verification bug
+  (two fixes in one bundle) was fixed. sd-deployment-patterns was the one word-audit FLOOR VIOLATION
+  (1668 raw < 2000 advanced); scripts/fix-sd-deployment-depth.mjs adds two real sections (stamp
+  survival-headroom tax + stamps as the unit of rollout) -> 2101 prose / 2154 raw, staged for the owner.
+- **software-architecture** — IN PROGRESS (sa00–sa07 live: 23 lessons / 46 widgets; sa02 Part B promoted
+  2026-12-30 via scripts/promote-sa02b.mjs; 10 modules / 30 lessons planned). Plan:
+  `src/content/_drafts/software-architecture/` (ONE track merging
+  software-design-architecture + the role-specific topics of software-architect into
+  sa08-architect-in-practice — see that PLAN.md §7). sa03-architectural-principles is the first advanced
+  module (component cohesion/coupling REP/CCP/CRP + ADP/SDP/SAP, and boundaries/connascence);
+  sa04-architectural-styles adds the styles catalog (layered/modular monolith, client-server/P2P/
+  microkernel/blackboard/space-based, event-driven/pub-sub/pipes-filters); sa05-ddd adds Domain-Driven
+  Design (strategic: ubiquitous language/bounded contexts/context mapping/event storming; tactical:
+  entities/value objects/aggregates/domain events/repositories; modeling: rich vs anemic, the god service).
+  Next module: sa08-architect-in-practice. sa07-architecture-practice adds C4/ADRs, quality attributes /
+  ATAM / fitness functions (a dependency-cycle guard lab) and the anti-pattern catalog + kata method.
+  sa06-architectural-patterns adds the architectural and enterprise
+  patterns (clean/hexagonal/onion + the dependency rule; MVC/MVP/MVVM presentation; CQRS + event sourcing at code
+  scale; PoEAA DTO/identity-map/unit-of-work/repository/mapper, with an identity-map mutator).
+- **frontend** — PLANNED. Draft: `src/content/_drafts/frontend/{PLAN.md,topics.json}`
+  (18 modules / 52 lessons / 104 widgets; roadmap.sh/frontend, 113 slugs mapped 0-missing/0-dup).
+- **fullstack** — PLANNED. Draft: `src/content/_drafts/fullstack/{PLAN.md,topics.json}`
+  (7 modules / 21 lessons / 42 widgets; roadmap.sh/full-stack, 37 slugs). Integration layer on backend +
+  frontend; AUTHOR AFTER frontend (cites fe-* prerequisites).
+- **ai-productivity** — PLANNED. Draft: `src/content/_drafts/ai-productivity/{PLAN.md,topics.json}`
+  (10 modules / 26 lessons / 52 widgets; roadmap.sh/prompt-engineering 94 slugs + course-added
+  everyday/professional application layer).
+- **dsa** — PLANNED. Draft: `src/content/_drafts/dsa/{PLAN.md,topics.json}`
+  (10 modules / 31 lessons / 62 widgets; roadmap.sh/datastructures-and-algorithms, 92 named topics mapped
+  0-missing/0-dup/0-invented, extracted live 2026-12-30, PLUS the LeetCode roadmap absorbed 2026-12-30 as
+  dsa08-dsa09 pattern drills: 18 problem sections / 90 slots / 88 distinct mapped 0-missing, 6 interview tips
+  folded into dsa07). Reuses be-complexity/be-latency (m04), be-indexes
+  (m11), be-interview-dsa (m50); BFS/DFS deduped to dsa04. Author dsa00 first.
+- Display order is `TRACK_ORDER` in `graph.ts` (backend, system-design, software-architecture, dsa, frontend,
+  fullstack, ai-productivity); phase labels for the new tracks are in `trackMap.ts` `PHASE_LABELS`.
+  Both are display policy only — a new track still ships with no graph edit.
 - New tracks **reuse** backend lessons by prerequisite reference rather than re-teaching (e.g. system-design
   cites `be-sharding-cap`, `be-caching`, `be-replication`). Cross-track prerequisites are allowed by the
   loader (ids are global) — but verify the referenced id exists and is genuinely an ancestor before claiming
@@ -353,8 +403,11 @@ The agent runs Python ports and byte/decode checks. The following are **the user
   `no-new-func` is on (error); every intentional `new Function` carries a directive saying why.
 - `tsc -b` is incremental and has reported a stale clean result right after an edit. Trust the exit code
   of the run that follows a change; re-run `npm run build` before concluding a file typechecks.
-- `index.html` ships `noindex, nofollow`; `public/robots.txt` matches. Flipping to public indexing is a
-  human decision. Per-route SEO is limited by client-only rendering (needs prerendering).
+- SEO: indexing is **on** (`index.html` `index, follow` + `public/robots.txt` `Allow: /`, kept in
+  sync). `npm run build` prerenders one static HTML file per track/lesson (`scripts/prerender.mjs`)
+  plus a full sitemap; `public/_redirects` is comments-only because a `/* /index.html 200` catch-all
+  would shadow those prerendered assets (Pages' built-in SPA fallback handles unmatched routes).
+  Re-adding a catch-all rewrite silently defeats per-lesson SEO.
 
 ## Working tree hazards
 
@@ -377,3 +430,117 @@ The agent runs Python ports and byte/decode checks. The following are **the user
 | Stage plan | `src/engine/stagePipeline.ts` + `stageContext.ts` |
 | Diagram constraints | `DiagramSchema` superRefine in `generatorSchema.ts` |
 | Per-track plan & topic map | `src/content/_drafts/<track>/{PLAN.md,topics.json}` |
+
+## Roadmap presentation, SEO/GEO and accessibility (added §58)
+
+- **TrackMap** (`/track/:id/map`) has two views of the SAME derived data
+  (`src/curriculum/trackMap.ts`): **Journey** (default, semantic phase sections,
+  readable at 100%, expandable lesson lists) and **Graph** (React Flow phase panels,
+  opens focused on the current module at a readable zoom — never fit-to-the-whole-chain).
+  Phases are derived from the module id's leading number banded by decade
+  (`m00..m06`, `m10..m19`, ...; `sd00`/`sa00` for new tracks). Keep module orders
+  decade-spaced so a new module lands in the right phase with no content edits.
+  React Flow marks non-draggable nodes `pointer-events:none`; module cards are real
+  `<button>`s and need `elementsSelectable` + the `.react-flow__node-moduleCard`
+  pointer-events override in `index.css` to be clickable. Use `disableKeyboardA11y`
+  and supply your own sr-only instructions (RF's default mentions move/delete, which
+  is wrong for a read-only map).
+- **SEO/GEO**: `npm run build` runs `og-image.mjs` (writes `public/og-image.png`,
+  gitignored) then `vite build` then `prerender.mjs`. Prerender ships real prose +
+  takeaways + check-yourself questions per lesson, a readable body for the **home**
+  and the three tool routes (so no sitemap URL is shell-only), and `/llms.txt`.
+  JSON-LD: a lesson is a **LearningResource** (`isPartOf` the track **Course**) +
+  BreadcrumbList; the track is a Course; home is an ItemList of Courses. **Do NOT
+  emit FAQPage** for the check-yourself questions — they have no authored answers,
+  and a placeholder `acceptedAnswer` violates Google's FAQ guidelines (structured-
+  data spam). `og:image` must be ABSOLUTE (usePageMeta absolutizes on client nav).
+  `robots.txt` explicitly allows the AI crawlers. `/llms.txt` is advisory only —
+  Google has stated it does not use it; do not claim it as a ranking factor.
+  Do not re-add a `/* /index.html 200` catch-all in `_redirects` (shadows prerender).
+  `dist/` is generated and gitignored — commit the scripts + source, never `dist/`.
+  A claimed edit is not an applied edit — verify with a dry-run/size check.
+- **Accessibility**: global `:focus-visible` outline + a **universal**
+  `prefers-reduced-motion` rule (kills ALL animations/transitions, not just three
+  utility classes) live in `index.css`. `usePageMeta` updates a single polite
+  `#route-announcer` live region so SPA navigations are announced to screen readers.
+  Progress bars use `role="progressbar"` with aria-valuenow/min/max + a label; state
+  is conveyed by text/icon, not color alone; interactive cards are real buttons/links;
+  the Sandbox JSON tree nodes are keyboard-operable (role=button, aria-expanded,
+  Enter/Space); live results use `role="status"`/`aria-live`. Keep the skip link +
+  `main tabindex=-1` in `Layout`. **Contrast (computed, WCAG):** small text needs
+  4.5:1 — use green-700 (5.02:1) not green-600 (3.3:1) or green-500 (2.28:1); non-text
+  (icons/edges) needs 3:1 — green-600 / slate-500 pass, green-500 / slate-400 fail.
+  New widgets must label their inputs and announce results.
+- **Widget UX/a11y contract (senior frontend pass, §60):** every scrollable region
+  (GFM table wrapper, TradeOff comparison table, code `<pre>`) is focusable
+  (`tabIndex={0}` + `role="region"` + aria-label) so keyboard users can scroll it
+  (axe scrollable-region-focusable). Every textarea uses `text-base md:text-sm`
+  (16px on phones — iOS zooms the page on focus below 16px). Tap targets: primary
+  actions 44px (`min-h-11` / `p-3.5`+icon), secondary >= 24px (WCAG 2.5.8). Per-instance
+  ids via `useId()` — never a static id in a widget that can appear twice on a page
+  (TradeOff justification, Mutator reset dialog). A celebration overlay must be
+  dismissible (Mutator 'Review my fix'); a hint button that reads 'Hide' must actually
+  collapse. The Lesson page has a phone quick-action bar (`data-testid=lesson-mobile-bar`,
+  sm:hidden, safe-area-inset-bottom); its accessible names differ from the footer
+  buttons, and `index.css` lifts `.tutor-fab` above it via `body:has(...)`. The tutor
+  panel sizes to `window.visualViewport` when the soft keyboard opens (guard: jsdom
+  has no visualViewport). Tabs use roving tabindex + ArrowLeft/Right. Test-pinned
+  strings you must NOT rename: 'CHALLENGE' badge, 'Justification input',
+  'Change My Mind', 'Copy code' (initial), 'Reset to initial state', iframe title
+  'HTML Output', 'Mock Interview'.
+- **Cross-track on-ramp (open curriculum, §61):** a track may sit ON TOP of another
+  (System Design reuses Backend lessons as prerequisites). NEVER hand-author "go
+  read Backend" prose pointers — they drift from the DAG. The minimum on-ramp is
+  DERIVED: `getTrackFoundations(track, allTracks, completed, limit=6)` in
+  `curriculum/trackMap.ts` counts how many lessons in this track depend on each
+  cross-track prerequisite and surfaces the most-reused `limit` (ties → learning
+  order → id code-point), displayed in learning order. TrackMap renders a "builds
+  on X" banner (top chips + an expandable full list + a link to the source roadmap),
+  hidden when nothing is uncompleted; Home shows a "Builds on X" line on the card;
+  Lesson.tsx labels cross-track prereq chips by source track and shows a top off-ramp
+  only for uncompleted foundations. Advisory only — nothing is locked; keep the
+  inline one-sentence gloss so a lesson is never a dead-end. A track with no
+  cross-track prereqs (Backend) returns empty and renders nothing.
+- **Byte-exact is NOT valid (§62, learned the hard way):** a size prediction that
+  matches the file on disk only proves the transcription was faithful — it does
+  NOT prove the JSON is parseable or schema-valid. Three sd bundles shipped with
+  hand-dropped closing braces (`sd02` tail, `sd06` video->geo and collab->booking
+  junctions plus a truncated tail) and one over-long diagram edge label
+  (`sd01` sd-async edges[2] `deliver 1+ times` = 16 chars, max 15). Every one of
+  them was dismissed at the time as "1-2 bytes of prediction bookkeeping". It was
+  not bookkeeping; it was content. The loader skips a whole module on the first
+  problem, so ~20 lessons silently vanished from the running site.
+  Rules from now on:
+  1. **Never dismiss a size delta.** A 1-byte miss is a defect until proven
+     otherwise. Localize it by reading the region, not by re-probing fragments
+     that share the same defect (a composition and its prediction can both be
+     wrong in the same way).
+  2. **Run the gate:** `npm run validate:content` (also the first step of
+     `npm run build`) parses every bundle and checks envelope, marker parity,
+     duplicate ids, diagram node/edge caps, edge label <= 15, trade-off metrics
+     1-10, mutator `testCases`/`brokenCode`. It prints the parse position AND the
+     surrounding text. It is a pre-flight, not the schema — vitest
+     `contentValidation.test.ts` remains authoritative.
+  3. **Bundle envelope + tail shape — CORRECTED.** The envelope is
+     `{kind, track:{...}, module:{id,title,description,order}, lessons:[...]}`.
+     **`lessons` is a SIBLING of `module`, not a child.** (The earlier note here
+     wrongly nested lessons under module and added a `module}` to the tail — that
+     wrong rule is what produced the broken sd02/sd06 tails.) The file tail after
+     the last prop of the last widget of the last lesson is exactly
+     `}}]}}]}` = props} widget} widgets] content} lesson} lessons] root} (7 closers,
+     NO `module}` — module closed before lessons began). A lesson junction ends
+     `...]}}, {"id": "next"` (widgets] content} lesson} then comma). A
+     diagram-ended lesson junction is `...lastEdge}]}}}]}}, {"id": "next"`.
+     Count closers against the open stack before appending.
+  3b. **Repair, don't re-hand-assemble.** `node scripts/repair-content.mjs` fixes
+     the sd02 tail (truncate after the last `"widgetId": "sd-model-lab"`, append
+     `}}]}}]}`) and the sd06 geo->collab junction (+1 `}`) and tail (−1 `}`). It is
+     self-verifying: it only writes a file if JSON.parse succeeds and the lesson
+     count matches, so it can never corrupt a bundle further.
+  4. **Reading a region of a one-line JSON file:** insert a real newline before a
+     unique anchor with `edit_file`, read `tail: 1`, then remove the newline in
+     the same edit that fixes the defect. Pretty-printed bundles (write_file may
+     reformat) can be read directly with head/tail line counts.
+  5. The Python sandbox has NO project-filesystem access and may be down for a
+     whole turn. When it is down, say so and fall back to dry-run probes + exact
+     byte arithmetic + read-backs — and name vitest as the outstanding gate.
