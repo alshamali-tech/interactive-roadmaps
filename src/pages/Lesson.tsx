@@ -26,6 +26,7 @@ import {
   MessageCircle,
   Printer,
   RefreshCw,
+  BookOpen,
 } from 'lucide-react';
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import type { LessonStatus } from '@/engine/progress';
@@ -183,6 +184,36 @@ export function Lesson() {
   const prevLesson = lessonIndex > 0 ? parentModule?.lessons[lessonIndex - 1] : undefined;
   const nextLesson = parentModule?.lessons[lessonIndex + 1];
 
+  // Cross-track prerequisite awareness. A System Design lesson builds on Backend
+  // concepts; a learner who came only for this track must be told where those
+  // foundations live, not shown unlabelled chips that silently jump tracks.
+  // Derived entirely from the DAG (which track owns each prereq id) so there are
+  // no hand-authored pointers to drift. Advisory only — nothing is locked.
+  const trackOf = (id: string) =>
+    tracks.find((t) => t.modules.some((m) => m.lessons.some((l) => l.id === id)));
+  const currentTrackId = trackOf(lesson.id)?.id;
+  const prereqInfo = lesson.prerequisites.map((prereqId) => {
+    const owner = trackOf(prereqId);
+    const prereqLesson = owner?.modules
+      .flatMap((m) => m.lessons)
+      .find((l) => l.id === prereqId);
+    return {
+      id: prereqId,
+      title: prereqLesson?.title ?? prereqId,
+      trackId: owner?.id,
+      trackTitle: owner?.title ?? 'another track',
+      completed: completedLessons.includes(prereqId),
+    };
+  });
+  const crossTrackPrereqs = prereqInfo.filter(
+    (p) => p.trackId && p.trackId !== currentTrackId
+  );
+  const sameTrackPrereqs = prereqInfo.filter(
+    (p) => !p.trackId || p.trackId === currentTrackId
+  );
+  const crossTrackGap = crossTrackPrereqs.filter((p) => !p.completed);
+  const crossTrackTitles = Array.from(new Set(crossTrackPrereqs.map((p) => p.trackTitle)));
+
   // Shared by the in-card footer button and the phone quick-action bar, so the
   // two controls can never drift into different completion behaviour. Captured as
   // a const: `lesson` is a mutable let, and TS narrowing does not reach into closures.
@@ -272,6 +303,23 @@ export function Lesson() {
         </CardHeader>
 
         <CardContent className="space-y-6">
+          {crossTrackGap.length > 0 && (
+            <div className="flex items-start gap-2 text-xs text-muted-foreground bg-muted/40 border border-border rounded-lg px-3 py-2">
+              <BookOpen className="size-3.5 shrink-0 mt-0.5 text-primary" />
+              <span>
+                This lesson builds on {crossTrackGap.length} foundation
+                {crossTrackGap.length > 1 ? 's' : ''} from the {crossTrackTitles.join(' & ')}{' '}
+                track{crossTrackTitles.length > 1 ? 's' : ''}. New to {crossTrackTitles[0]}?{' '}
+                <Link
+                  to={`/lesson/${crossTrackGap[0].id}`}
+                  className="text-primary font-medium hover:underline"
+                >
+                  Start with {crossTrackGap[0].title}
+                </Link>{' '}
+                — or keep reading; each idea is summarized inline and nothing is locked.
+              </span>
+            </div>
+          )}
           <div className="rounded-lg border border-border bg-muted/10 p-6">
             <MarkdownRenderer
               markdown={lesson.content.markdown}
@@ -289,7 +337,7 @@ export function Lesson() {
           </div>
 
           {lesson.prerequisites.length > 0 && (
-            <div className="space-y-2">
+            <div className="space-y-3">
               <h3 className="text-sm font-medium text-foreground">
                 Recommended first
               </h3>
@@ -298,32 +346,65 @@ export function Lesson() {
                   ? 'These lessons build the vocabulary used here — recommendations, not locks. You can start right here if you already know the material.'
                   : 'You have completed every recommended lesson — you are fully prepared for this one.'}
               </p>
-              <div className="flex flex-wrap gap-2">
-                {lesson.prerequisites.map((prereqId) => {
-                  const prereqStatus = getLessonStatus(prereqId);
-                  const prereqLesson = tracks
-                    .flatMap((t) => t.modules.flatMap((m) => m.lessons))
-                    .find((l) => l.id === prereqId);
-                  const chipClass =
-                    'inline-flex items-center gap-1.5 text-xs bg-muted rounded-full px-3 py-1 transition-colors';
 
-                  // Open curriculum: prerequisites are always navigable links.
-                  return (
-                    <Link
-                      key={prereqId}
-                      to={`/lesson/${prereqId}`}
-                      className={`${chipClass} hover:bg-muted/80`}
-                    >
-                      {prereqStatus === 'completed' ? (
-                        <CheckCircle2 className="size-3 text-green-500" />
-                      ) : (
-                        <CirclePlay className="size-3 text-primary" />
-                      )}
-                      {prereqLesson?.title ?? prereqId}
-                    </Link>
-                  );
-                })}
-              </div>
+              {/* Cross-track foundations: a System Design lesson that leans on
+                  Backend says so explicitly, so a learner who came only for this
+                  track knows where each prerequisite lives. Derived from the DAG. */}
+              {crossTrackTitles.map((title) => {
+                const group = crossTrackPrereqs.filter((p) => p.trackTitle === title);
+                return (
+                  <div key={title} className="space-y-1.5">
+                    <p className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                      <BookOpen className="size-3.5 text-primary" />
+                      Foundations from the {title} track
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {group.map((p) => (
+                        <Link
+                          key={p.id}
+                          to={`/lesson/${p.id}`}
+                          className="inline-flex items-center gap-1.5 text-xs bg-muted rounded-full px-3 py-1 transition-colors hover:bg-muted/80"
+                        >
+                          {p.completed ? (
+                            <CheckCircle2 className="size-3 text-green-600 dark:text-green-400" />
+                          ) : (
+                            <CirclePlay className="size-3 text-primary" />
+                          )}
+                          {p.title}
+                          <span className="text-[0.6rem] text-muted-foreground border-l border-border pl-1.5">
+                            {title}
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Same-track prerequisites keep the original flat list. */}
+              {sameTrackPrereqs.length > 0 && (
+                <div className="space-y-1.5">
+                  {crossTrackTitles.length > 0 && (
+                    <p className="text-xs font-medium text-foreground">In this track</p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {sameTrackPrereqs.map((p) => (
+                      <Link
+                        key={p.id}
+                        to={`/lesson/${p.id}`}
+                        className="inline-flex items-center gap-1.5 text-xs bg-muted rounded-full px-3 py-1 transition-colors hover:bg-muted/80"
+                      >
+                        {p.completed ? (
+                          <CheckCircle2 className="size-3 text-green-600 dark:text-green-400" />
+                        ) : (
+                          <CirclePlay className="size-3 text-primary" />
+                        )}
+                        {p.title}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

@@ -44,6 +44,7 @@ import {
   Crosshair,
   Maximize2,
   ChevronRight,
+  BookOpen,
 } from 'lucide-react';
 import { tracks } from '@/curriculum/graph';
 import {
@@ -51,6 +52,7 @@ import {
   buildPhaseGraph,
   moduleProgress,
   nextLessonInModule,
+  getTrackFoundations,
   PHASE_CARD_WIDTH,
   PHASE_CARD_HEIGHT,
   type ModuleState,
@@ -510,6 +512,14 @@ export function TrackMap() {
 
   const phases = useMemo(() => (track ? buildTrackPhases(track) : []), [track]);
 
+  // Cross-track "start here" on-ramp, derived from the lesson DAG (no hand-authored
+  // pointers). A System Design visitor who skips Backend is told the most-reused
+  // foundations; a Backend-only track returns none and the banner stays hidden.
+  const foundations = useMemo(
+    () => (track ? getTrackFoundations(track, tracks, completedLessons, 6) : null),
+    [track, completedLessons]
+  );
+
   // Rebuild the lesson-title index for the Journey lesson lists. Used to be a
   // module-level `let` reassigned inside a side-effect useMemo, which made it
   // shared mutable state across instances and invisible to the render model.
@@ -603,6 +613,88 @@ export function TrackMap() {
         <li className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-primary" aria-hidden="true" /> in progress</li>
         <li className="inline-flex items-center gap-1"><span className="size-2 rounded-full bg-muted-foreground/60" aria-hidden="true" /> not started</li>
       </ul>
+
+      {foundations && foundations.remaining > 0 && (
+        <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 space-y-2">
+          <div className="flex items-start gap-2">
+            <BookOpen className="size-4 shrink-0 mt-0.5 text-primary" aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-semibold text-foreground">
+                {track.title} builds on {foundations.groups.map((g) => g.trackTitle).join(' & ')}.
+              </p>
+              <p className="text-xs text-muted-foreground">
+                New here? Start with the lessons this track leans on most — or jump straight in.
+                Nothing is locked, and each idea is summarized inline.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {foundations.top.map((f) => (
+              <Link
+                key={f.id}
+                to={`/lesson/${f.id}`}
+                title={`${f.title} — used by ${f.dependents} lesson${f.dependents > 1 ? 's' : ''} in this track`}
+                className="inline-flex items-center gap-1.5 text-xs bg-card border border-border rounded-full px-3 py-1 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {f.completed ? (
+                  <CheckCircle2 className="size-3 text-green-600 dark:text-green-400" aria-hidden="true" />
+                ) : (
+                  <CirclePlay className="size-3 text-primary" aria-hidden="true" />
+                )}
+                {f.title}
+                <span className="text-[0.6rem] text-muted-foreground border-l border-border pl-1.5">
+                  {f.trackTitle}
+                </span>
+              </Link>
+            ))}
+          </div>
+          {foundations.total > foundations.top.length && (
+            <details className="group">
+              <summary className="cursor-pointer select-none text-xs font-medium text-primary hover:text-primary/80 list-none inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                <ChevronRight className="size-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+                Show all {foundations.total} foundations ({foundations.total - foundations.remaining} done)
+              </summary>
+              <div className="mt-2 space-y-2">
+                {foundations.groups.map((g) => (
+                  <div key={g.trackId} className="space-y-1">
+                    <p className="text-xs font-medium text-foreground">
+                      {g.trackTitle} · {g.completed}/{g.foundations.length} done
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {g.foundations.map((f) => (
+                        <Link
+                          key={f.id}
+                          to={`/lesson/${f.id}`}
+                          className="inline-flex items-center gap-1.5 text-xs bg-card border border-border rounded-full px-2.5 py-1 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          {f.completed ? (
+                            <CheckCircle2 className="size-3 text-green-600 dark:text-green-400" aria-hidden="true" />
+                          ) : (
+                            <Circle className="size-3 text-muted-foreground" aria-hidden="true" />
+                          )}
+                          {f.title}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+          <div className="flex flex-wrap gap-3 pt-0.5">
+            {foundations.groups.map((g) => (
+              <Link
+                key={g.trackId}
+                to={`/track/${g.trackId}/map`}
+                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary/80"
+              >
+                Open the {g.trackTitle} roadmap
+                <ChevronRight className="size-3.5" aria-hidden="true" />
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {currentModule && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">

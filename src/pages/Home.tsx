@@ -10,6 +10,7 @@ import {
   CardFooter,
 } from '@/components/ui/card';
 import { tracks } from '@/curriculum/graph';
+import { getTrackFoundations } from '@/curriculum/trackMap';
 import { useProgressStore } from '@/engine/progress';
 import {
   BookOpen,
@@ -140,21 +141,37 @@ export function Home() {
             0
           );
 
+          // Representative topics spread across the WHOLE track, not just module 0.
+          // The old first-5 tags only ever showed the first lesson's tags (internet,
+          // packets, tcp...) even for a 31-module track. Sampling evenly spaced
+          // modules keeps the chips honest and drift-free (derived from metadata).
+          const sampleCount = Math.min(5, track.modules.length);
           const allTags = Array.from(
-            new Set(track.modules.flatMap((m) => m.lessons.flatMap((l) => l.metadata.tags)))
-          ).slice(0, 5);
+            new Set(
+              Array.from({ length: sampleCount }, (_, i) => {
+                const mod =
+                  track.modules[Math.floor((i * track.modules.length) / sampleCount)];
+                return mod?.lessons[0]?.metadata.tags[0];
+              }).filter((t): t is string => Boolean(t))
+            )
+          );
 
           const difficultyOrder: Record<Difficulty, number> = {
             beginner: 0,
             intermediate: 1,
             advanced: 2,
           };
-          const maxDifficulty = track.modules
-            .flatMap((m) => m.lessons.map((l) => l.metadata.difficulty))
-            .reduce<Difficulty>(
-              (max, d) => (difficultyOrder[d] > difficultyOrder[max] ? d : max),
-              'beginner'
-            );
+          const lessonDifficulties = track.modules.flatMap((m) =>
+            m.lessons.map((l) => l.metadata.difficulty)
+          );
+          const maxDifficulty = lessonDifficulties.reduce<Difficulty>(
+            (max, d) => (difficultyOrder[d] > difficultyOrder[max] ? d : max),
+            'beginner'
+          );
+          const minDifficulty = lessonDifficulties.reduce<Difficulty>(
+            (min, d) => (difficultyOrder[d] < difficultyOrder[min] ? d : min),
+            'advanced'
+          );
 
           const trackLessonIds = track.modules.flatMap((m) => m.lessons.map((l) => l.id));
           const completedInTrack = trackLessonIds.filter((id) =>
@@ -164,24 +181,38 @@ export function Home() {
           const progressPercent =
             totalLessons > 0 ? Math.round((completedInTrack / totalLessons) * 100) : 0;
 
+          // A track that sits on another (System Design on Backend) says so at the
+          // entry point, derived from the DAG — a visitor who came only for it sees
+          // the dependency before opening a lesson. Backend itself shows nothing.
+          const buildsOn = getTrackFoundations(track, tracks, completedLessons, 6);
+
           return (
             <Card key={track.id} className="hover:shadow-lg transition-shadow">
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-xl">{track.title}</CardTitle>
-                  <DifficultyBadge difficulty={maxDifficulty} />
+                  <DifficultyBadge min={minDifficulty} max={maxDifficulty} />
                 </div>
                 <CardDescription>{track.description}</CardDescription>
+                {buildsOn.total > 0 && (
+                  <p className="inline-flex items-center gap-1 text-xs font-medium text-primary mt-1">
+                    <BookOpen className="size-3.5" aria-hidden="true" />
+                    Builds on {buildsOn.groups.map((g) => g.trackTitle).join(' & ')}
+                  </p>
+                )}
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="flex items-center gap-4 text-sm text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
                   <span className="flex items-center gap-1.5">
                     <BookOpen className="size-4" />
                     {totalLessons} lessons
                   </span>
-                  <span className="flex items-center gap-1.5">
+                  <span
+                    className="flex items-center gap-1.5"
+                    title="Estimated lesson time (reading + widgets). Guided projects add more."
+                  >
                     <Clock className="size-4" />
-                    {formatDuration(totalDuration)}
+                    {formatDuration(totalDuration)} of lessons
                   </span>
                   <span className="flex items-center gap-1.5">
                     <Hash className="size-4" />
@@ -367,7 +398,7 @@ export function Home() {
   );
 }
 
-function DifficultyBadge({ difficulty }: { difficulty: Difficulty }) {
+function DifficultyBadge({ min, max }: { min: Difficulty; max: Difficulty }) {
   const config = {
     beginner: {
       label: 'Beginner',
@@ -388,9 +419,21 @@ function DifficultyBadge({ difficulty }: { difficulty: Difficulty }) {
         'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
     },
   };
-  const { label, icon: Icon, className } = config[difficulty];
+  // A track that spans levels says so instead of only showing the ceiling.
+  // "All levels" keeps the badge short on mobile; the title carries the range.
+  const spanning = min !== max;
+  const { icon: Icon, className } = spanning
+    ? {
+        icon: GraduationCap,
+        className: 'bg-sky-100 text-sky-800 dark:bg-sky-900/30 dark:text-sky-400',
+      }
+    : config[max];
+  const label = spanning ? 'All levels' : config[max].label;
+  const title = spanning
+    ? `Spans ${config[min].label} to ${config[max].label}`
+    : `All lessons are ${config[max].label}`;
   return (
-    <Badge variant="secondary" className={`text-xs ${className}`}>
+    <Badge variant="secondary" className={`text-xs ${className}`} title={title}>
       <Icon className="size-3" />
       {label}
     </Badge>
