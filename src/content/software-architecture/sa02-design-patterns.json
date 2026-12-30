@@ -1,0 +1,544 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "software-architecture",
+    "title": "Software Design & Architecture",
+    "description": "From clean code and design principles to architectural styles, domain-driven design, and architecture in practice - the judgment layer that turns a working system into a maintainable one. Reuses the backend craft modules rather than re-teaching them."
+  },
+  "module": {
+    "id": "sa02-design-patterns",
+    "title": "Design Patterns (GoF & PoSA)",
+    "order": 2,
+    "description": "The full GoF catalog - creational, structural and behavioral - plus PoSA and pattern selection, taught as judgment: name the force, pick the lightest tool, and know what each pattern costs."
+  },
+  "lessons": [
+    {
+      "id": "sa-creational",
+      "title": "Creational Patterns",
+      "description": "Factory Method, Abstract Factory, Builder, Prototype and Singleton as judgment: which creation problem you have, the clone-aliasing trap, and why injection beats Singleton.",
+      "prerequisites": [
+        "sa-design-principles",
+        "be-creational-patterns"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "design-patterns",
+          "factory",
+          "builder",
+          "prototype",
+          "singleton"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Every service constructs things, and the way it constructs them decides how painful the next change will be. The backend patterns lesson gave you the two you reach for weekly: the simple factory that decides what to create, and the builder whose build step is a validation gate. This lesson completes the creational family - Factory Method, Abstract Factory, Builder in its staged form, Prototype, and Singleton - and, more importantly, teaches the judgment the catalog hides: which creation problem you actually have, and what each pattern costs. A pattern applied where nothing varies is not architecture; it is noise with a class diagram.\n\n## From simple factory to Factory Method\n\nA simple factory is a function that picks an implementation: makeStore('s3') returns the S3 client. The choice lives in one place, and callers see only the returned interface. Factory Method moves that choice into a method that a subclass or a parameter overrides. Instead of one function with a switch, you define a creator with a makeProduct method, and each concrete creator supplies its own. The framework calls makeProduct without knowing which product arrives; your subclass decides. You meet this in frameworks that hand you an extension point - a parser that calls createNode, a serializer that calls createWriter - rather than in everyday application code. The honest guidance: reach for the simple factory first. Factory Method earns its keep when the creation point must be polymorphic, when the caller is generic code that cannot name the concrete product. If you control both sides and the choice is a config string, a function is clearer than a hierarchy.\n\n## Abstract Factory: families that must match\n\nAn Abstract Factory returns a family of related objects that must be used together. A StorageFactory produces a matching client, migrator and health-check for either Postgres or DynamoDB; a UiFactory produces a Button and Dialog from the same theme. The point is consistency: you never accidentally pair the Postgres client with the DynamoDB migrator, because the factory hands you a whole matched set. The cost is real - every new product family means a new factory implementation, and adding one product type to the family means editing every factory. Abstract Factory is the right tool when mismatched pieces would be a bug and the families are stable. It is the wrong tool when you have one product and a single implementation; there you have built a ceremony layer around a constructor. Name the force before you reach for it: do pieces need to match across a family, and do the families change rarely? If both answers are yes, the pattern pays. If not, a simple factory or plain construction is lighter.\n\n## Builder: named steps and a gated exit\n\nThe builder assembles a complex object through named steps and validates at build(). The backend lesson showed the gate catching a bad timeout or a retries value out of range. The deeper reason a builder exists is cross-field rules - rules that span more than one field and can only be checked when the whole config is present. A timeout of 5000 ms with 3 retries does not mean a request takes five seconds; each attempt gets its own timeout, so a failing downstream can hold one request for four attempts times five seconds, twenty seconds, before backoff. If the caller has a ten-second budget, that client blows straight through it. A positional constructor sees the numbers one at a time and has no moment where the whole config is in scope; build() is that moment. The exercise below is exactly this gate: as shipped it computes the worst case but never compares it to the budget, and it skips the field guards, so it passes the three happy paths and fails the three refusals. Add the guards and the cross-field comparison and all six pass. A staged builder goes further and makes illegal sequences unrepresentable - you cannot call build() before setting the required fields, because the type system stops you. That is worth it for configs assembled in many places; for a two-field options bag, spreading defaults is simpler and a builder is ceremony.\n\n{{widget:sa-creational-widget-1}}\n\n## Prototype: cloning, and the aliasing trap\n\nPrototype creates a new object by copying a configured one instead of constructing from scratch. In JavaScript you rarely need a Prototype class, because spread and structuredClone already clone - but they clone differently, and the difference is a production bug waiting to happen. A spread copy is shallow: it copies the top-level fields, but a nested object like headers is shared by reference between the original and the clone. Edit the clone's headers and you have silently edited the original's. JSON round-tripping copies deeply but drops anything that is not JSON - functions, undefined, Dates become strings - so a cloned client loses its error hook. structuredClone copies deeply and correctly, but it throws on functions, so a config carrying a callback cannot be cloned at all. The lab below lets you pick a method and watch what survives. The default - a spread copy, then a nested edit - corrupts the original, which is precisely the aliasing trap. The rule: know whether your clone is shallow or deep, know what your copier drops or refuses, and never assume a copy is independent until you have tested the nested mutation.\n\n{{widget:sa-creational-widget-2}}\n\n## Singleton: the hazard wearing a pattern's name\n\nSingleton guarantees one instance and a global access point. It is the most reached-for and most regretted creational pattern, because the global access point is global state in disguise. A Singleton logger or config hides a dependency: a class that calls Config.get() cannot be tested with a different config without mutating shared state, and two tests that each set the config leak into each other. The instance also resists substitution - you cannot hand a fake to code that reaches for the global. The fix is not a cleverer Singleton; it is dependency injection. Create one instance at the composition root, pass it to the constructors that need it, and let the root decide whether it is shared. You get the single-instance behavior you wanted without the hidden coupling, and tests pass a fake freely. If you truly need laziness, a factory function that memoizes its result gives you one instance on first use without a global name. The honest summary: Singleton solves a real problem - one shared resource - but the global access point is the part that hurts, and injection keeps the benefit while dropping the harm.\n\n## Choosing among them\n\nThe creational patterns answer different questions. Factory and Factory Method answer which implementation; Abstract Factory answers which matched family; Builder answers how to assemble with rules; Prototype answers how to copy a configured object; Singleton answers how to share one instance - and injection usually answers that better. The senior skill is not memorizing the five diagrams; it is naming the creation force in one sentence and picking the lightest tool that absorbs it. When you cannot name the force, the answer is plain construction, and that is a correct answer, not a failure of sophistication.\n\n## Failure mode: the Singleton that leaked between tests\n\nSymptom: a test suite is green when run whole and red when a single file runs alone, or two tests pass in one order and fail in the other. Diagnosis: a Config Singleton holds mutable state, test A sets the environment to staging, and test B - which assumes the prod default - reads the value A left behind. The tests are coupled through a global they never declared. In a 400-test suite this produces order-dependent failures that waste hours and erode trust in the suite itself. Fix: stop reaching for the global. Construct the config in each test and pass it in; the composition root owns the one production instance. The deeper lesson is that Singleton converts a local dependency into a shared one, and shared mutable state is the root of the flakiness. Injection keeps the single-instance benefit and removes the coupling.\n\n## The composition root: where creation belongs\n\nAll five creational patterns point at one place: the composition root, the single spot - usually startup - where concrete objects are created and wired. Factories decide what to build, builders assemble it, the root hands the finished graph to the application. Keeping creation there means the rest of the code depends only on interfaces and never imports a concrete class, so swapping an implementation is a root edit, not a codebase hunt. It also means tests build their own graph with fakes and never touch production wiring. When creation is scattered - new PostgresClient in twelve files - every configuration change is an archaeology dig; when it is centralized, the change is one verifiable edit. The patterns are the vocabulary; the composition root is the discipline that makes them pay off.\n\n## Check yourself\n\n- A framework calls your createNode method. Which creational pattern is that, and why not a simple factory?\n- Why does a spread copy of a config with nested headers corrupt the original after a clone edit?\n- Your builder accepts timeout 5000 and retries 3 with a ten-second caller budget. What must build() check, and what is the worst case?\n- A class calls Config.get() everywhere. Why do its tests interfere, and what replaces the Singleton?\n\n## Honest scope\n\nThis lesson is the creational catalog and its judgment. It does not cover the structural patterns - Adapter, Decorator, Proxy and their peers - which are the next lesson, nor the behavioral patterns after them. The simple factory and the basic builder gate live in the backend patterns lesson and are assumed here, not re-taught. Dependency injection containers, service locators and the composition root are named; their full treatment belongs to the architectural patterns module later in this track.\n\n## Key takeaways\n\n- Simple factory first; Factory Method when the creation point must be polymorphic; Abstract Factory when matched families must not mix.\n- Builder exists for cross-field rules; build() is the one moment the whole config is in scope to check them.\n- A spread copy is shallow and aliases nested objects; JSON drops functions; structuredClone refuses them. Test the nested mutation.\n- Singleton is global state in disguise; inject one instance from the composition root instead.\n- Name the creation force in one sentence, then pick the lightest tool - plain construction is a valid answer.",
+        "widgets": [
+          {
+            "id": "sa-creational-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Gate the cross-field rule",
+              "brokenCode": "function buildClient(cfg) {\n  const worstCaseMs = (cfg.retries + 1) * cfg.timeoutMs;\n  return { timeoutMs: cfg.timeoutMs, retries: cfg.retries, worstCaseMs };\n}",
+              "hint": "build() is a gate. Each attempt gets its own timeout, so the worst case is (retries + 1) times timeoutMs. Which three refusals are missing - two field guards and one cross-field comparison against budgetMs?",
+              "testCases": [
+                "buildClient({ timeoutMs: 5000, retries: 3, budgetMs: 20000 }) => { timeoutMs: 5000, retries: 3, worstCaseMs: 20000 }",
+                "buildClient({ timeoutMs: 1000, retries: 0, budgetMs: 5000 }) => { timeoutMs: 1000, retries: 0, worstCaseMs: 1000 }",
+                "buildClient({ timeoutMs: 5000, retries: 3, budgetMs: 10000 }) => 'rejected: budget'",
+                "buildClient({ timeoutMs: -5, retries: 3, budgetMs: 20000 }) => 'rejected: timeout'",
+                "buildClient({ timeoutMs: 5000, retries: 11, budgetMs: 20000 }) => 'rejected: retries'",
+                "buildClient({ timeoutMs: 2000, retries: 2, budgetMs: 6000 }) => { timeoutMs: 2000, retries: 2, worstCaseMs: 6000 }"
+              ]
+            }
+          },
+          {
+            "id": "sa-creational-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Clone depth lab",
+              "placeholder": "Change method, keepHook or mutateNested, then run",
+              "initialState": "// Pick a clone method, then watch what survives a nested edit.\nconst method = 'spread'; // 'spread' | 'json' | 'structuredClone'\nconst keepHook = true;   // original carries an onError function\nconst mutateNested = true; // after cloning, set clone.headers['X-Env'] = 'staging'\nreturn { method, keepHook, mutateNested };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn { method, keepHook, mutateNested }.'; }\n  if (!cfg || typeof cfg !== 'object') return 'Return { method, keepHook, mutateNested }.';\n  var method = cfg.method, keepHook = cfg.keepHook, mutateNested = cfg.mutateNested;\n  if (['spread', 'json', 'structuredClone'].indexOf(method) === -1) return 'method must be spread, json or structuredClone.';\n  if (typeof keepHook !== 'boolean') return 'keepHook must be true or false.';\n  if (typeof mutateNested !== 'boolean') return 'mutateNested must be true or false.';\n  var original = { baseUrl: 'https://api.example.com', timeoutMs: 5000, headers: { 'X-Env': 'prod' } };\n  if (keepHook) original.onError = function () { return 'logged'; };\n  var lines = ['method: ' + method + ' | keepHook: ' + keepHook + ' | mutateNested: ' + mutateNested];\n  var clone, aliased, hookSurvived, verdict;\n  if (method === 'spread') {\n    clone = Object.assign({}, original);\n    aliased = clone.headers === original.headers;\n    hookSurvived = typeof clone.onError === 'function';\n    if (mutateNested) clone.headers['X-Env'] = 'staging';\n    verdict = mutateNested ? 'SHARED STATE CORRUPTION' : 'ALIAS PRESENT (latent)';\n  } else if (method === 'json') {\n    clone = JSON.parse(JSON.stringify(original));\n    aliased = clone.headers === original.headers;\n    hookSurvived = typeof clone.onError === 'function';\n    if (mutateNested) clone.headers['X-Env'] = 'staging';\n    verdict = keepHook ? 'LOSSY COPY' : 'DEEP SAFE';\n  } else {\n    if (keepHook) {\n      lines.push('structuredClone threw DataCloneError: a function cannot be cloned.');\n      lines.push('Verdict: CLONE FAILED');\n      lines.push('Remove the function hook (keepHook=false) or clone data and re-attach behavior.');\n      return lines.join('\\n');\n    }\n    clone = structuredClone(original);\n    aliased = clone.headers === original.headers;\n    hookSurvived = typeof clone.onError === 'function';\n    if (mutateNested) clone.headers['X-Env'] = 'staging';\n    verdict = 'DEEP SAFE';\n  }\n  lines.push('original.headers X-Env after: ' + original.headers['X-Env']);\n  lines.push('clone.headers    X-Env after: ' + clone.headers['X-Env']);\n  lines.push('nested headers aliased (same object): ' + aliased);\n  lines.push('onError hook survived clone: ' + hookSurvived);\n  lines.push('Verdict: ' + verdict);\n  return lines.join('\\n');\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-structural",
+      "title": "Structural Patterns",
+      "description": "Adapter, Bridge, Composite, Decorator, Facade, Flyweight and Proxy: how objects compose and stand in for one another, the decorator contract, and a caching-proxy flow.",
+      "prerequisites": [
+        "sa-creational",
+        "be-structural-patterns"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "design-patterns",
+          "adapter",
+          "decorator",
+          "proxy",
+          "facade"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Your code spends most of its life talking to things it does not control: a legacy vendor API, a database, a slow remote service, a tree of parts that should behave like one part. Structural patterns are the tools for those seams - they decide how objects compose, adapt and stand in for one another, so that a change on one side of a boundary does not ripple through the other. The backend lesson gave you the Adapter that translates a foreign interface at the border. This lesson completes the structural family - Adapter, Bridge, Composite, Decorator, Facade, Flyweight and Proxy - and prices each one, because a wrapper around a clean stable interface is ceremony, not architecture.\n\n## Adapter and Facade: two wrappers, two intents\n\nAdapter and Facade both wrap something, and beginners confuse them because the code looks alike. The intent separates them. An Adapter changes an interface to match one your code already expects: the legacy API speaks userName and bal, your domain speaks name and balance, and the adapter translates so the foreign vocabulary stops at the border. A Facade simplifies: it puts one easy call in front of a messy subsystem, without pretending to be a different interface. OrderFacade.placeOrder hides the five calls to inventory, payment, shipping, notification and ledger behind one method. Adapter makes a foreign thing fit your contract; Facade makes a complex thing easy. You can have both at once - a facade over adapters - but naming which you are building keeps the design honest. The cost of either is an extra hop a reader must jump; pay it when the boundary is foreign or the subsystem is genuinely complex, not when a single clean call would do.\n\n## Decorator: behavior in layers, not subclasses\n\nA Decorator wraps an object and adds behavior before or after delegating to it, keeping the same interface. A caching decorator wraps a repository; a logging decorator wraps a payment gateway; a retry decorator wraps an HTTP client. Stack them and you compose behavior at runtime: retry(logging(cache(repo))). The arithmetic is the same one the composition lesson taught: with k optional behaviors, inheritance risks up to 2^k combination subclasses - three behaviors means up to eight classes - while decorators need k wrappers and any stack is just wiring. The discipline that makes decorators safe is contract preservation: a decorator must return what the wrapped call returns, pass arguments through unchanged, and let errors propagate unless it deliberately handles them. The classic bug is a decorator that computes the wrapped result, stores it, and forgets to return it - the cache fills, the call count drops, and every first call returns undefined. The exercise below is exactly that bug: as shipped it passes the two call-count tests and fails the four value tests, because the miss path never returns. One return statement fixes all six. A decorator that breaks the contract is worse than no decorator, because the caller trusts the interface and gets silence.\n\n{{widget:sa-structural-widget-1}}\n\n## Proxy: a stand-in that controls access\n\nA Proxy looks exactly like the real object but controls what happens when you call it. The flavors differ by purpose: a caching proxy answers reads from a store and only forwards misses; a lazy proxy constructs the expensive object on first use; a protection proxy checks permissions before delegating; a remote proxy makes a network call look local. The diagram below is the caching proxy: one interface, a decision at the door, and two paths - a hit that never touches the real service, and a miss that forwards, stores and responds. The caller cannot tell the proxy from the real thing, which is the whole point: you add caching, laziness or access control without editing a single call site. The honesty note is that a proxy hides cost and failure. A remote proxy that looks local will still time out, and code written as if the call were free will be surprised; a lazy proxy shifts construction cost to the first caller. Name what the proxy is hiding so the surprise is designed, not discovered.\n\n{{widget:sa-structural-widget-2}}\n\n## Composite: one part and many parts, one interface\n\nComposite lets a tree of objects be treated uniformly: a File and a Folder both implement size(), and a Folder's size is the sum of its children. The client never branches on leaf versus container; it calls size() and the tree recurses. This is how filesystems, UI component trees and expression trees stay simple - the code that walks the structure does not care how deep it goes. The cost is that the uniform interface can become too general: a Leaf is forced to implement add(child) it cannot meaningfully support, and you either throw or return a no-op, both of which weaken the contract. Decide deliberately whether leaves expose the container operations; the safe variant keeps add on the container only and accepts that clients sometimes must know the type. Composite earns its keep when the structure is genuinely recursive and clients benefit from ignoring depth; for a flat list it is overhead.\n\n## Bridge and Flyweight: two axes, and shared state\n\nBridge separates an abstraction from its implementation so the two can vary independently - a Shape abstraction and a Renderer implementation, so adding a Circle does not multiply by every renderer. It is composition applied to two axes of change at once, and it is worth it only when both axes genuinely move; for one implementation it is an extra indirection. Flyweight shares the intrinsic, immutable state among many objects to save memory: a text editor stores one glyph shape per character and references it from thousands of positions, keeping only the extrinsic position per instance. The arithmetic is concrete - a million characters sharing 256 glyph objects instead of a million copies turns a gigabyte-scale footprint into a megabyte-scale one. The price is that shared state must be immutable, because one client mutating a flyweight corrupts every other client using it. Reach for Flyweight when profiling proves memory is the bottleneck and the shared state is truly invariant; otherwise the indirection is premature.\n\n## Choosing among them\n\nAdapter translates a foreign interface; Facade simplifies a complex one; Decorator adds behavior in layers; Proxy controls access; Composite unifies a recursive tree; Bridge decouples two moving axes; Flyweight shares immutable state to save memory. Each is an answer to a specific structural force, and each costs an indirection a reader must follow. The judgment is the same as everywhere in this track: name the force, pay the cost only where the force is real, and prefer the plain structure when nothing varies.\n\n## Failure mode: the decorator that swallowed errors\n\nSymptom: invalid requests succeed silently, or a validation error is retried four times before the caller sees a confusing timeout. Diagnosis: a wrapper caught every exception and either returned a default or retried blindly, so a non-transient 400 was treated like a transient 503. The decorator broke the error part of the contract: callers expect failures to propagate, and a retry wrapper must retry only transient failures on idempotent operations. A retry that re-sends a validation error wastes budget and masks the bug; a logging wrapper that returns null on error tells the caller the operation succeeded when it did not. Fix: let errors propagate by default, catch only what you deliberately handle, and never convert a failure into a quiet success. The decorator's job is to add behavior around the call, not to redefine what the call means.\n\n## Worked example: the facade that became a god object\n\nA Facade starts thin: OrderFacade.placeOrder hides five subsystem calls behind one method, and callers are grateful. Then every team adds a convenience method - refund, exchange, partialRefund, giftWrap - and two years later the facade has forty methods and is the most-edited file in the repo. The facade has become a god object, the very thing it was meant to hide. The repair is to keep facades thin and per-use-case: one facade per workflow, delegating to domain services that own the rules, rather than one facade that accumulates every operation. A facade is a doorway, not a warehouse. When you notice a facade growing methods faster than the subsystems behind it, the behavior is leaking into the wrapper; push it back to the objects that own the data.\n\n## Proxy and the cost of laziness\n\nA lazy proxy defers an expensive construction until first use, and the arithmetic decides whether it is worth it. Suppose building a heavy client costs 200 ms and only 50 of 1000 requests ever use it. Eager construction pays 200 ms at startup on every process, used or not; a lazy proxy pays it once, on the first request that needs it, and the other 950 requests never wait. The trade is that the first caller absorbs the construction latency, and a construction failure surfaces mid-request instead of at startup where a crash is cheap. Choose laziness when the object is expensive and rarely used; choose eager when it is cheap or always needed, so failures surface early. Name which cost you are moving and to whom.\n\n## Check yourself\n\n- An Adapter and a Facade both wrap a subsystem. What distinct intent separates them?\n- A caching decorator fills its cache but every first call returns undefined. What one line is missing, and which contract did it break?\n- A remote proxy looks like a local call. What two surprises must the caller still expect?\n- Why must Flyweight state be immutable, and what does sharing buy in memory terms?\n\n## Honest scope\n\nThis lesson is the structural catalog at object scale. It does not cover architectural-scale structure - layers, hexagonal boundaries, clean architecture - which belong to later modules in this track. The Adapter and the repository boundary live in the backend patterns lesson and are assumed here. The decorator and proxy ideas reappear at architecture scale as middleware and sidecars; this lesson builds the object-scale intuition those later topics reuse.\n\n## Key takeaways\n\n- Adapter fits a foreign interface to your contract; Facade makes a complex subsystem easy - same shape, different intent.\n- Decorator composes behavior in layers and must preserve the wrapped contract: return the value, pass args, let errors through.\n- Proxy stands in for the real object to add caching, laziness or access control without editing call sites - and hides cost you must name.\n- Composite treats one part and many parts uniformly; Bridge decouples two moving axes; Flyweight shares immutable state to save memory.\n- Every wrapper is an indirection hop; pay it only where the structural force is real.",
+        "widgets": [
+          {
+            "id": "sa-structural-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Keep the wrapped contract",
+              "brokenCode": "function withCache(fn) {\n  const cache = new Map();\n  return function (key) {\n    if (cache.has(key)) return cache.get(key);\n    const value = fn(key);\n    cache.set(key, value);\n  };\n}",
+              "hint": "A decorator must preserve the wrapped contract. The cache fills and the call count drops, but what does the miss path return to the caller? Trace the first call versus the second.",
+              "testCases": [
+                "withCache(k => k * 2)(21) => 42",
+                "withCache(k => k * 2)(0) => 0",
+                "(() => { let n = 0; const f = withCache(k => { n++; return k; }); f(1); f(1); return n; })() => 1",
+                "(() => { let n = 0; const f = withCache(k => { n++; return k; }); f(1); f(2); return n; })() => 2",
+                "withCache(k => 'v:' + k)('a') => 'v:a'",
+                "(() => { const f = withCache(k => k + 1); return f(5) + f(5); })() => 12"
+              ]
+            }
+          },
+          {
+            "id": "sa-structural-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Caching proxy: one call, two paths",
+                "nodes": [
+                  {
+                    "id": "request",
+                    "label": "Request",
+                    "type": "input",
+                    "description": "A read arrives at the proxy, which stands in for the real service and owns the cache."
+                  },
+                  {
+                    "id": "proxy",
+                    "label": "Proxy",
+                    "type": "process",
+                    "description": "The proxy intercepts the call. The caller cannot tell it from the real service - same interface."
+                  },
+                  {
+                    "id": "cached",
+                    "label": "In cache?",
+                    "type": "decision",
+                    "description": "The proxy checks its cache for this key. A hit avoids the expensive real call entirely."
+                  },
+                  {
+                    "id": "serve",
+                    "label": "Serve cached",
+                    "type": "output",
+                    "description": "Cache hit: return the stored value. Fast, and the real service is never touched."
+                  },
+                  {
+                    "id": "real",
+                    "label": "Real service",
+                    "type": "service",
+                    "description": "Cache miss: the proxy forwards to the real, expensive service and waits for the answer."
+                  },
+                  {
+                    "id": "store",
+                    "label": "Store in cache",
+                    "type": "process",
+                    "description": "The proxy records the fresh answer so the next identical read is a hit."
+                  },
+                  {
+                    "id": "respond",
+                    "label": "Respond",
+                    "type": "output",
+                    "description": "Return the fresh value to the caller, who never knew a cache sat in the middle."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "request",
+                    "to": "proxy"
+                  },
+                  {
+                    "from": "proxy",
+                    "to": "cached"
+                  },
+                  {
+                    "from": "cached",
+                    "to": "serve",
+                    "label": "hit"
+                  },
+                  {
+                    "from": "cached",
+                    "to": "real",
+                    "label": "miss"
+                  },
+                  {
+                    "from": "real",
+                    "to": "store"
+                  },
+                  {
+                    "from": "store",
+                    "to": "respond"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-behavioral",
+      "title": "Behavioral Patterns",
+      "description": "Strategy, Observer, Command, State, Template Method, Iterator, Mediator, Memento, Chain of Responsibility, Visitor and Interpreter: how responsibility moves, with an order state-machine lab.",
+      "prerequisites": [
+        "sa-structural",
+        "be-behavioral-patterns"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "design-patterns",
+          "strategy",
+          "state",
+          "command",
+          "observer"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Behavioral patterns are about how responsibility and communication move between objects - which object decides, which reacts, which holds the algorithm, and how a request travels until someone handles it. The backend patterns lesson gave you the two you use daily: Strategy, which makes the algorithm a parameter, and Observer, which lets parts react to an event without the producer knowing they exist. This lesson completes the behavioral family - Command, State, Template Method, Iterator, Mediator, Memento, Chain of Responsibility, Visitor and Interpreter - and teaches the distinctions that actually matter, because several of these look alike until you name the force each one answers.\n\n## Strategy and State: same shape, different intent\n\nStrategy and State have nearly identical class diagrams - a context holds a reference to an object that implements an interface - and beginners merge them. The intent separates them cleanly. A Strategy is chosen by the caller and is usually stateless: you pick a shipping formula and pass it in, and the context does not change it mid-flight. A State is chosen by the object itself as its lifecycle progresses: an order moves from pending to paid to shipped, and each state object knows which transitions are legal from here. The caller does not pick the state; the object transitions itself. The payoff of State is that illegal transitions become impossible by construction instead of guarded by a sprawling if-chain. The lab below is an order state machine: feed it a sequence of events and watch it refuse a ship from a cancelled order by name, because the cancelled state simply has no ship transition. Compare that to boolean flags - isPaid, isShipped, isCancelled - where every operation must re-check every flag, and the combinations multiply until a refund-after-cancel bug slips through. State puts each state's rules in one place; the flags scatter them.\n\n{{widget:sa-behavioral-widget-1}}\n\n## Command: a request as an object\n\nCommand reifies a request - it turns do this into an object with an execute method, and often an undo. Once a request is an object you can queue it, log it, retry it, schedule it, and reverse it. An editor's undo stack is a list of Command objects; a job queue is commands waiting to execute; an audit log is commands recorded with their arguments. The discipline that makes undo work is that each command captures everything it needs to reverse itself - a deposit command remembers the amount so undo can subtract it. The honesty note is that not every operation is undoable: you cannot un-send an email, and a command that wraps an irreversible side effect must say so rather than pretend. Command is the pattern behind task queues and the saga steps the backend reliability module builds; here the point is that turning a call into data is what buys you scheduling, replay and reversal.\n\n## Template Method and Iterator: the skeleton and the walk\n\nTemplate Method defines the skeleton of an algorithm in a base method and lets subclasses fill in specific steps without changing the overall structure. A report generator runs fetch, transform, render in that order, and subclasses override transform. This is the legitimate use of inheritance the composition lesson warned you to reserve: a genuinely stable skeleton with varying hooks. If the skeleton itself keeps changing, Template Method becomes the fragile base class problem, and composition is safer. Iterator provides a way to walk a collection without exposing its internals - next() and hasNext() - so the same loop works over an array, a tree or a lazy stream. You use it every time you write a for-of; the pattern's value is uniform traversal over different structures, and its cost is nothing when the language already provides it.\n\n## Chain of Responsibility and Mediator: routing a request\n\nChain of Responsibility passes a request along a chain of handlers until one handles it; middleware is exactly this - each layer authenticates, logs, validates, or passes the request onward. The sender does not know which handler will respond, and adding a handler is inserting a link, not editing the sender. The trap is a request that falls off the end unhandled, so decide deliberately whether the chain has a terminal default. Mediator centralizes communication: instead of every object talking to every other, they talk through a mediator that coordinates. A dialog box where each widget notifies the mediator, which updates the others, is the classic example. Mediator and Observer are cousins - both decouple - but Observer is one-to-many broadcast of facts, while Mediator is many-to-many coordination with logic in the middle. The cost of Mediator is that the mediator can grow into a god object; keep it coordinating, not deciding domain rules.\n\n## Memento, Visitor, Interpreter: the specialized three\n\nMemento captures an object's internal state so it can be restored later, without exposing the internals to whoever holds the snapshot - the undo mechanism behind Command when you need full-state rollback rather than inverse operations. Visitor lets you add a new operation across a family of types without editing those types: each element accepts a visitor, and the visitor carries the new behavior. It shines when the type family is stable but operations multiply - an AST with many passes - and hurts when types multiply, because every visitor must then handle the new type. Interpreter defines a grammar and evaluates sentences in it; you meet it in query languages, rule engines and expression evaluators. It is the rarest of the GoF patterns in everyday backend code, and worth naming mostly so you recognize it when a library hands you one. The honest guidance for all three: they are specialized tools, and reaching for them without their specific force is over-engineering.\n\n## Choosing among them\n\nBehavioral patterns answer different questions about responsibility. Strategy and State both vary behavior, but the caller picks a Strategy while the object transitions its own State. Command turns a request into data for queues and undo. Template Method fixes a skeleton with hooks. Chain of Responsibility routes until handled; Mediator coordinates many-to-many. Memento snapshots, Visitor adds operations across stable types, Interpreter evaluates a grammar. The skill is naming which force you have - variation, reification, routing, coordination, snapshotting - and picking the one pattern that absorbs it, rather than applying a familiar pattern to every problem.\n\n## Worked example: the undo arithmetic\n\nCommand earns its keep when undo must be exact. Suppose an account starts at 0 and runs deposit 100, withdraw 30, deposit 5. The balance is 75. Each command captures its amount, so undo reverses precisely: undo the last deposit subtracts 5 to reach 70, undo the withdraw adds 30 back to reach 100, undo the first deposit subtracts 100 to reach 0. The stack unwinds in reverse order, and because each command stored what it did, no recomputation from a log is needed. Contrast a design that only stores the final balance: it cannot undo one step without replaying everything. The honesty note is the irreversible command - a charge that hits a payment provider cannot be undone by subtracting locally; it needs a compensating refund, which is a new command, not an undo. Name which commands are truly reversible and which need compensation; the saga module builds exactly that distinction.\n\n## Failure mode: the flag that allowed refund-after-cancel\n\nSymptom: a cancelled order is refunded, double-crediting the customer. Diagnosis: the order uses boolean flags - isCancelled and isRefunded - and the refund operation checks only isRefunded, forgetting that a cancelled order was already made whole. With n boolean flags there are up to 2^n combinations, and every operation must re-check every flag; at four flags that is sixteen states to reason about, and the refund-after-cancel pair is one nobody guarded. A State machine makes the bug impossible: the cancelled state has no refund transition, so the operation is refused by construction rather than by a remembered check. The arithmetic is the argument - flags scatter the rules across every operation and every combination, while State puts each state's legal moves in one place. When lifecycle rules multiply, reach for State before the flag count reaches double digits.\n\n## A decision you will actually face\n\nAn order's behavior changes with its lifecycle: cancel is allowed before shipping, refund only after payment, and the rules keep growing. Where should that variation live - boolean flags with if-chains, a Strategy per operation, State objects that own their transitions, or event-driven projections? Each buys different clarity at different cost. Commit to a position and defend it before the consequences appear.\n\n{{widget:sa-behavioral-widget-2}}\n\n## The cost of indirection, counted\n\nEvery behavioral pattern moves responsibility behind a seam, and every seam is a hop a reader must follow to find real behavior. A Strategy registry means the caller no longer shows which algorithm runs; a Chain of Responsibility means the sender no longer shows which handler responds; an Observer bus means the producer no longer shows who reacts. That decoupling is the benefit, and the tracing cost is the price. The discipline is to keep the seam where the variation is real and to instrument the flow so it stays visible - correlation ids through events, named handlers in a chain, a registry that throws on unknown keys. A behavioral pattern that hides a variation you do not have is pure tracing cost; one that hides a variation you do have, and stays observable, is what lets the code grow without every feature touching the same file.\n\n## Check yourself\n\n- Strategy and State share a class diagram. What single question of intent tells them apart?\n- Why does a State machine make an illegal transition impossible where boolean flags only make it unlikely?\n- A Command wraps sending an email. Can it offer undo, and what must it say if not?\n- Mediator and Observer both decouple. How does their communication shape differ?\n\n## Honest scope\n\nThis lesson is the behavioral catalog at object scale. Strategy and Observer live in the backend patterns lesson and are assumed here, not re-taught; the retry-strategy simulator and the event-bus failure modes are there. Event sourcing, sagas and durable brokers are architecture-scale topics later in this track and in the backend reliability module. The state machine here is deliberately in-memory and synchronous; it teaches transition ownership, not distributed consistency.\n\n## Key takeaways\n\n- Strategy is caller-chosen and stateless; State is object-chosen and lifecycle-driven - same diagram, different intent.\n- State makes illegal transitions impossible by construction; boolean flags scatter the rules across every operation.\n- Command reifies a request so it can be queued, logged, retried and undone - and must admit when an effect is irreversible.\n- Chain of Responsibility routes until handled; Mediator coordinates many-to-many; Observer broadcasts one-to-many.\n- Memento snapshots state, Visitor adds operations across stable types, Interpreter evaluates a grammar - specialized tools, not defaults.",
+        "widgets": [
+          {
+            "id": "sa-behavioral-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "code",
+              "outputType": "text",
+              "label": "Order state-machine lab",
+              "placeholder": "Change start or the events sequence, then run",
+              "initialState": "// Drive the order through events. Illegal transitions are refused by name.\nconst start = 'pending';\nconst events = ['pay', 'ship', 'deliver'];\nreturn { start, events };",
+              "processFunction": "function process(input) {\n  var cfg;\n  try { cfg = new Function(input)(); } catch (e) { return 'Config error: ' + e.message + '\\nReturn { start, events }.'; }\n  if (!cfg || typeof cfg !== 'object') return 'Return { start, events }.';\n  var start = cfg.start, events = cfg.events;\n  var TRANS = { pending: { pay: 'paid', cancel: 'cancelled' }, paid: { ship: 'shipped', cancel: 'cancelled', refund: 'refunded' }, shipped: { deliver: 'delivered', refund: 'refunded' }, delivered: { refund: 'refunded' }, cancelled: {}, refunded: {} };\n  var EVENTS = ['pay', 'ship', 'deliver', 'cancel', 'refund'];\n  if (!TRANS[start]) return 'start must be a known state: pending, paid, shipped, delivered, cancelled, refunded.';\n  if (!Array.isArray(events)) return 'events must be an array of event names.';\n  for (var k = 0; k < events.length; k++) { if (EVENTS.indexOf(events[k]) === -1) return 'unknown event: ' + events[k] + ' (allowed: pay, ship, deliver, cancel, refund).'; }\n  var s = start, illegal = 0;\n  var lines = ['start: ' + s];\n  for (var i = 0; i < events.length; i++) {\n    var e = events[i], nxt = TRANS[s][e];\n    if (nxt === undefined) { lines.push(e + ': REFUSED (no transition from ' + s + ')'); illegal++; }\n    else { lines.push(e + ': ' + s + ' -> ' + nxt); s = nxt; }\n  }\n  var verdict;\n  if (illegal > 0) verdict = 'ILLEGAL TRANSITION REFUSED';\n  else if (s === 'delivered') verdict = 'CLEAN RUN';\n  else if (s === 'cancelled' || s === 'refunded') verdict = 'CLOSED EARLY';\n  else verdict = 'IN PROGRESS';\n  lines.push('final state: ' + s);\n  lines.push('Verdict: ' + verdict);\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "sa-behavioral-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An order's behavior changes with its lifecycle: cancel before shipping, refund after payment, and the rules keep growing. Where should that variation live?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "boolean-flags",
+                  "name": "Boolean flags + if-chains",
+                  "description": "isPaid, isShipped, isCancelled fields; every operation re-checks the flags it remembers.",
+                  "pros": [
+                    "Simplest to start; no new types",
+                    "State is visible as plain fields"
+                  ],
+                  "cons": [
+                    "Up to 2^n flag combinations to guard",
+                    "Every operation must remember every rule",
+                    "Refund-after-cancel slips through unguarded"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "strategy-per-op",
+                  "name": "Strategy per operation",
+                  "description": "A cancelStrategy, refundStrategy, shipStrategy chosen per call.",
+                  "pros": [
+                    "Each operation's algorithm is isolated",
+                    "New operations plug in without editing others"
+                  ],
+                  "cons": [
+                    "Does not model lifecycle transitions",
+                    "Caller must still know which operations are legal now",
+                    "State validity checked outside the data"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "state-pattern",
+                  "name": "State pattern",
+                  "description": "Each lifecycle state is an object that owns its legal transitions; the order transitions itself.",
+                  "pros": [
+                    "Illegal transitions impossible by construction",
+                    "Each state's rules live in one place",
+                    "Adding a state is one new object"
+                  ],
+                  "cons": [
+                    "More types than flags for a tiny lifecycle",
+                    "Transition logic spread across state classes",
+                    "Overkill for two states that never grow"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "event-projections",
+                  "name": "Event-driven projections",
+                  "description": "Store lifecycle events; derive current state by replaying them.",
+                  "pros": [
+                    "Full audit history of every transition",
+                    "State can be rebuilt and projected many ways"
+                  ],
+                  "cons": [
+                    "Eventual consistency between write and read",
+                    "Heaviest machinery for a simple lifecycle",
+                    "Replay and versioning complexity"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 5,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "Bars are favorable ratings out of 10: cost 10 cheapest, complexity 10 simplest. The force is lifecycle transitions that multiply and must stay legal. Flags scatter the rules across 2^n combinations; State puts each state's legal moves in one place and refuses illegal transitions by construction. Strategy isolates algorithms but does not model transitions; event projections buy audit and replay at the price of eventual consistency. For a growing lifecycle, State is the lightest tool that absorbs the force."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-pattern-selection",
+      "title": "Choosing Patterns & PoSA",
+      "description": "Pattern selection by force, the overuse anti-patterns, and the PoSA catalog (Layers, Pipes-Filters, Blackboard, Master-Slave, Broker) - judgment over memorization.",
+      "prerequisites": [
+        "sa-behavioral"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "design-patterns",
+          "pattern-selection",
+          "posa",
+          "anti-patterns"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Knowing the pattern catalog is the easy half; the hard half is deciding whether a pattern belongs here at all, and which one. Most pattern damage in real codebases comes not from ignorance but from enthusiasm - a developer who learned Abstract Factory and now sees every constructor as a nail. This lesson is about selection: how to name the force that justifies a pattern, how to recognize overuse, and how the PoSA catalog lifts the same thinking from object scale to architecture scale. The goal is judgment, not memorization - the senior skill is knowing when plain code is the right answer.\n\n## Select by force, not by name\n\nA pattern is a response to a specific force - an axis of change, a coupling you need to break, a responsibility you need to move. The selection method is to name that force in one sentence before choosing anything. What varies? If the choice of implementation varies, you are in creational territory; if how parts compose varies, structural; if how behavior or responsibility is assigned varies, behavioral. If nothing varies - if there is one implementation, one structure, one behavior, and no evidence any of them will change - then no pattern is needed, and plain code is correct. The diagram below is this decision: a change request, a first question of whether anything varies at all, and only then a classification into a family. Notice that the no-variation branch leads straight to plain code; that branch is not a failure of sophistication, it is the most common correct answer. YAGNI prices the alternative: every speculative seam carries reading, testing and documenting cost from day one and pays off only in a future that usually never arrives.\n\n{{widget:sa-pattern-selection-widget-2}}\n\n## The overuse anti-patterns\n\nThree failure modes recur. The golden hammer is applying a familiar pattern to every problem regardless of fit - a Singleton for every shared value, a Factory for every constructor. Patternitis is a codebase where every class is behind an interface, every creation through a factory, every behavior a strategy, and a simple feature requires opening twelve files to trace one call; the indirection tax exceeds any flexibility gained. The speculative abstraction is a seam built for a variation that never arrives - an Abstract Factory with exactly one family, a plugin architecture with exactly one plugin. The cure for all three is the rule of three and the force test: tolerate duplication until the third real case shows the shape of the variation, and abstract only where the force is observed, not imagined. A pattern that absorbs a real force pays for its indirection; a pattern applied to a hypothetical force is pure cost. The honest test before committing: can you point to two places the variation already exists, and a third arriving? If not, write the duplication you understand before the abstraction you imagine.\n\n{{widget:sa-pattern-selection-widget-1}}\n\n## PoSA: patterns at architecture scale\n\nThe Gang of Four catalog is object-scale - how a handful of objects collaborate. Pattern-Oriented Software Architecture, the PoSA series, catalogs patterns at the scale of whole systems. Layers partitions a system into strata where each uses the one below - presentation, application, domain, infrastructure - and the discipline is the direction of dependency. Pipes and Filters composes processing as independent filters connected by pipes, so each stage can be reused, replaced or scaled; Unix pipelines and stream processing are this pattern. Blackboard lets independent knowledge sources contribute to a shared workspace until a solution emerges - used in speech recognition and some AI systems. Master-Slave, now often called primary-replica or leader-worker, splits work across replicas for throughput or fault tolerance. Broker decouples clients from services through an intermediary that routes requests - the idea behind message brokers and service meshes. The point of naming PoSA is not to memorize another list; it is to see that the same selection logic - name the force, pick the lightest structure that absorbs it - applies at every scale. A microservice mesh is Broker and Proxy at architecture scale; a layered monolith is Layers; the patterns rhyme across scales.\n\n## GoF and PoSA together\n\nThe two catalogs are complementary, not competing. GoF answers how objects collaborate inside a component; PoSA answers how components and subsystems are arranged. A clean architecture uses Layers and the dependency rule at the top, ports and adapters at the boundaries, and GoF patterns - Strategy, Adapter, Factory - inside the components. Knowing both lets you place a decision at the right scale: a variation in one algorithm is a Strategy, not a new microservice; a variation in deployment and scaling is an architectural style, not a Decorator. Misplacing the scale is its own anti-pattern - solving an object-scale problem with distributed infrastructure, or an architecture-scale problem with a clever class. The architectural styles and patterns modules later in this track take the PoSA ideas to full depth; here the takeaway is the selection habit and the awareness that patterns exist at every scale.\n\n## Worked example: the notification subsystem\n\nA notification subsystem supports three channels today - email, SMS, webhook - and product expects ten next year, with retry and logging on every channel. Count the cost of each design. Plain functions with a switch: three functions now, and every new channel edits the switch and its tests; retry and logging get duplicated per function. Strategy plus Decorator: three channel strategies and two wrappers - retry and logging - compose around any channel, so a fourth channel is one new strategy and zero edits to existing code; five pieces grow by one. An inheritance tree with a base Notifier and a subclass per channel risks combination subclasses once retry and caching enter: three optional behaviors means up to eight classes. A full Abstract Factory plus plugin architecture is a dozen files of ceremony for a variation that is, today, a single list of channels. The force is real - channels multiply and cross-cutting behavior must apply to all - so Strategy plus Decorator absorbs it at the lowest cost. The plugin architecture would be correct only if third parties shipped channels you cannot edit; naming that force is what separates the right pattern from the impressive one.\n\n## Failure mode: the microservice that should have been a Strategy\n\nSymptom: a team splits a pricing calculation into its own microservice, with a network hop, a deployment pipeline, and a timeout budget, to support a second pricing formula. Diagnosis: the variation was one algorithm inside one service - a Strategy - but it was solved at architecture scale. The network hop added latency and a failure mode that a function call never had, and the second formula arrived as a new strategy class that would have been a ten-line change. Misplacing the scale is its own anti-pattern: distributed infrastructure is the most expensive indirection there is, and spending it on an object-scale variation buys nothing but operational cost. The repair is to pull the variation back into the process as a Strategy and reserve service boundaries for variations in deployment, scaling and team ownership - the forces that genuinely justify a network boundary.\n\n## Naming the force: a practice\n\nTake three real changes and name each force in one sentence before picking a tool. A new tax country: the rule varies by region, so a TaxRule Strategy. A legacy vendor renamed its fields: a foreign interface must fit your contract, so an Adapter. A report must run as a nightly job and on demand: a request must become schedulable data, so a Command. Notice that none of these required a new pattern to be invented - the force pointed at an existing one. The habit to build is the sentence first, the pattern second; when you cannot write the sentence, you are not ready to abstract, and plain code is the honest answer until the force shows itself.\n\n## The cost of indirection, counted\n\nIndirection is not free, and selection must price it. Every interface is a hop the reader jumps to find real behavior; every factory is a layer between the caller and the construction; every wrapper is a frame in the stack trace. In a codebase with a seam around everything, tracing one feature means opening a dozen files, and the flexibility bought exceeds the flexibility needed. The honest accounting compares the cost of the indirection against the cost of the change it absorbs: a Strategy that saves a ten-line edit once a year is not worth a permanent hop, while one that absorbs a weekly change is. Count the hops a pattern adds and the edits it removes, and choose only when the edits outweigh the hops. This is the same arithmetic as composition over inheritance, applied to the decision of whether to abstract at all.\n\n## Check yourself\n\n- What is the one-sentence question you ask before choosing any pattern, and what is the correct answer when nothing varies?\n- An Abstract Factory has exactly one family and no second is planned. Which overuse anti-pattern is this, and what cures it?\n- Pipes and Filters and Layers are both PoSA patterns. What distinct force does each absorb?\n- A variation lives in one algorithm inside one service. Is that a Strategy or a new microservice, and why?\n\n## Honest scope\n\nThis lesson teaches selection and names the PoSA catalog; it does not teach each architectural style in depth - that is the architectural styles and architectural patterns modules later in this track. The GoF catalogs themselves are the three preceding lessons. Pattern selection intuition still needs real systems and real maintenance; the forces here are taught with examples, but recognizing them in a live codebase is a skill built by practice, not by reading.\n\n## Key takeaways\n\n- Select by force: name what varies in one sentence; if nothing varies, plain code is the correct answer.\n- Golden hammer, patternitis and speculative abstraction are overuse; the rule of three and the force test cure them.\n- PoSA catalogs architecture-scale patterns - Layers, Pipes and Filters, Blackboard, Master-Slave, Broker - with the same selection logic.\n- GoF is object-scale, PoSA is system-scale; place each decision at the right scale, and do not solve an object problem with infrastructure.\n- A pattern that absorbs a real force pays for its indirection; one applied to a hypothetical force is pure cost.",
+        "widgets": [
+          {
+            "id": "sa-pattern-selection-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A notification subsystem supports three channels today and product expects ten next year, with retry and logging on every channel. How do you structure it?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "plain-switch",
+                  "name": "Plain functions + switch",
+                  "description": "sendEmail, sendSms, sendWebhook called from a switch; retry and logging copied per function.",
+                  "pros": [
+                    "Simplest to read for three channels",
+                    "Zero abstraction overhead today"
+                  ],
+                  "cons": [
+                    "Every new channel edits the switch and its tests",
+                    "Retry and logging duplicated per function",
+                    "The switch becomes a hot spot every feature touches"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "strategy-decorator",
+                  "name": "Strategy + Decorator",
+                  "description": "A strategy per channel; retry and logging decorators wrap any channel.",
+                  "pros": [
+                    "A new channel is one strategy, zero edits to existing code",
+                    "Cross-cutting behavior composes as wrappers",
+                    "Each piece testable in isolation"
+                  ],
+                  "cons": [
+                    "More small objects to name and wire",
+                    "A reader follows hops to trace one send",
+                    "Overkill for a single fixed channel"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "inheritance-tree",
+                  "name": "Inheritance tree",
+                  "description": "A base Notifier with a subclass per channel, overriding send.",
+                  "pros": [
+                    "Shared behavior written once in the base",
+                    "Each channel is a named type"
+                  ],
+                  "cons": [
+                    "Retry plus caching forces combination subclasses",
+                    "Base-class edits ripple into every subclass",
+                    "Adding a channel edits the hierarchy"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "plugin-architecture",
+                  "name": "Full plugin architecture",
+                  "description": "An Abstract Factory plus a plugin host that loads channel modules at runtime.",
+                  "pros": [
+                    "Third parties can ship channels you never edit",
+                    "Maximum extension flexibility"
+                  ],
+                  "cons": [
+                    "A dozen files of ceremony for one list of channels",
+                    "Indirection tax on every trace",
+                    "Speculative unless third-party plugins are a real requirement"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Bars are favorable ratings out of 10. The force is real - channels multiply and retry/logging must apply to all - so Strategy plus Decorator absorbs it at the lowest cost: five pieces grow by one. Plain functions duplicate cross-cutting behavior; inheritance risks combination subclasses; the plugin architecture is correct only if third parties ship channels you cannot edit, a force that does not exist here. Name the force, then pick the lightest tool that absorbs it."
+            }
+          },
+          {
+            "id": "sa-pattern-selection-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Selecting a pattern family",
+                "nodes": [
+                  {
+                    "id": "change",
+                    "label": "Change request",
+                    "type": "input",
+                    "description": "A new requirement arrives. Before reaching for a pattern, name what actually varies."
+                  },
+                  {
+                    "id": "varies",
+                    "label": "Does it vary?",
+                    "type": "decision",
+                    "description": "Is there a real axis of change, observed more than once? If nothing varies, no pattern is needed."
+                  },
+                  {
+                    "id": "plain",
+                    "label": "Plain code",
+                    "type": "output",
+                    "description": "No variation: write the simplest direct code. A pattern here is ceremony, not architecture."
+                  },
+                  {
+                    "id": "family",
+                    "label": "What varies?",
+                    "type": "decision",
+                    "description": "Classify the axis: what is created, how parts are structured, or how behavior is assigned."
+                  },
+                  {
+                    "id": "creation",
+                    "label": "Creation",
+                    "type": "process",
+                    "description": "The choice of object or family varies: Factory, Abstract Factory, Builder, Prototype, Singleton."
+                  },
+                  {
+                    "id": "structure",
+                    "label": "Structure",
+                    "type": "process",
+                    "description": "How parts compose or adapt varies: Adapter, Bridge, Composite, Decorator, Facade, Flyweight, Proxy."
+                  },
+                  {
+                    "id": "behavior",
+                    "label": "Behavior",
+                    "type": "process",
+                    "description": "How algorithms or responsibility vary: Strategy, Observer, Command, State, Template Method, and peers."
+                  },
+                  {
+                    "id": "pick",
+                    "label": "Pick the pattern",
+                    "type": "output",
+                    "description": "Choose the one pattern that absorbs this axis, then verify the force is real before committing."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "change",
+                    "to": "varies"
+                  },
+                  {
+                    "from": "varies",
+                    "to": "plain",
+                    "label": "no"
+                  },
+                  {
+                    "from": "varies",
+                    "to": "family",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "family",
+                    "to": "creation"
+                  },
+                  {
+                    "from": "family",
+                    "to": "structure"
+                  },
+                  {
+                    "from": "family",
+                    "to": "behavior"
+                  },
+                  {
+                    "from": "creation",
+                    "to": "pick"
+                  },
+                  {
+                    "from": "structure",
+                    "to": "pick"
+                  },
+                  {
+                    "from": "behavior",
+                    "to": "pick"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
