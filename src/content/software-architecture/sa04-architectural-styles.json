@@ -1,0 +1,623 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "software-architecture",
+    "title": "Software Design & Architecture",
+    "description": "From clean code and design principles to architectural styles, domain-driven design, and architecture in practice - the judgment layer that turns a working system into a maintainable one. Reuses the backend craft modules rather than re-teaching them."
+  },
+  "module": {
+    "id": "sa04-architectural-styles",
+    "title": "Architectural Styles",
+    "order": 4,
+    "description": "The styles catalog - layered, component-based and the modular monolith; client-server, peer-to-peer, microkernel, blackboard and space-based; event-driven, pub-sub and pipes-and-filters - each priced by the quality attributes it buys and taxes."
+  },
+  "lessons": [
+    {
+      "id": "sa-structural-styles",
+      "title": "Layered, Component-Based & Modular Monolith",
+      "description": "The layered style and its sinkhole anti-pattern, component-based decomposition, and the modular monolith as the default - plus the arithmetic of when to stay in one process and when to pay for microservices.",
+      "prerequisites": [
+        "sa-boundaries",
+        "be-monolith-microservices"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "architecture",
+          "styles",
+          "layered",
+          "modular-monolith",
+          "microservices"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "An architectural style is the answer to a question you cannot avoid: who is allowed to call whom, and where does each piece of the system live? Before you pick a database or a framework, you have already picked a style - usually by accident, by copying the last project. A layered application, a modular monolith, a ring of microservices, a plug-in core: these are named arrangements with known strengths and known failure modes, and choosing one deliberately is the cheapest architectural decision you will ever make, because every later decision is priced inside it. This lesson covers the structural styles - the ones that arrange code inside a process or a small set of processes - and the judgment that tells you when to stay in one process and when to pay for many.\n\n## What an architectural style is\n\nA style is a system-wide topology plus a set of rules about communication. It names the components, the connectors between them, and the constraints on both. A pattern, by contrast, is a local solution to a recurring problem - a Factory or a Proxy lives inside one corner of a system. A style is the shape of the whole corner. Styles matter because they carry a quality-attribute profile: layered styles favor maintainability and separation of concerns, microkernel styles favor extensibility, event-driven styles favor decoupling and responsiveness, and each one taxes something else. There is no best style, only a best fit for the qualities you actually need. The architect's job is to name the two or three qualities that matter most for this system - time to market, independent scaling, team autonomy, evolvability - and pick the style whose profile matches, then defend the tax you accepted. Picking a style because it is fashionable, or because a conference talk made it look inevitable, is how teams end up paying microservice rent for a product that one process would serve better.\n\n## The layered style\n\nThe layered style organizes code into horizontal strata, each with a role: presentation at the top, then application or domain logic, then persistence, then the database at the bottom. The defining rule is about dependency direction. In a strict, or closed, layered architecture a layer may call only the layer directly beneath it; a request descends one floor at a time and never skips. In a relaxed, or open, layered architecture a layer may call any layer below it. Closed layers buy isolation - the presentation cannot reach the database directly, so a schema change cannot ripple into a controller - at the cost of pass-through code. Open layers buy brevity at the cost of letting high layers depend on low ones directly. The dependency rule from the boundaries lesson applies here unchanged: source arrows point downward toward stability, and the domain should not import the framework. Layering is the default most developers learn first, and it is a reasonable default for small systems, but it has a characteristic disease you can measure.\n\n## The sinkhole anti-pattern\n\nThe sinkhole anti-pattern is what happens when most requests do no real work in the intermediate layers - they just fall through. A request to fetch a user by id arrives at the controller, which calls the service, which calls the repository, which calls the ORM, and not one of those hops adds a rule, a validation, or a transformation. You wrote four layers and two model mappings to move a row from the database to the response. Here is the arithmetic from a codebase I audited. Of 50 endpoints, 40 were pure CRUD pass-throughs - exactly 80 percent. In strict layering each of those 40 endpoints touched four layers plus two mappings, six pieces carrying zero logic: 40 times 6 is 240 pieces of ceremonial code. Opening the layers so a read could go controller-to-repository cut each to two pieces: 40 times 2 is 80. Same behavior, 240 versus 80, a factor of three, and the difference was purely whether the style forced every request through every floor. The heuristic that comes with this is the 80/20 rule: if roughly 80 percent of your requests are sinkholes, the layered style is fighting you, and you should either open the layers or choose a style that does not tax pass-through. If only 20 percent are sinkholes, the isolation is worth the ceremony. Measure your own ratio before you decide; do not guess it from the architecture diagram.\n\n## Component-based and the modular monolith\n\nA component-based style decomposes the system into modules with explicit public interfaces and hidden internals, and the modular monolith is its most useful modern form: one deployable, many modules, enforced boundaries. Each module owns its data - its own schema, its own tables - and exposes a small interface or publishes events; nothing imports another module's internals. The enforcement is the point. A folder named orders that anyone can reach into is not a module; it is a suggestion. A module is a folder plus a build-time import rule, an ownership boundary, or a published package that makes reaching across the boundary a compile error or a lint failure. Inside one process you get the cheap in-process call - nanoseconds, no serialization, no partial failure - while drawing exactly the seams a future service split would use. The modular monolith is therefore the best rehearsal for microservices: you discover whether your boundaries are real by living with them for a year, and if a module truly needs independent scaling or its own deploy cadence, you promote that one module to a service with the seam already drawn. The diagram below shows the shape: three modules, three private schemas, one in-process event bus, one deployable. Click each node for the rule it enforces.\n\n{{widget:sa-structural-styles-widget-1}}\n\n## What the in-process bus buys you\n\nThe little event bus in the diagram is the most underrated piece of the modular monolith. Orders publishes OrderPlaced; Billing subscribes and reacts. Today that call is synchronous and in-process - a function invocation, no network, no broker to operate. But the contract is already an event contract: a named fact, a payload schema, a publisher that does not know its subscribers. When the day comes that Billing needs its own deploy cadence, you replace the in-process bus with a real broker and the module code barely changes, because the modules were never calling each other directly - they were announcing facts. That is the rehearsal paying off. The discipline that makes it work is the same one the event-styles lesson teaches: events are past-tense facts with stable schemas, not commands in disguise, and a consumer never reaches into the publisher's tables. If you let Billing read the orders schema directly because it is convenient, you have welded the two modules together and the future split becomes a rewrite. The bus is cheap; the boundary it protects is the asset.\n\n## The monolith versus microservices decision\n\nThe honest default is the modular monolith, and the burden of proof is on splitting. Consider the scenario in the trade-off below: one product, 8 engineers, 3 deploys a week, and a checkout that makes 5 internal calls per order. In one process those 5 calls cost microseconds and cannot partially fail. Spread across services, each call becomes a network hop: at 2 milliseconds per hop the checkout adds 10 milliseconds of latency at the median, and the tail gets worse. If each hop is fast 99 percent of the time, the probability that all 5 are fast is 0.99 to the fifth power, about 0.951 - so roughly 4.9 percent of checkouts hit at least one slow hop, and that is before any retry. The operational surface multiplies too. Six services each need a deploy pipeline, a dashboard and an on-call rotation: 6 times 3 is 18 artifacts to build and maintain, versus 3 for the single deployable. And the checkout that was one local transaction becomes a distributed saga across services, with compensation and idempotency you now have to write. None of this says microservices are wrong; it says they are expensive, and the expense is justified only when a named quality requires it. Independent scaling of one hot module, independent deploy cadence for one team, fault isolation so a bad module cannot take the rest down, or genuine team autonomy at a size where one process means constant merge conflicts - those are the reasons that pay the rent. Fashion is not.\n\nThe trade-off below is that decision with the numbers attached. Pick the arrangement for this team and defend the tax you accept:\n\n{{widget:sa-structural-styles-widget-2}}\n\n## When to split, and the distributed monolith\n\nSplit when a quality attribute forces it, and split one module at a time along a seam you have already proven. The failure mode to fear is the distributed monolith: services that look independent but must deploy together because they share a database, or because a synchronous call chain means none can change without the others. You paid the network's rent and kept the coupling - the worst of both. The tell is a release calendar where six services deploy in lockstep, or a schema change that requires coordinating four teams. The repair is to fix the coupling first, in the monolith, where it is cheap: give each module its own schema, replace cross-module reads with events or interface calls, and only then promote a module to a service. Conway's law is the quiet force underneath all of this: a system's structure mirrors the communication structure of the organization that built it. Eight engineers in one room will naturally build one cohesive process; forty engineers in six teams will naturally build six services, whether or not the domain wants them. Choose the style that matches the team you have, not the team you imagine, and revisit when the team changes.\n\n## Reading the style you already have\n\nYou can identify a codebase's real style in ten minutes, and it is often not the style the README claims. Look at the import graph: if everything imports everything, you have an undifferentiated monolith regardless of the folder names. If imports flow strictly downward through named strata, you have layering - now count the sinkholes. If modules expose small public interfaces and a tool forbids reaching past them, you have a modular monolith. If each deployable owns its data and talks over the network, you have services - now check whether they deploy independently or in lockstep. The gap between the claimed style and the measured one is where the architectural debt lives. Do this census before any refactor; it tells you whether you are improving a style or quietly switching to a different one without naming the trade.\n\n## Failure mode: the layer that earned nothing\n\nSymptom: a simple read endpoint required edits in six files across four layers, and a schema rename broke the controller even though the domain never changed. Diagnosis: strict closed layering applied to a CRUD-heavy application, so 80 percent of requests were sinkholes and every layer was a mandatory toll booth. The team had confused ceremony with architecture. Fix: open the layers for read pass-through, keep them closed where real domain rules live, and delete the mappings that moved data without transforming it. The endpoint count dropped from six pieces to two for the common case, and the schema rename stopped reaching the top floor. The deeper lesson: a style is a tool, not a virtue. Layering earns its keep where separation prevents real ripple; where it only adds pass-through, it is a tax you chose by reflex.\n\n## Check yourself\n\n- Eighty percent of your endpoints are pure CRUD pass-through. What does the 80/20 heuristic tell you about closed layers, and what are your two repairs?\n- A checkout makes 5 internal calls. Compute the added median latency at 2 ms per hop and the fraction of requests that hit at least one slow hop if each hop is 99 percent fast.\n- Name three quality attributes that justify promoting one module to a service, and one reason that does not.\n- What is a distributed monolith, and why is fixing coupling in the monolith cheaper than fixing it across services?\n\n## Honest scope\n\nThis lesson is the structural styles and the stay-in-one-process judgment. The distributed styles - client-server, peer-to-peer, microkernel, blackboard, space-based - come next, and the event-driven styles after that. Where the module seams should fall is a domain question the DDD module answers; this lesson prices the seams you draw, it does not find them. The numbers here are illustrative arithmetic on stated assumptions, not measurements of your system; measure your own sinkhole ratio and your own call graph before you act.\n\n## Key takeaways\n\n- A style is a system-wide topology with a quality-attribute profile; pick it by the qualities you need, not by fashion.\n- Closed layers isolate; open layers shorten. The sinkhole anti-pattern is pass-through taxed by mandatory layers - 240 pieces versus 80 in the audited case.\n- The modular monolith is the default: one deployable, enforced module boundaries, private schemas, the cheap in-process call, and seams a later split can reuse.\n- Microservices add latency, tail amplification and ops surface - 10 ms and a 4.9 percent slow-hop tail and 18 artifacts versus 3 in the worked case. Split only when a named quality pays that rent.\n- Beware the distributed monolith: network rent with the coupling kept. Fix coupling in one process first, then promote proven seams.",
+        "widgets": [
+          {
+            "id": "sa-structural-styles-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "architecture",
+                "title": "Modular monolith: private schemas, one deploy",
+                "nodes": [
+                  {
+                    "id": "api",
+                    "label": "HTTP API",
+                    "type": "input",
+                    "description": "The single deployable's front door. Routes each request to one module's public interface. Nothing here imports a module's internals."
+                  },
+                  {
+                    "id": "orders",
+                    "label": "Orders Module",
+                    "type": "process",
+                    "description": "Owns ordering rules and the orders schema. Exposes a small public interface; its tables are private. Publishes OrderPlaced on the in-process bus."
+                  },
+                  {
+                    "id": "billing",
+                    "label": "Billing Module",
+                    "type": "process",
+                    "description": "Owns invoicing and the billing schema. Subscribes to OrderPlaced; never reads the orders tables directly. A future service seam already exists here."
+                  },
+                  {
+                    "id": "catalog",
+                    "label": "Catalog Module",
+                    "type": "process",
+                    "description": "Owns product data and the catalog schema. Independent reason to change, independent tests, same process and same deploy as the rest."
+                  },
+                  {
+                    "id": "ordersdb",
+                    "label": "Orders Schema",
+                    "type": "storage",
+                    "description": "Private to Orders. Cross-module reads are forbidden by an import/lint rule, so a schema change cannot ripple into Billing."
+                  },
+                  {
+                    "id": "billingdb",
+                    "label": "Billing Schema",
+                    "type": "storage",
+                    "description": "Private to Billing. Same database server, separate schema and credentials - autonomy without paying for a second database yet."
+                  },
+                  {
+                    "id": "catalogdb",
+                    "label": "Catalog Schema",
+                    "type": "storage",
+                    "description": "Private to Catalog. The shared-server, private-schema arrangement is the cheap rehearsal for database-per-service."
+                  },
+                  {
+                    "id": "bus",
+                    "label": "In-Process Events",
+                    "type": "service",
+                    "description": "A synchronous in-process event bus. Orders publishes, Billing subscribes - the same contract a broker would carry later, with no network today."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "api",
+                    "to": "orders"
+                  },
+                  {
+                    "from": "api",
+                    "to": "billing"
+                  },
+                  {
+                    "from": "api",
+                    "to": "catalog"
+                  },
+                  {
+                    "from": "orders",
+                    "to": "ordersdb"
+                  },
+                  {
+                    "from": "billing",
+                    "to": "billingdb"
+                  },
+                  {
+                    "from": "catalog",
+                    "to": "catalogdb"
+                  },
+                  {
+                    "from": "orders",
+                    "to": "bus"
+                  },
+                  {
+                    "from": "bus",
+                    "to": "billing"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sa-structural-styles-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "One product, 8 engineers, 3 deploys a week. Checkout makes 5 internal calls per order. How do you arrange the deployable?",
+              "options": [
+                {
+                  "id": "modular-monolith",
+                  "name": "Modular monolith first",
+                  "description": "One deployable, enforced module boundaries, private schemas, an in-process event bus.",
+                  "pros": [
+                    "In-process calls: no network rent on the 5-hop checkout",
+                    "One pipeline and one on-call; boundaries rehearse future service seams",
+                    "A module boundary can be refactored in a single commit"
+                  ],
+                  "cons": [
+                    "One deploy unit: a bad module can still take the whole process down",
+                    "Scaling is whole-process until you actually split a module out"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "undiff-monolith",
+                  "name": "Single undifferentiated codebase",
+                  "description": "No module rules; everything imports everything; optimize for shipping today.",
+                  "pros": [
+                    "Fewest pieces today; the code reads top to bottom",
+                    "No boundary tooling or import rules to maintain"
+                  ],
+                  "cons": [
+                    "Every change ripples; the sinkhole and the big ball of mud",
+                    "Extracting a service later means untangling the graph first"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 8,
+                    "complexity": 8,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "microservices-now",
+                  "name": "Microservices from day one",
+                  "description": "Six services, each with its own pipeline, database and on-call rotation.",
+                  "pros": [
+                    "Independent deploy and scaling per service",
+                    "Team autonomy and fault isolation between services"
+                  ],
+                  "cons": [
+                    "5 network hops add about 10 ms and a 4.9% slow-hop tail",
+                    "18 ops artifacts versus 3; checkout now needs a distributed saga"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 4,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "serverless-first",
+                  "name": "Serverless functions per endpoint",
+                  "description": "Each endpoint a managed function; glue via managed queues and databases.",
+                  "pros": [
+                    "No servers to run; per-invocation billing",
+                    "Scales to zero and absorbs bursts without capacity planning"
+                  ],
+                  "cons": [
+                    "Cold starts and a vendor-shaped architecture",
+                    "Local development, tracing and testing get harder"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 5,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Bars are favorable ratings out of 10. The modular monolith is the default starting style: it keeps the cheap in-process call and the single deploy, while drawing the seams a later split would use. Pay the network's rent only when a named quality attribute - independent scaling, independent deploy, team autonomy - actually requires it.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-distributed-styles",
+      "title": "Client-Server, P2P & Distributed Styles",
+      "description": "Client-server and peer-to-peer, the microkernel plug-in core, blackboard and space-based styles, the eight fallacies of distributed computing, and the actor model as named awareness.",
+      "prerequisites": [
+        "sa-structural-styles",
+        "be-soa-mesh",
+        "be-serverless"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "architecture",
+          "styles",
+          "distributed",
+          "client-server",
+          "peer-to-peer",
+          "microkernel"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The moment a system runs in more than one process, a new set of styles becomes available - and a new set of taxes becomes unavoidable. Distributed styles are about topology: who talks to whom, across a network, and where the truth lives. A central server with many clients, a mesh of equal peers, a small core surrounded by plug-ins, a shared blackboard that competing experts write on, a tuple space that producers and consumers meet in: each is a named answer to the same question, and each fails in its own characteristic way. This lesson catalogs those styles, prices them with arithmetic you can check, and names the eight fallacies that make distributed systems harder than they look. The structural styles from the previous lesson arranged code inside a process; these arrange processes themselves.\n\n## What distributed means here\n\nA distributed style is one whose components run in separate processes, usually on separate machines, and communicate over a network rather than by function calls. That single change - a network in the middle - is what creates the design space and the danger. Inside one process, a call is fast, reliable and atomic with its caller. Across a network, a call can be slow, can fail halfway, can succeed but lose the reply, and can arrive twice. The styles below are different strategies for living with that reality. Some concentrate authority in one place and accept it as a bottleneck; some spread authority across peers and accept the coordination cost; some decouple components through a shared medium so they never call each other at all. The right choice depends on which quality you are protecting: simplicity, scale, extensibility, resilience, or the ability for independent experts to contribute.\n\n## Client-server: the default\n\nClient-server is the topology almost everyone starts with: many clients request, one server (or a tier behind a load balancer) responds, and the server owns the truth. It is simple to reason about, simple to secure, and simple to keep consistent, because there is one place where state lives. The server is also the bottleneck and the single point of failure, which is why you scale it out behind a balancer and replicate its data. The interesting design choice inside client-server is how clients learn about change: polling or push. Polling means each client asks on a timer. At 50,000 devices polling every 10 seconds, the server fields 5,000 requests per second just to answer 'nothing new' - and the worst-case staleness is the full 10-second interval, which fails any sub-second freshness target. Push means the server holds a connection per device and sends the change when it happens: sub-second delivery and no wasted polls, but now you hold 50,000 sockets - roughly 500 MB just for connection buffers at 10 KB each - and you must engineer heartbeats, reconnect storms and backpressure. Thin clients keep logic on the server and are easy to update; thick clients keep logic locally and work offline but are hard to upgrade. The trade-off at the end of this lesson is exactly this topology decision for a fleet of devices.\n\n## Peer-to-peer\n\nPeer-to-peer removes the center: every node is both client and server, and capacity grows as peers join instead of concentrating on one origin. BitTorrent is the canonical example - a file is split into pieces, and every peer that downloads a piece re-uploads it to others, so the swarm's aggregate upload bandwidth scales with its size. The arithmetic is striking. Distribute a 1 GB file to 100 peers from a single origin and the origin must upload 100 GB; at 1 Gbps that is 800 seconds, about 13.3 minutes, of pure origin upload. In a peer-to-peer swarm the origin can, in the idealized case, seed roughly one full copy - 1 GB, about 8 seconds of its own upload - and the peers exchange the rest among themselves. That is an idealization: it ignores churn, piece availability and the last-piece problem, but the direction is real and it is why P2P wins for large fan-out of the same data. The costs are the mirror image of the benefit. There is no single source of truth, so convergence is probabilistic; discovery, NAT traversal and trust become hard problems you now own; and a malicious peer can poison the swarm. Blockchains, old Skype supernodes, and gossip protocols all live here. Choose P2P when aggregate capacity and resilience to central loss matter more than a single authoritative answer.\n\n## Microkernel: the plug-in core\n\nThe microkernel style - also called the plug-in architecture - splits the system into a minimal core and a set of plug-ins that extend it. The core knows the plug-in contract and the lifecycle; it knows nothing about any specific plug-in. Plug-ins depend on the core's published API, never the other way around, and a registry discovers and wires them at startup. Your editor is the everyday example: VS Code's core does not know Python or Git; extensions register against the core API and add those capabilities, and a third party can ship one without the core team's involvement. This is the dependency rule from the boundaries lesson at system scale: source arrows point inward at the core, even though at runtime the core calls out into the plug-ins. The style buys extensibility and a stable, small core; it taxes you with contract design and versioning, because every plug-in is now a consumer of an API you cannot break casually. The diagram below shows the topology - click each plug-in to see that its dependency points at the core, not at its siblings.\n\n{{widget:sa-distributed-styles-widget-2}}\n\n## Blackboard\n\nThe blackboard style suits problems with no single deterministic algorithm, where several independent experts can each contribute a partial answer. A shared data structure - the blackboard - holds the current state of the solution; independent knowledge sources watch it and write improvements when they can; a control shell decides which expert runs next. Speech recognition and signal interpretation are the classic uses: one expert proposes phonemes, another proposes words, a grammar expert prunes implausible sentences, and the best-supported interpretation wins. The modern echo is shared-data integration, where multiple services collaborate through a common store rather than direct calls. The strength is that experts are independent and can be added or swapped without touching each other; the weakness is that the blackboard is a shared, contended center, the control logic can get subtle, and debugging a solution that emerged from many contributors is harder than tracing one algorithm. Choose blackboard when the problem is genuinely heuristic and multiple strategies must compete or cooperate.\n\n## Space-based\n\nThe space-based style - tuple spaces, from Linda and JavaSpaces to GigaSpaces - decouples components through a shared in-memory space rather than direct calls or a message broker. Producers write tuples into the space; consumers read or take them; nobody addresses anybody else, so components are decoupled in both time and space. Processing units can be added to absorb load, and the space buffers bursts that would otherwise overwhelm a synchronous server. It shines under volatile, bursty load where you want to scale processing elastically. The tax is that the space becomes the new center: it must be replicated for availability, kept consistent, and operated, and a poorly designed space is just a bottleneck with extra steps - the same single-point-of-failure you tried to escape, relocated. Choose space-based when elastic burst absorption and temporal decoupling matter, and budget for the space's own replication and consistency as real engineering, not a free abstraction.\n\n## The eight fallacies of distributed computing\n\nThe network in the middle is governed by eight assumptions that are all false, named by Deutsch and Gosling: the network is reliable; latency is zero; bandwidth is infinite; the network is secure; topology does not change; there is one administrator; transport cost is zero; and the network is homogeneous. Every distributed style must answer for them. Two consequences you can compute. First, retries multiply: if a client retries 3 times, the service it calls retries 3 times, and that service's dependency retries 3 times, one user request becomes 3 to the third power, 27 calls to the leaf - a retry storm that turns a small slowdown into an outage. Two tiers give 9; three give 27; the amplification is exponential in depth, which is why retry budgets and circuit breakers exist. Second, chatty interfaces that were free in-process become ruinous: a loop that made 200 local calls now makes 200 network calls, and at 2 milliseconds each that is 400 milliseconds added to one operation - versus effectively zero before. The fix is to move the interface, not the network: batch the 200 calls into one coarse-grained request. Design every cross-process boundary assuming the network will fail, be slow, and charge you per call, because it will.\n\n## The actor model, in brief\n\nThe actor model is a named awareness item rather than a full catalog entry here. An actor owns its state, processes one message at a time, and communicates with other actors only by sending messages - never by sharing memory. Because an actor's state is touched by exactly one message handler at a time, the model sidesteps locks and races by construction, and because messages can cross machines, actors give you location transparency: the same code works whether the callee is local or remote. Erlang and OTP built fault-tolerant telecom systems on it; Akka brings it to the JVM; Orleans popularized virtual actors for cloud services. It is a powerful fit for highly concurrent, stateful, message-driven systems, and a poor fit for simple request-response CRUD. You do not need it to understand the styles above, but when you see 'actors' in a role roadmap or a job description, this is the idea: isolated state plus asynchronous messages, with supervision trees restarting failed actors.\n\nThe trade-off below is the client-server topology decision with the fleet numbers attached. Pick how 50,000 devices should learn about change, and defend the cost:\n\n{{widget:sa-distributed-styles-widget-1}}\n\n## Failure mode: the chatty rewrite\n\nSymptom: a feature that was instant in the monolith took almost half a second after being split into services, and the team blamed the network. Diagnosis: a loop that had made 200 in-process calls was lifted unchanged across a service boundary, so it now made 200 network calls at 2 milliseconds each - 400 milliseconds of pure latency, exactly the fallacy of zero latency made visible. Fix: replace the fine-grained loop with one coarse-grained batch call that returns all 200 results at once, moving the work to where the data lives. The operation dropped from 400 milliseconds to a single round trip. The deeper lesson: distribution changes the cost model of every interface, and an interface that was free in-process can be the most expensive thing in the system once a network sits inside it. Redesign the boundary; do not just add bandwidth.\n\n## Check yourself\n\n- 50,000 devices poll every 10 seconds. Compute the request rate and the worst-case staleness, and explain why push meets a 1-second target that polling cannot.\n- A 1 GB file goes to 100 peers. Compare origin upload for client-server versus an idealized P2P swarm at 1 Gbps, and name two costs P2P adds.\n- Three tiers each retry 3 times. How many calls reach the leaf for one user request, and what two mechanisms bound the storm?\n- In a microkernel, which direction do source dependencies point, and how does that differ from runtime control flow?\n\n## Honest scope\n\nThis lesson names the distributed topologies and prices them; it does not teach you to operate a broker, a tuple space or an actor runtime - the backend track's messaging and serverless lessons and the system-design track cover those mechanics. The actor model is awareness here, not depth. The P2P and latency numbers are idealized arithmetic on stated assumptions, meant to show direction and order of magnitude, not to predict your system's exact behavior. Measure your own call graph and your own fleet before you commit.\n\n## Key takeaways\n\n- Distributed styles are topologies across a network; the network in the middle is what creates both the design space and the eight fallacies.\n- Client-server concentrates truth and simplicity in one place; polling trades freshness for simplicity (5,000 req/s and 10 s staleness at this fleet), push trades connection cost for sub-second delivery.\n- Peer-to-peer grows capacity with peers - one origin copy versus 100 GB - at the price of discovery, trust and probabilistic convergence.\n- Microkernel buys extensibility with a small stable core; blackboard suits competing heuristics; space-based decouples through a shared space that becomes the new center.\n- Retries amplify exponentially (3 tiers of 3 retries is 27 calls); chatty interfaces that were free in-process cost 400 ms across a network. Move the interface, not the network.",
+        "widgets": [
+          {
+            "id": "sa-distributed-styles-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "50,000 field devices must see a config change within 1 second. A 4-engineer team runs the backend. Pick the communication topology.",
+              "options": [
+                {
+                  "id": "polling",
+                  "name": "Client-server polling",
+                  "description": "Each device asks the server every 10 seconds whether anything changed.",
+                  "pros": [
+                    "Trivial to build and debug; the server stays stateless",
+                    "Works through every proxy, NAT and firewall"
+                  ],
+                  "cons": [
+                    "5,000 req/s just to ask 'anything new?'",
+                    "Worst-case staleness is 10 s - it misses the 1 s target"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 4,
+                    "complexity": 8,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "push",
+                  "name": "Client-server push (sockets)",
+                  "description": "A persistent connection per device; the server pushes the change when it happens.",
+                  "pros": [
+                    "Sub-second delivery; no wasted polls",
+                    "One source of truth stays on the server"
+                  ],
+                  "cons": [
+                    "About 500 MB just for 50,000 socket buffers",
+                    "Reconnect storms, heartbeats and backpressure to engineer"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "p2p",
+                  "name": "Peer-to-peer gossip mesh",
+                  "description": "Devices relay updates to each other; no central fan-out server.",
+                  "pros": [
+                    "No central fan-out bottleneck; aggregate capacity grows with peers",
+                    "Already-propagated data survives a server outage"
+                  ],
+                  "cons": [
+                    "NAT traversal, trust and discovery are genuinely hard",
+                    "No single source of truth; convergence is probabilistic"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "space",
+                  "name": "Space-based shared tuple space",
+                  "description": "Writers and devices meet in a replicated in-memory tuple space.",
+                  "pros": [
+                    "Decouples writers from readers in time and space",
+                    "Absorbs bursts by buffering entries in the space"
+                  ],
+                  "cons": [
+                    "The space becomes the new center and a potential SPOF",
+                    "Replicating and keeping the space consistent is real ops work"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Bars are favorable ratings out of 10. Polling is the simplest but cannot meet a 1-second target at this fleet size without melting the server. Push meets the target and keeps one source of truth, at the cost of holding 50,000 connections. P2P and space-based topologies remove the central fan-out but introduce discovery, trust or space-consistency problems a 4-person team must own.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "sa-distributed-styles-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "architecture",
+                "title": "Microkernel: plug-ins depend on the core API",
+                "nodes": [
+                  {
+                    "id": "ui",
+                    "label": "Editor UI",
+                    "type": "input",
+                    "description": "The user-facing shell. Talks only to the core; it does not know which plug-ins exist."
+                  },
+                  {
+                    "id": "core",
+                    "label": "Microkernel Core",
+                    "type": "process",
+                    "description": "The minimal system: lifecycle, the plug-in contract, and dispatch. Knows nothing about any specific plug-in - the dependency rule again."
+                  },
+                  {
+                    "id": "registry",
+                    "label": "Plugin Registry",
+                    "type": "storage",
+                    "description": "Discovers and registers plug-ins at startup. The core reads the registry; plug-ins register against the core's published API."
+                  },
+                  {
+                    "id": "syntax",
+                    "label": "Syntax Plug-in",
+                    "type": "service",
+                    "description": "Adds language highlighting. Source dependency points at the core API; at runtime the core calls into it. Swappable without touching the core."
+                  },
+                  {
+                    "id": "theme",
+                    "label": "Theme Plug-in",
+                    "type": "service",
+                    "description": "Adds color themes. Independent of the syntax plug-in; two plug-ins never import each other, only the core contract."
+                  },
+                  {
+                    "id": "git",
+                    "label": "Git Plug-in",
+                    "type": "service",
+                    "description": "Adds source control. A third party can ship it without the core team's involvement - that is the extensibility the style buys."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "ui",
+                    "to": "core"
+                  },
+                  {
+                    "from": "core",
+                    "to": "registry"
+                  },
+                  {
+                    "from": "syntax",
+                    "to": "core"
+                  },
+                  {
+                    "from": "theme",
+                    "to": "core"
+                  },
+                  {
+                    "from": "git",
+                    "to": "core"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-event-styles",
+      "title": "Event-Driven & Messaging Styles",
+      "description": "Events versus commands versus queries, event notification versus event-carried state transfer, broker (choreography) versus mediator (orchestration) topologies, pipes-and-filters, and when event-driven is the wrong answer.",
+      "prerequisites": [
+        "sa-distributed-styles",
+        "be-queues",
+        "be-rabbitmq-kafka",
+        "be-saga-events"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "architecture",
+          "styles",
+          "event-driven",
+          "pub-sub",
+          "choreography",
+          "orchestration"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Event-driven architecture is the style where components stop calling each other and start announcing facts. Instead of checkout invoking billing, checkout publishes OrderPlaced and billing reacts when it is ready. The components no longer know each other's addresses, lifetimes or availability; they know only the contracts of the events they publish and subscribe to. That decoupling is genuinely powerful - it buys responsiveness, independent evolution and resilience to a consumer being down - and it is genuinely expensive, because you trade the easy-to-trace request/response call for an asynchronous graph that is harder to see, harder to debug, and eventually consistent. This lesson is the style-level view: the kinds of events, the two topologies, the streaming cousin, and the judgment that tells you when event-driven is the right answer and when it is architecture theater. The mechanics of brokers, sagas and delivery semantics live in the backend and system-design tracks; here we choose the shape.\n\n## Events, commands and queries\n\nThe vocabulary is the foundation, and mixing it up is the most common event-driven mistake. An event is a fact that already happened, named in the past tense: OrderPlaced, PaymentCaptured, StockReserved. It carries no expectation - the publisher does not know or care who listens, and cannot demand a response. A command is an imperative that expects compliance: PlaceOrder, ChargeCard. It is addressed to a component that is expected to act, and it can be refused. A query asks for state and expects an answer: GetOrder. The discipline matters because the topology follows the grammar. Events flow through a broker to anyone interested; commands flow to a specific handler; queries flow to a data owner and return. If your 'event' is really a command in disguise - OrderPlaced that secretly means 'billing, charge this now and report back' - you have rebuilt synchronous coupling on top of a broker and gained none of the decoupling. Name facts as facts, keep them in the past tense, and let consumers decide what a fact means to them.\n\n## Event notification versus event-carried state transfer\n\nThe first real design choice is how much state an event carries. Event notification sends a thin event - just enough to say what happened, like an orderId - and the consumer calls back to the producer's API for the details. The messages are tiny: at 10,000 orders per second a 100-byte event is about 1 MB/s of broker traffic. But the callbacks are not free. With 4 consumers each calling back per event, the producer's API absorbs 4 times 10,000, or 40,000 reads per second, and every consumer is temporally coupled to the producer: if the producer is down, the consumers cannot get the details and stall. You announced a fact and then re-introduced the call-time dependency events were meant to remove. Event-carried state transfer sends a fat event that includes the changed fields, so each consumer keeps a local copy and never calls back. The callbacks vanish, consumers survive producer downtime, and read load moves off the producer entirely. The price is bandwidth and duplication: a 2,000-byte event at the same rate is about 20 MB/s, the data now lives in four places, and erasure, ordering and schema evolution become harder because every consumer holds a copy you must keep coherent. Neither is correct in the abstract. Notification fits when consumers are few, the producer is highly available, and freshness must be authoritative; state transfer fits when consumer autonomy and resilience matter more than the duplicated storage. The trade-off below is this decision with the numbers attached.\n\n## The other two uses of events\n\nEvents do two more jobs that this lesson names but does not re-teach. Event sourcing makes the event log the system of record: instead of storing current state, you store every fact that ever happened and derive state by replaying them. CQRS separates the write model from the read model, often projecting events into query-optimized views. Both are powerful and both are expensive, and the system-design track's event-sourcing lesson and this track's later architectural-patterns module cover them in depth. The point here is to keep the four uses distinct in your head: notification and state transfer are about how components communicate; sourcing and CQRS are about how state is stored and read. A system can use event notification without event sourcing, and conflating them is how teams adopt a full event-sourced rewrite when they only needed a thinner integration.\n\n## Broker topology: choreography\n\nIn the broker topology there is no central coordinator. Components publish events to a broker, other components subscribe, and the business flow emerges from the chain of reactions: OrderPlaced triggers Inventory, which emits StockReserved, which triggers Payment, which emits PaymentCaptured, which triggers Shipping. This is choreography - each dancer knows its own steps and cues, nobody conducts. The strength is decoupling and extensibility: adding a new consumer (say, a loyalty service) means subscribing to an existing event, with zero changes to the producers. The weakness is visibility and control. The flow lives nowhere explicitly; to answer 'where is order 123?' you correlate logs across four services, and a stuck saga has no single owner to notice it. Cyclic choreography is a real hazard: if A reacts to B's event by emitting an event B reacts to, you can build an infinite ping-pong that no one designed. The diagram below is a broker-topology saga - click the decision nodes to see that the branch is carried by which event fires, not by a coordinator's call.\n\n{{widget:sa-event-styles-widget-1}}\n\n## Mediator topology: orchestration\n\nIn the mediator topology a central orchestrator owns the flow. It receives the triggering event and sends commands to each step in order: reserve stock, then charge, then ship, watching each reply and deciding what to do on failure. This is orchestration - one conductor, explicit score. For a 5-step saga, choreography needs 5 event contracts and the right subscriptions, with the flow implicit; orchestration needs 1 orchestrator that knows all 5 steps, with the flow written down in one place. The trade is coupling for visibility. The orchestrator is coupled to every step - adding a step edits the orchestrator - but you can read the whole saga in one file, query one state row to find a stuck order, and put timeout and compensation logic in one owner. Choreography decouples the steps but scatters the flow; orchestration centralizes the flow but couples the conductor. The system-design track's pub/sub and choreography lesson and the backend saga lesson work the mechanics; the style-level rule is to prefer choreography for simple, extensible fan-out and orchestration when the flow is complex, long-running, or needs a single accountable owner for failure and compensation. Many real systems mix them: orchestrate the core saga, choreograph the peripheral reactions.\n\n## Pipes and filters\n\nPipes-and-filters is the streaming cousin of event-driven, and the oldest: Unix pipelines are the canonical example. Each filter is an independent transformation that reads from an input pipe and writes to an output pipe; filters know nothing of each other, only the data format on the pipe. The style buys reuse and independent scaling of each stage, and it has a throughput property worth computing because people confuse it with latency. Take 4 filters that each take 50 milliseconds per item. One item's latency through the whole pipeline is 4 times 50, or 200 milliseconds - pipelining does not make a single item faster. But once the pipeline is full, a finished item emerges every 50 milliseconds, so steady-state throughput is 1,000 divided by 50, or 20 items per second, not the 5 per second a naive sequential reading would suggest. For 100 items, sequential processing takes 100 times 200, or 20,000 milliseconds; pipelined, the first item finishes at 200 milliseconds and one more finishes every 50 after that, so the last of the 100 finishes at 200 plus 99 times 50, or 5,150 milliseconds - about 3.9 times faster. The win is throughput, not per-item latency, and it is why ETL and stream-processing systems are built as pipelines. The system-design track's stream-processing lesson covers windows and watermarks; here the point is the style: independent, composable stages connected by data, not calls.\n\n## Ordering, duplicates, and the consumer's job\n\nChoosing the style also chooses a contract with reality that synchronous calls let you ignore. Brokers generally deliver at-least-once, so a consumer can see the same event twice; partitions preserve order only within a key, so events about different orders can arrive interleaved and events about one order can arrive out of sequence if you keyed them wrong. The consumer's job is therefore to be idempotent - processing an event twice must not charge twice - and to tolerate reordering, usually by keying events per aggregate and carrying a version or sequence the consumer can check. This is not a reason to avoid events; it is a cost to budget. The backend queues and messaging lessons teach the mechanics of delivery semantics and idempotency keys; the style-level point is that the moment you announce facts instead of calling handlers, you own deduplication and ordering yourself, and a consumer that assumes exactly-once, in-order delivery is a bug waiting for a retry.\n\n## When event-driven is the wrong answer\n\nEvent-driven is not a virtue, and adopting it because it is modern is how teams make simple systems hard. If your application is mostly CRUD with request/response semantics - the user clicks and needs an answer now - then synchronous calls are simpler, easier to trace, and easier to keep consistent, and a broker adds latency, eventual consistency and operational surface for no benefit. If a business operation must be atomic across steps, an event-driven eventual-consistency design forces you to write sagas and compensation that a single local transaction would have given you free. If your team cannot yet operate a broker, monitor consumer lag, and debug an asynchronous graph, the style will tax you faster than it helps. The honest test is to name the quality the events buy: decoupling independent teams, absorbing bursts, surviving consumer downtime, fan-out to many subscribers. If you cannot name one, you are adding a distributed system to a problem that did not need one. Start synchronous, draw clean module boundaries, and introduce events at the specific seams where a named quality demands them - the same discipline as the monolith-first decision, applied to communication.\n\nThe trade-off below is the notification-versus-state-transfer decision with the peak-load numbers attached. Pick how much state OrderPlaced should carry, and defend the cost:\n\n{{widget:sa-event-styles-widget-2}}\n\n## Failure mode: the fat event that leaked the schema\n\nSymptom: a rename of an internal field in the orders service broke four downstream consumers, none of which import the orders code. Diagnosis: the team had chosen event-carried state transfer but published the internal ORM entity as the event payload, so every consumer was coupled to the producer's private schema - connascence of meaning across a network, the exact leak the boundaries lesson warned about. A field that meant one thing internally meant something slightly different to each consumer, and nothing enforced the agreement. Fix: publish an explicit, versioned event contract - a DTO owned as a public interface - and map the internal model onto it at the boundary. The rename became a one-line mapper change, and consumers were insulated. The deeper lesson: event-carried state transfer decouples lifetimes but couples schemas, so the event payload is a public API and must be designed and versioned like one. Convenience - publishing the object already in scope - is how the leak happens.\n\n## Check yourself\n\n- Four consumers react to 10,000 OrderPlaced events per second. Compare the callback load of event notification with the broker bandwidth of a 2,000-byte state-transfer event, and name the coupling each one keeps.\n- A 5-step saga: what does choreography need versus orchestration, and which gives you a single place to find a stuck order?\n- Four 50-millisecond filters process 100 items. Compute per-item latency, steady-state throughput, and total time pipelined versus sequential.\n- Name two qualities that justify event-driven and one situation where synchronous calls are the better answer.\n\n## Honest scope\n\nThis lesson is the style-level choice: kinds of events, the two topologies, pipes-and-filters, and when not to use any of it. Broker operation, delivery semantics, idempotency and saga compensation are taught in the backend messaging and saga lessons; event sourcing, CQRS and stream windows are taught in the system-design track and this track's later patterns module. The numbers are arithmetic on stated assumptions - 10,000 events per second, 4 consumers, 50-millisecond stages - meant to make the trade-offs concrete, not to model your exact workload.\n\n## Key takeaways\n\n- Events are past-tense facts with no expectation; commands expect compliance; queries expect answers. The grammar determines the topology.\n- Notification keeps messages tiny (about 1 MB/s) but re-adds call-time coupling and a 40,000 reads/s callback tax; state transfer removes callbacks and buys autonomy at about 20 MB/s and duplicated data.\n- Broker topology (choreography) decouples and extends but scatters the flow; mediator topology (orchestration) centralizes the flow and accountability but couples the conductor.\n- Pipes-and-filters wins on throughput, not latency: 4 stages of 50 ms give 20 items/s and finish 100 items in 5,150 ms versus 20,000 ms sequential.\n- Event-driven is a tool, not a virtue. Use it where a named quality demands it; keep the event payload a versioned public contract, never a leaked internal entity.",
+        "widgets": [
+          {
+            "id": "sa-event-styles-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Broker topology: events chain the saga",
+                "nodes": [
+                  {
+                    "id": "placed",
+                    "label": "OrderPlaced",
+                    "type": "input",
+                    "description": "The triggering event. No coordinator exists - each service listens for the event it cares about and emits the next fact."
+                  },
+                  {
+                    "id": "inv",
+                    "label": "Inventory Svc",
+                    "type": "process",
+                    "description": "Reacts to OrderPlaced, reserves stock, emits StockReserved or StockRejected. It does not know who listens next."
+                  },
+                  {
+                    "id": "stock",
+                    "label": "Stock OK?",
+                    "type": "decision",
+                    "description": "The branch is data, not a call: a reserved event flows on, a rejected event flows to cancellation. The path is implicit in the subscriptions."
+                  },
+                  {
+                    "id": "pay",
+                    "label": "Payment Svc",
+                    "type": "process",
+                    "description": "Reacts to StockReserved, charges, emits PaymentCaptured or PaymentFailed. Coupled only to the event contract, not to Inventory."
+                  },
+                  {
+                    "id": "paid",
+                    "label": "Paid?",
+                    "type": "decision",
+                    "description": "Captured flows to shipping; failed flows to cancellation. Two outcomes, two edges - the saga's compensation lives in the event graph."
+                  },
+                  {
+                    "id": "ship",
+                    "label": "Shipping Svc",
+                    "type": "process",
+                    "description": "Reacts to PaymentCaptured, schedules the shipment, emits OrderFulfilled. The last link in the chain."
+                  },
+                  {
+                    "id": "done",
+                    "label": "Order Fulfilled",
+                    "type": "output",
+                    "description": "Terminal success event. The happy path crossed four services with zero direct calls between them."
+                  },
+                  {
+                    "id": "cancel",
+                    "label": "Order Cancelled",
+                    "type": "output",
+                    "description": "Terminal failure event. Both rejection branches land here; a real saga would also emit compensating events to undo earlier steps."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "placed",
+                    "to": "inv"
+                  },
+                  {
+                    "from": "inv",
+                    "to": "stock"
+                  },
+                  {
+                    "from": "stock",
+                    "to": "pay",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "stock",
+                    "to": "cancel",
+                    "label": "no"
+                  },
+                  {
+                    "from": "pay",
+                    "to": "paid"
+                  },
+                  {
+                    "from": "paid",
+                    "to": "ship",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "paid",
+                    "to": "cancel",
+                    "label": "no"
+                  },
+                  {
+                    "from": "ship",
+                    "to": "done"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sa-event-styles-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "OrderPlaced must reach inventory, billing, analytics and email - 4 consumers at 10,000 orders/s peak. How much state should the event carry?",
+              "options": [
+                {
+                  "id": "notification",
+                  "name": "Event notification + callback",
+                  "description": "A thin event {orderId}; each consumer calls the producer's API for the details.",
+                  "pros": [
+                    "Smallest messages: about 1 MB/s at peak",
+                    "The producer keeps one authoritative model"
+                  ],
+                  "cons": [
+                    "40,000 callback reads/s land on the producer API",
+                    "Temporal coupling: consumers fail when the producer is down"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 5,
+                    "complexity": 7,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "ecst",
+                  "name": "Event-carried state transfer",
+                  "description": "A fat event carries the changed fields; each consumer keeps a local copy.",
+                  "pros": [
+                    "Zero callbacks; consumers survive producer downtime",
+                    "Read load moves off the producer entirely"
+                  ],
+                  "cons": [
+                    "About 20 MB/s broker throughput; data duplicated four ways",
+                    "Erasure, ordering and schema evolution get harder"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "shared-db",
+                  "name": "Consumers read the producer's DB",
+                  "description": "No events; each consumer queries the orders tables directly.",
+                  "pros": [
+                    "No broker to run; reads are always fresh",
+                    "The simplest mental model today"
+                  ],
+                  "cons": [
+                    "The schema becomes a shared contract; a rename breaks four teams",
+                    "Read load and lock contention on the producer's database"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 5,
+                    "complexity": 6,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "sync-fanout",
+                  "name": "Synchronous REST fan-out",
+                  "description": "The producer calls all four consumers inline, once per order.",
+                  "pros": [
+                    "Immediate consistency; one order is easy to trace",
+                    "No broker and no eventual consistency to reason about"
+                  ],
+                  "cons": [
+                    "0.999^4 is about 99.6%: ~0.4% of orders fail if any consumer is down",
+                    "Producer latency is the sum of four calls; coupling at call time"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 4,
+                    "complexity": 6,
+                    "scalability": 4
+                  }
+                }
+              ],
+              "explanation": "Bars are favorable ratings out of 10. Notification keeps messages tiny but re-introduces the call-time coupling events were meant to remove, plus a 40,000 reads/s callback tax. Event-carried state transfer buys consumer autonomy and removes the callbacks, paying in bandwidth and duplicated data. Shared databases and synchronous fan-out trade the broker for tighter coupling and worse failure behavior.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
