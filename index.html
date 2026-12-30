@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Free, offline-friendly interactive engineering courses: AI tutor, live sandboxes, broken-code drills, trade-off simulations and auto-generated diagrams. Bring your own OpenAI, Groq or Ollama model."
+      content="Free, offline-friendly interactive engineering courses with live sandboxes, broken-code drills, trade-off simulations and diagrams. Every lesson is open — prerequisites are recommendations, not locks, and no lesson needs an AI provider."
     />
     <meta name="theme-color" content="#0b1220" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
@@ -16,7 +16,7 @@
     <meta property="og:title" content="Interactive Roadmaps — learn engineering by doing" />
     <meta
       property="og:description"
-      content="Turn any article or roadmap into an interactive course with AI tutoring, code sandboxes and instant feedback. Runs entirely in your browser."
+      content="Free, offline-friendly interactive engineering courses with live sandboxes, broken-code drills, trade-off simulations and diagrams. Every lesson is open; no lesson needs an AI provider."
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta property="og:image" content="https://interactive-roadmaps.pages.dev/og-image.png" />
@@ -25,6 +25,9 @@
     <meta name="twitter:image" content="https://interactive-roadmaps.pages.dev/og-image.png" />
     <meta property="og:url" content="https://interactive-roadmaps.pages.dev/" />
     <link rel="canonical" href="https://interactive-roadmaps.pages.dev/" />
+    <!-- ARD (Agentic Resource Discovery): lets AI agents/registries find this site's
+         resources. Served at /.well-known/ard.json; validated at build by prerender.mjs. -->
+    <link rel="ard" href="/.well-known/ard.json" />
     <!--
       Indexing is ON, matched by public/robots.txt (Allow: /). To take the site
       private again, flip this to "noindex, nofollow" AND set Disallow: / in
@@ -44,6 +47,33 @@
         "publisher": { "@type": "Organization", "name": "Interactive Roadmaps", "url": "https://interactive-roadmaps.pages.dev/" }
       }
     </script>
+    <style>
+      /* Prerendered no-JS shell. Tailwind preflight resets default margins/fonts,
+         so the raw static body looked like unstyled text for the ~200-300ms before
+         React mounts and replaces #root. These scoped rules make that interim look
+         like a real page. They apply ONLY to .static-shell (which React removes on
+         mount), so they never touch the interactive app. Full-width background +
+         centered column so dark mode has no white side gutters. */
+      .static-shell{min-height:100vh;box-sizing:border-box;background:#fff;color:#0f172a;
+        font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.65;
+        padding:2.5rem 1.25rem;-webkit-font-smoothing:antialiased}
+      .static-shell>*{max-width:52rem;margin-left:auto;margin-right:auto}
+      .static-shell h1{font-size:1.9rem;line-height:1.2;font-weight:700;margin:0 auto .75rem}
+      .static-shell h2{font-size:1.3rem;font-weight:650;margin:1.75rem auto .5rem}
+      .static-shell h3{font-size:1.05rem;font-weight:600;margin:1.1rem 0 .35rem}
+      .static-shell p{margin:.5rem auto}
+      .static-shell a{color:#2563eb;text-decoration:none}
+      .static-shell a:hover{text-decoration:underline}
+      .static-shell ol,.static-shell ul{margin:.5rem auto;padding-left:1.4rem}
+      .static-shell li{margin:.2rem 0}
+      .static-shell nav{font-size:.9rem;color:#64748b;margin:0 auto 1rem}
+      .static-shell section{margin:1rem auto}
+      @media (prefers-color-scheme:dark){
+        .static-shell{background:#0b1220;color:#e2e8f0}
+        .static-shell a{color:#60a5fa}
+        .static-shell nav{color:#94a3b8}
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

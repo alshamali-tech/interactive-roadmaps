@@ -9,3 +9,11 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
   Cross-Origin-Opener-Policy: same-origin
+
+# ARD manifest: the spec SHOULD serve it as application/ai-catalog+json. Consumers
+# must not refuse on media type, but we set it correctly anyway. The skill is markdown.
+/.well-known/ard.json
+  Content-Type: application/ai-catalog+json; charset=utf-8
+
+/skills/engineering-tutor.md
+  Content-Type: text/markdown; charset=utf-8

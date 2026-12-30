@@ -39,6 +39,15 @@ if (!existsSync(shellPath)) {
 }
 const shell = readFileSync(shellPath, 'utf8');
 
+// ── display order: reuse the app's TRACK_ORDER (src/curriculum/graph.ts) ──
+// The static home / llms.txt / JSON-LD previously sorted tracks alphabetically,
+// which disagreed with the app's pedagogical order. Extract the same array the app
+// uses (algorithmic, no duplicated list) so static and interactive order match.
+const graphSrc = readFileSync(join(root, 'src', 'curriculum', 'graph.ts'), 'utf8');
+const orderMatch = /const TRACK_ORDER = \[([\s\S]*?)\]/.exec(graphSrc);
+const TRACK_ORDER = orderMatch ? [...orderMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]) : [];
+const trackRank = (id) => { const i = TRACK_ORDER.indexOf(id); return i === -1 ? TRACK_ORDER.length : i; };
+
 // ── collect live bundles (same rules as the loader: skip _drafts/_removed) ──
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
@@ -84,7 +93,7 @@ if (unreadable.length) {
   );
 }
 for (const t of tracks.values()) t.modules.sort((a, b) => a.order - b.order || byCodePoint(a.id, b.id));
-const sortedTracks = [...tracks.values()].sort((a, b) => byCodePoint(a.id, b.id));
+const sortedTracks = [...tracks.values()].sort((a, b) => trackRank(a.id) - trackRank(b.id) || byCodePoint(a.id, b.id));
 
 // ── text helpers ─────────────────────────────────────────────────────────────
 const escHtml = (s) =>
@@ -225,7 +234,7 @@ function renderPage({ path, title, description, type, jsonLd, rootHtml }) {
   html = replaceOnce(html, /<meta\s+property="og:type"[^>]*\/?>/, `<meta property="og:type" content="${type}" />`, 'og:type');
   html = replaceOnce(html, /<link\s+rel="canonical"[^>]*\/?>/, `<link rel="canonical" href="${escHtml(url)}" />`, 'canonical link');
   html = replaceOnce(html, '</head>', `    ${jsonLdScript(jsonLd)}\n  </head>`, '</head>');
-  html = replaceOnce(html, '<div id="root"></div>', `<div id="root">${rootHtml}</div>`, 'root div');
+  html = replaceOnce(html, '<div id="root"></div>', `<div id="root"><div class="static-shell">${rootHtml}</div></div>`, 'root div');
   return html;
 }
 function writePage(relPath, html) {
@@ -256,7 +265,24 @@ function lessonBody(track, mod, lesson) {
   ].join('');
 }
 
-const PHASE_LABELS = { 0: 'Foundations', 1: 'Core Backend', 2: 'Scale & Production', 3: 'AI Engineering', 4: 'Projects', 5: 'Mastery' };
+// Phase labels: reuse the app's per-track PHASE_LABELS (src/curriculum/trackMap.ts)
+// so the static track pages and the Journey view agree. Extracted algorithmically
+// (no duplicated label table to drift). Unknown tracks/bands fall back to "Phase N".
+const tmSrc = readFileSync(join(root, 'src', 'curriculum', 'trackMap.ts'), 'utf8');
+const phaseBlock = /const PHASE_LABELS[^=]*=\s*\{([\s\S]*?)\n\};/.exec(tmSrc);
+const PHASE_LABELS = {};
+if (phaseBlock) {
+  const trackRe = /(?:'([^']+)'|([A-Za-z][A-Za-z-]*))\s*:\s*\{([^}]*)\}/g;
+  let tm;
+  while ((tm = trackRe.exec(phaseBlock[1]))) {
+    const key = tm[1] || tm[2];
+    const labels = {};
+    const pairRe = /(\d+)\s*:\s*'([^']*)'/g;
+    let pm;
+    while ((pm = pairRe.exec(tm[3]))) labels[Number(pm[1])] = pm[2];
+    PHASE_LABELS[key] = labels;
+  }
+}
 const phaseBand = (id) => {
   const m = /(\d+)/.exec(id);
   return m ? Math.floor(parseInt(m[1], 10) / 10) : 0;
@@ -273,14 +299,15 @@ function trackBody(track) {
   const phases = [...byBand.entries()].sort((a, b) => a[0] - b[0]);
   const items = phases
     .map(([band, mods], i) => {
-      const label = track.id === 'backend' ? PHASE_LABELS[band] ?? `Phase ${i + 1}` : `Phase ${i + 1}`;
+      const label = (PHASE_LABELS[track.id] || {})[band];
+      const heading = label ? `Phase ${i + 1}: ${label}` : `Phase ${i + 1}`;
       const modHtml = mods
         .map((m) => {
           const links = m.lessons.map((l) => `<li><a href="/lesson/${escHtml(l.id)}">${escHtml(l.title)}</a></li>`).join('');
           return `<section><h3>${escHtml(m.title)}</h3><p>${escHtml(m.description ?? '')}</p><ol>${links}</ol></section>`;
         })
         .join('');
-      return `<section><h2>Phase ${i + 1}: ${escHtml(label)}</h2>${modHtml}</section>`;
+      return `<section><h2>${escHtml(heading)}</h2>${modHtml}</section>`;
     })
     .join('');
   return [
@@ -497,8 +524,65 @@ const sitemap =
   `\n</urlset>\n`;
 writeFileSync(join(dist, 'sitemap.xml'), sitemap);
 
-llmsLines.push('', '## Notes', '', '- Content is interactive; the static HTML carries the lesson outline, key takeaways and check-yourself questions for citation.', '- Full interactive exercises require JavaScript.', '');
+llmsLines.push('', '## Notes', '', '- Content is interactive; the static HTML carries the lesson outline, key takeaways and check-yourself questions for citation.', '- Full interactive exercises require JavaScript.', '- A machine-readable catalog of every lesson is at /catalog.json; AI agents discover resources via /.well-known/ard.json (ARD).', '');
 writeFileSync(join(dist, 'llms.txt'), llmsLines.join('\n'));
+
+// ── machine-readable catalog (the artifact the ARD manifest points agents at) ──
+const catalog = {
+  site: SITE,
+  name: SITE_NAME,
+  generatedAt: today,
+  tracks: sortedTracks.map((t) => {
+    const lessons = t.modules.flatMap((m) => m.lessons);
+    return {
+      id: t.id, title: t.title, description: t.description,
+      url: `${SITE}/track/${t.id}`,
+      lessonCount: lessons.length,
+      modules: t.modules.map((m) => ({
+        id: m.id, title: m.title, order: m.order,
+        lessons: m.lessons.map((l) => ({
+          id: l.id, title: l.title,
+          description: l.description ?? '',
+          difficulty: l.metadata?.difficulty ?? 'beginner',
+          estimatedMinutes: l.metadata?.estimatedMinutes ?? 0,
+          url: `${SITE}/lesson/${l.id}`,
+        })),
+      })),
+    };
+  }),
+};
+writeFileSync(join(dist, 'catalog.json'), JSON.stringify(catalog, null, 2));
+
+// ── validate the ARD manifest (public/.well-known/ard.json copied into dist) ──
+// The Lighthouse agentic-browsing audit fetches /.well-known/ard.json; before this
+// existed the SPA fallback served HTML and the audit failed with 'Unexpected token <'.
+// Fail the build if the manifest is malformed or points at a local artifact that is
+// missing, so a broken manifest never ships.
+const ardPath = join(dist, '.well-known', 'ard.json');
+if (existsSync(ardPath)) {
+  let ard;
+  try { ard = JSON.parse(readFileSync(ardPath, 'utf8')); }
+  catch (e) { console.error('[prerender] ARD manifest is not valid JSON: ' + e.message); process.exit(1); }
+  const problems = [];
+  if (!Array.isArray(ard.entries)) problems.push('missing entries array');
+  else ard.entries.forEach((en, i) => {
+    const tag = en.displayName || en.identifier || ('Entry #' + (i + 1));
+    for (const f of ['identifier', 'displayName', 'type']) if (!en[f]) problems.push(tag + ': missing ' + f);
+    if (!/^urn:air:[^:]+:[^:]+:[^:]+$/.test(en.identifier || '')) problems.push(tag + ': identifier must be urn:air:<publisher>:<namespace>:<name>');
+    if (('url' in en) === ('data' in en)) problems.push(tag + ': needs exactly one of url/data');
+    const rq = en.representativeQueries;
+    if (rq && (!Array.isArray(rq) || rq.some((x) => typeof x !== 'string'))) problems.push(tag + ': representativeQueries must be a string array');
+    if (typeof en.url === 'string' && en.url.startsWith(SITE + '/')) {
+      const rel = en.url.slice(SITE.length + 1);
+      const local = join(dist, rel);
+      if (!existsSync(local) && !existsSync(local + '.html')) problems.push(tag + ': advertised artifact missing in dist: ' + rel);
+    }
+  });
+  if (problems.length) { console.error('[prerender] ARD manifest problems: ' + problems.join('; ')); process.exit(1); }
+  console.log('[prerender] ARD manifest OK (' + ard.entries.length + ' entries); catalog.json written (' + catalog.tracks.reduce((s, t) => s + t.lessonCount, 0) + ' lessons).');
+} else {
+  console.warn('[prerender] no public/.well-known/ard.json found - the Lighthouse ARD audit will be not-applicable.');
+}
 
 console.log(`[prerender] home + ${TOOLS.length} tool page(s) + ${trackPages} track page(s) + ${lessonPages} lesson page(s); sitemap ${sitemapUrls.length} URLs; llms.txt written.`);
 if (lessonPages === 0) {
