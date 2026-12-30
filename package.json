@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && node scripts/og-image.mjs && vite build && node scripts/prerender.mjs",
+    "build": "node scripts/validate-content.mjs && tsc -b && node scripts/og-image.mjs && vite build && node scripts/prerender.mjs",
+    "validate:content": "node scripts/validate-content.mjs",
     "og-image": "node scripts/og-image.mjs",
     "prerender": "node scripts/prerender.mjs",
     "lint": "eslint .",

@@ -196,10 +196,23 @@ const jsonLdScript = (obj) =>
 
 // ── shell transformation ─────────────────────────────────────────────────────
 function replaceOnce(html, re, replacement, label) {
+  // Two callers pass a literal STRING ('</head>', the root div), not a regex.
+  // A string has no .test, so the old guard threw `re.test is not a function`.
+  // Match strings by indexOf (literal, first occurrence); keep the .test guard
+  // for regexes. Both replace only the first occurrence.
+  if (typeof re === 'string') {
+    const i = html.indexOf(re);
+    if (i === -1) {
+      throw new Error(`[prerender] shell has no ${label} — index.html changed shape; update the pattern.`);
+    }
+    return html.slice(0, i) + replacement + html.slice(i + re.length);
+  }
   if (!re.test(html)) {
     throw new Error(`[prerender] shell has no ${label} — index.html changed shape; update the regex.`);
   }
-  return html.replace(re, replacement);
+  // Function replacer so a literal '$&' / '$1' / '$$' in the replacement (lesson
+  // prose and JSON-LD can contain '$') is NOT treated as a substitution pattern.
+  return html.replace(re, () => replacement);
 }
 function renderPage({ path, title, description, type, jsonLd, rootHtml }) {
   const url = `${SITE}${path}`;
