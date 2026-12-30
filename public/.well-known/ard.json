@@ -1,0 +1,31 @@
+{
+  "specVersion": "1.0",
+  "entries": [
+    {
+      "identifier": "urn:air:interactive-roadmaps.pages.dev:catalog:courses",
+      "displayName": "Interactive Roadmaps Course Catalog",
+      "type": "application/vnd.interactive-roadmaps.catalog+json",
+      "url": "https://interactive-roadmaps.pages.dev/catalog.json",
+      "description": "Machine-readable catalog of every track, module and lesson on Interactive Roadmaps, with stable lesson URLs. Each lesson also has a static HTML page (outline, key takeaways, check-yourself questions) readable without JavaScript.",
+      "capabilities": ["CourseCatalog", "LessonLookup"],
+      "representativeQueries": [
+        "find an interactive lesson about database sharding",
+        "list system design case studies with trade-off exercises",
+        "what lessons cover SOLID and clean architecture"
+      ]
+    },
+    {
+      "identifier": "urn:air:interactive-roadmaps.pages.dev:skills:engineering-tutor",
+      "displayName": "Engineering Tutor Skill",
+      "type": "application/agent-skills+md",
+      "url": "https://interactive-roadmaps.pages.dev/skills/engineering-tutor.md",
+      "description": "Instructions for an AI agent to use the Interactive Roadmaps corpus as an engineering tutoring resource: fetch the catalog, select a lesson by topic, read its static page, and cite the lesson URL. Interactive exercises require JavaScript and are never claimed as run.",
+      "capabilities": ["EngineeringTutoring", "LessonCitation"],
+      "representativeQueries": [
+        "teach me how consistent hashing works using a cited lesson",
+        "explain the trade-offs of event sourcing with an example",
+        "quiz me on HTTP caching using an interactive course"
+      ]
+    }
+  ]
+}
