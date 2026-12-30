@@ -362,6 +362,9 @@ const PHASE_LABELS: Record<string, Record<number, string>> = {
     0: 'Design Core',
     1: 'Advanced Cases & Mastery',
   },
+  'software-architecture': {
+    0: 'Architecture Spine',
+  },
   frontend: {
     0: 'Foundations',
     1: 'Core Frontend',
