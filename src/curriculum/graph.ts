@@ -15,9 +15,12 @@ import { loadJsonTracks } from './jsonTracks';
  */
 /**
  * Pedagogical track order (owner decision): backend first, then system-design,
- * then software-architecture, then the three applied tracks (frontend, fullstack,
- * ai-productivity), then dsa (foundational; appended as the newest planned track -
- * moving it earlier is a reasonable future re-order). The loader sorts tracks by id, which would otherwise interleave
+ * then software-architecture (the completed/in-progress theory spine), then dsa
+ * (the interview/retrieval companion that reuses backend complexity and indexes),
+ * then the product arc frontend -> fullstack (fullstack cites fe-* prerequisites),
+ * then ai-productivity (cross-cutting; its deep modules reuse the backend AI modules,
+ * and its everyday lessons are cherry-pickable any time under the open curriculum).
+ * The loader sorts tracks by id, which would otherwise interleave
  * them alphabetically; this explicit list is the display policy only. Unknown/new
  * track ids sort after the listed ones (by id), so shipping a new track still
  * requires no edit here — only a deliberate re-ordering does.
@@ -26,10 +29,10 @@ const TRACK_ORDER = [
   'backend',
   'system-design',
   'software-architecture',
+  'dsa',
   'frontend',
   'fullstack',
   'ai-productivity',
-  'dsa',
 ];
 const trackRank = (id: string): number => {
   const i = TRACK_ORDER.indexOf(id);
