@@ -1,0 +1,272 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "software-architecture",
+    "title": "Software Design & Architecture",
+    "description": "From clean code and design principles to architectural styles, domain-driven design, and architecture in practice - the judgment layer that turns a working system into a maintainable one. Reuses the backend craft modules rather than re-teaching them."
+  },
+  "module": {
+    "id": "sa00-clean-code-paradigms",
+    "title": "Clean Code & Programming Paradigms",
+    "order": 0,
+    "description": "The measurable core of clean code - complexity, nesting, flags, nulls, command-query separation - and the three programming paradigms as capability restrictions you can mix. Built on the backend craft modules rather than re-teaching them."
+  },
+  "lessons": [
+    {
+      "id": "sa-clean-code",
+      "title": "Clean Code Principles",
+      "description": "Turn the roadmap's thirteen clean-code principles into a working system: count cyclomatic complexity, watch nesting hide two pricing bugs, and fix them with guard clauses - plus flags, nulls, CQS and boundary discipline.",
+      "prerequisites": [
+        "be-clean-code",
+        "be-refactoring",
+        "be-error-handling"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "clean-code",
+          "complexity",
+          "refactoring"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Clean code is code written for the next reader, not for the compiler - the compiler would accept almost anything. The backend track's clean-code lessons (recommended prerequisites) taught naming, refactoring moves and error handling as mechanics. This lesson turns the roadmap's thirteen clean-code principles into one working system with a measurable core: you will count complexity on a real function, watch nested conditionals hide two genuine pricing bugs, and fix them in the mutator. The widely cited rule of thumb is that code is read roughly ten times more often than it is written; whether the true ratio is eight or twenty, every hour you spend making a function legible is paid back by every future reader, including you at 2 a.m. during an incident.\n\n## The thirteen principles, grouped\n\nThe roadmap lists thirteen principles; memorizing the list is useless, so group them by the failure each prevents. Legibility: be consistent, meaningful names over comments, indentation and code style, keep methods/classes/files small. Structure: pure functions where you can, minimize cyclomatic complexity, use correct constructs, command-query separation. Boundaries: avoid passing nulls and booleans, keep framework code distant, tests fast and independent, organize code by the actor it belongs to, keep it simple and refactor often. Legibility rules make a single screen readable; structure rules make a single function predictable; boundary rules make a whole codebase navigable. The rest of this lesson deepens the ones with teeth - the ones you can measure or catch in review.\n\n## Cyclomatic complexity: the one number worth counting\n\nCyclomatic complexity counts the independent paths through a function: one, plus every decision point (each if, loop, case, and each short-circuit operator or ternary). WHY it matters: paths are what tests must cover and what a reader must hold in their head. A function with complexity 6 has six paths to reason about; at complexity 30 nobody can hold it, and bugs live in the paths nobody walked. McCabe's original guidance treated 10 as a review threshold - a rule of thumb, not a law: a flat 12-case dispatch table can be perfectly readable, while a clever complexity-4 one-liner can be opaque. Count the number, then look at the shape.\n\nHere is a real shipping-fee function from a checkout service. The spec: empty or missing orders ship free; Jordan (JO) standard is 300 cents and express 700; international standard is 900 and express 1500; orders of 5000 cents or more ship free by standard anywhere, but express is never free. Count the decisions as you read:\n\n```javascript\nfunction shippingCents(order) {\n  if (order.items > 0) {\n    if (order.country === 'JO') {\n      if (order.totalCents >= 5000) {\n        return 0;\n      } else if (order.express) {\n        return 700;\n      } else {\n        return 300;\n      }\n    } else if (order.express) {\n      return 1500;\n    } else {\n      return 900;\n    }\n  }\n  return 0;\n}\n```\n\nFive if-decisions give it complexity 6, and the deepest return sits inside 3 nested conditionals. It looks orderly. It is also wrong twice: a 6000-cent Jordan order with express returns 0 instead of 700 (the free-shipping branch swallows express), and a 9000-cent US order returns 900 instead of 0 (the threshold was only ever checked inside the JO branch). The nesting did not just hurt readability - it hid the two paths where the rules interact. That is the real cost of complexity: not aesthetics, but blind spots.\n\n## Guard clauses: flatten first, then count\n\nRewrite with guard clauses - handle the empty cases and exit early, then decide express, then the threshold, then the country default:\n\n```javascript\nfunction shippingCents(order) {\n  if (!order || order.items <= 0) return 0;\n  if (order.express) return order.country === 'JO' ? 700 : 1500;\n  if (order.totalCents >= 5000) return 0;\n  return order.country === 'JO' ? 300 : 900;\n}\n```\n\nHonest accounting: the complexity count barely moves - 6 before, 7 after, because the ternaries still count as decisions. What collapses is the nesting: from 3 nested conditionals to a flat depth of 1, every rule on its own line, in priority order. And the two bugs become visible precisely because each rule now stands alone: express is decided before the threshold can swallow it, and the threshold applies to every country. The lesson is not 'guard clauses lower the number' - they often do not. It is that flat code makes the interaction of rules reviewable, and reviewable code is where pricing bugs get caught before customers find them.\n\n{{widget:sa-clean-code-widget-1}}\n\nRun the mutator as shipped: exactly 3 of the 6 tests pass - the two domestic/international happy paths and the domestic free-shipping case. The express-with-threshold case, the international threshold case and the null-order case fail (the last one throws). Flatten the function with guard clauses in the priority order above and all six pass. The tests were always right; the nesting was hiding the failures.\n\n## Null and boolean flags: arguments that lie\n\nA boolean flag argument is a fork hidden inside every call: process(order, true) tells the reader nothing about what true does, and inside the function it forks the logic into two programs sharing one name. Split it: processOrder and refundOrder say what they do at the call site, and each body loses a branch. Nulls are the same lie in data form - a value that might not be a value, forcing every reader to guess whether this function can return it. The discipline: never pass null as a stand-in for 'missing' (use an explicit absence type or an options object), never return null where an empty collection or a thrown domain error is honest, and guard at the boundary so the interior can trust its inputs. The null-order test in the mutator is exactly this: the interior assumed order exists, and the boundary never checked.\n\n## Command-query separation\n\nA command changes state and returns nothing (or a bare acknowledgement); a query answers a question and changes nothing. Mixing them creates the classic trap: a method called getExpiredItems that also deletes them, so the second caller - a retry, a cache warm, a curious dashboard - silently destroys data. Split the pair:\n\n```javascript\n// query: answers, never mutates\nfunction expiredCount(cart, now) {\n  return cart.items.filter(function (i) { return i.expiresAt < now; }).length;\n}\n// command: mutates, returns an acknowledgement only\nfunction removeExpired(cart, now) {\n  cart.items = cart.items.filter(function (i) { return i.expiresAt >= now; });\n}\n```\n\nNow a dashboard can call the query a thousand times safely, and the command runs exactly where mutation is intended. Honest exception: some APIs legitimately fuse the two - a stack's pop, a queue's dequeue - because the answer is the mutation. Treat those as named, documented exceptions, not as your default style. At architecture scale this same split grows into CQRS, which a later module owns; here it is a function-level habit.\n\n## Keep the framework at arm's length\n\nFramework code - the HTTP library, the ORM, the queue client - is a detail your business rules should not import. When pricing rules import the web framework, you cannot test them without booting the framework, cannot reuse them in a worker, and cannot swap the framework without rewriting the rules. The rule of thumb: dependencies point inward - framework code may import your domain, never the reverse. Pass plain data into the domain and let the edges translate. This is the seed of clean/hexagonal architecture, which a later module in this track builds out fully; at clean-code scale it is one import rule you can enforce in review today.\n\n## Organize by actor, not by layer\n\nA codebase sorted into controllers/, services/, models/ scatters every feature across three drawers: changing billing means touching three directories, and every directory mixes unrelated features. Organize by the actor the code serves - billing/, catalog/, identity/ - so a change for one actor lands in one place, and unrelated actors cannot casually reach into each other's internals. This is the folder-level preview of component cohesion (the REP/CCP/CRP principles a later module teaches): things that change together, for the same actor, should live together. The test is simple: name a typical change request, then count the directories it touches.\n\n## Fast, independent tests are a design constraint\n\nA unit test suite that takes minutes, or tests that pass alone but fail together, is telling you about the design, not the tests. Slow tests usually mean hidden I/O or a framework boot inside code that should be pure; order-dependent tests mean shared mutable state - the same accumulator bug the next lesson prices in a lab. Keep tests fast (milliseconds each) and independent (fresh state per test, no shared fixtures they can mutate), and the design is forced toward pure cores and explicit boundaries. The backend testing module owns the pyramid and CI mechanics; this principle is the design pressure those mechanics exist to protect.\n\n## When the feature grows: the export decision\n\nThe principles meet a real decision when a feature grows. Export started as CSV; JSON arrives next week, PDF next month. The flag-argument instinct - exportReport(data, asJson, asPdf) - forks the same function until every format touches every other format's code. Two flags mean four combinations to test; three mean eight. Split functions stop the invalid combinations but still edit near each other. A strategy map - a registry from format name to function - makes adding a format an addition, not an edit, which is the open-closed principle from the OOP module applied at feature scale. Make the call below, then justify it:\n\n{{widget:sa-clean-code-widget-2}}\n\n## Failure mode: the function nobody dares touch\n\nSymptom: a 400-line function that every change request routes around, with comments like 'do not reorder - breaks billing'. Diagnosis: complexity accumulated one special case at a time, and no tests pinned the behavior, so refactoring feels like defusing a bomb. Fix: the refactoring lesson's characterization-first move - write tests that capture what the function actually does today (bugs included), then flatten with guard clauses and extract the special cases into named functions, one behavior-preserving step at a time, suite green after each. The goal is not beauty; it is restoring the team's ability to change the code without fear.\n\n## Check yourself\n\nA reviewer sees ship(order, express) with a boolean second argument and three nested ifs. Without running anything: what two principles are violated, what is the first refactoring move you would make, and what would you expect to happen to the complexity count versus the nesting depth? (Think: flag argument plus nesting; split the express path or guard-clause it; the count may barely move while the depth collapses - and the hidden rule interactions surface.)\n\n## Honest scope\n\nThis lesson deepens the measurable and structural principles; the backend clean-code and refactoring lessons own naming catalogs and the step-by-step refactoring moves, and the error-handling lesson owns failure semantics. Architecture-scale versions of these ideas - component cohesion, clean architecture, CQRS - come later in this track and are named here only as forward pointers. The 10x read/write ratio and the threshold of 10 are cited rules of thumb, not measurements from your codebase.\n\n## Key takeaways\n\n- Group the thirteen principles by the failure they prevent: legibility, structure, boundaries.\n- Count cyclomatic complexity, but review nesting and rule interactions - flat code exposes the bugs complexity hides.\n- Guard clauses first; the count may not drop, the depth and the blind spots do.\n- No boolean forks at call sites, no nulls across boundaries, commands and queries apart.\n- Framework at arm's length, folders by actor, tests fast and independent - boundaries are a design choice, not a style preference.",
+        "widgets": [
+          {
+            "id": "sa-clean-code-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Untangle the shipping rules",
+              "brokenCode": "function shippingCents(order) {\n  if (order.items > 0) {\n    if (order.country === 'JO') {\n      if (order.totalCents >= 5000) {\n        return 0;\n      } else if (order.express) {\n        return 700;\n      } else {\n        return 300;\n      }\n    } else if (order.express) {\n      return 1500;\n    } else {\n      return 900;\n    }\n  }\n  return 0;\n}",
+              "hint": "The free-shipping rule and the express rule are tangled inside the country branch, and nothing guards a missing order. Guard the empty cases first, decide express before the threshold can swallow it, then apply the threshold to every country.",
+              "testCases": [
+                "shippingCents({ items: 2, country: 'JO', totalCents: 1200, express: false }) => 300",
+                "shippingCents({ items: 1, country: 'US', totalCents: 1200, express: false }) => 900",
+                "shippingCents({ items: 3, country: 'JO', totalCents: 6000, express: false }) => 0",
+                "shippingCents({ items: 3, country: 'JO', totalCents: 6000, express: true }) => 700",
+                "shippingCents({ items: 3, country: 'US', totalCents: 9000, express: false }) => 0",
+                "shippingCents(null) => 0"
+              ]
+            }
+          },
+          {
+            "id": "sa-clean-code-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "The export feature keeps growing: CSV today, JSON next week, PDF next month. How should exportReport grow?",
+              "requireJustification": true,
+              "explanation": "At three-plus growing formats the strategy map is the open-closed answer: adding a format adds a file and edits nothing old. Split functions are fine for two stable formats. Flag arguments are the trap: every new format multiplies the paths through one function.",
+              "options": [
+                {
+                  "id": "flags",
+                  "name": "Boolean flag arguments",
+                  "description": "exportReport(data, asJson, asPdf) with nested ifs inside one function.",
+                  "pros": [
+                    "One entry point to find",
+                    "No new files or indirection"
+                  ],
+                  "cons": [
+                    "Every caller reads a fork",
+                    "Two flags mean four paths to test; three mean eight",
+                    "Each new format edits the same function"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 8,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "split",
+                  "name": "Split intention-revealing functions",
+                  "description": "exportCsv(data), exportJson(data), exportPdf(data) - each named at the call site.",
+                  "pros": [
+                    "Each path is named and testable",
+                    "No invalid flag combinations"
+                  ],
+                  "cons": [
+                    "Similar bodies can drift apart",
+                    "Callers must choose the format explicitly"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "strategy",
+                  "name": "Strategy map keyed by format",
+                  "description": "A registry from format name to function; exportReport looks up and delegates.",
+                  "pros": [
+                    "Adding a format adds a file, edits nothing old",
+                    "Unknown format fails at one boundary",
+                    "Each strategy tests in isolation"
+                  ],
+                  "cons": [
+                    "One indirection to learn",
+                    "Registry needs an unknown-format policy"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 5,
+                    "complexity": 4,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "config",
+                  "name": "One config object argument",
+                  "description": "exportReport(data, { format: 'pdf' }) - named options instead of positional booleans.",
+                  "pros": [
+                    "Readable call sites",
+                    "Room to grow without signature churn"
+                  ],
+                  "cons": [
+                    "Still one function branching on config",
+                    "Does not stop the god-function by itself"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 5,
+                    "complexity": 6,
+                    "scalability": 5
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-paradigms",
+      "title": "Structured, Functional & Object-Oriented",
+      "description": "Each paradigm removes a capability so a bug class cannot exist: structured control flow, pure cores and replay safety priced in cents, and OOP as disciplined state - then how to mix them.",
+      "prerequisites": [
+        "sa-clean-code",
+        "be-oop-solid"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "paradigms",
+          "functional",
+          "oop"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A programming paradigm is not a tribe or a syntax - it is a restriction: a decision about which capability you agree to give up so that a whole class of bugs becomes impossible. Structured programming gave up unrestricted jumps; functional programming gives up mutation in the pure core; object-oriented programming gives up raw access to state across boundaries. That framing (popularized by Robert Martin's Clean Architecture) is why this lesson sits in an architecture track: every architectural style you will meet later is one of these three restrictions scaled up to whole systems. Learn what each paradigm removes, what that removal buys, and what it costs - then you can choose a mix instead of inheriting one.\n\n## What a paradigm actually removes\n\nWHY restrictions help: a bug needs a capability to exist. A race condition needs shared mutable state; a spaghetti control-flow bug needs arbitrary jumps; a corrupted invariant needs someone reaching past an interface into another object's fields. Remove the capability and the entire bug class goes with it - not by discipline, but by construction. This is the same move you saw at code scale (guard clauses removing hidden paths) and the move you will see at system scale (event sourcing removing in-place mutation of records). Each paradigm is a different answer to 'which capability is worth surrendering here?'\n\n## Structured programming: control flow you can prove\n\nDijkstra's 1968 letter against the goto statement launched the first paradigm war, and the result is now invisible because we live inside it: sequence, selection (if/else), iteration (loops) - and nothing else. The Boehm-Jacopini result showed these three constructs can express any computable control flow, so unrestricted jumps buy no power, only unreadability. What structured control flow bought is local reasoning: any block has one entry and a predictable exit, so you can test a function without knowing the whole program's jump graph. Modern remnants of the debate - early returns, labeled breaks, exceptions as long-distance gotos - are all arguments about where to spend that same discipline. Guard clauses from the previous lesson are structured programming applied well: they restrict exits to the top of the function where a reader meets them first.\n\n## Functional programming: the pure core\n\nA pure function has two properties: the same inputs always produce the same output, and it changes nothing outside itself - no globals, no I/O, no mutation of its arguments. The payoff has a name, referential transparency: a call can be replaced by its result without changing the program. That single property is what makes memoization safe (cache the result), reordering safe (compute in any order), parallelism safe (no shared state to race on) and - the one most backends learn the expensive way - retries safe (recomputing changes nothing). The discipline is not 'never mutate anything'; it is functional core, imperative shell: compute decisions purely, then perform effects (charge, write, send) in a thin outer layer where mutation is explicit and audited.\n\n## The retry lab: purity as money\n\nHere is the difference in cents. A billing run computes tax per invoice: floor(base times rate / 100). Three invoices of 1000 cents at 15 percent owe 150 each, 450 total. At-least-once delivery (defined inline: the queue redelivers on timeout, so an invoice may be processed more than once) adds one retry of the first invoice. The pure version recomputes 150 from the inputs - the retry is harmless because the result is identical and can be deduplicated. The shared version adds each computation into a running global total - the retry is absorbed as new money: 600 charged against 450 expected, an overcharge of 150 cents, 33.3 percent. Same retry, same inputs; the only difference is whether the computation touches shared state. Try both modes, then break it further:\n\n{{widget:sa-paradigms-widget-1}}\n\nRead the lab's verdicts as design signals. PURE AND REPLAY-SAFE is the property you want in every pricing, tax and fee computation. DOUBLE CHARGE is the production incident. SHARED BUT QUIET (retries at zero) is the most dangerous state of all: the bug is present but invisible until the first timeout - which is why 'it works in staging' means nothing for this bug class. And ZERO TAX HIDES IT shows a second masker: a zero rate makes the overcharge zero even in shared mode. Two independent masks, one bug.\n\n## Object-oriented programming: disciplined state\n\nOOP's contribution is not classes as syntax - it is encapsulation plus polymorphism as a boundary discipline. Encapsulation removes the capability to reach into another unit's state: the counter's count lives behind tick() and value(), so no outsider can corrupt the invariant. Polymorphism removes the capability to hard-code a dependency: the checkout depends on the PaymentMethod interface, and a new method plugs in without editing checkout - the plugin point that makes frameworks and test doubles possible. What OOP does NOT remove is mutation: an object's methods can still mutate its own fields, so a retried call on a stateful object can double-apply exactly like the shared accumulator. That is why the paradigms compose: OOP draws the boundaries, FP purifies the computations inside them. The backend OOP/SOLID lesson (a recommended prerequisite) owns the pillars and SOLID; this lesson's addition is seeing each pillar as a removed capability.\n\n## One counter, three ways\n\nThe same feature under each discipline - notice what each version makes impossible:\n\n```javascript\n// structured: state is explicit data, passed in and returned\nfunction tick(state) { return { count: state.count + 1 }; }\n\n// object-oriented: state lives behind an interface\n class Counter {\n  constructor() { this.count = 0; }\n  tick() { this.count += 1; return this.count; }\n}\n\n// functional fold: state is derived, never stored\nconst count = events.reduce(function (n, e) {\n  return e.type === 'tick' ? n + 1 : n;\n}, 0);\n```\n\nThe structured version cannot hide state - it is in the signature. The OOP version cannot have its state corrupted from outside - but its own tick mutates, so replaying calls double-counts. The fold cannot double-count from a replayed event log only if events are deduplicated; what it guarantees is that the same log always yields the same count. None is 'best'; each removes a different capability. An architecture is choosing which removals you need where.\n\n## Immutability without copying the world\n\nThe standard objection to the pure core: 'copying state on every change is too slow.' Persistent data structures answer it - new versions share the unchanged parts with the old version, so an update copies only the path from root to the changed leaf, typically a handful of nodes, not the tree. Languages and libraries (Clojure's vectors, Immer in the React world, Immutable.js) make this ergonomic. The backend cost model applies: measure before believing either the objection or the sales pitch. For a pricing core recomputing a few rules per request, allocation cost is noise next to the I/O; for a million-element hot loop it may dominate. Purity is a default, not a religion - the shell exists precisely so the expensive, effectful parts can be imperative where measurement says they should be.\n\n## Choosing the mix\n\nReal systems are multi-paradigm, and the senior skill is placing the boundaries. A pricing engine that must be auditable and retry-safe wants a pure core (rules as data, decisions as values), an imperative shell (load inputs, persist results, emit events), and OOP interfaces at the plug points (payment methods, rule providers). An event-sourced fold goes further: state itself becomes derived data - the same idea event sourcing scales to whole databases later in this track. Weigh the four mixes below for the pricing engine, and justify the one you pick:\n\n{{widget:sa-paradigms-widget-2}}\n\n## Failure mode: the accumulator that retries double\n\nSymptom: revenue reports drift above the sum of invoices, and the drift grows during queue incidents. Diagnosis: a tax or fee computation adds into shared state, and at-least-once redelivery replays the addition - the lab's DOUBLE CHARGE at production scale. The drift is proportional to retry volume, which is why it spikes exactly when the system is already unhealthy. Fix: purify the computation (inputs to value, no accumulation), move the accumulation into the one place that owns the ledger, and make that write idempotent by key so a replayed effect is absorbed instead of re-applied. The backend queues lessons own delivery semantics; this lesson owns why the computation itself must be replay-safe before any dedupe key can save you.\n\n## Paradigms in the wild\n\nYou already live in mixed-paradigm systems. React's rules of hooks are effect discipline: render stays pure, effects run at the edge. Redux reducers are pure folds over an event log - the same shape as the counter fold above. MapReduce made distributed computation tractable by demanding pure map functions and associative reduces, so retries and reordering across machines were safe. Database transaction logs are the imperative shell's ledger. Recognizing the pattern - pure decision, effectful edge, derived state - is what transfers from this lesson to every framework you will ever adopt, long after the current ones are gone.\n\n## Check yourself\n\nFour invoices of 2000 cents at 20 percent, two retries of the first invoice, shared accumulator mode. Compute: tax per invoice, expected total, charged total, overcharge in cents and percent. Then verify in the lab with mode=shared base=2000 rate=20 calls=4 retries=2. (Think: 400 per invoice; 1600 expected; 2400 charged; 800 over - 50.0 percent. Then ask which single change to the computation makes the retries harmless.)\n\n## Honest scope\n\nThis lesson teaches what each paradigm removes and how to mix them; it is not a functional-programming course (no monads, no type theory) and not an OOP course (the backend module owns the pillars and SOLID in depth). The historical claims - Dijkstra 1968, Boehm-Jacopini - are standard computer-history facts, cited as such. The lab models one retry pattern with integer cents; real ledgers add rounding rules, currencies and idempotency keys, which the backend money and queues lessons cover.\n\n## Key takeaways\n\n- A paradigm is a restriction: it deletes a capability so a bug class cannot exist by construction.\n- Structured programming made control flow provable; FP makes computation replay-safe; OOP makes state access disciplined.\n- Pure core, imperative shell: decide purely, then perform effects where they can be keyed and audited.\n- SHARED BUT QUIET is the dangerous state - the retry bug is present before the first retry.\n- Choose the mix per component; the paradigms compose, and every later architectural style is these restrictions at larger scale.",
+        "widgets": [
+          {
+            "id": "sa-paradigms-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Purity and retry lab",
+              "initialState": "mode=pure base=1000 rate=15 calls=3 retries=1",
+              "processFunction": "function process(input) {\n  var state = { mode: 'pure', base: 1000, rate: 15, calls: 3, retries: 1 };\n  var notes = [];\n  var raw = String(input).toLowerCase();\n  var seps = [',', ';', String.fromCharCode(9), String.fromCharCode(10), String.fromCharCode(13)];\n  for (var s = 0; s < seps.length; s++) raw = raw.split(seps[s]).join(' ');\n  var tokens = raw.split(' ');\n  var seen = 0;\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    var eq = t.indexOf('=');\n    if (eq < 1) continue;\n    var key = t.slice(0, eq);\n    var val = t.slice(eq + 1);\n    if (key === 'mode') {\n      if (val === 'pure' || val === 'shared') { state.mode = val; seen++; }\n      else notes.push('Ignored mode=' + val + ' (use pure or shared)');\n    } else if (key === 'base' || key === 'rate' || key === 'calls' || key === 'retries') {\n      var n = Number(val);\n      var lo = key === 'base' ? 1 : (key === 'calls' ? 1 : 0);\n      var hi = key === 'base' ? 1000000 : (key === 'rate' ? 100 : (key === 'calls' ? 20 : 5));\n      if (Number.isFinite(n) && Math.floor(n) === n && n >= lo && n <= hi) { state[key] = n; seen++; }\n      else notes.push('Ignored ' + key + '=' + val + ' (integer ' + lo + '..' + hi + ')');\n    }\n  }\n  if (seen === 0) notes.push('No valid keys - showing defaults');\n  var tax = Math.floor(state.base * state.rate / 100);\n  var expected = state.calls * tax;\n  var attempts = state.calls + state.retries;\n  var charged = state.mode === 'pure' ? expected : attempts * tax;\n  var over = charged - expected;\n  var pct10 = expected > 0 ? Math.round(over * 1000 / expected) : 0;\n  var pct = Math.floor(pct10 / 10) + '.' + (pct10 % 10);\n  var verdict;\n  if (state.mode === 'pure') verdict = 'PURE AND REPLAY-SAFE';\n  else if (state.retries === 0) verdict = 'SHARED BUT QUIET';\n  else if (tax === 0) verdict = 'ZERO TAX HIDES IT';\n  else verdict = 'DOUBLE CHARGE';\n  var lines = [];\n  lines.push('Mode: ' + state.mode + ' | invoices ' + state.calls + ' | retries ' + state.retries + ' | attempts ' + attempts);\n  lines.push('Tax per invoice: ' + tax + ' cents (base ' + state.base + ' at ' + state.rate + '%)');\n  lines.push('Expected total: ' + expected + ' cents');\n  lines.push('Charged total: ' + charged + ' cents');\n  lines.push('Overcharge: ' + over + ' cents (' + pct + '%)');\n  lines.push(state.mode === 'pure' ? 'Replays: safe - same inputs give the same result, so a retry can be recomputed or deduplicated' : 'Replays: unsafe - a shared running total absorbs every retry as new money');\n  lines.push('Verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "sa-paradigms-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A pricing engine must apply rules, be auditable, and survive at-least-once retries. Which paradigm mix do you choose for its core?",
+              "requireJustification": true,
+              "explanation": "The pure core with an imperative shell is the default for money math: replay-safe computations, effects keyed and audited at the edge. The event-sourced fold adds a native audit log but buys operational weight - justified when audit is a first-class requirement. Shared mutable state is the lab's DOUBLE CHARGE; deep OOP hides behavior in inheritance chains without removing mutation.",
+              "options": [
+                {
+                  "id": "mutable",
+                  "name": "Shared mutable state everywhere",
+                  "description": "Rules read and write shared accumulators directly.",
+                  "pros": [
+                    "Least code up front",
+                    "Fastest in microbenchmarks"
+                  ],
+                  "cons": [
+                    "Retries double-apply - the lab's DOUBLE CHARGE",
+                    "Tests need global resets; order dependence",
+                    "Audit requires reconstructing what happened"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 7,
+                    "complexity": 8,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "pure-core",
+                  "name": "Pure core, imperative shell",
+                  "description": "Rules are pure functions over data; effects live in a thin keyed outer layer.",
+                  "pros": [
+                    "Replay-safe by construction",
+                    "Memoizable and trivially testable",
+                    "Effects audited at one boundary"
+                  ],
+                  "cons": [
+                    "The shell still needs discipline",
+                    "Copying large state has a cost - measure it"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "deep-oop",
+                  "name": "Deep OOP hierarchy",
+                  "description": "Rule objects in inheritance chains, state behind interfaces.",
+                  "pros": [
+                    "State encapsulated behind interfaces",
+                    "Polymorphic rule types plug in"
+                  ],
+                  "cons": [
+                    "Inheritance chains hide behavior",
+                    "Mutable objects still double-apply on retry"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 6,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "event-fold",
+                  "name": "Event-sourced fold",
+                  "description": "State is derived: fold over an append-only event log.",
+                  "pros": [
+                    "Audit log for free",
+                    "Deterministic replay of any past state"
+                  ],
+                  "cons": [
+                    "Event-store operational weight",
+                    "Projections are eventually consistent - a later module owns this"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 5,
+                    "complexity": 7,
+                    "scalability": 8
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
