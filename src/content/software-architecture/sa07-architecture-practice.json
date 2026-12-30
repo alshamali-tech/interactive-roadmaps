@@ -1,0 +1,510 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "software-architecture",
+    "title": "Software Design & Architecture",
+    "description": "From clean code and design principles to architectural styles, domain-driven design, and architecture in practice - the judgment layer that turns a working system into a maintainable one. Reuses the backend craft modules rather than re-teaching them."
+  },
+  "module": {
+    "id": "sa07-architecture-practice",
+    "title": "Architecture in Practice",
+    "order": 7,
+    "description": "The C4 model and architecture decision records; quality-attribute scenarios, ATAM and architectural fitness functions with a dependency-cycle guard lab; and the architecture anti-pattern catalog with detection signals, remediation choices and the kata practice method."
+  },
+  "lessons": [
+    {
+      "id": "sa-c4-adrs",
+      "title": "C4 Model & Architecture Decision Records",
+      "description": "The C4 ladder of zoom levels - context, container, component, code - notation discipline, the ADR structure and append-only lifecycle, when UML earns its keep, and the cost math of written decisions versus meetings.",
+      "prerequisites": [
+        "sa-clean-architecture"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "c4-model",
+          "adr",
+          "documentation",
+          "uml",
+          "decisions"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "An architecture diagram is a claim about how a system is put together, and an architecture decision record is a claim about why it is put together that way. Most teams keep neither honestly. The diagram is a whiteboard photo from six months ago that still shows a service you deleted, and the reasons live in the head of one engineer who is on leave the week you need them. The C4 model and architecture decision records are two small, cheap disciplines that fix exactly these two failures: C4 gives you a ladder of diagrams so each one answers a single question at a single zoom level, and an ADR gives every significant decision a dated, written, reviewable home. Neither is a tool you buy. They are habits you keep, and this lesson is about keeping them well enough that a new engineer can reconstruct both the shape of the system and the reasoning behind it without scheduling a meeting.\n\n## The problem: diagrams that lie and decisions that evaporate\n\nStart with why the default fails. A single all-in-one diagram tries to show every box, every arrow, every protocol and every database at once, and the result is a 60-box poster that nobody can read and nobody updates. It lies by omission the moment the system changes, and it overwhelms the reader who only wanted to know what talks to the payment provider. Decisions fail differently: they are made in a meeting, justified out loud, and never written down, so three months later a new engineer sees a strange choice - why is there a queue here, why two databases - and either reverses it blindly or preserves it superstitiously. Both failures share a root cause: the artifact is not scoped to a question. C4 scopes diagrams to a zoom level; ADRs scope writing to one decision. Scoping is the whole trick.\n\n## C4 level 1: the system context\n\nThe first rung of the ladder is the system context diagram. Draw your system as one box in the middle, and around it draw the people who use it and the external systems it talks to. Nothing inside your system appears here - no services, no databases, no queues. The question this diagram answers is who uses the system and what does it depend on. For an ordering platform the context is customers and support staff on one side, and a payment provider, an email service and a tax service on the other. This is the diagram you show an executive or a new hire on day one, because it fits in one glance and it never goes stale from internal refactoring - your boundaries with the outside world change rarely. If you can only keep one diagram current, keep this one.\n\n## C4 level 2: containers\n\nZoom in one level and the single box opens into containers. A container is a separately runnable or deployable unit: a web app, a mobile app, an API service, a database, a message broker. The question here is what are the moving parts and how do they talk. Every arrow at this level should carry a protocol and a purpose - HTTPS for the browser to the gateway, SQL from the order service to its database, a publish from the order service to the broker. This is the workhorse diagram for engineers, because it maps directly to what you deploy and what you page on. The discipline that keeps it honest is the label: an unlabeled arrow is a rumor, a labeled one is a contract. The container diagram below is the ordering platform at this level; click each node to read what it owns and which way its arrows point.\n\n{{widget:sa-c4-adrs-widget-1}}\n\n## C4 level 3: components, and when to stop\n\nZoom into a single container and you reach components - the major structural blocks inside one service, like the pricing engine, the order repository and the notification dispatcher inside the order service. The question is what are the pieces of this one container and how do they collaborate. Here is the judgment call that separates people who use C4 from people who drown in it: you do not draw level 3 for every container. You draw it only for the containers complex enough to need it. If the order service has gnarly internal structure, draw its component diagram; if the email adapter is a thin wrapper, do not. Drawing all eight containers at component depth produces eight diagrams to maintain instead of the two or three that carry real information. The ladder is a tool for choosing zoom, not a mandate to exhaustively document. Most systems live happily at levels 1 and 2 with a handful of level 3 diagrams where the complexity actually is.\n\n## C4 level 4: code, usually skip\n\nThe fourth rung is code - class diagrams and the like, the internal design of one component. C4 includes it for completeness and then advises most teams to skip it, because the code itself is the authoritative artifact at that zoom and a hand-drawn class diagram rots faster than any other. Generate level 4 from the code if you need it for a tricky algorithm, and let the IDE be the diagram otherwise. The honest summary of the whole model: one context diagram, one container diagram per system, component diagrams only where complexity lives, and code diagrams almost never. Four levels, but usually only two or three artifacts worth keeping.\n\n## Notation discipline: one question per diagram\n\nWhatever level you draw, three rules keep a diagram truthful. First, every element is a box with a name, a short type and a one-line responsibility; every relationship is an arrow with a direction and a label saying what flows and over what protocol. Second, include a legend even when you think the shapes are obvious, because a reader six months from now is not you. Third, one diagram answers one question; if you find yourself drawing two different stories on one canvas, split it. The C4 schema in this course caps a diagram at 8 nodes and 10 edges for a reason - a diagram that needs more is really two diagrams, and splitting it is not a limitation but the point. A diagram you can read in ten seconds and update in two minutes is a diagram that stays true.\n\n## ADRs: the decision log\n\nNow the other half. An architecture decision record is a short document - usually one or two pages - that captures a single significant decision. The structure, from Michael Nygard's original proposal, is five parts. A title and a number, so you can refer to ADR 0007. A status: proposed, accepted, deprecated or superseded. A context section describing the forces at play, the constraints and the alternatives you weighed. A decision section stating what you chose, in active voice. And a consequences section listing what becomes easier and what becomes harder as a result, including the costs you are accepting. The power is in the context and consequences, not the decision itself. Anyone can read what you chose; the value is reading why, and what you knowingly gave up, so the next person does not relitigate a settled trade-off or unknowingly violate its assumptions.\n\n## A worked ADR: the outbox\n\nMake it concrete. ADR 0007, status accepted. Context: the order service must write an order to its database and publish an order-created event, and doing both in separate calls risks a crash between them leaving the database and the broker disagreeing. Alternatives weighed: dual-write with best-effort cleanup, distributed transactions across database and broker, and the transactional outbox. Decision: adopt the outbox - write the event into an outbox table in the same database transaction as the order, and let a relay publish it to the broker. Consequences: the database and the event stream can no longer disagree, because the event is committed atomically with the order; the cost is a relay process to run and at-least-once delivery, so consumers must be idempotent. A new engineer reading this understands both the queue they see and the idempotency requirement they must honor, without a meeting. That is the artifact doing its job.\n\n## The lifecycle: superseding, not editing\n\nADRs are immutable once accepted. You do not edit ADR 0007 when you change your mind; you write ADR 0019 that supersedes it, and you mark 0007 superseded with a link forward. This preserves the history of your thinking, which is exactly what a decision log is for. A reader can follow the chain from the original choice to the current one and see what changed in the world to justify the reversal. Editing old records destroys that trail and turns the log back into a wiki where the present quietly overwrites the past. The rule is append-only: new decision, new record, link the old one forward.\n\n## The cost math: records versus meetings\n\nThe objection to ADRs is that writing takes time. Price it against the alternative. Suppose a team makes 12 significant decisions a quarter. Communicating each by a 45-minute meeting with 6 people costs 270 person-minutes per decision, so 12 decisions cost 3,240 person-minutes, 54 person-hours, every quarter - and the reasoning still evaporates afterward. An ADR of about 400 words takes a reader roughly 2 minutes, so all 12 decisions cost 6 readers times 2 minutes times 12, which is 144 person-minutes, 2.4 person-hours, and the reasoning is permanently searchable. Across a year of 48 decisions the whole log reads in 96 minutes. The written record is not slower than the meeting; it is more than twenty times cheaper and it does not forget. The trade-off below is the real choice about where your decisions live; pick one and defend the cost you accept.\n\n{{widget:sa-c4-adrs-widget-2}}\n\n## UML essentials: when formal notation earns its keep\n\nC4 is deliberately informal, but you should know the handful of UML diagrams that still earn their keep. A sequence diagram is the right tool when the question is about time - the order of messages across services in a saga, where a timeout lands, what happens on a retry. A class diagram is right for a tricky piece of domain structure with inheritance or composition you need to reason about. A component or deployment diagram overlaps with C4 levels 2 and 3. The judgment is the same as for C4: reach for formal notation when the question is genuinely about that notation's strength - ordering for sequence, structure for class - and skip the full UML ceremony otherwise. You do not need all fourteen diagram types; you need two or three, used when they fit.\n\n## Failure mode: the stale diagram and the amnesiac team\n\nTwo failure modes recur. The stale diagram: a container diagram still shows a service you retired, so a new engineer wires against a ghost. The fix is to keep diagrams small enough to update in minutes, store them as text next to the code so a pull request can change them, and review them when topology changes - a diagram that lives in a slide deck will rot. The amnesiac team: a strange design choice with no written rationale gets either blindly reversed or superstitiously preserved. The fix is the ADR habit - every significant decision gets a record at the moment it is made, not reconstructed later. Both fixes are cheap; both fail only when deferred.\n\n## Check yourself\n\n- A new hire needs to know what talks to the payment provider. Which C4 level answers that, and why not level 3?\n- Your container diagram has 14 boxes. What does the 8-node cap tell you to do, and why is that a feature?\n- An ADR's decision section says use the outbox. Which two sections carry the real value, and what do they protect against?\n- 12 decisions a quarter at 270 person-minutes by meeting versus 144 by ADR - what is the ratio, and what does the written record keep that the meeting loses?\n\n## Honest scope\n\nThis lesson teaches the C4 ladder, notation discipline, the ADR structure and lifecycle, and when UML earns its keep. It does not teach the specific architecture being diagrammed - the ordering platform here is the running example from the architectural-patterns module, and the outbox mechanics live in the saga-and-events material. The cost figures are arithmetic on stated assumptions to make the trade-off tangible, not measurements of your team; count your own decisions and your own meeting lengths. C4 is Simon Brown's model; the ADR format is Michael Nygard's; both are summarized here, not reproduced in full.\n\n## Key takeaways\n\n- C4 is a ladder of zoom levels - context, container, component, code - and you draw each only where it answers a real question; most systems live at levels 1 and 2.\n- Every arrow carries a direction, a protocol and a purpose; an unlabeled arrow is a rumor, and one diagram answers one question.\n- An ADR captures one decision in five parts - title, status, context, decision, consequences - and the context and consequences are where the value lives.\n- ADRs are append-only: supersede, never edit, so the history of your reasoning survives.\n- Written decisions are more than twenty times cheaper than meetings and permanently searchable; keep diagrams as text next to the code so they stay true.",
+        "widgets": [
+          {
+            "id": "sa-c4-adrs-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "architecture",
+                "title": "Ordering system - C4 container view",
+                "nodes": [
+                  {
+                    "id": "webapp",
+                    "label": "Web App",
+                    "type": "service",
+                    "description": "Browser single-page app. A container: separately deployed static assets plus client code. Talks only to the API gateway over HTTPS."
+                  },
+                  {
+                    "id": "mobile",
+                    "label": "Mobile App",
+                    "type": "service",
+                    "description": "Native mobile client. A separate container with its own release cycle; also talks only to the gateway over HTTPS."
+                  },
+                  {
+                    "id": "api",
+                    "label": "API Gateway",
+                    "type": "service",
+                    "description": "The single entry point: routing, auth, rate limits. Fans calls out to the order and payment services over REST."
+                  },
+                  {
+                    "id": "orders",
+                    "label": "Order Service",
+                    "type": "service",
+                    "description": "Owns order lifecycle and the orders database. Publishes order-created events to the broker; never calls the email provider directly."
+                  },
+                  {
+                    "id": "payments",
+                    "label": "Payment Service",
+                    "type": "service",
+                    "description": "Owns charging and refunds. Publishes payment events to the broker; isolated so a payment failure cannot drown ordering."
+                  },
+                  {
+                    "id": "db",
+                    "label": "Orders DB",
+                    "type": "storage",
+                    "description": "The order service's private relational store. No other container reads it directly - data is shared via events, not connections."
+                  },
+                  {
+                    "id": "broker",
+                    "label": "Event Broker",
+                    "type": "service",
+                    "description": "The message broker carrying domain events. Decouples producers from consumers so new reactions need no producer change."
+                  },
+                  {
+                    "id": "email",
+                    "label": "Email Provider",
+                    "type": "service",
+                    "description": "External email service. A consumer of order and payment events reacts by sending mail; an external dependency at the boundary."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "webapp",
+                    "to": "api",
+                    "label": "HTTPS"
+                  },
+                  {
+                    "from": "mobile",
+                    "to": "api",
+                    "label": "HTTPS"
+                  },
+                  {
+                    "from": "api",
+                    "to": "orders",
+                    "label": "REST"
+                  },
+                  {
+                    "from": "api",
+                    "to": "payments",
+                    "label": "REST"
+                  },
+                  {
+                    "from": "orders",
+                    "to": "db",
+                    "label": "SQL"
+                  },
+                  {
+                    "from": "orders",
+                    "to": "broker",
+                    "label": "publish"
+                  },
+                  {
+                    "from": "payments",
+                    "to": "broker",
+                    "label": "publish"
+                  },
+                  {
+                    "from": "broker",
+                    "to": "email",
+                    "label": "consume"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sa-c4-adrs-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your team makes about 12 significant architecture decisions a quarter and keeps losing the reasoning behind them. Where should those decisions live?",
+              "requireJustification": true,
+              "explanation": "Metrics: higher performance/scalability is better; higher cost/complexity is worse. The defensible answer is ADRs in the repo: append-only, versioned with the code, searchable, and cheap to read. A wiki drifts from the code and quietly overwrites history; code comments scatter the rationale; meetings evaporate. Name the cost you accept and the lifecycle that keeps the trail.",
+              "options": [
+                {
+                  "id": "adr",
+                  "name": "ADRs in the repo",
+                  "description": "One short record per decision, stored as text next to the code, append-only with supersede links.",
+                  "pros": [
+                    "Versioned with the code",
+                    "Append-only history survives",
+                    "Searchable and cheap to read"
+                  ],
+                  "cons": [
+                    "Requires the writing habit",
+                    "Needs a lightweight review step",
+                    "Can pile up without an index"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "wiki",
+                  "name": "A shared wiki",
+                  "description": "Design docs in a wiki page that everyone edits in place.",
+                  "pros": [
+                    "Easy to start",
+                    "Rich formatting",
+                    "One place to look"
+                  ],
+                  "cons": [
+                    "Drifts from the code",
+                    "Edits overwrite history",
+                    "No link to the change that motivated it"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "comments",
+                  "name": "Code comments",
+                  "description": "Rationale written as comments at the relevant code sites.",
+                  "pros": [
+                    "Right next to the code",
+                    "Travels with the file",
+                    "No separate tool"
+                  ],
+                  "cons": [
+                    "Scattered across sites",
+                    "Misses system-level decisions",
+                    "Lost when code is refactored"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 4,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "meetings",
+                  "name": "Meetings and memory",
+                  "description": "Decisions made and justified live in meetings, kept in people's heads.",
+                  "pros": [
+                    "No writing overhead",
+                    "Fast in the moment",
+                    "Rich discussion"
+                  ],
+                  "cons": [
+                    "Reasoning evaporates",
+                    "270 person-min per decision",
+                    "Leaves when people leave"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-quality-fitness",
+      "title": "Quality Attributes & Fitness Functions",
+      "description": "Quality-attribute scenarios with six parts, the core of ATAM, the fitness-function taxonomy, evolutionary architecture and protected dimensions, availability and latency budgets, and a dependency-cycle guard lab.",
+      "prerequisites": [
+        "sa-component-principles",
+        "be-load-testing"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "quality-attributes",
+          "fitness-functions",
+          "atam",
+          "evolutionary-architecture",
+          "adp"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Functional requirements say what a system does; quality attributes say how well it does it, and they are the requirements that actually decide an architecture. A system that places orders but takes 8 seconds, falls over twice a week, or cannot be changed without a month of regression testing has met its functional spec and failed its real one. The trouble is that quality attributes are usually written as adjectives - fast, reliable, maintainable - and adjectives cannot be tested. This lesson is about turning those adjectives into numbers you can measure, and then into fitness functions: automated checks that fail the build when the architecture drifts away from the qualities you promised. An architecture you cannot measure is an architecture you cannot defend, and an architecture you do not continuously check is one that quietly rots until a rewrite is the only option left.\n\n## Quality attributes versus functional requirements\n\nA functional requirement is a behavior: a user can reset a password, an admin can refund an order. A quality attribute is a property of how those behaviors run: the refund completes within 200 milliseconds at the 99th percentile, the service survives the loss of one availability zone, a new engineer can add a payment provider in a day. The catalog of quality attributes - performance, reliability, availability, maintainability, security, scalability - is the vocabulary architects use to reason about trade-offs, because improving one often costs another. Caching improves latency and hurts freshness; encryption improves security and costs latency; splitting into services improves team autonomy and hurts operational simplicity. Naming the attributes turns a vague argument about taste into a concrete negotiation about which number you are willing to move.\n\n## The six-part scenario: make the adjective measurable\n\nThe tool that turns an adjective into a requirement is the quality-attribute scenario, and it has six parts. A stimulus source (who or what triggers it), a stimulus (the event), an environment (the conditions), an artifact (the part of the system affected), a response (what the system does), and a response measure (the number that defines success). Compare 'the system must be available' with a real scenario: 'when a single availability zone fails (stimulus) during peak load (environment), the ordering service (artifact) continues accepting orders (response) with no more than 30 seconds of disruption and no lost confirmed orders (measure).' The second is testable; the first is a wish. Every quality attribute you care about should be written as at least one six-part scenario, because the response measure is what you will later turn into a fitness function. If you cannot write the measure, you do not yet understand the requirement.\n\n## ATAM: finding the trade-off points\n\nThe Architecture Tradeoff Analysis Method, or ATAM, is a structured way to evaluate an architecture against its quality scenarios before you build it. The valuable output is not a score but a map of three things. Sensitivity points: a decision that strongly affects one attribute - the cache TTL is a sensitivity point for freshness. Trade-off points: a decision that affects two attributes in opposite directions - the same TTL improves latency and hurts freshness, so it is a trade-off point. And risks: a decision that threatens a scenario you must meet. You do not need the full heavyweight ATAM ceremony to use its core idea: for each significant decision, name which qualities it helps, which it hurts, and which scenario it puts at risk. That map is the agenda for every architecture review worth having.\n\n## Fitness functions: the executable quality gate\n\nA fitness function is any mechanism that provides an objective assessment of how close the architecture is to a quality target. The concept comes from evolutionary computing and was applied to architecture by Ford, Parsons and Kua. They sort along three axes. Atomic versus holistic: an atomic function checks one thing - no dependency cycles in the domain module - while a holistic one checks a combination, like latency under a security scan running. Triggered versus continuous: a triggered function runs on an event, such as a CI build failing on a cycle; a continuous one runs always, like a production alert on p99 latency. Static versus dynamic: a static function checks a fixed property of the code or config, like a maximum bundle size; a dynamic one checks runtime behavior, like a latency budget under load. The power is that a quality attribute stops being a paragraph in a doc and becomes a check that fails when violated.\n\n## The first fitness function to enforce\n\nYou cannot enforce everything at once, and the order matters. The trade-off below is the real decision: which fitness function do you wire into CI first for a codebase that is slowly tangling? A dependency-cycle guard is cheap, static, and protects the property that makes everything else possible - the ability to build, test and change components independently. A latency budget is valuable but needs a load harness. A coverage gate is easy to game. The defensible first move is usually the structural guard, because it is cheap and it protects the substrate. Pick one and defend why it goes first.\n\n{{widget:sa-quality-fitness-widget-1}}\n\n## The dependency-cycle guard: ADP made executable\n\nThe Acyclic Dependencies Principle from the component-principles lesson says the dependency graph between components must have no cycles. A cycle means there is no order in which to build or test the components, and a change to any one of them can ripple through the whole loop. This is the perfect first fitness function because it is static, cheap and decisive: parse the imports, build the directed graph, run cycle detection, fail if a cycle exists. The lab below is exactly that guard. It generates a deterministic module graph from a seed, detects the first cycle, and reports the verdict. At the defaults - 7 modules, 9 edges, seed 3 - it finds the cycle m0 to m1 to m0 and the verdict is CYCLE DETECTED. Set invert=1 and it breaks cycles by reversing the closing edge, reporting FIXED when the graph becomes a DAG. Push the density up - 4 modules, 10 edges - and three inversions are not enough, so the verdict is TANGLE: the honest signal that the seam needs redesign, not another patch.\n\n{{widget:sa-quality-fitness-widget-2}}\n\n## Evolutionary architecture: protected dimensions\n\nFitness functions are the mechanism of evolutionary architecture, whose premise is that an architecture should support guided, incremental change across multiple dimensions over time. You decide which dimensions are protected - the qualities that must not regress - and you attach a fitness function to each, so any change that violates a protected dimension fails automatically. The word protected is the key: you are not freezing the architecture, you are naming the few properties that change must preserve while everything else is free to evolve. A team that protects 'no dependency cycles', 'p99 under 200 milliseconds' and 'no plaintext secrets in config' can refactor aggressively with confidence, because the guards catch the regressions that matter. Without protected dimensions, every refactor is a gamble and the safe move is to never refactor, which is how systems die.\n\n## Budgets: availability and latency as numbers\n\nTwo quality attributes convert to numbers cleanly enough to be fitness functions directly. Availability nines become a downtime budget: 99.9% availability allows 0.1% downtime, which on a 30-day month of 43,200 minutes is 43.2 minutes, and 99.99% allows 4.32 minutes. That budget is spendable - a deploy that takes 10 minutes consumes a quarter of your monthly 99.9% budget, which is exactly the kind of trade-off an error budget makes visible. Latency becomes a percentile budget: 'p99 under 200 milliseconds' is a dynamic, continuous fitness function you check against production telemetry, and it is far more honest than an average, because the average hides the slow tail where your unhappiest users live. On a million requests, a 99.9% success budget permits exactly 1,000 failures; counting them is a fitness function. The discipline is to state the number, then measure against it continuously rather than discovering the breach in an incident.\n\n## Failure mode: the vanity metric and the crying guard\n\nTwo failure modes undermine fitness functions. The vanity metric: a check that measures something easy rather than something that matters - line coverage at 90% while the assertions are empty, or a green build that never exercises the failure path. The fix is to tie every function to a six-part scenario's response measure, so it measures the thing you actually promised. The crying guard: a function so flaky or so strict that it fails constantly for irrelevant reasons, so the team learns to ignore or disable it. The fix is to make guards deterministic and scoped to a real protected dimension, and to treat a guard that cries wolf as a bug to fix, not a nuisance to mute. A fitness function the team trusts is worth ten they route around.\n\n## Wiring a guard into the pipeline\n\nA fitness function only protects you if it runs at the right place and blocks the right thing. There are three placements, ordered by feedback speed. Pre-commit or pre-push hooks run the cheap static guards - the cycle check, a secrets scan - in seconds, before the change is even shared, which is where you want the fastest checks. CI runs the heavier triggered functions on every pull request - the load-harness latency budget, the mutation gate - and blocks merge on failure, which is the enforcement point that actually stops regressions from landing. Production runs the continuous dynamic functions - the p99 alert, the error-budget burn rate - because some qualities only exist under real traffic. The placement rule is to match the check's cost to the loop's speed: never put a five-minute load run in a pre-commit hook, and never rely on a production alert to catch something a static check could have blocked at merge. Two adoption details decide whether the guard survives contact with a real codebase. Make it blocking, not advisory, or it becomes a warning everyone scrolls past; an advisory guard is a vanity metric with extra steps. And baseline the existing violations: when you first add a cycle guard to a tangled codebase, record the current cycles as an accepted baseline and fail only on NEW ones, so the guard stops the bleeding immediately without demanding a big-bang cleanup nobody has time for. You then burn the baseline down deliberately. A guard that demands perfection on day one gets disabled on day one; a guard that forbids regression and ratchets improvement is one a team keeps.\n\n## Check yourself\n\n- Rewrite 'the system must be fast' as a six-part scenario with a response measure.\n- A cache TTL improves latency and hurts freshness. In ATAM terms, what kind of point is it, and what does that imply for the review?\n- 99.9% availability on a 30-day month is how many minutes of budget, and what does a 10-minute deploy consume?\n- Why is a dependency-cycle guard a good FIRST fitness function, and what does a TANGLE verdict tell you to do?\n\n## Honest scope\n\nThis lesson teaches quality-attribute scenarios, the core of ATAM, the fitness-function taxonomy and the budgets that convert nines and percentiles into checks. It does not teach load-testing mechanics - the load-testing prerequisite owns the harness a dynamic latency function needs - or the component principles themselves, which the component-principles lesson owns. The cycle lab generates synthetic graphs to make the guard tangible; point the same algorithm at your real import graph to use it as an actual gate. The availability figures assume a 30-day month; use your own window. ATAM is the SEI's method and evolutionary architecture is Ford, Parsons and Kua's; both are summarized, not reproduced.\n\n## Key takeaways\n\n- Quality attributes are the real requirements; write each as a six-part scenario whose response measure is a number you can test.\n- ATAM's value is the map of sensitivity points, trade-off points and risks - which qualities a decision helps, hurts and endangers.\n- A fitness function makes a quality target executable: atomic or holistic, triggered or continuous, static or dynamic.\n- Protect a few dimensions with guards and the architecture can evolve safely; the dependency-cycle guard is the cheap, decisive first one.\n- Availability nines and latency percentiles convert directly to budgets: 99.9% is 43.2 minutes a month, and p99 beats an average because it sees the tail.",
+        "widgets": [
+          {
+            "id": "sa-quality-fitness-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A codebase is slowly tangling - components import each other in loops and changes ripple unpredictably. Which fitness function do you wire into CI FIRST?",
+              "requireJustification": true,
+              "explanation": "Metrics: higher performance/scalability is better; higher cost/complexity is worse. The defensible first move is the dependency-cycle guard: static, cheap, deterministic, and it protects the substrate that makes independent build/test/change possible. A latency budget needs a load harness; a coverage gate is gameable; a mutation gate is expensive. Name the protected dimension and why this guard goes first.",
+              "options": [
+                {
+                  "id": "cycle",
+                  "name": "Dependency-cycle guard",
+                  "description": "Parse imports, build the component graph, fail CI on any cycle (ADP).",
+                  "pros": [
+                    "Static and cheap to run",
+                    "Deterministic, no flakiness",
+                    "Protects build/test/change order"
+                  ],
+                  "cons": [
+                    "Only checks structure",
+                    "Needs an import-graph parser",
+                    "Does not measure runtime quality"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 7,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "latency",
+                  "name": "p99 latency budget",
+                  "description": "Fail when a load run exceeds the p99 target under representative traffic.",
+                  "pros": [
+                    "Measures a real user quality",
+                    "Catches performance regressions",
+                    "Ties to a scenario measure"
+                  ],
+                  "cons": [
+                    "Needs a load harness",
+                    "Slower, can be flaky",
+                    "Environment-sensitive"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "coverage",
+                  "name": "Coverage gate",
+                  "description": "Fail when line coverage drops below a threshold.",
+                  "pros": [
+                    "Trivial to wire up",
+                    "Familiar to everyone",
+                    "Encourages writing tests"
+                  ],
+                  "cons": [
+                    "Easily gamed with empty asserts",
+                    "Measures effort, not quality",
+                    "Says nothing about architecture"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 4,
+                    "complexity": 2,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "mutation",
+                  "name": "Mutation-score gate",
+                  "description": "Fail when the mutation testing score drops below a threshold.",
+                  "pros": [
+                    "Measures assertion strength",
+                    "Hard to game",
+                    "Real test-quality signal"
+                  ],
+                  "cons": [
+                    "Expensive to compute",
+                    "Slow feedback loop",
+                    "Overkill as a first gate"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 5
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "sa-quality-fitness-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "mods=7 edges=9 seed=3 invert=0",
+              "processFunction": "function process(input){var defs={mods:7,edges:9,seed:3,invert:0};var toks=String(input==null?'':input).toLowerCase().split(/[^a-z0-9.]+/).filter(Boolean);var v={};var notes=[];for(var i=0;i+1<toks.length;i+=2){var k=toks[i];var x=toks[i+1];if(!(k in defs))continue;var n=Number(x);if(x===''||isNaN(n)){notes.push('Ignored '+k+' (not a number)');continue;}if(n!==Math.floor(n)){notes.push('Ignored '+k+' (whole numbers only)');continue;}v[k]=n;}var mins={mods:2,edges:1,seed:0,invert:0};var maxs={mods:12,edges:60,seed:9999,invert:1};Object.keys(mins).forEach(function(k){if(v[k]!==undefined&&v[k]<mins[k]){notes.push('Guard: '+k+' must be >= '+mins[k]+'; using default '+defs[k]);v[k]=defs[k];}});Object.keys(maxs).forEach(function(k){if(v[k]!==undefined&&v[k]>maxs[k]){notes.push('Guard: '+k+' must be <= '+maxs[k]+'; using default '+defs[k]);v[k]=defs[k];}});var p={};Object.keys(defs).forEach(function(k){p[k]=(v[k]!==undefined)?v[k]:defs[k];});var s=p.seed+1;function nxt(){s=(s*48271)%2147483647;return s;}var es=[];var seen={};var attempts=0;while(es.length<p.edges&&attempts<p.edges*20){attempts++;var a=nxt()%p.mods;var b=nxt()%p.mods;var key=a+'-'+b;if(a===b||seen[key])continue;seen[key]=1;es.push([a,b]);}function cycle(){var adj={};for(var i=0;i<p.mods;i++)adj[i]=[];es.forEach(function(e){adj[e[0]].push(e[1]);});var vis={},onst={},stack=[],res=null;function dfs(u){vis[u]=1;onst[u]=1;stack.push(u);for(var j=0;j<adj[u].length;j++){var w=adj[u][j];if(onst[w]){res=stack.slice(stack.indexOf(w)).concat([w]);return true;}if(!vis[w]){if(dfs(w))return true;}}stack.pop();delete onst[u];return false;}for(var i=0;i<p.mods;i++){if(!vis[i]){if(dfs(i))return res;}}return null;}var cyc=cycle();var cyc0=cyc;var orig=cyc!==null;var inv=0;if(p.invert===1){while(cyc!==null&&inv<3){var u=cyc[cyc.length-2],w=cyc[cyc.length-1];es=es.filter(function(e){return !(e[0]===u&&e[1]===w);});es.push([w,u]);inv++;cyc=cycle();}}var fan=0;for(var i=0;i<p.mods;i++){var c=0;es.forEach(function(e){if(e[0]===i)c++;});if(c>fan)fan=c;}var finalCyc=cycle();var chain=-1;if(finalCyc===null){var adj={};for(var i=0;i<p.mods;i++)adj[i]=[];es.forEach(function(e){adj[e[0]].push(e[1]);});var memo={};function lp(u){if(u in memo)return memo[u];var best=0;adj[u].forEach(function(w){var d=1+lp(w);if(d>best)best=d;});memo[u]=best;return best;}for(var i=0;i<p.mods;i++){var d=lp(i);if(d>chain)chain=d;}}var verdict;if(p.invert===0){verdict=orig?('CYCLE DETECTED - ADP violated: '+cyc.map(function(x){return 'm'+x;}).join(' -> ')):'ACYCLIC - guard green, dependencies point one way';}else{if(!orig)verdict='ALREADY CLEAN - nothing to invert';else if(cyc===null)verdict='FIXED - '+inv+' edge inversion(s) broke every cycle';else verdict='TANGLE - inversion budget exhausted, redesign the seam';}var out=[];out.push('Modules: '+p.mods+'; edges: '+es.length+'; max fan-out: '+fan);out.push('First cycle: '+(orig?cyc0.map(function(x){return 'm'+x;}).join(' -> '):'none (acyclic)'));out.push('Inversions applied: '+inv+(p.invert===0?' (set invert=1 to break cycles)':''));out.push(finalCyc===null?('Longest dependency chain: '+chain+' edges'):'Longest chain: n/a (still cyclic)');out.push('Verdict: '+verdict);out.push('ADP: dependencies must form a DAG; a cycle means no build or test order exists');var missing=Object.keys(defs).filter(function(k){return !(k in v);});if(missing.length)out.push('Using defaults for: '+missing.join(', '));if(notes.length)out.push(notes.join(' | '));return out.join(String.fromCharCode(10));}",
+              "label": "Dependency-cycle guard lab",
+              "widgetId": "sa-cycle-guard"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-anti-patterns",
+      "title": "Architecture Anti-Patterns & Katas",
+      "description": "The anti-pattern catalog - big ball of mud, golden hammer, distributed monolith, lava flow, cargo cult, premature optimization, sunk cost and second-system effect - with measurable detection signals, remediation choices and the architecture kata method.",
+      "prerequisites": [
+        "sa-quality-fitness",
+        "sa-structural-styles"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "anti-patterns",
+          "architecture-katas",
+          "remediation",
+          "technical-debt",
+          "reversibility"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "An anti-pattern is a recurring solution that looks reasonable and reliably makes things worse - a pattern with a negative sign. Where a design pattern names a good answer to a recurring force, an anti-pattern names a trap teams fall into under pressure, and naming the trap is the first step to escaping it. This lesson catalogs the architecture anti-patterns you will actually meet - the big ball of mud, the golden hammer, the distributed monolith, lava flow, cargo cult and premature optimization - and gives each a detection signal you can measure rather than a vibe you argue about. It ends with the architecture kata, the deliberate-practice method that builds the judgment to avoid these traps in the first place. The through-line is that anti-patterns are not stupidity; they are local decisions that each made sense and accumulated into a global mess, which is why the cure is usually incremental rather than heroic.\n\n## Big ball of mud: the default outcome\n\nThe big ball of mud is a system with no discernible structure, where everything depends on everything and a change in one place breaks three others. It is not an accident; it is the default outcome of shipping under deadline without protecting structure, one shortcut at a time. The detection signal is change amplification: count how many files a single logical change touches. In a well-structured system a new discount rule touches one or two files; in a mud it touches twelve, because the rule is duplicated and tangled across the codebase. A second signal is the absence of a dependency direction - the import graph is a hairball with cycles everywhere, which the fitness-function lesson's cycle guard would flag immediately. The mud is the most expensive anti-pattern because it taxes every future change, and it is the one the remediation trade-off below is about.\n\n## Golden hammer and resume-driven design\n\nThe golden hammer is reaching for the one tool you know best for every problem, regardless of fit: a developer who loves their favorite database stores sessions, queues, search and analytics in it, whether or not it suits each job. The mutator below is a small golden hammer in code - a price formatter that hardcodes the dollar symbol for every currency and rounds away the cents, because one hardcoded path was easier than handling the real variety. Resume-driven design is the golden hammer's careerist cousin: choosing a technology because it looks good on a resume rather than because it fits the problem, so the system acquires a distributed event-sourced microservice mesh to serve a blog. The detection signal for both is a mismatch between the tool's strengths and the job's forces - if you cannot name why this tool fits this force, you are probably holding a hammer.\n\n{{widget:sa-anti-patterns-widget-1}}\n\n## The distributed monolith: the worst of both\n\nThe distributed monolith is what you get when you split a system into services but keep them so coupled that they must be deployed together and call each other constantly. It pays the full cost of distribution - network latency, partial failure, operational complexity - and gets none of the benefit of independent deployability. The detection signal is deploy coupling: if a change to one service routinely requires deploying five others in a coordinated release, you have a monolith wearing a network costume. The arithmetic is brutal. Eight services that each succeed 99.9% of the time, called in a chain, succeed together only 0.999 to the eighth power, about 99.2%, so roughly 0.8% of requests fail from the chain alone - worse than a single process. And a chatty flow of six network hops at 3 milliseconds each adds 18 milliseconds of pure overhead that an in-process call would not pay. The cure is not more services; it is redrawn boundaries so each service owns its data and can ship alone, which is the bounded-context work the DDD module teaches.\n\n## Lava flow and accidental complexity\n\nLava flow is the hardened residue of old experiments: dead code, abandoned abstractions and half-finished features that nobody dares remove because nobody is sure what still depends on them. It solidifies around the living code until changing anything means working around fossilized decisions. The detection signal is code that no test exercises and no one can explain, yet everyone is afraid to delete. The cure is to add characterization tests around the suspected-dead region, confirm it is unreachable, and remove it - deletion is a feature. Accidental complexity is the broader category: complexity that comes from the solution rather than the problem. A problem may be genuinely hard - that is essential complexity - but a twelve-step configuration dance to start a dev server is accidental, invented by the solution and removable. The discipline is to ask, of each piece of complexity, whether the problem demands it or the solution invented it, and to attack the invented kind relentlessly.\n\n## Cargo cult and premature optimization\n\nCargo cult is copying a practice without understanding the force it answers: adding a microservice mesh because a big company has one, or a caching layer with no measured miss problem, imitating the form while missing the function. The detection signal is a practice whose justification is 'best practice' or 'everyone does it' rather than a named force in your system. Premature optimization is optimizing before measuring, spending complexity on a bottleneck that profiling would show is irrelevant. The detection signal is optimization with no profile behind it - a hand-rolled cache on a path that runs twice a day. Both are cured by the same question: what measured force justifies this? If there is no measurement, there is no justification, and the simpler default wins until evidence says otherwise.\n\n## The remediation decision\n\nWhen you are staring at a big ball of mud, the instinct is to rewrite it clean. That instinct is usually wrong, and the trade-off below is the real decision. A big-bang rewrite throws away years of embedded bug fixes and edge cases, freezes feature work, and frequently fails before it ships. The strangler fig migrates slice by slice behind a facade, shipping value continuously and reversibly. A bubble context carves one clean bounded context out of the mud and grows it, protecting new work without boiling the ocean. And sometimes the honest answer is to leave it - a stable system nobody changes does not need a rewrite. Pick the remediation and defend the cost you accept.\n\n{{widget:sa-anti-patterns-widget-2}}\n\n## The architecture kata: deliberate practice\n\nJudgment about these traps is built by practice, and the architecture kata is the practice method. A kata is a short, timed design exercise: take a problem statement, and in about 45 minutes work through requirements, then the top three quality attributes, then a candidate style, then the key decisions and their trade-offs. The point is not a perfect design; it is the repetition of the reasoning loop until it becomes reflex. Run katas as a team: everyone designs independently, then presents and defends their choices, and the group compares how different quality priorities led to different styles. The protocol that makes a kata valuable is to state assumptions explicitly, choose qualities before style, and name the trade-off you accept for every decision - the same discipline this whole track teaches, compressed into a repeatable drill. A team that runs a kata a week builds the muscle to spot a golden hammer or a distributed monolith in real time, before it hardens into lava.\n\n## Decision hygiene: reversibility\n\nOne habit prevents more anti-patterns than any catalog: classify decisions by reversibility. A two-way door is a decision you can cheaply reverse - a library choice behind an interface, a cache you can remove. A one-way door is hard to reverse - a public API contract, a data model other systems depend on, a region commitment. Spend your caution on one-way doors and move fast through two-way doors. Most anti-patterns harden because a reversible decision was treated as permanent and built around, or an irreversible one was made casually under deadline. Naming the door type tells you how much analysis a decision deserves, and it is the cheapest guard against both premature optimization and accidental lock-in.\n\n## Sunk cost and the second-system effect\n\nTwo more traps deserve names because they drive the worst remediation decisions. The sunk-cost trap is continuing a failing approach because of the effort already invested in it: the rewrite that is eight months in and clearly not going to ship, kept alive because stopping would mean admitting the eight months were spent. The rational question is never what you have already spent - that is gone either way - but whether the next month of investment is the best use of the next month. The second-system effect is what happens when a team finally does build the replacement: freed from the old system's constraints, they over-engineer it with every feature they ever imagined and every abstraction they ever wanted, until the clean rewrite collapses under its own ambition before it ships. The cure for both is the same discipline this track keeps returning to: decide by future cost and named force, not by past effort or imagined generality. A rewrite, if it happens at all, should be the smallest thing that meets the real scenarios, shipped incrementally, not a monument to everything the first system lacked.\n\n## Reading the signals on a real codebase\n\nThe detection signals in this lesson are not metaphors; they are measurements you can pull from tools you already have. Change amplification comes from version-control history: mine the commits for files that change together, and a logical change that consistently touches a dozen files across unrelated directories is co-change coupling you can see in a heatmap. Deploy coupling comes from release logs: if service A's deploys are routinely accompanied by B, C and D within the same window, the services are not independent no matter what the org chart says. Dependency cycles come from the import graph, exactly as the fitness-function lab computes them. The practice is to wire these measurements into the same fitness-function pipeline the previous lesson built, so an anti-pattern is caught as a regression rather than discovered in an incident. A team that watches its co-change heatmap and its deploy-coupling log sees a mud forming months before it hardens, while the slices are still cheap to strangle. The anti-pattern catalog tells you what to look for; the measurements tell you whether it is actually happening to you, which is the difference between knowing the names and engineering the system.\n\n## Check yourself\n\n- A single discount-rule change touches 12 files. Which anti-pattern does that signal, and what is the metric called?\n- Eight services at 99.9% each in a chain - what is the combined success rate, and why is that worse than one process?\n- Your price formatter hardcodes dollars and rounds away cents. Name the anti-pattern and the two bugs.\n- A rewrite versus a strangler fig for a live mud - why is the big bang usually wrong, and when is leaving it the honest answer?\n\n## Honest scope\n\nThis lesson names and detects the architecture anti-patterns and teaches the kata method and reversibility hygiene. It does not teach the remediation mechanics in depth - the strangler fig and anti-corruption layer live in the boundary-patterns material, and bounded contexts in the DDD module. The availability and latency figures are arithmetic on stated assumptions, not measurements of your system. The mutator is a deliberately small golden hammer; real ones span whole subsystems. Anti-patterns are a catalog from the software-architecture literature; the kata method is the architecture-community practice popularized by Richards and Ford.\n\n## Key takeaways\n\n- Anti-patterns are local decisions that each made sense and accumulated into a global mess; the cure is usually incremental, not heroic.\n- Detect the mud by change amplification, the distributed monolith by deploy coupling, the golden hammer by tool-force mismatch - measure, do not vibe.\n- A distributed monolith pays distribution's full cost for none of its benefit: 0.999 to the eighth is about 99.2%, worse than one process.\n- Rewrite is usually wrong; strangle slice by slice, carve a bubble context, or honestly leave a stable system alone.\n- Build judgment with katas and classify decisions by reversibility - spend caution on one-way doors and move fast through two-way doors.",
+        "widgets": [
+          {
+            "id": "sa-anti-patterns-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the golden hammer: money in cents",
+              "brokenCode": "function formatPrice(cents, currency) {\n  var symbol = '$';\n  var amount = Math.round(cents / 100);\n  return symbol + amount + '.00';\n}",
+              "hint": "Two independent bugs. The symbol is hardcoded to dollars no matter the currency (a golden hammer - one tool for every job). And Math.round(cents / 100) throws away the cents and drifts on values like 1999. Keep the money as integer cents: floor for the whole part, modulo for the remainder, and look the symbol up by currency.",
+              "testCases": [
+                "formatPrice(1000, 'USD') => '$10.00'",
+                "formatPrice(500, 'USD') => '$5.00'",
+                "formatPrice(2000, 'USD') => '$20.00'",
+                "formatPrice(1999, 'USD') => '$19.99'",
+                "formatPrice(1000, 'EUR') => 'E10.00'",
+                "formatPrice(1250, 'GBP') => 'L12.50'"
+              ]
+            }
+          },
+          {
+            "id": "sa-anti-patterns-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You inherit a live big ball of mud: a 12-file change amplification, cycles everywhere, but it runs the business and ships revenue. How do you remediate?",
+              "requireJustification": true,
+              "explanation": "Metrics: higher performance/scalability is better; higher cost/complexity is worse. The defensible answer is the strangler fig or a bubble context: incremental, reversible, shipping value throughout. A big-bang rewrite discards embedded fixes and freezes features; leaving it is honest only if the system is truly stable and rarely changed. Name the change-amplification signal and the trigger for your choice.",
+              "options": [
+                {
+                  "id": "strangler",
+                  "name": "Strangler fig",
+                  "description": "Put a facade in front and migrate functionality slice by slice until the mud is retired.",
+                  "pros": [
+                    "Ships value continuously",
+                    "Each slice reversible",
+                    "Risk spread over time"
+                  ],
+                  "cons": [
+                    "A facade to build and run",
+                    "A long migration tail",
+                    "Dual-running costs during the move"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "rewrite",
+                  "name": "Big-bang rewrite",
+                  "description": "Freeze features and rebuild the system clean from scratch.",
+                  "pros": [
+                    "A clean target design",
+                    "No legacy constraints",
+                    "Morale boost at the start"
+                  ],
+                  "cons": [
+                    "Discards years of embedded fixes",
+                    "Feature freeze for months",
+                    "High failure rate before shipping"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 5,
+                    "complexity": 8,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "bubble",
+                  "name": "Bubble context",
+                  "description": "Carve one clean bounded context out of the mud and grow new work there.",
+                  "pros": [
+                    "Protects new work now",
+                    "No full migration needed",
+                    "A clean seam to expand"
+                  ],
+                  "cons": [
+                    "The old mud remains",
+                    "A boundary to defend",
+                    "Two worlds to bridge"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "leave",
+                  "name": "Leave it alone",
+                  "description": "Accept the mud as-is; it is stable and rarely changed.",
+                  "pros": [
+                    "Zero migration cost",
+                    "No regression risk",
+                    "Effort spent elsewhere"
+                  ],
+                  "cons": [
+                    "Taxes every future change",
+                    "Knowledge keeps rotting",
+                    "Bet fails if change resumes"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 4,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
