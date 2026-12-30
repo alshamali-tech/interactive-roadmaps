@@ -1,0 +1,792 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "software-architecture",
+    "title": "Software Design & Architecture",
+    "description": "From clean code and design principles to architectural styles, domain-driven design, and architecture in practice - the judgment layer that turns a working system into a maintainable one. Reuses the backend craft modules rather than re-teaching them."
+  },
+  "module": {
+    "id": "sa06-architectural-patterns",
+    "title": "Architectural & Enterprise Patterns",
+    "order": 6,
+    "description": "Clean, hexagonal and onion architecture and the dependency rule; MVC, MVP and MVVM presentation separation; CQRS and event sourcing at code scale; and the PoEAA enterprise catalog - DTOs, identity maps, unit of work, repositories and mappers."
+  },
+  "lessons": [
+    {
+      "id": "sa-clean-architecture",
+      "title": "Clean, Hexagonal & Onion Architecture",
+      "description": "The dependency rule and its three formulations - clean, onion, hexagonal - ports and adapters, where the domain lives, what may cross a seam, and the concrete cost of obeying or ignoring the rule.",
+      "prerequisites": [
+        "sa-boundaries",
+        "be-structural-patterns"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "clean-architecture",
+          "hexagonal",
+          "ports-and-adapters",
+          "dependency-rule",
+          "onion"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A business rule should not care whether it is called by a web request, a cron job, or a test, and it should not care whether its data lives in Postgres, DynamoDB, or a plain object in memory. Clean architecture is the discipline of making that sentence true in code. It is not a folder layout and it is not a framework. It is one rule about which way dependencies point, plus a vocabulary for the seams that rule creates. Get the rule right and you can swap the database, add a command-line entry point, or run the whole domain in a unit test without touching a line of business logic. Get it wrong and every infrastructure decision leaks into your rules until changing the ORM means rewriting the pricing engine. This lesson is about that rule, the three famous formulations of it, and the concrete cost of obeying or ignoring it.\n\n## The dependency rule\n\nHere is the whole idea in one sentence: source code dependencies may only point inward, toward higher-level policy, never outward toward lower-level detail. Inward means toward the business rules; outward means toward the database, the web framework, the message broker, the file system. A use case may call an interface that says save this order; it may never import the Postgres driver. The Postgres adapter imports the interface and implements it, so the arrow points from the detail to the policy, the opposite of the call flow at runtime. That inversion is the trick. At runtime the use case does call the database, but at compile time the database depends on the use case's abstraction, not the other way around. The boundaries lesson in this track introduced the dependency rule and the idea of policy versus detail; this lesson is what happens when you apply that rule to every seam in an application at once.\n\n## The four rings\n\nClean architecture pictures the application as concentric rings, 4 of them, from the inside out. The innermost ring holds entities: the enterprise-wide business objects and the rules that are true no matter which application uses them. The next ring holds use cases: the application-specific rules, the steps that orchestrate entities to do one job like place an order or approve a refund. The third ring holds interface adapters: controllers, presenters, gateways, and the mappers that translate between the use-case vocabulary and the outside world. The outermost ring holds frameworks and drivers: the web server, the database, the UI, the external services. The dependency rule says every arrow crosses a ring boundary pointing inward. Nothing in an inner ring may name anything in an outer ring. The payoff is that the inner two rings, the ones that encode what your business actually does, have zero dependencies on the tools you happened to pick this year.\n\n## Hexagonal: ports and adapters\n\nHexagonal architecture, also called ports and adapters, is the same rule drawn as a hexagon instead of rings. The domain sits in the middle. Around it are ports: interfaces the domain defines. A port is either driving or driven. A driving port is how the outside world asks the domain to do something - an inbound interface like placeOrder. A driven port is how the domain asks the outside world for something it needs - an outbound interface like OrderRepository or PaymentGateway. Adapters are the concrete implementations that sit outside the hexagon and plug into a port. An HTTP controller is a driving adapter; a CLI command is another driving adapter; a queue consumer is a third. A Postgres repository is a driven adapter; so is an in-memory fake used in tests. The domain knows only the ports. It has no idea whether placeOrder was invoked by REST or by a test, or whether OrderRepository is backed by SQL or a hash map. That ignorance is the feature.\n\n## Onion and clean and hexagonal are one idea\n\nYou will see three names - clean architecture, onion architecture, hexagonal architecture - and it is tempting to treat them as competing products. They are not. All three say the same thing: the domain is the center, dependencies point inward, and the outside world plugs in through interfaces the domain owns. Onion architecture emphasizes the concentric layers and that the domain model is the innermost layer with no dependencies. Hexagonal emphasizes the symmetry of driving and driven ports. Clean architecture emphasizes the dependency rule and the four rings. The differences are vocabulary and emphasis, not substance. If you can draw where the domain lives, name the interfaces it owns, and show every infrastructure arrow pointing inward, you have satisfied all three. Do not spend a sprint arguing about which name to put on the diagram; spend it making the arrows point the right way.\n\n## A worked example: swap the database, add a CLI\n\nMake the cost concrete. Suppose an ordering service has 3 driving adapters (HTTP, a CLI, a queue consumer) and 2 driven adapters (Postgres and an email service), 5 adapters in total. In a clean design the business rules live in 1 use-case module that depends only on ports. Now two changes arrive. First, migrate from Postgres to DynamoDB: you write one new driven adapter implementing the same OrderRepository port, and you touch zero rule files, because the rules never knew about Postgres. Second, add a CLI entry point: you write one new driving adapter that calls the same placeOrder port, again touching zero rule files. Contrast a framework-centric design where the rules are scattered across 6 controllers and 4 ORM hooks, 10 places in all. The same database migration now means editing every one of those 10 places, and the same CLI addition means duplicating rules that already exist in the controllers. The clean design pays a small fixed cost up front - the ports and the mappers - and then every infrastructure change is local. The framework-centric design pays nothing up front and then pays across all 10 sites on every change.\n\n## Testability is the dividend\n\nThe most immediate return on the dependency rule is test speed and test honesty. Because the use cases depend only on ports, you can test them with in-memory fakes and no database, no network, no framework boot. A domain unit test that exercises placeOrder against a fake repository runs in about 2 ms. The same behavior tested through the real database and HTTP stack runs in about 250 ms. Run 500 such tests and the difference is 1 s versus 125 s, a factor of 125. That factor changes behavior: a suite that runs in 1 s is run on every save, while a suite that takes 125 s is run before a commit and skipped under deadline pressure. The clean design does not just make tests faster; it makes the fast tests the default, which is where the bugs get caught. The diagram below shows the dependency directions for the ordering service; click each node to read what it owns and which way its arrows point:\n\n{{widget:sa-clean-architecture-widget-1}}\n\n## Where the domain lives, and what crosses the seam\n\nA common confusion is what object actually crosses a port. The answer is: a plain data structure the inner ring defines, never an object the outer ring owns. If your OrderRepository port returns an ORM entity with 26 fields, lazy-loading proxies, and a session attached, then the use case has silently depended on the ORM, and the dependency rule is broken even though the arrow looks inward. The fix is a data transfer object or a domain object with 6 fields that the use case actually needs, mapped at the adapter. The mapper is the only place that knows both shapes. This is the same DTO discipline the boundaries lesson argued for; here it is the load-bearing wall. When a reviewer asks where the domain lives, the answer should be a module that imports nothing from the framework, the driver, or the transport - only its own ports and its own objects.\n\n## The trade-off: how much architecture do you need\n\nClean architecture is not free. The ports, the mappers, the extra indirection, and the discipline of keeping the domain pure all cost code and cognitive load. For a small CRUD application with stable infrastructure and no testing ambition, that cost can exceed the benefit. The decision is not clean versus dirty; it is how many seams you draw and how pure you keep the center. The trade-off below is the real choice for the ordering service that must swap its database and grow new entry points. Pick the structure and defend the cost you accept:\n\n{{widget:sa-clean-architecture-widget-2}}\n\n## Failure mode: the leaky port\n\nSymptom: the team has a repository interface and feels clean, yet changing the ORM still breaks use-case tests, and the domain module imports the database package. Diagnosis: the port leaks. The interface returns ORM entities, accepts ORM query builders as arguments, or throws driver-specific exceptions, so the outer ring's types have crossed inward even though the arrow nominally points the right way. The dependency rule is about types, not just about which file imports which. Fix: make the port speak only domain types - return a domain Order, accept a plain specification, throw a domain exception - and push every ORM-specific translation into the adapter's mapper. Add a fitness test that fails if the domain module imports any infrastructure package, so the leak cannot silently return. The deeper lesson: a boundary is only as clean as the types that cross it, and an interface that leaks its implementation's vocabulary is not a boundary at all.\n\n## Partial boundaries are legitimate\n\nYou do not have to draw every seam at full strength on day one. The boundaries lesson described partial boundaries - a facade or an interface with the implementation still coupled behind it - as a way to reserve the option to split later without paying the full cost now. That applies here. A pragmatic path is to keep the domain pure from the start (the cheap, high-value part), use a simple facade over the database, and only introduce a full port-and-adapter seam when a second implementation actually appears - a second database, a test fake that must differ, a new transport. Drawing all 5 adapters as full seams before you need them is speculative generality; drawing none is how you end up with the 10-place rewrite. Reserve the seams where change is likely, and keep the center pure regardless.\n\n## When not to reach for clean architecture\n\nBe honest about the boundary of this advice. A throwaway script, a CRUD admin panel with one stable database and no domain rules, or a prototype whose only goal is to learn whether an idea works at all - these do not need four rings and a port catalog. The dependency rule earns its keep when the business rules are complex, when infrastructure is likely to change, or when fast honest tests matter. If none of those hold, a transaction script over a table is the right amount of architecture, and the enterprise-patterns lesson later in this module covers exactly that choice. Clean architecture is a tool for protecting policy from detail; if there is no policy worth protecting, the tool is overhead.\n\n## Check yourself\n\n- A use case calls repository.save(order) at runtime, yet the dependency rule says the database depends on the use case. How can both be true, and what makes it so?\n- Your repository port returns an ORM entity with lazy-loaded relations. Which ring's types have crossed the seam, and what is the concrete fix?\n- 500 domain tests run at 2 ms with fakes versus 250 ms through the stack. What are the two suite totals, and why does the factor change how often the suite is run?\n- Name the driving and driven ports for a checkout flow, and give one adapter of each kind.\n\n## Honest scope\n\nThis lesson teaches the dependency rule and the clean/hexagonal/onion formulations, where the domain lives, what crosses a port, and the cost of obeying or ignoring the rule. It does not teach the individual GoF patterns that adapters use - Adapter, Facade, Proxy - which the structural-patterns material in the backend track and this track's design-patterns module cover. It does not teach CQRS or event sourcing, which the next lessons take up at code scale. And the numbers here are arithmetic on stated assumptions to make the cost tangible, not benchmarks of your codebase; count your own controllers, your own test timings, and your own likely changes before you draw the seams.\n\n## Key takeaways\n\n- The dependency rule: source dependencies point inward toward policy; infrastructure depends on the domain's interfaces, never the reverse.\n- Clean, onion, and hexagonal are one idea with three vocabularies: domain at the center, ports it owns, adapters that plug in.\n- Driving adapters invoke the domain; driven adapters fulfill the domain's outbound ports; the domain knows only the ports.\n- Only domain types cross a port; an ORM entity leaking through the interface breaks the rule even when the arrow looks right.\n- The dividend is local change and fast honest tests: 1 s versus 125 s for 500 tests in the worked case. Draw seams where change is likely, keep the center pure, and skip the ceremony when there is no policy to protect.",
+        "widgets": [
+          {
+            "id": "sa-clean-architecture-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "architecture",
+                "title": "Hexagonal: dependencies point inward",
+                "nodes": [
+                  {
+                    "id": "http",
+                    "label": "HTTP adapter",
+                    "type": "service",
+                    "description": "Driving adapter. Translates an HTTP request into a call on the inbound placeOrder port. Depends inward on the port; the domain never imports the web framework."
+                  },
+                  {
+                    "id": "cli",
+                    "label": "CLI adapter",
+                    "type": "service",
+                    "description": "Driving adapter. A command-line entry point calling the same placeOrder port. Added without touching any business rule."
+                  },
+                  {
+                    "id": "tests",
+                    "label": "Test driver",
+                    "type": "service",
+                    "description": "Driving adapter. Tests invoke the use case through the inbound port with in-memory fakes, so the domain runs with no database or network."
+                  },
+                  {
+                    "id": "inport",
+                    "label": "Inbound port",
+                    "type": "process",
+                    "description": "placeOrder interface owned by the application. Driving adapters and the use case both depend on it; it names no infrastructure."
+                  },
+                  {
+                    "id": "usecase",
+                    "label": "Place order",
+                    "type": "process",
+                    "description": "Application use case. Orchestrates entities and calls the outbound OrderRepository port. Implements the inbound port. Imports only domain types."
+                  },
+                  {
+                    "id": "entity",
+                    "label": "Order entity",
+                    "type": "process",
+                    "description": "Innermost ring. Enterprise business rules true across applications. No dependency on any outer ring."
+                  },
+                  {
+                    "id": "outport",
+                    "label": "Outbound port",
+                    "type": "process",
+                    "description": "OrderRepository interface owned by the domain. The use case calls it; the database adapter implements it, so the arrow points inward."
+                  },
+                  {
+                    "id": "db",
+                    "label": "DB adapter",
+                    "type": "storage",
+                    "description": "Driven adapter. Implements OrderRepository over Postgres (or DynamoDB, or a fake). Maps ORM rows to domain objects at the seam."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "http",
+                    "to": "inport",
+                    "label": "calls"
+                  },
+                  {
+                    "from": "cli",
+                    "to": "inport",
+                    "label": "calls"
+                  },
+                  {
+                    "from": "tests",
+                    "to": "inport",
+                    "label": "drives"
+                  },
+                  {
+                    "from": "usecase",
+                    "to": "inport",
+                    "label": "implements"
+                  },
+                  {
+                    "from": "usecase",
+                    "to": "entity",
+                    "label": "uses"
+                  },
+                  {
+                    "from": "usecase",
+                    "to": "outport",
+                    "label": "calls"
+                  },
+                  {
+                    "from": "db",
+                    "to": "outport",
+                    "label": "implements"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sa-clean-architecture-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An ordering service must migrate from Postgres to DynamoDB next quarter and add a CLI and a queue consumer this quarter. The business rules are non-trivial and must stay fast to test. Choose the structure and justify the cost you accept.",
+              "options": [
+                {
+                  "id": "framework",
+                  "name": "Framework-centric",
+                  "description": "Rules live in controllers and ORM hooks; the database and transport are imported directly by the logic.",
+                  "pros": [
+                    "Fastest to start",
+                    "No extra indirection",
+                    "Fewer files for a small app"
+                  ],
+                  "cons": [
+                    "DB swap edits every rule site",
+                    "New entry points duplicate rules",
+                    "Slow tests need the full stack"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "layered",
+                  "name": "Layered, domain depends on infra",
+                  "description": "A service layer holds rules but imports the repository implementation and ORM types directly.",
+                  "pros": [
+                    "Clear top-to-bottom layers",
+                    "Easy to onboard",
+                    "Some separation of concerns"
+                  ],
+                  "cons": [
+                    "Domain still coupled to ORM",
+                    "Swapping the DB touches services",
+                    "Domain tests need a database"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 4,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "clean",
+                  "name": "Clean / hexagonal",
+                  "description": "Pure domain and use cases depend only on ports; driving and driven adapters plug in from outside.",
+                  "pros": [
+                    "DB swap is one new adapter",
+                    "New entry points reuse use cases",
+                    "Fast in-memory domain tests"
+                  ],
+                  "cons": [
+                    "Ports and mappers cost code",
+                    "More indirection to learn",
+                    "Overkill for trivial CRUD"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 7,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "script",
+                  "name": "Transaction script per use case",
+                  "description": "One procedure per operation over the tables, no domain model; infrastructure called inline.",
+                  "pros": [
+                    "Simple for CRUD",
+                    "Minimal abstraction",
+                    "Direct SQL control"
+                  ],
+                  "cons": [
+                    "Rules duplicate across scripts",
+                    "No reusable domain model",
+                    "Hard to test without a DB"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 3
+                  }
+                }
+              ],
+              "explanation": "With a likely database swap and new entry points, the clean/hexagonal structure localizes each change to one adapter and keeps domain tests fast. The framework-centric and transaction-script options are cheaper now but pay on every infrastructure change; the layered option separates concerns but still couples the domain to the ORM, so it does not buy the swap or the test speed.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-presentation",
+      "title": "MVC, MVP, MVVM & Presentation Patterns",
+      "description": "Separation of presentation as the dependency rule applied to the UI - MVC, MVP and MVVM compared on where state lives, who talks to whom, and the concrete testing and update cost of each.",
+      "prerequisites": [
+        "sa-clean-architecture",
+        "sa-structural-styles"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "mvc",
+          "mvp",
+          "mvvm",
+          "presentation",
+          "separation-of-concerns"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A screen is two jobs wearing one coat: showing data and deciding what the data means. When those jobs are tangled together, every change to a label risks a change to a calculation, and testing a formatting rule means booting a browser. Separation of presentation is the family of patterns that pulls the showing apart from the deciding, so each can change and be tested on its own. MVC, MVP, and MVVM are the three classic answers, and they differ on exactly one question: where does the presentation state live, and who is allowed to talk to whom. This lesson is about that question, the concrete testing and update cost of each answer, and how to pick one without cargo-culting a framework's default.\n\n## What separation of presentation means\n\nThe clean-architecture lesson earlier in this module established the dependency rule: policy points inward, detail points outward, and the domain knows nothing about the transport. Presentation patterns are that rule applied to the user interface. The model - the data and the business rules - is the policy. The view - the pixels, the DOM, the widgets - is a detail. The pattern's job is to keep the model ignorant of the view and to give the view a thin, replaceable way to render state and forward user intent. The layered style you met in the architectural-styles module is the coarse version of this idea; presentation patterns are the fine version, deciding the exact wiring between the three roles. The benefit is the same as everywhere else in this track: the part that encodes meaning can be tested and changed without the part that paints pixels.\n\n## MVC: the triangle\n\nModel-View-Controller is the oldest of the three. The model holds the data and the rules. The view renders the model. The controller handles input and updates the model. In the classic Smalltalk form the view observes the model directly, so the three form a triangle: the controller talks to the model, the model notifies the view, and the view sends user gestures to the controller. State lives in the model. In the web's server-rendered flavor the triangle flattens into a request cycle: the controller acts on a request, builds a model, and hands it to a view template that renders HTML once and sends it down. The view is then a passive template with no ongoing observation, which is simpler but means interactivity requires a round trip or a sprinkle of script. MVC's strength is its age and its ubiquity; its weakness is that the view's direct line to the model can let display logic and business logic drift into each other when no one polices the seam.\n\n## MVP: the passive view\n\nModel-View-Presenter cuts the view's direct line to the model. The view becomes passive: it only renders what the presenter tells it and forwards events to the presenter. The presenter holds the presentation state, reads and writes the model, and decides what the view should show. The view implements an interface - showLoading, showError, renderRows - and the presenter depends on that interface, not on any concrete widget toolkit. This is the dependency rule again, exactly as in the clean-architecture lesson: the presenter is policy, the view is a detail that plugs in through an interface the presenter owns. The payoff is testability. Because the presenter talks to a view interface, you can test all presentation logic with a fake view and no DOM at all. The view becomes so thin that its remaining bugs are layout bugs, which are caught by looking at it, not by unit tests.\n\n## MVVM: the observable view model\n\nModel-View-ViewModel keeps the presenter's separation but replaces the explicit view interface with data binding. The view model holds the presentation state as observable properties and exposes commands. The view declares bindings - this text field shows that property, this button invokes that command - and a binding engine keeps the two in sync automatically. State lives in the view model. The view model knows nothing about the view; it does not call showLoading, it sets isLoading to true, and the binding propagates. This removes the boilerplate of a hand-written view interface and makes the view almost declarative. The cost is that the binding engine is real machinery with real behavior: two-way bindings can create update loops, the order of notifications matters, and debugging a binding that did not fire is harder than debugging a direct method call. MVVM shines where the framework provides a mature binder; it is a poorer fit where you would have to build the binder yourself.\n\n## The three compared\n\nLine them up on the two questions that matter. Where does presentation state live? MVC: the model. MVP: the presenter. MVVM: the view model. Who talks to whom? MVC forms a triangle with 3 links and a view that can observe the model. MVP forms a line with 2 links - view to presenter, presenter to model - and a view that sees only its interface. MVVM has the view and view model joined by binding in both directions, and the view model talks to the model. Testability follows the wiring: MVP and MVVM both let you test presentation logic without a DOM, because the logic sits in a presenter or view model that depends only on abstractions; classic MVC with an observing view is harder to test in isolation. None of the three is universally best; they trade explicitness against boilerplate against framework support.\n\n## Two flavors of MVP, and the presentation model\n\nFowler splits MVP into two variants worth naming. In passive view the view is utterly dumb: it renders exactly what the presenter sets and forwards every event, and the presenter does all the work. In supervising controller the view is allowed simple, logic-free display handling - binding a list to a grid, toggling a panel - while the presenter handles anything with a decision in it. Passive view maximizes testability because every decision sits in the presenter; supervising controller reduces presenter boilerplate at the cost of leaving a little untested display logic in the view. MVVM is essentially Fowler's presentation model idea with a binding engine attached: the presentation model is a model of the view's state and behavior with no reference to the view, and the view synchronizes with it. Knowing these names lets you read the literature without confusion - a supervising controller and a passive view are both MVP, and a presentation model is the view model without the binder.\n\n## A worked example: test speed and update fan-out\n\nPut numbers on the choice. Suppose a dashboard has 300 presentation-logic tests. With MVP or MVVM the logic runs against a fake view or a plain view model at about 2 ms per test, 600 ms total, 0.6 s. The same logic tested through a real DOM runs at about 40 ms per test, 12000 ms total, 12 s - a factor of 20. As in the clean-architecture lesson, that factor decides whether the suite runs on every save or only before a commit. Now the update cost. A view model with 12 observable fields, each bound to 6 widgets, fires 72 widget notifications when a bulk update sets every field. A unidirectional store that batches the same bulk update into a single render pass does one render of the affected subtree instead of 72 discrete notifications. Two-way binding is convenient per field and expensive per bulk update; a unidirectional flow is more boilerplate per field and cheaper per bulk update. The diagram below shows the MVVM wiring; click each node to read who owns state and which way each arrow points:\n\n{{widget:sa-presentation-widget-2}}\n\n## The trade-off: pick the pattern for the dashboard\n\nThe decision is not which pattern is most modern. It is which wiring fits the team's framework, the amount of client state, and the testing ambition. The trade-off below is the real choice for a browser dashboard with rich client-side state and a team that wants fast unit tests of presentation logic. Pick the pattern and defend the cost you accept:\n\n{{widget:sa-presentation-widget-1}}\n\n## Failure mode: the smart view and the god view model\n\nSymptom: presentation tests keep needing a browser, and the view model has grown to forty properties and a dozen responsibilities. Diagnosis: two failures of the same rule. The view has become smart - it formats dates, validates input, and decides visibility - so logic that belongs in the presenter or view model has leaked into the pixels. And the view model has become a god object, accumulating every concern of the screen because it was the convenient place to put things. Fix: push display decisions back into the presenter or view model behind the view interface or observable properties, and split the god view model into one view model per cohesive region of the screen, each with a single reason to change. The deeper lesson is the same one the boundaries lesson taught: a role that accumulates every responsibility is a boundary that was never drawn, and it calcifies until no one dares split it.\n\n## Frontend pointers, honestly bounded\n\nThis lesson is about the architecture of presentation, not about any one frontend framework. The mechanics of single-page applications versus server-side rendering versus static generation, the component model of a particular library, and microfrontends as a way to split a large UI across teams are all frontend-track topics; that track is planned and will teach them in depth. Here they are named only so you can place them: SPA, SSR, and SSG are delivery strategies for the view, and microfrontends are a boundary decision at the UI level that echoes the bounded-context thinking from the DDD material later in this track. The presentation pattern you choose is largely independent of the delivery strategy - an MVP presenter can drive a server-rendered view or a client-rendered one - which is exactly the point of keeping the view a replaceable detail.\n\n## When not to over-separate\n\nBe honest about the cost. A static page with no client state does not need a view model; a template is the right amount of machinery. A tiny form with two fields does not need a presenter interface and a fake view; the ceremony exceeds the logic. Separation of presentation earns its keep when there is real presentation logic to test, when the view is likely to change independently of the logic, or when several views share one set of decisions. If none of those hold, a single component that renders and decides is simpler and clearer, and you can extract a presenter later when the logic grows. The pattern is a response to a force, not a default to apply everywhere.\n\n## Check yourself\n\n- In MVC, MVP, and MVVM, where does presentation state live in each, and which one lets the view observe the model directly?\n- Why does MVP let you test presentation logic without a DOM, and what does the view implement to make that possible?\n- 300 presentation tests run at 2 ms with a fake view versus 40 ms through a real DOM. What are the two suite totals and the factor between them?\n- A view model has 12 fields each bound to 6 widgets. How many notifications does a bulk update fire, and what does a unidirectional batch do instead?\n\n## Honest scope\n\nThis lesson teaches the three classic presentation patterns, where state lives, who talks to whom, and the testing and update cost of each. It does not teach a specific framework's binding engine, component lifecycle, or rendering model - those are frontend-track topics, named here as pointers only. It does not teach server rendering versus static generation in depth, nor microfrontend composition. And the numbers are arithmetic on stated assumptions to make the trade-offs tangible, not measurements of your app; count your own tests, your own fields, and your own bindings before you choose.\n\n## Key takeaways\n\n- Separation of presentation is the dependency rule applied to the UI: the model is policy, the view is a replaceable detail.\n- MVC keeps state in the model and lets the view observe it; MVP keeps state in a presenter behind a view interface; MVVM keeps state in an observable view model joined to the view by binding.\n- MVP and MVVM both buy DOM-free testing of presentation logic: 0.6 s versus 12 s for 300 tests in the worked case.\n- Two-way binding is cheap per field and expensive per bulk update (72 notifications); unidirectional batching is the reverse.\n- Choose by framework support, client-state volume, and testing ambition - not by which pattern is newest. Skip the ceremony when there is no presentation logic to protect.",
+        "widgets": [
+          {
+            "id": "sa-presentation-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A browser dashboard has rich client-side state, a team that wants fast unit tests of presentation logic, and a framework with a mature data-binding engine. Choose the presentation pattern and justify the cost you accept.",
+              "options": [
+                {
+                  "id": "mvc",
+                  "name": "Server-rendered MVC",
+                  "description": "Controller builds a model per request; a template renders HTML once. Interactivity needs a round trip or added script.",
+                  "pros": [
+                    "Simple request cycle",
+                    "Ubiquitous and well understood",
+                    "Little client machinery"
+                  ],
+                  "cons": [
+                    "Interactivity costs a round trip",
+                    "View can observe model and tangle logic",
+                    "Hard to unit-test presentation in isolation"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "mvp",
+                  "name": "MVP, passive view",
+                  "description": "A presenter holds state behind a view interface; the view only renders and forwards events.",
+                  "pros": [
+                    "DOM-free presenter tests",
+                    "Explicit, easy-to-debug wiring",
+                    "View fully replaceable"
+                  ],
+                  "cons": [
+                    "Hand-written view interface boilerplate",
+                    "Manual view updates",
+                    "More files per screen"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "mvvm",
+                  "name": "MVVM, data binding",
+                  "description": "An observable view model joined to the view by a binding engine; commands replace explicit view calls.",
+                  "pros": [
+                    "Declarative views, less boilerplate",
+                    "DOM-free view-model tests",
+                    "Fits mature binding frameworks"
+                  ],
+                  "cons": [
+                    "Binding engine is real machinery",
+                    "Two-way loops and notification order",
+                    "Harder to debug a silent binding"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 6,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "unidirectional",
+                  "name": "Unidirectional store",
+                  "description": "A single store and one-way data flow; the view dispatches actions and renders from state.",
+                  "pros": [
+                    "Predictable bulk updates",
+                    "One render pass per change",
+                    "Time-travel and devtools"
+                  ],
+                  "cons": [
+                    "More ceremony per field",
+                    "Boilerplate actions and reducers",
+                    "Overkill for small screens"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "With rich client state, a mature binder, and a testing ambition, MVVM gives DOM-free tests and declarative views at the cost of binding-engine complexity. MVP buys the same testability with more explicit, more verbose wiring and no binder dependency. Server-rendered MVC is cheapest but cannot test presentation in isolation or update interactively without a round trip. The unidirectional store wins on bulk-update predictability but adds per-field ceremony.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "sa-presentation-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "architecture",
+                "title": "MVVM: state lives in the ViewModel",
+                "nodes": [
+                  {
+                    "id": "view",
+                    "label": "View (DOM)",
+                    "type": "process",
+                    "description": "The pixels. Declares bindings to view-model properties and forwards user gestures as commands. Holds no presentation logic; replaceable without touching the view model."
+                  },
+                  {
+                    "id": "vm",
+                    "label": "ViewModel",
+                    "type": "process",
+                    "description": "Owns presentation state as observable properties and exposes commands. Knows nothing about the view; sets isLoading rather than calling showLoading."
+                  },
+                  {
+                    "id": "model",
+                    "label": "Model",
+                    "type": "process",
+                    "description": "Data and business rules. The view model reads and writes it; the model notifies the view model of changes. Ignorant of the view."
+                  },
+                  {
+                    "id": "api",
+                    "label": "API client",
+                    "type": "service",
+                    "description": "A driven detail the view model calls to fetch or persist. Returns plain data the view model maps into observable state."
+                  },
+                  {
+                    "id": "tests",
+                    "label": "Presenter tests",
+                    "type": "service",
+                    "description": "Drive the view model directly with no DOM, asserting observable state and commands. The dividend of keeping logic out of the view."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "view",
+                    "to": "vm",
+                    "label": "commands"
+                  },
+                  {
+                    "from": "vm",
+                    "to": "view",
+                    "label": "bindings"
+                  },
+                  {
+                    "from": "vm",
+                    "to": "model",
+                    "label": "updates"
+                  },
+                  {
+                    "from": "model",
+                    "to": "vm",
+                    "label": "notifies"
+                  },
+                  {
+                    "from": "vm",
+                    "to": "api",
+                    "label": "calls"
+                  },
+                  {
+                    "from": "tests",
+                    "to": "vm",
+                    "label": "drives"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-cqrs-es",
+      "title": "CQRS & Event Sourcing",
+      "description": "Command-query separation at architecture scale, the append-only event store, projections and eventual consistency, snapshots and replay arithmetic, and the honest list of when not to use event sourcing.",
+      "prerequisites": [
+        "sa-clean-architecture",
+        "sa-event-styles",
+        "be-saga-events"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "cqrs",
+          "event-sourcing",
+          "projections",
+          "eventual-consistency",
+          "event-store"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Most applications store the current state of a thing and overwrite it on every change. Event sourcing stores the changes themselves and derives the current state by replaying them. CQRS, command-query responsibility segregation, takes a related but separate step: it stops forcing the write model and the read model to be the same shape. Together they let you keep a perfect audit history and serve fast, denormalized reads at the same time - and together they introduce costs that make them the wrong default for most systems. This lesson is about both patterns at the scale of code and modules, the concrete storage and replay arithmetic, and the honest list of situations where you should not reach for them. The system-design track's CQRS and event-sourcing lesson covers the distributed, multi-service scale; here we stay inside one application and look at the objects and the seams.\n\n## CQS first, then CQRS\n\nStart with the small idea. Command-query separation, CQS, is a code-level rule: a method either changes state (a command) or returns data (a query), never both. A command returns nothing meaningful; a query has no side effects. That rule makes reasoning local - you can call a query twice without changing anything, and you know a command is the only place state moves. CQRS lifts that separation from the method to the architecture: the command side and the query side become separate models, sometimes separate stores, optimized independently. The command side enforces invariants and writes; the query side is shaped for the screens and reports that read. They are no longer one set of classes serving two masters. The clean-architecture lesson earlier in this module gave you use cases and ports; a command handler is a use case that writes, and a query handler is a use case that reads, and CQRS is the decision to let those two kinds of use case have different models behind them.\n\n## The command side and the query side\n\nOn the command side, a request arrives as a command - an intent to change something, like PlaceOrder or CapturePayment. A handler loads the relevant aggregate, checks the business invariants, and if they hold, records the change. On the query side, a request arrives as a query - a question like OrdersForCustomer or DailyRevenue. A handler reads from a model shaped exactly for that question and returns a data transfer object. The two sides share nothing but the events that flow from write to read. The command model is normalized and invariant-focused; the query model is denormalized and read-focused, often a flat table or a document per screen. Because they are separate, you can index, cache, and scale the read side without touching the write side, and you can enforce invariants on the write side without dragging read-shaped compromises into it. The cost is that the two models can disagree for a moment, which is the eventual consistency we will price below.\n\n## Event sourcing: state is a fold over events\n\nEvent sourcing changes what you persist. Instead of storing the current balance, you store every event that moved it: AccountOpened, Deposited, Withdrawn. The current balance is the fold - the left-to-right accumulation - of those events. The event store is append-only and immutable: you never update or delete an event, you only add new ones. This gives you three things a current-state table cannot. A complete audit trail, because every change is a recorded fact with a time and a cause. Temporal queries, because you can replay up to any past moment and ask what the state was then. And the ability to build new read models retroactively, because a projection you invent today can be rebuilt over the entire history. The aggregate replays its own events to rehydrate, applies the new command's events, and appends them. The events are the source of truth; every table of current state is a derived cache.\n\n## Projections and eventual consistency\n\nA projection is a read model built by subscribing to the event stream and folding events into a shape useful for queries. The projector listens, transforms, and upserts into the read store. Because the projector runs after the write commits, the read model lags the write model by some window - milliseconds to seconds normally, longer under load or during a rebuild. That lag is eventual consistency, and it is a product decision, not just a technical one: a user who places an order and immediately refreshes a list might not see it yet. You design for it - read-your-writes by returning the command's result directly, or by waiting for the projection to catch up on that one item - rather than pretending it does not exist. The event-styles lesson in this track distinguished event notification from event-carried state transfer; a projection is the consumer of such a stream, and whether events carry full state or just identifiers decides how much the projector must fetch to do its job.\n\n## A worked example: storage, replay, and headroom\n\nPrice the pattern. Suppose the write side emits 200 events per second at 300 bytes each, 60000 bytes per second. Over a day of 86400 seconds that is 5.184 GB, and over 30 days 155.52 GB holding 518400000 events. The append-only store grows without bound unless you archive or compact, which is a real operational duty. Rebuilding a projection means replaying history: at 50000 events per second, 518400000 events take 10368 seconds, 2.88 hours. That is why projections are rebuilt deliberately, not on every deploy. Rehydrating a single aggregate is cheaper with snapshots: an aggregate with 50000 events, snapshotted every 100 events, replays at most 100 events plus a snapshot instead of all 50000 - a factor of 500. And the projector must outrun the writer: at 5000 events per second against 200 written, the headroom is 25-fold, which is the margin that keeps the lag window small under normal load. The diagram below traces a command down the write side and a query down the read side; click each node to read its role:\n\n{{widget:sa-cqrs-es-widget-1}}\n\n## The trade-off: choose the persistence model\n\nThe decision is not whether event sourcing is elegant. It is whether the audit, temporal, and retroactive-projection benefits outweigh the storage growth, the replay cost, the eventual consistency, and the team's learning curve. The trade-off below is the real choice for an audit-heavy ledger that must keep every state change and serve fast reports, beside a sibling CRUD service with no audit need. Pick the model for the ledger and defend the cost you accept:\n\n{{widget:sa-cqrs-es-widget-2}}\n\n## When not to use event sourcing\n\nBe blunt about the boundary. If you do not need a complete audit history, temporal queries, or retroactive read models, event sourcing is cost without benefit. A simple CRUD service with a stable schema and no regulatory history requirement should store current state in a table and stop there. Event sourcing also demands event versioning discipline: events are immutable and live forever, so a schema change means upcasting old events to new shapes on read, and with 3 schema versions in play that upcaster is real code you must maintain. Teams unfamiliar with eventual consistency, idempotent projections, and replay will ship dual-write bugs and rebuild storms. The honest default is current-state storage; reach for event sourcing when a concrete force - an audit mandate, a temporal feature, a need to rebuild reads from history - actually pulls you there, and apply it to the core aggregate that needs it rather than to every table.\n\n## Idempotent projections\n\nEvent delivery is at-least-once, not exactly-once: a projector that crashes after applying an event but before recording its position will see that event again on restart. If applying an event twice double-counts a deposit, the read model is wrong forever. The fix is idempotence. Each event carries a stable identifier and a position in the stream, and the projector records the last position it applied as a checkpoint. On restart it resumes after the checkpoint, and any re-delivered event at or below that position is skipped. Where a projection upserts a row keyed by the aggregate and the event position, applying the same event again writes the same value, so the operation is naturally idempotent. This is the same at-least-once discipline the backend queue material teaches, applied to the read side: you cannot prevent re-delivery, so you make re-delivery harmless. A projection that is not idempotent is a bug waiting for the first crash, and the first crash always comes.\n\n## Reading your own writes\n\nThe hardest eventual-consistency moment is the user who writes and immediately reads. They place an order, the command commits to the event store, and they refresh the order list - but the projector has not caught up, so the list is empty, and they think the order failed. You have three honest options. Return the command's result directly, so the confirmation screen shows the new order from the write side without waiting for the projection. Read that one item from the write model while the list still comes from the read model, accepting a brief mix of sources. Or wait for the projection to pass the event's position before answering, trading a little latency for a consistent read. What you must not do is pretend the lag does not exist and let the user conclude their write was lost. The choice is a product decision about which screens need read-your-writes and which can tolerate a moment of staleness, and it should be made explicitly per screen, not discovered in a bug report.\n\n## Failure mode: the dual write and the rebuild storm\n\nSymptom: the read model sometimes disagrees with the write model permanently, and a deploy triggers a multi-hour outage while projections rebuild. Diagnosis: two classic errors. The dual write - code that writes to the event store and also directly to the read model in the same handler - breaks the single source of truth; if one write fails the two diverge, and the read model is no longer a pure fold of events. The rebuild storm - rebuilding every projection synchronously on startup - turns the 2.88-hour replay into a blocking outage. Fix: write only to the event store and let projections update exclusively by subscribing, so the read model is always derivable; and rebuild projections asynchronously into a shadow store, then swap atomically when caught up, so reads never block on a replay. The deeper lesson: event sourcing has one source of truth, and every path that writes around it reintroduces the inconsistency the pattern was meant to remove.\n\n## Check yourself\n\n- What is the difference between CQS at the method level and CQRS at the architecture level, and what do the two sides share?\n- Why is the event store append-only, and what three capabilities does that buy over a current-state table?\n- 200 events per second at 300 bytes: what is the daily and 30-day storage, and how long does a full replay take at 50000 events per second?\n- An aggregate has 50000 events with snapshots every 100. How many events does rehydration replay, and what is the factor saved?\n- Name two situations where event sourcing is the wrong choice, and what you should use instead.\n\n## Honest scope\n\nThis lesson teaches CQRS and event sourcing at the scale of code and modules: command and query handlers, the event store, projections, eventual consistency, snapshots, and the storage and replay arithmetic. It does not teach the distributed, multi-service version - sagas across services, the outbox, cross-service projection lag - which the system-design track's CQRS lesson and the backend saga material cover. It does not teach a specific event-store product or streaming platform. And the numbers are arithmetic on stated assumptions to make the costs tangible, not measurements of your system; count your own event rate, your own retention, and your own replay budget before you commit.\n\n## Key takeaways\n\n- CQS separates commands from queries in code; CQRS separates the write model from the read model in architecture.\n- Event sourcing persists immutable events and derives state by folding them, buying audit history, temporal queries, and retroactive projections.\n- Projections lag the write side; eventual consistency is a product decision you design for, not an accident you ignore.\n- The costs are real: 5.184 GB per day, a 2.88-hour full replay, event upcasting across 3 versions, and a learning curve.\n- Default to current-state storage; choose event sourcing only when a concrete force pulls you there, and apply it to the core aggregate, not every table.",
+        "widgets": [
+          {
+            "id": "sa-cqrs-es-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "CQRS+ES: write events, read projections",
+                "nodes": [
+                  {
+                    "id": "cmd",
+                    "label": "Command",
+                    "type": "input",
+                    "description": "An intent to change state, like PlaceOrder. Enters the write side; never reads from the read model."
+                  },
+                  {
+                    "id": "agg",
+                    "label": "Aggregate",
+                    "type": "process",
+                    "description": "Rehydrates by folding its events, checks invariants, and produces new events if the command is valid."
+                  },
+                  {
+                    "id": "valid",
+                    "label": "Valid?",
+                    "type": "decision",
+                    "description": "Do the business invariants hold? Yes appends events; no rejects the command with a domain error."
+                  },
+                  {
+                    "id": "store",
+                    "label": "Event store",
+                    "type": "storage",
+                    "description": "Append-only, immutable source of truth. Events are never updated or deleted; state is derived by replay."
+                  },
+                  {
+                    "id": "proj",
+                    "label": "Projector",
+                    "type": "process",
+                    "description": "Subscribes to the event stream and folds events into a read model. Runs after the write commits, so reads lag."
+                  },
+                  {
+                    "id": "read",
+                    "label": "Read model",
+                    "type": "storage",
+                    "description": "Denormalized, query-shaped store. A derived cache, always rebuildable from the event store."
+                  },
+                  {
+                    "id": "query",
+                    "label": "Query",
+                    "type": "input",
+                    "description": "A question like DailyRevenue. Enters the read side and never touches the write model."
+                  },
+                  {
+                    "id": "api",
+                    "label": "Response",
+                    "type": "output",
+                    "description": "A DTO shaped for the caller, or a rejection. The two sides meet only here, at the edge."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "cmd",
+                    "to": "agg"
+                  },
+                  {
+                    "from": "agg",
+                    "to": "valid"
+                  },
+                  {
+                    "from": "valid",
+                    "to": "store",
+                    "label": "yes: append"
+                  },
+                  {
+                    "from": "valid",
+                    "to": "api",
+                    "label": "no: reject"
+                  },
+                  {
+                    "from": "store",
+                    "to": "proj",
+                    "label": "subscribe"
+                  },
+                  {
+                    "from": "proj",
+                    "to": "read",
+                    "label": "upsert"
+                  },
+                  {
+                    "from": "query",
+                    "to": "read",
+                    "label": "select"
+                  },
+                  {
+                    "from": "read",
+                    "to": "api",
+                    "label": "DTO"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sa-cqrs-es-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An audit-heavy ledger must keep a complete history of every state change and serve fast reporting queries. A sibling CRUD service has no audit need. Choose the persistence model for the ledger and justify the cost you accept.",
+              "options": [
+                {
+                  "id": "crud",
+                  "name": "CRUD, single model",
+                  "description": "Store current state in normalized tables; one model serves reads and writes; audit via a separate log table.",
+                  "pros": [
+                    "Simple and familiar",
+                    "No replay or projection lag",
+                    "Cheap to operate"
+                  ],
+                  "cons": [
+                    "Audit log can drift from state",
+                    "No temporal or retroactive reads",
+                    "Reporting queries strain the write schema"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "cqrs",
+                  "name": "CQRS, two models, one DB",
+                  "description": "Separate write and read models in the same database; reads from denormalized tables updated on write.",
+                  "pros": [
+                    "Reads shaped for reports",
+                    "Write invariants stay clean",
+                    "No event-store machinery"
+                  ],
+                  "cons": [
+                    "Read model can lag or drift",
+                    "Dual-model maintenance",
+                    "Still no full history"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "es",
+                  "name": "Full event sourcing + projections",
+                  "description": "Append-only event store is the truth; every read model is a projection rebuilt from events.",
+                  "pros": [
+                    "Complete immutable audit",
+                    "Temporal and retroactive reads",
+                    "Reads rebuildable from history"
+                  ],
+                  "cons": [
+                    "Storage grows without bound",
+                    "Replay and upcasting cost",
+                    "Eventual consistency to design for"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 7,
+                    "complexity": 8,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "hybrid",
+                  "name": "ES core + CRUD elsewhere",
+                  "description": "Event-source only the ledger aggregate that needs history; keep the sibling CRUD service on current-state tables.",
+                  "pros": [
+                    "Audit where it is needed",
+                    "CRUD simplicity elsewhere",
+                    "Bounded complexity"
+                  ],
+                  "cons": [
+                    "Two persistence styles to run",
+                    "Seam between styles",
+                    "Team must know both"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "The ledger's audit mandate pulls toward event sourcing, but its cost is real; the hybrid option confines that cost to the core aggregate that actually needs history while the sibling stays simple CRUD. Full ES everywhere pays the machinery on services that do not need it; plain CRUD cannot guarantee the audit; CQRS alone improves reads but still lacks the complete history.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-enterprise-patterns",
+      "title": "Enterprise Patterns (PoEAA)",
+      "description": "The data-access catalog - transaction script vs domain model, repository, data mapper vs active record, identity map, unit of work, DTO and mapper - with the query, commit and payload arithmetic that decides when each earns its place.",
+      "prerequisites": [
+        "sa-clean-architecture",
+        "sa-ddd-tactical",
+        "be-orms-n1"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "poeaa",
+          "identity-map",
+          "unit-of-work",
+          "repository",
+          "dto",
+          "data-mapper"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Between the domain model and the database sits a layer of patterns most applications need and few name correctly: how you load an object once per session, how you batch a hundred changes into one commit, how you shape data for the boundary, and how you translate between the shapes on either side. Fowler's Patterns of Enterprise Application Architecture cataloged these twenty years ago, and they are still the vocabulary of the data-access layer. This lesson is about that catalog - transaction script versus domain model, repository, data mapper versus active record, identity map, unit of work, DTO, and mapper - with the concrete query and payload arithmetic that decides when each earns its place. The DDD tactical lesson in this track gave you aggregates and repositories as modeling tools; here we look at the same names as data-access machinery, and at the simpler alternatives you should prefer when the domain does not justify the ceremony.\n\n## Transaction script versus domain model\n\nThe first fork is how you organize the logic that touches data. A transaction script is one procedure per business operation: a function that takes a request, runs the SQL, applies the rules inline, and returns a result. It is direct, easy to read for one operation, and ideal for CRUD and reporting. A domain model is an object graph where behavior lives with the data: an Order knows how to add a line and recompute its total, and the scripts become thin orchestration over rich objects. The cost of the domain model is the mapping and the discipline; the cost of the transaction script is duplication. If the same discount rule appears in 8 scripts, a change to it is 8 edits and 8 chances to miss one. The domain model puts the rule in one method. The honest rule of thumb: transaction script for simple, stable, CRUD-shaped logic; domain model when rules are complex, shared across operations, and likely to change. The DDD modeling lesson argues the rich-model case in depth; here the point is that the script is a legitimate choice, not a failure.\n\n## Repository: a collection-like seam\n\nA repository presents the persistence of an aggregate as if it were an in-memory collection: add, remove, find by id, find by specification. The domain asks the repository for an Order and gets a fully formed aggregate, without knowing whether it came from Postgres, a document store, or a fake. This is the clean-architecture lesson's outbound port made concrete: the repository interface is owned by the domain, and the implementation is a driven adapter. The repository's job is to reconstitute the aggregate whole - load its lines, its value objects, its invariants - so the domain never sees a half-built object or a lazy-loading proxy. Keep repositories per aggregate root, not per table: an OrderRepository loads orders, not order-lines, because the aggregate is the consistency boundary the DDD tactical lesson defined. A repository per table leaks the schema into the domain and dissolves the aggregate.\n\n## Data mapper versus active record\n\nTwo patterns move objects between memory and rows. Active record puts the data access on the object itself: an Order has save and find methods, and the object knows its table. It is fast to build and natural for a domain model that mirrors the schema closely. Data mapper puts the translation in a separate mapper object: the Order knows nothing about the database, and the mapper moves fields between the object and the row. Data mapper is what lets the domain stay pure, because the persistence knowledge lives outside it; active record couples the domain to the schema for the sake of convenience. The choice tracks the dependency rule: if the domain must not depend on infrastructure, use a data mapper; if the object and the table are genuinely the same shape and purity is not a goal, active record is less code. Most ORMs offer both styles, and mixing them carelessly is how a domain object ends up with a database session attached.\n\n## Identity map: one object per row per session\n\nAn identity map is a cache keyed by row identity that guarantees you load each row exactly once per session and get the same object every time you ask for it. Without it, two parts of one unit of work can load the same row into two different objects, mutate them independently, and write conflicting values - the lost-update problem in miniature. With it, both parts share one object, so a change by one is visible to the other, and the write is coherent. The map also cuts queries: if 50 order lines reference 12 distinct products, a naive load issues 50 product queries, while an identity map issues 12 and serves the rest from the cache. The mutator below is a broken identity map with two independent bugs - one on the hit path, one on the miss path. Fix both so all six tests pass:\n\n{{widget:sa-enterprise-patterns-widget-1}}\n\n## Unit of work: commit once\n\nA unit of work tracks every object you loaded and changed during a business transaction - new, dirty, and removed - and writes them all in one commit at the end, in dependency order, inside one database transaction. Without it, each save is its own transaction: 40 changed objects at 3 ms per commit is 120 ms of commit overhead and 40 separate transactions that can partially fail. With it, the same 40 changes ride one transaction costing about 3 ms of commit, a factor of 40 less overhead, and they all succeed or all roll back together. The unit of work is the write-side counterpart of the identity map: the map guarantees one object per row, and the unit of work guarantees one coherent commit per transaction. Together they are what an ORM's session or persistence context actually is.\n\n## DTO and mapper: shaping the boundary\n\nA data transfer object is a plain structure shaped for a boundary - an API response, a view, a message - carrying only the fields the consumer needs and no behavior. The clean-architecture lesson argued that only domain types cross a port; the DTO is the concrete shape that crosses outward to a caller. Sending the full entity is wasteful and leaky: an entity with 26 fields at 40 bytes each is 1040 bytes, while a DTO with the 6 fields the screen needs is 240 bytes. Over 1000 rows that is 1.04 MB versus 0.24 MB on the wire, and the entity also drags lazy relations and internal invariants into a contract you cannot change. A mapper is the code that translates between entity, DTO, and row - the only place that knows all the shapes. Keep mappers at the edges, keep them boring, and never let an ORM entity escape through an API as if it were a contract.\n\n## Use cases, interactors, commands and queries\n\nThe orchestration above the domain has names too. A use case, or interactor, is an object that carries out one application operation by coordinating the domain and the ports - the clean-architecture lesson's use-case ring as a concrete class. Commands and queries, from the CQRS lesson earlier in this module, split those operations into writes and reads at the code level: a command handler changes state and returns little, a query handler reads and returns a DTO. You do not need full CQRS to benefit from this split; even in one model, separating command methods from query methods makes the code easier to reason about and to test. The enterprise catalog is not a checklist to implement in full; it is a set of named seams you draw where a force - duplication, lost updates, commit overhead, a leaky boundary - actually appears.\n\n## Loading strategies and the N+1 trap\n\nHow an aggregate's related data gets loaded is a decision with a query-count price. Lazy loading defers each relation until it is touched, which is convenient until a loop touches it: loading 50 order lines and then reading each line's product one at a time issues one query for the lines plus 50 for the products - the N+1 problem the backend ORM material names. Eager loading fetches the relations up front in one or a few queries, trading a wider initial query for the absence of per-row round trips. The identity map softens the blow when rows repeat: if the 50 lines reference only 12 distinct products, the map serves the repeats from cache, so the naive 50 product queries collapse to 12. But the map only helps within one session and only for rows already loaded; it is not a substitute for choosing the right fetch strategy. The rule of thumb: decide the fetch shape per use case - eager for the relations a command always needs, explicit batched queries for a read that spans many aggregates - and never let a lazy relation fire inside a loop you did not intend. The N+1 trap is the most common performance bug in data access precisely because lazy loading makes it invisible until production traffic arrives, and the fix is a fetch decision made deliberately, not a cache bolted on after the fact.\n\n## The trade-off: pick the data-access stack\n\nThe decision is how much machinery the domain's complexity justifies. The trade-off below is the real choice for a complex order domain with shared rules, many writes per transaction, and an API that must not leak the schema. Pick the stack and defend the cost you accept:\n\n{{widget:sa-enterprise-patterns-widget-2}}\n\n## Failure mode: the stale identity map and the lost update\n\nSymptom: two code paths in one request load the same customer, one updates the address, the other updates the credit limit, and the second write silently erases the first. Diagnosis: no identity map and no unit of work. Each path loaded its own copy of the row, and each wrote its full object back, so the last writer overwrote the other's change with a stale value. Fix: introduce an identity map so both paths share one object, and a unit of work so the single object's accumulated changes are written once, coherently, at the end of the transaction. Where you cannot share an object across a boundary, use optimistic concurrency - a version column - so the second write detects the conflict instead of erasing it. The deeper lesson: the identity map and unit of work exist to make one transaction behave like one transaction; without them, a single request can corrupt itself.\n\n## Check yourself\n\n- When is a transaction script the right choice over a domain model, and what concrete cost does the script pay when a rule is shared across 8 operations?\n- What does an identity map guarantee, and how does it turn 50 product loads into 12 queries?\n- What does a unit of work track, and why is one commit of 40 changes cheaper and safer than 40 separate commits?\n- Why send a 6-field DTO instead of a 26-field entity across an API, and what is the payload difference over 1000 rows?\n- What is the difference between active record and data mapper, and which one keeps the domain pure?\n\n## Honest scope\n\nThis lesson teaches the PoEAA data-access catalog at the level of choosing and combining patterns: transaction script, domain model, repository, data mapper, active record, identity map, unit of work, DTO, mapper, and use cases. It does not teach a specific ORM's API or configuration - the backend ORM material covers the N+1 problem and lazy loading in depth, and this lesson references rather than repeats it. It does not teach full CQRS or event sourcing, which the previous lesson covers. And the numbers are arithmetic on stated assumptions to make the costs tangible, not measurements of your system; count your own queries, your own commit overhead, and your own payload before you choose.\n\n## Key takeaways\n\n- Prefer a transaction script for simple stable CRUD; reach for a domain model when rules are complex, shared, and changing.\n- A repository is a collection-like outbound port per aggregate root; a data mapper keeps the domain pure where active record couples it to the schema.\n- An identity map gives one object per row per session, cutting 50 loads to 12 and preventing lost updates.\n- A unit of work commits all changes once: 3 ms versus 120 ms for 40 changes, all-or-nothing.\n- DTOs and mappers shape and translate the boundary; never let a 26-field ORM entity escape as a 6-field contract should.",
+        "widgets": [
+          {
+            "id": "sa-enterprise-patterns-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the identity map",
+              "brokenCode": "function makeDb() {\n  return {\n    7: { id: 7, name: 'Ada', visits: 0 },\n    8: { id: 8, name: 'Grace', visits: 0 }\n  };\n}\nfunction fetchRow(db, id) {\n  db[id].visits++;\n  return db[id];\n}\nfunction loadUser(db, map, id) {\n  const hit = map[id];\n  if (hit) return { ...hit };\n  const row = fetchRow(db, id);\n  return row;\n}\nfunction freshLoad(id) {\n  const db = makeDb();\n  const map = {};\n  const a = loadUser(db, map, id);\n  const b = loadUser(db, map, id);\n  return { same: a === b, visits: db[id].visits };\n}\nfunction seededHit() {\n  const db = makeDb();\n  const row = db[7];\n  const map = { 7: row };\n  const got = loadUser(db, map, 7);\n  return { identity: got === row, visits: db[7].visits };\n}\nfunction missName() {\n  const db = makeDb();\n  return loadUser(db, {}, 7).name;\n}\nfunction distinctIds() {\n  const db = makeDb();\n  const map = {};\n  const a = loadUser(db, map, 7);\n  const b = loadUser(db, map, 8);\n  return { distinct: a !== b, v7: db[7].visits, v8: db[8].visits };\n}\nfunction missStores() {\n  const db = makeDb();\n  const map = {};\n  loadUser(db, map, 7);\n  return map[7] === db[7];\n}\nfunction hitNoFetch() {\n  const db = makeDb();\n  const map = { 7: db[7] };\n  loadUser(db, map, 7);\n  return db[7].visits;\n}",
+              "hint": "An identity map promises one object per row per session. Check both paths: on a hit, do you return the cached object itself or a copy of it? On a miss, does the map ever learn about the row you just fetched? Each path has its own bug.",
+              "testCases": [
+                "freshLoad(7) => { same: true, visits: 1 }",
+                "seededHit() => { identity: true, visits: 0 }",
+                "missName() => 'Ada'",
+                "distinctIds() => { distinct: true, v7: 1, v8: 1 }",
+                "missStores() => true",
+                "hitNoFetch() => 0"
+              ]
+            }
+          },
+          {
+            "id": "sa-enterprise-patterns-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A complex order domain has rules shared across many operations, many writes per transaction, and an API that must not leak the database schema. Choose the data-access stack and justify the cost you accept.",
+              "options": [
+                {
+                  "id": "activerecord",
+                  "name": "Active record + scripts",
+                  "description": "Objects carry their own save/find; operations are transaction scripts over the tables.",
+                  "pros": [
+                    "Fast to build",
+                    "Less code for simple CRUD",
+                    "Natural when object mirrors table"
+                  ],
+                  "cons": [
+                    "Domain coupled to schema",
+                    "Rules duplicate across scripts",
+                    "Per-save transactions, lost-update risk"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "datamapper",
+                  "name": "Data mapper + domain model + UoW",
+                  "description": "Pure domain objects, a separate mapper, identity map and unit of work in the session.",
+                  "pros": [
+                    "Domain stays pure",
+                    "One object per row, one commit",
+                    "Shared rules live in one place"
+                  ],
+                  "cons": [
+                    "Mapping and session machinery",
+                    "More code and concepts",
+                    "Overkill for trivial CRUD"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 7,
+                    "complexity": 7,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "repo-dto",
+                  "name": "Repository per aggregate + DTO reads",
+                  "description": "Repositories reconstitute aggregates for writes; read side returns DTOs shaped per screen.",
+                  "pros": [
+                    "Aggregate consistency boundary",
+                    "Clean API contract",
+                    "Reads shaped for the screen"
+                  ],
+                  "cons": [
+                    "Two paths to maintain",
+                    "Mapper code at the edges",
+                    "Still needs identity/UoW for writes"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "rawsql",
+                  "name": "Raw SQL everywhere",
+                  "description": "Hand-written queries in each operation; no mapping layer, no domain objects.",
+                  "pros": [
+                    "Full control of queries",
+                    "No ORM overhead",
+                    "Transparent SQL"
+                  ],
+                  "cons": [
+                    "Rules and rows tangled",
+                    "No identity map or UoW",
+                    "Duplication and injection risk"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 4,
+                    "scalability": 3
+                  }
+                }
+              ],
+              "explanation": "A complex, write-heavy domain with shared rules and a clean API contract is the case the data-mapper-plus-domain-model-plus-unit-of-work stack was built for; the repository-plus-DTO option is a pragmatic subset that keeps the aggregate boundary and a clean contract. Active record and raw SQL are cheaper now but couple the domain to the schema, duplicate rules, and risk lost updates without an identity map and unit of work.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
