@@ -294,9 +294,14 @@ The agent runs Python ports and byte/decode checks. The following are **the user
   client/browser-cache). The caching fix landed on the re-run after its stale-parse verification bug
   (two fixes in one bundle) was fixed. sd-deployment-patterns was the one word-audit FLOOR VIOLATION
   (1668 raw < 2000 advanced); scripts/fix-sd-deployment-depth.mjs adds two real sections (stamp
-  survival-headroom tax + stamps as the unit of rollout) -> 2101 prose / 2154 raw, staged for the owner.
-- **software-architecture** — IN PROGRESS (sa00–sa07 live: 23 lessons / 46 widgets; sa02 Part B promoted
-  2026-12-30 via scripts/promote-sa02b.mjs; 10 modules / 30 lessons planned). Plan:
+  survival-headroom tax + stamps as the unit of rollout) -> 2101 prose / 2154 raw, APPLIED 2026-12-30 (owner
+  ran it; the word audit now reports no floor violations).
+- **be-cors-csp reorder finding** — RESOLVED 2026-12-30 as an audit-harness false positive, NOT a lab defect.
+  The lab is order-invariant (verified over all 120 permutations of its 5 pairs); widgetAudit.test.ts's pair
+  regex truncated URL/pipe values (origin=https, headers=content-type) so the reorder probe fed a different
+  config. Fixed the harness only (value class [^\s,]+; first-separator key/val split). No content/version change.
+- **software-architecture** — NEARLY COMPLETE (sa00–sa09 live except sa08 Part B: 28 lessons / 56 widgets, 28 of 30
+  live; sa02 Part B promoted 2026-12-30 via scripts/promote-sa02b.mjs; sa09-mastery LIVE 2026-12-30; 10 modules / 30 lessons planned). Plan:
   `src/content/_drafts/software-architecture/` (ONE track merging
   software-design-architecture + the role-specific topics of software-architect into
   sa08-architect-in-practice — see that PLAN.md §7). sa03-architectural-principles is the first advanced
@@ -305,7 +310,17 @@ The agent runs Python ports and byte/decode checks. The following are **the user
   microkernel/blackboard/space-based, event-driven/pub-sub/pipes-filters); sa05-ddd adds Domain-Driven
   Design (strategic: ubiquitous language/bounded contexts/context mapping/event storming; tactical:
   entities/value objects/aggregates/domain events/repositories; modeling: rich vs anemic, the god service).
-  Next module: sa08-architect-in-practice. sa07-architecture-practice adds C4/ADRs, quality attributes /
+  Next: sa08 Part B (sa-communication, sa-landscape) STAGED 2026-12-30 in sa08-partB.lessons.json (43,377 bytes
+  byte-exact: json.dumps indent=2 = disk, get_file_info confirmed; sa-communication 2086 prose / 2124 raw,
+  sa-landscape 2076 / 2117, both advanced provider-free, floors cleared both methods; RFC-to-decision flow diagram
+  7n/7e + enterprise-landscape architecture diagram 7n/8e pass every ported DiagramSchema rule; both trade-offs 4
+  options; prereqs sa-c4-adrs (sa07) / sa-arch-levels (sa08A) probed live; sha8 0d58480c / e0b42946). Run
+  scripts/promote-sa08b.mjs to append (predicted sa08 -> 113,450 bytes, 5 lessons; Part A bytes preserved) -> 30 of 30
+  live (SA COMPLETE). sa09-mastery is LIVE 2026-12-30 (sa-architecture-interview: interview mode, 6-question offline
+  self-run bank; sa-tradeoff-review: challenge mode, 8-question offline self-check bank; 49,628 bytes byte-exact,
+  get_file_info confirmed; both advanced provider-free, floors 2402/2113 prose cleared both methods; sha8 8aba4fe3 / 05fb242a). sa08-architect-in-practice Part A is
+  live (sa-arch-levels, sa-requirements, sa-build-vs-buy; 70,471 bytes byte-exact, whole-file sha8 0bffbab3;
+  availability-budget and three-year TCO labs port-verified, all verdicts reachable). sa07-architecture-practice adds C4/ADRs, quality attributes /
   ATAM / fitness functions (a dependency-cycle guard lab) and the anti-pattern catalog + kata method.
   sa06-architectural-patterns adds the architectural and enterprise
   patterns (clean/hexagonal/onion + the dependency rule; MVC/MVP/MVVM presentation; CQRS + event sourcing at code
@@ -326,7 +341,15 @@ The agent runs Python ports and byte/decode checks. The following are **the user
   (m11), be-interview-dsa (m50); BFS/DFS deduped to dsa04. Author dsa00 first.
 - Display order is `TRACK_ORDER` in `graph.ts` (backend, system-design, software-architecture, dsa, frontend,
   fullstack, ai-productivity); phase labels for the new tracks are in `trackMap.ts` `PHASE_LABELS`.
-  Both are display policy only — a new track still ships with no graph edit.
+  Both are display policy only — a new track still ships with no graph edit. `prerender.mjs` now extracts
+  `TRACK_ORDER` from `graph.ts` via regex (it previously sorted tracks alphabetically) so the static home /
+  llms.txt / JSON-LD order matches the app. **ARD (2026-12-30):** the Lighthouse agentic-browsing audit failed
+  because `/.well-known/ard.json` did not exist and the Pages SPA fallback served HTML ('Unexpected token <').
+  Fixed with `public/.well-known/ard.json` (a valid ARD v1.0 manifest, 2 entries — course-catalog dataset +
+  engineering-tutor agent skill — conformance PASS, ported Lighthouse rules), `public/skills/engineering-tutor.md`,
+  a prerender-generated `/catalog.json`, build-time manifest validation in `prerender.mjs`, a `rel=ard` link in
+  `index.html`, and an `application/ai-catalog+json` content-type in `public/_headers`. The no-JS page the owner
+  pasted is the expected prerendered shell; the `hammy-break-overlay` is their browser extension (WXT), not app code.
 - New tracks **reuse** backend lessons by prerequisite reference rather than re-teaching (e.g. system-design
   cites `be-sharding-cap`, `be-caching`, `be-replication`). Cross-track prerequisites are allowed by the
   loader (ids are global) — but verify the referenced id exists and is genuinely an ancestor before claiming
