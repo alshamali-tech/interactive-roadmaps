@@ -1,0 +1,482 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "system-design",
+    "title": "System Design",
+    "description": "Design large-scale systems on a clock: requirements, back-of-envelope estimation, building blocks, data and consistency, distributed algorithms, reliability patterns, and worked case studies — reusing the backend track rather than re-teaching it."
+  },
+  "module": {
+    "id": "sd00-foundations",
+    "title": "Approaching System Design",
+    "order": 0,
+    "description": "The entry skills of system design: clarify requirements into a measurable contract, size the problem with back-of-envelope arithmetic, and reason precisely about performance, scalability, latency and throughput. Built on top of the backend track rather than re-teaching it."
+  },
+  "lessons": [
+    {
+      "id": "sd-framework",
+      "title": "The System Design Framework",
+      "description": "Turn a vague one-sentence ask into a scoped, measurable design contract in the first five minutes: functional vs non-functional requirements, the scoping cut, and the rubric interviewers actually score.",
+      "prerequisites": [
+        "be-design-framework"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "system-design",
+          "requirements",
+          "interview"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A system design interview is not a test of how many technologies you can name. It is a test of whether you can turn a vague, one-sentence ask into a concrete, defensible design under time pressure - and the single highest-leverage skill in that process is the one most candidates skip: clarifying requirements before drawing anything. The backend track's framework lesson (a recommended prerequisite) walked the full seven-step arc on a URL shortener. This lesson zooms into the first five minutes, because that is where most designs are won or lost, and it treats requirements clarification as a trainable skill rather than a formality.\n\n## What system design actually measures\n\nWHAT: system design is the practice of choosing components, data flows and trade-offs so a system meets its functional needs (what it must do) and its non-functional needs (how well it must do them) at a stated scale. WHY it is measured separately from coding: a working function proves you can implement; a design proves you can decide. An interviewer cannot watch you ship a production system in forty-five minutes, so they watch you reason about one. HOW they judge: did you scope the problem, size it with numbers, pick an architecture that fits the size, and defend the trade-offs? Notice that none of those steps rewards naming Kafka first. The candidate who opens with 'I would use a message queue' before knowing the write rate is answering a question nobody asked.\n\n## Functional vs non-functional requirements\n\nFunctional requirements are the verbs: a user can post a tweet, follow another user, and read a timeline. Non-functional requirements are the adverbs and numbers: the timeline loads in under 300 ms at the 99th percentile, the service is available 99.9% of the time, and it must handle 200 million daily active users. Beginners collect functional requirements and ignore the rest; the non-functional ones are what actually force architectural decisions. A read-heavy ratio of 100 reads per write pushes you toward caching and fan-out; a 99.99% availability target pushes you toward multi-region replication; a strict consistency requirement rules out eventually-consistent stores for that data. If you never ask for these numbers, you cannot justify any component you draw.\n\nHere is a concrete clarification pass for 'design Twitter':\n\n```text\nFunctional (agree on 3, defer the rest):\n  - post a tweet (text, <= 280 chars)\n  - follow / unfollow a user\n  - read a home timeline (reverse chronological)\n  Defer: search, trends, DMs, notifications, ads.\n\nNon-functional (get numbers, do not assume):\n  - DAU?            -> 200 million\n  - reads per write? -> ~100:1 (read-heavy)\n  - latency target?  -> p99 timeline < 300 ms\n  - availability?    -> 99.9% (43 min/month budget)\n  - consistency?     -> eventual ok for timeline;\n                        read-your-own-writes required\n```\n\nEvery line in that block is a question you ask out loud, not a fact you invent. The interviewer holds the real numbers; your job is to extract them.\n\n## Turning vague adjectives into a contract\n\n'Fast', 'scalable' and 'reliable' are not requirements; they are wishes. Convert each into a measurable statement before you design against it. 'Fast' becomes 'p99 < 300 ms for the timeline read'. 'Scalable' becomes 'support 200M DAU today and 2x within a year without a redesign'. 'Reliable' becomes '99.9% monthly availability, which is 43.2 minutes of downtime budget'. This conversion is the contract you will later check your design against. When you reach the deep dive and someone asks 'why a cache here?', the answer is not 'because caches are good' - it is 'because the contract says p99 < 300 ms and a database round trip alone is 50 ms, so the hot path must be served from memory'. The number makes the decision defensible.\n\n{{widget:sd-framework-widget-1}}\n\n## The scoping cut: what you will NOT build\n\nA forty-five-minute interview cannot design all of Twitter. The discipline is to name what you are deferring and why, so the interviewer knows the omission is a choice, not a gap. 'I will design posting, following and the home timeline; I am deferring search and notifications because they are separable subsystems and the timeline is the core read path.' This single sentence does three things: it bounds the problem, it shows you can decompose a product, and it buys you permission to go deep on the part that matters. Candidates who try to cover everything end up shallow everywhere; candidates who scope ruthlessly get to the interesting failure modes. Park the deferred items on an explicit list - the diagram above routes them to a 'parked' output rather than pretending they do not exist.\n\n## The rubric the interviewer is actually filling in\n\nMost loops score four axes: problem exploration (did you clarify and scope?), solution design (is the architecture coherent and sized?), technical depth (can you go deep on one component and its failure modes?), and communication (is your reasoning legible?). Notice that three of the four axes are decided in the first ten minutes, before any deep dive. A brilliant cache-invalidation discussion cannot rescue a design that never established the read ratio. This is why the first five minutes deserve disproportionate practice: they are where the majority of the score is quietly determined.\n\n{{widget:sd-framework-widget-2}}\n\n## Worked example: the first five minutes, transcript\n\nInterviewer: 'Design Twitter.' You: 'Before I draw anything, let me agree on scope and numbers. Functionally, I will cover posting, following and reading a home timeline; can I defer search and notifications?' Interviewer: 'Yes.' You: 'How many daily active users, and is it read-heavy?' Interviewer: '200 million, roughly 100 reads per write.' You: 'Latency and availability targets?' Interviewer: 'p99 under 300 ms, 99.9% available.' You: 'Is eventual consistency acceptable for the timeline, with read-your-own-writes for the author?' Interviewer: 'Yes.' You now have a contract: 200M DAU, 100:1 reads, p99 < 300 ms, 99.9%, eventual-ok. In five minutes you have earned the right to estimate (next lesson) and to choose fan-out-on-write with a cache, and every later decision traces back to a number the interviewer gave you. Compare that to the candidate who spent those five minutes drawing boxes.\n\n## Failure mode: symptom, diagnosis, fix\n\nSymptom: a candidate opens with 'I would shard the database and add Kafka' and the interviewer keeps asking 'why?' until the design collapses. Diagnosis: they designed for an imagined scale before establishing the real one; the components are answers to questions that were never asked. Fix: run the clarification pass first. If the product turns out to have 10,000 users, a single Postgres instance and a cache is the correct answer, and sharding is over-engineering you would have to defend. The framework's job is to make the architecture a consequence of the requirements, not a reflex.\n\n## Asking questions that earn information\n\nNot all clarification questions are equal. 'Should it be scalable?' earns nothing because the answer is always yes and it commits you to no number. 'How many daily active users, and what is the read-to-write ratio?' earns two numbers that will size your entire design. A good question has three properties: the interviewer can answer it concretely, the answer changes a decision you will make, and you cannot reasonably assume it. Practice generating questions of that shape. For a chat system: 'What is the maximum group size?' matters because a 10-person group and a 100,000-person broadcast channel need completely different fan-out strategies. For a rate limiter: 'Is the limit per user, per IP, or per API key?' changes where the counter lives. For a file service: 'What is the maximum file size?' decides whether you stream through the server or hand out presigned URLs. Each question is a fork in the design tree, and asking it early means you do not paint yourself into a corner you must later explain your way out of.\n\n## Write the contract down, visibly\n\nOnce you have the numbers, restate them in one compact block and keep it visible - on the whiteboard corner or the shared doc header. 'Scale: 200M DAU, 100:1 reads. Latency: p99 < 300 ms. Availability: 99.9%. Consistency: eventual-ok, read-your-own-writes.' This block is your anchor for the remaining forty minutes. Every time you choose a component, point at the line that justifies it; every time the interviewer probes a decision, the answer is already written down. It also protects you from scope creep mid-interview: when a new requirement appears, you can say 'that changes the availability line, so let me revisit the replication choice' rather than silently bolting on complexity. The contract is not bureaucracy; it is the spine that keeps a forty-five-minute design coherent instead of a pile of unrelated clever ideas.\n\n## A non-functional checklist to run every time\n\nKeep a fixed checklist so you never forget a dimension under pressure: scale (DAU and growth), read/write ratio, latency target (which percentile), availability target (the downtime budget it implies), consistency model (strong, eventual, read-your-own-writes), durability (can we lose acknowledged writes?), and cost ceiling. Run it top to bottom and ask for a number or a choice on each line. You will not need all seven for every problem, but scanning the list guarantees you do not discover a missing requirement twenty minutes in, after the architecture is already drawn. The checklist is the difference between clarification as a habit and clarification as a lucky instinct.\n\n## Check yourself\n\nBefore reading on: the interviewer says 'design a URL shortener' and you immediately start drawing a load balancer. What two questions should you have asked first, and what would each answer change about your design? (Think: how many links per day, and what is the read-to-write ratio - the first sizes storage and key space, the second decides whether caching dominates.)\n\n## Honest scope\n\nThis lesson teaches the clarification-and-scoping skill and the rubric. It does not re-teach the seven-step arc (the backend framework lesson owns that), it does not do the arithmetic (the estimation lesson next owns that), and it does not work full case studies (module sd06 owns those). The 45-minute clock and a scored mock live in the backend interview lesson and the mastery module at the end of this track.\n\n## Key takeaways\n\n- Clarify functional and non-functional requirements before drawing; the numbers force the architecture.\n- Convert 'fast / scalable / reliable' into measurable statements - that is your design contract.\n- Scope ruthlessly and name what you defer; three of four rubric axes are decided in the first ten minutes.\n- Make every component a consequence of a requirement, never a reflex.",
+        "widgets": [
+          {
+            "id": "sd-framework-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Clarify, contract, scope",
+                "nodes": [
+                  {
+                    "id": "ask",
+                    "label": "The vague ask",
+                    "type": "input",
+                    "description": "One sentence from the interviewer, e.g. design Twitter. Do not draw anything yet."
+                  },
+                  {
+                    "id": "functional",
+                    "label": "Functional reqs",
+                    "type": "process",
+                    "description": "Agree on the core verbs: post, follow, read timeline. Defer the rest explicitly."
+                  },
+                  {
+                    "id": "nonfunctional",
+                    "label": "Non-functional",
+                    "type": "process",
+                    "description": "Extract numbers: DAU, read ratio, latency target, availability, consistency."
+                  },
+                  {
+                    "id": "contract",
+                    "label": "SLO contract",
+                    "type": "process",
+                    "description": "Restate the numbers as measurable statements and keep them visible."
+                  },
+                  {
+                    "id": "scope",
+                    "label": "In scope?",
+                    "type": "decision",
+                    "description": "Decide what to build now versus park for later."
+                  },
+                  {
+                    "id": "estimates",
+                    "label": "Estimates",
+                    "type": "process",
+                    "description": "Size QPS, storage and bandwidth from the contract (next lesson)."
+                  },
+                  {
+                    "id": "brief",
+                    "label": "Design brief",
+                    "type": "output",
+                    "description": "The scoped, sized problem you will now design against."
+                  },
+                  {
+                    "id": "parked",
+                    "label": "Parked list",
+                    "type": "output",
+                    "description": "Explicitly deferred subsystems: search, notifications, ads."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "ask",
+                    "to": "functional"
+                  },
+                  {
+                    "from": "ask",
+                    "to": "nonfunctional"
+                  },
+                  {
+                    "from": "functional",
+                    "to": "contract"
+                  },
+                  {
+                    "from": "nonfunctional",
+                    "to": "contract"
+                  },
+                  {
+                    "from": "contract",
+                    "to": "scope"
+                  },
+                  {
+                    "from": "scope",
+                    "to": "estimates",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "scope",
+                    "to": "parked",
+                    "label": "defer"
+                  },
+                  {
+                    "from": "estimates",
+                    "to": "brief"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sd-framework-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "The interviewer says 'design Twitter'. How do you spend the first five minutes?",
+              "requireJustification": true,
+              "explanation": "Clarifying requirements and scope first earns the numbers that force every later decision and scores three of the four rubric axes before any deep dive. Jumping to architecture answers questions nobody asked; estimating before clarifying sizes an imagined problem; assuming silently builds a design you cannot defend.",
+              "options": [
+                {
+                  "id": "clarify",
+                  "name": "Clarify requirements & scope",
+                  "description": "Agree on 3 functional verbs, extract DAU/ratio/latency/availability numbers, write a visible contract, and name what you defer.",
+                  "pros": [
+                    "Numbers force a defensible architecture",
+                    "Scores exploration + communication early",
+                    "Bounds the problem so you can go deep"
+                  ],
+                  "cons": [
+                    "Feels slower than drawing",
+                    "Requires comfort with silence and questions"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "jump",
+                  "name": "Jump straight to architecture",
+                  "description": "Open with load balancers, caches and a sharded database before asking anything.",
+                  "pros": [
+                    "Looks confident and fast",
+                    "Shows breadth of tooling knowledge"
+                  ],
+                  "cons": [
+                    "Answers unasked questions",
+                    "Components cannot be justified",
+                    "Misses the read ratio that drives the design"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 4,
+                    "complexity": 8,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "estimate",
+                  "name": "Estimate before clarifying",
+                  "description": "Start computing QPS from assumed users before confirming the real numbers.",
+                  "pros": [
+                    "Shows quantitative skill",
+                    "Produces numbers quickly"
+                  ],
+                  "cons": [
+                    "Sizes an imagined problem",
+                    "Assumptions may be wrong by 100x",
+                    "Wastes the clarification window"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 5,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "assume",
+                  "name": "Assume and build silently",
+                  "description": "Pick requirements in your head and design against them without asking.",
+                  "pros": [
+                    "No awkward questions",
+                    "Fast to a diagram"
+                  ],
+                  "cons": [
+                    "Hidden assumptions become traps",
+                    "No shared contract to defend",
+                    "Scope creep goes unchecked"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 3,
+                    "complexity": 9,
+                    "scalability": 3
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sd-estimation",
+      "title": "Back-of-the-Envelope Estimation",
+      "description": "Size QPS, storage and bandwidth from DAU using powers of two and the 86,400-seconds trick; a worked Twitter-scale estimate and a photo-app estimate matched to an interactive lab.",
+      "prerequisites": [
+        "sd-framework",
+        "be-latency",
+        "be-complexity"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "system-design",
+          "estimation",
+          "qps",
+          "storage"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Back-of-the-envelope estimation is the skill of sizing a system with arithmetic simple enough to do on a whiteboard in two minutes, yet accurate enough to decide the architecture. It is the bridge between the requirements you clarified and the components you will draw: once you know the write rate is a few thousand per second and the dataset is a few hundred terabytes, the choice between one database and a sharded fleet stops being a matter of taste. The backend track's latency and complexity lessons (recommended prerequisites) gave you the latency numbers and Big-O thinking; this lesson turns them into the QPS, storage and bandwidth estimates interviewers expect, and it is deliberately new material - powers of two and the seconds-in-a-day trick were not covered there.\n\n## Why estimate at all\n\nWHAT: estimation is computing approximate request rates, data volumes and bandwidth from a few inputs (users, actions per user, payload size). WHY: architecture is a function of scale, and scale is a number you must produce, not a vibe you assert. A design for 1,000 requests per second looks nothing like a design for 1,000,000. HOW: you chain a handful of multiplications and divisions, round aggressively, and sanity-check the result against a known quantity. The goal is the right order of magnitude, not the right last digit. An estimate that is wrong by 2x is useful; an estimate that is wrong by 1000x means you misread the problem.\n\n## The two toolkits: powers of two and the day trick\n\nStorage and memory are measured in powers of two, so memorize the ladder: 2^10 is about a thousand (a KB), 2^20 about a million (an MB), 2^30 about a billion (a GB), 2^40 about a trillion (a TB). That lets you convert bytes to human units in your head. Time uses a different trick: a day is 86,400 seconds, which you round to 100,000 (10^5) for mental math. So 'requests per day divided by 100,000' is a close-enough average requests-per-second, and you can correct by ~15% if precision matters. These two shortcuts are the entire arithmetic engine of estimation.\n\n```text\n2^10 = 1,024        ~ 1 thousand   (KB)\n2^20 = 1,048,576    ~ 1 million    (MB)\n2^30 = 1.07e9       ~ 1 billion    (GB)\n2^40 = 1.10e12      ~ 1 trillion   (TB)\n1 day = 86,400 s    ~ 100,000 s    (10^5)\n```\n\n## From DAU to QPS\n\nThe chain is: daily active users times actions per user per day gives actions per day; divide by 86,400 for average QPS; multiply by a peak factor (typically 2-3x) for peak QPS. Reads and writes are estimated separately because they drive different decisions. For a Twitter-like product with 200 million DAU, 2 tweets per user per day, and a 100:1 read ratio: writes per day are 400 million, so average write QPS is 400,000,000 / 86,400, about 4,630. Reads per day are 40 billion, so average read QPS is about 463,000. At a 3x peak, read QPS approaches 1.4 million. That single number - over a million reads per second at peak - is what tells you a single database cannot serve the timeline and you need caching plus fan-out. The estimate did the architectural reasoning for you.\n\n{{widget:sd-estimation-widget-1}}\n\n## Storage and bandwidth\n\nStorage per day is writes per day times payload size. With a 1 KB payload (1,024 bytes), 400 million writes store about 409.6 GB per day; over five years that is roughly 747 TB before replication. Multiply by your replication factor (say 3) and you are past two petabytes - which is why object storage and a retention policy enter the design. Bandwidth is QPS times payload size: 463,000 reads per second times 1 KB is about 474 MB per second of egress, a number that immediately rules out serving everything from one origin and points at a CDN. Notice how each estimate eliminates an option; that is the point.\n\n## Latency numbers you should know cold\n\nThe backend latency lesson owns the full table; the ones estimation leans on most: an L1 cache reference is about 1 ns, main memory about 100 ns, an SSD random read about 100 microseconds, a same-datacenter round trip about 0.5 ms, and a cross-continent round trip about 150 ms. The lesson for design: memory is roughly a thousand times faster than SSD, and the network is the slowest thing in the room. So a hot path served from memory can hit a 300 ms p99 comfortably, while one that does a disk read per request plus two cross-region hops cannot. When your latency contract is tight, the estimate tells you which tier the data must live in.\n\n{{widget:sd-estimation-widget-2}}\n\n## Worked example: a photo-sharing app\n\nInputs: 50 million DAU, 0.2 photo uploads per user per day, 50 reads per upload, a 2 MB photo payload, 3x peak, 5-year horizon. Writes per day: 10 million; average write QPS about 116; peak about 347. Reads per day: 500 million; average read QPS about 5,787; peak about 17,361. Storage per day: 10 million times a 2 MB payload (2,048 KB) is about 21 TB per day; five years is about 38 PB before replication. That storage number, not the QPS, is the headline: it forces object storage, aggressive thumbnailing, and a CDN, and it tells you the metadata database (a few hundred bytes per photo) is tiny compared to the blobs. The estimate reorders your priorities before you draw a box.\n\n## Failure mode: symptom, diagnosis, fix\n\nSymptom: a candidate estimates 'about a million requests per second' for an internal tool with 500 employees and then designs a globally sharded system. Diagnosis: they never grounded the estimate in the actual user count - 500 users doing 100 actions a day is 50,000 actions per day, under 1 QPS average. Fix: always start from the real DAU and actions, and sanity-check the QPS against a human-scale intuition. If your estimate implies every employee clicks a button every second of the workday, it is wrong. Over-estimation is as damaging as under-estimation because it buys complexity you must then defend.\n\n## A reusable estimation template\n\nMemorize a fill-in-the-blanks chain so you never start from a blank page. Inputs: DAU, actions per user per day, read-to-write ratio, payload bytes, peak factor, retention years, replication factor. Then: actions per day = DAU x actions; average QPS = actions per day / 86,400; peak QPS = average x peak factor; split reads and writes by the ratio; storage per day = writes per day x payload bytes; total storage = storage per day x 365 x years x replication; egress bandwidth = read QPS x payload bytes. Write the template once and every problem becomes substitution. The discipline is to state your assumptions out loud as you fill it - 'I am assuming a 1 KB payload and a 3x peak' - so the interviewer can correct an assumption before you build on it. An estimate with stated assumptions is a collaboration; an estimate with hidden assumptions is a trap you set for yourself.\n\n## Common estimation traps\n\nThree mistakes recur. First, confusing daily with monthly active users: MAU is typically several times DAU, so using MAU as if it were DAU inflates QPS by that factor. Always ask which one the number is. Second, forgetting the peak factor: average QPS understates the load your system must survive; a service that is calm at 3x average can still melt at a 10x flash crowd, so state the peak you are designing for. Third, ignoring replication and indexes in storage: the raw payload is a floor, not the bill - three replicas plus a 30% index overhead can double or triple the real footprint. A fourth, subtler trap is mixing units: bytes versus bits for bandwidth (a factor of 8), and decimal versus binary prefixes for storage. Pick one convention, state it, and stay consistent; interviewers care more about a coherent order of magnitude than about whether your GB is 10^9 or 2^30.\n\n## Sanity anchors worth memorizing\n\nA few reference capacities let you sanity-check an estimate in one glance. A single modern application server handles on the order of ten thousand simple requests per second; a single relational database on commodity hardware handles a few thousand writes per second and more reads; a Redis instance handles around a hundred thousand operations per second; a single network link of 1 Gbps moves about 125 MB per second. These are rough, hardware-dependent, and meant only as guardrails. If your estimate says one database must absorb a million writes per second, the anchor tells you instantly that you need roughly a hundred shards or a different write path. If it says one server must serve ten million requests per second, you are off by three orders of magnitude and misread the inputs. Anchors turn an abstract number into a quick 'does this fit on one machine?' test, which is exactly the question that decides scale-up versus scale-out.\n\n## Check yourself\n\nBefore reading on: a service has 10 million DAU, each posts 1 item per day, and reads are 100x writes. Roughly what is the average write QPS and the average read QPS? (Think: 10 million writes per day divided by ~100,000 is ~100 write QPS - the lab says 116; reads are 100x that, about 11,600 QPS.)\n\n## Honest scope\n\nThis lesson teaches the estimation method and the powers-of-two/day shortcuts. It does not re-teach the latency table or Big-O (the backend lessons own those), and it does not pick the architecture for you - the case-study module applies these estimates to full designs. Vendor-specific pricing is out of scope; the bandwidth and storage numbers here are physical, not a cloud bill.\n\n## Key takeaways\n\n- Estimate to decide: scale is a number, and architecture is a function of it.\n- Memorize powers of two and 86,400 ~ 100,000; they are the whole arithmetic engine.\n- Chain DAU -> actions/day -> QPS -> peak; separate reads from writes.\n- Storage and bandwidth estimates eliminate options; let them reorder your design.\n- Sanity-check against human scale; over-estimation buys complexity you must defend.",
+        "widgets": [
+          {
+            "id": "sd-estimation-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "dau=200 actions=2 readratio=100 payloadkb=1 peak=3 years=5",
+              "processFunction": "function process(input){var defs={dau:200,actions:2,readratio:100,payloadkb:1,peak:3,years:5};var toks=String(input==null?'':input).toLowerCase().split(/[^a-z0-9.]+/).filter(Boolean);var v={};var notes=[];for(var i=0;i+1<toks.length;i+=2){var k=toks[i];var x=toks[i+1];if(!(k in defs))continue;var n=Number(x);if(x===''||isNaN(n)){notes.push('Ignored '+k+' (not a number)');continue;}v[k]=n;}var mins={dau:0.001,actions:0.001,readratio:0.001,payloadkb:0.001,peak:1,years:1};Object.keys(mins).forEach(function(k){if(v[k]!==undefined&&v[k]<mins[k]){notes.push('Guard: '+k+' must be >= '+mins[k]+'; using default '+defs[k]);v[k]=defs[k];}});var missing=Object.keys(defs).filter(function(k){return !(k in v);});var p={};Object.keys(defs).forEach(function(k){p[k]=(v[k]!==undefined)?v[k]:defs[k];});var writesDay=p.dau*1000000*p.actions;var avgW=writesDay/86400;var readsDay=writesDay*p.readratio;var avgR=readsDay/86400;var peakW=avgW*p.peak;var peakR=avgR*p.peak;var bytes=p.payloadkb*1024;var gbDay=writesDay*bytes/1000000000;var tbTotal=gbDay*365*p.years/1000;var egress=avgR*bytes/1000000;var verdict=peakR>=1000000?'SCALE-OUT REQUIRED':(peakR>=10000?'SIZABLE - CACHE + REPLICAS':'MODEST - ONE NODE MAY FIT');var out=[];out.push('Inputs: dau='+p.dau+'M actions='+p.actions+'/day reads='+p.readratio+':1 payload='+p.payloadkb+'KB peak='+p.peak+'x years='+p.years);out.push('Writes/day: '+writesDay+' | avg write QPS: '+avgW.toFixed(0));out.push('Reads/day: '+readsDay+' | avg read QPS: '+avgR.toFixed(0));out.push('Peak write QPS: '+peakW.toFixed(0)+' | peak read QPS: '+peakR.toFixed(0));out.push('Storage/day: '+gbDay.toFixed(1)+' GB | total ('+p.years+'y): '+tbTotal.toFixed(1)+' TB');out.push('Read egress: '+egress.toFixed(1)+' MB/s');out.push('Verdict: '+verdict);if(missing.length)out.push('Using defaults for: '+missing.join(', '));if(notes.length)out.push(notes.join(' | '));return out.join(String.fromCharCode(10));}",
+              "label": "Estimation lab",
+              "widgetId": "sd-estimation-lab"
+            }
+          },
+          {
+            "id": "sd-estimation-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "How precise should your interview estimates be?",
+              "requireJustification": true,
+              "explanation": "Order-of-magnitude arithmetic (powers of two, 86,400 ~ 100,000) is fast, transparent and accurate enough to decide architecture; the goal is the right scale, not the last digit. Exact calculator math wastes the clock, skipping numbers removes the basis for every decision, and six-figure precision implies a false confidence the inputs do not support.",
+              "options": [
+                {
+                  "id": "oom",
+                  "name": "Order-of-magnitude mental math",
+                  "description": "Round to powers of ten and two; state assumptions; sanity-check against known anchors.",
+                  "pros": [
+                    "Fast and transparent",
+                    "Right scale decides architecture",
+                    "Easy to correct mid-interview"
+                  ],
+                  "cons": [
+                    "Off by ~2x is normal",
+                    "Requires memorized anchors"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 2,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "exact",
+                  "name": "Exact calculator arithmetic",
+                  "description": "Compute every figure to full precision with a calculator.",
+                  "pros": [
+                    "Numerically exact",
+                    "No rounding error"
+                  ],
+                  "cons": [
+                    "Burns the time budget",
+                    "Precision the inputs do not justify",
+                    "Obscures the reasoning"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 5,
+                    "complexity": 6,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "skip",
+                  "name": "Skip numbers, describe qualitatively",
+                  "description": "Say 'it is large' and design without computing rates or volumes.",
+                  "pros": [
+                    "No arithmetic risk",
+                    "Moves quickly to boxes"
+                  ],
+                  "cons": [
+                    "No basis for any decision",
+                    "Cannot justify scale-out",
+                    "Fails the sizing rubric axis"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 3,
+                    "complexity": 3,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "over",
+                  "name": "Six significant figures",
+                  "description": "Report estimates like 462,962.96 QPS as if measured.",
+                  "pros": [
+                    "Looks rigorous"
+                  ],
+                  "cons": [
+                    "False confidence",
+                    "Inputs are guesses, not measurements",
+                    "Distracts from the decision"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 4,
+                    "complexity": 7,
+                    "scalability": 3
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sd-perf-scale",
+      "title": "Performance vs Scalability, Latency vs Throughput",
+      "description": "Define the four terms precisely, bridge them with Little's Law, explain the queueing knee and Amdahl's law, and turn vertical-vs-horizontal scaling into arithmetic with an interactive capacity lab.",
+      "prerequisites": [
+        "sd-estimation",
+        "be-latency"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "system-design",
+          "latency",
+          "throughput",
+          "scalability"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Performance and scalability are not synonyms, and latency and throughput are not opposites - conflating these four terms is the most common conceptual error in system design discussions. A system can be fast for one user and unable to serve a thousand; it can have low latency per request and still process few requests per second. This lesson defines all four precisely, gives you the one equation that relates them (Little's Law), explains why running near capacity is dangerous (the queueing knee), and turns the vertical-versus-horizontal decision into arithmetic. If you took the backend latency lesson you have seen Little's Law and the queueing knee before; either way, the one-line versions are re-derived here so the lesson stands alone.\n\n## The four terms, precisely\n\nPerformance is how well the system serves a single unit of work - usually expressed as latency, the time from request to response. Scalability is how that performance changes as you add load or resources - a system scales well if doubling load can be met by doubling resources without degrading latency. Latency is a time (milliseconds per request). Throughput is a rate (requests per second). A sports car has great performance (low latency for one passenger); a bus has great throughput (many passengers per trip) but worse latency per passenger. You optimize performance by making each request faster; you improve scalability by making the system absorb more load. They are different axes, and a design can be good at one and bad at the other.\n\n## Little's Law: the bridge\n\nLittle's Law states that the average number of requests in the system (L, the concurrency) equals the arrival rate (lambda, requests per second) times the average time each request spends in the system (W, seconds): L = lambda x W. It is exact for any stable system, no assumptions about distributions. It is the bridge between throughput and latency: if you serve 180 requests per second and each takes 50 ms, then L = 180 x 0.05 = 9 requests are in flight on average. The practical use is capacity planning: if each request holds a worker for 50 ms and you have 10 workers, you can sustain 10 / 0.05 = 200 requests per second; push past that and requests queue. Little's Law also explains why a slow dependency is catastrophic: if W jumps from 50 ms to 5 s, the same 180 rps now needs L = 900 workers, not 9 - a 100x increase in concurrency for a 100x increase in latency.\n\n{{widget:sd-perf-scale-widget-1}}\n\n## The queueing knee\n\nUtilization (u) is the fraction of capacity in use: arrival rate divided by service capacity. Queueing theory gives a counterintuitive result: as u approaches 1, waiting time does not rise linearly - it explodes. For a simple single-server queue, mean response time is roughly service time divided by (1 - u). At 50% utilization the multiplier is 2; at 90% it is 10; at 99% it is 100. That is the knee: the last 10% of utilization costs more latency than the first 90%. It is why 'we are only at 90% CPU' is not comfort - it is the edge of the cliff. The lab above models this: at the defaults (180 rps, 50 ms service, 10 servers) utilization is 90% and mean response is about 500 ms, ten times the raw service time. Add servers to drop utilization to 45% and response falls to about 91 ms. The lesson for design: provision headroom, and alert on utilization well before 100%.\n\n## Vertical vs horizontal, as arithmetic\n\nVertical scaling (scale up) means a bigger machine: more CPU, more RAM. It is simple - no code changes, no distributed-systems problems - but it has a hard ceiling (the largest instance your cloud sells) and a single point of failure. Horizontal scaling (scale out) means more machines behind a load balancer: near-limitless capacity and fault tolerance, but it forces you to solve statelessness, distributed data, and load distribution. The decision is arithmetic plus state: if your estimated peak fits comfortably on one large machine with headroom, scale up and keep it simple; if it does not, or if you need fault tolerance, scale out. A stateful component (a primary database) often scales up first because splitting it is hard; a stateless web tier scales out trivially. The right answer is usually 'scale the stateless tier out, scale the stateful tier up until you cannot, then shard' - and the estimation lesson gives you the numbers to know when 'cannot' arrives.\n\n{{widget:sd-perf-scale-widget-2}}\n\n## Worked example: why adding servers did not help\n\nA team sees p99 latency climb and adds four more web servers; latency does not move. Diagnosis with Little's Law: the web tier was not the bottleneck. Each request spends 5 ms in the web tier but 200 ms waiting on a single database connection pool saturated at its limit. Adding web servers raises the arrival rate into the same saturated pool, so W stays 200 ms and L just grows. The fix is to relieve the actual constraint - enlarge the pool, add a read replica, or cache the hot query - not to add machines to the tier that was already idle. The four terms make the diagnosis precise: throughput was capped by the pool, latency was dominated by the wait, and scaling the wrong tier changed neither.\n\n## Failure mode: symptom, diagnosis, fix\n\nSymptom: a dashboard shows 95% CPU and the team celebrates 'great utilization' while p99 latency is 2 seconds. Diagnosis: they are past the queueing knee; the last 5% of utilization is multiplying wait time, and the high CPU is a symptom of overload, not efficiency. Fix: treat sustained utilization above ~70-80% as a scaling trigger, add capacity to bring utilization down, and re-measure latency. High utilization is only 'good' if latency is still within contract; otherwise it is the cliff edge.\n\n## Amdahl's law: why more cores stop helping\n\nAdding resources only speeds up the part of the work that can actually run in parallel. Amdahl's law makes this precise: if a fraction s of a request is inherently serial (a single database transaction, a lock, a sequential dependency), then no amount of parallelism can speed the request beyond 1/s, no matter how many cores you add. If 10% of a request is serial, the maximum speedup is 10x even with infinite cores; if 50% is serial, the ceiling is 2x. This is the mathematical reason 'just add more servers' sometimes does nothing: the bottleneck is a serial section, and scaling the parallel part leaves it untouched. The design implication is to find and shrink the serial fraction - batch the database writes, remove the global lock, shard the hot key - before you buy more machines. It also explains why a single hot partition can cap an otherwise horizontally-scaled system: that partition is the serial fraction wearing a distributed costume.\n\n## Measure percentiles, not averages\n\nBefore you scale anything, measure the right thing. Average latency hides the tail: if 99% of requests take 10 ms and 1% take 3 seconds, the average is about 40 ms and looks healthy while one user in a hundred waits three seconds. The p99 (the value below which 99% of requests fall) is 3 seconds and tells the truth. Averages also hide the queueing knee, because a system can have a fine average while its tail explodes as utilization climbs. So instrument percentiles - p50, p95, p99 - and alert on the tail, not the mean. When you add capacity, re-measure the same percentiles under the same load; if p99 did not move, you scaled the wrong thing (see the worked example below). Scaling without percentile measurement is guessing, and guessing is what this whole track is trying to replace with arithmetic.\n\n## Headroom as a policy, not an accident\n\nBecause the queueing knee punishes the last few percent of utilization, teams that run hot discover outages during traffic spikes that a little headroom would have absorbed. Make headroom an explicit policy: choose a target utilization (commonly 60-70% for latency-sensitive services), alert when sustained utilization crosses it, and treat that alert as a scaling trigger rather than a warning to ignore. Headroom is also what lets you survive a node failure: if you run ten servers at 90% and one dies, the remaining nine must absorb 100% of the load and immediately fall off the cliff; at 60% they absorb it at 67% and stay healthy. The cost of headroom is idle capacity you pay for; the benefit is that a routine spike or a single failure does not become an incident. State the target, measure against it, and let the estimate from the previous lesson tell you how many machines that target requires at peak.\n\n## Check yourself\n\nBefore reading on: a service handles 500 requests per second with an average response time of 20 ms. By Little's Law, how many requests are in flight on average, and if a dependency slows response to 200 ms at the same arrival rate, how many workers do you now need? (Think: 500 x 0.02 = 10, then 500 x 0.2 = 100.)\n\n## Honest scope\n\nThis lesson defines the four terms, Little's Law, the knee, and the scale-up/out decision. It does not cover load-balancer algorithms (the building-blocks module owns those), replication and sharding mechanics (the data-consistency module and the backend track own those), or load-testing methodology (the backend reliability module owns that). The queueing model here is a single-server approximation to build intuition, not a production capacity model.\n\n## Service discovery: keeping the instance list fresh\n\nScaling out only works if callers can find the instances that currently exist. When autoscaling adds a node at noon and a health check removes a failed one at 12:05, a static list of upstream addresses is wrong within minutes. Service discovery is the mechanism that keeps that list current: instances register themselves (or are registered by the platform) in a registry such as Consul or etcd, health checks prune the dead, and clients or load balancers read the live set before routing. Three shapes recur: a registry the client queries, DNS-based discovery where a name resolves to the current healthy addresses, and a service mesh whose sidecar proxies handle discovery transparently so application code never sees it. The DNS shape carries a trap worth naming: clients and resolvers cache answers for the record's TTL, so a removed instance can keep receiving traffic until the cache expires. Discovery is what turns a pile of interchangeable nodes into a system that survives membership change; the backend service-mesh lesson builds the sidecar version of this idea.\n\n## Key takeaways\n\n- Performance = per-request quality; scalability = how it holds under added load. Latency is a time; throughput is a rate.\n- Little's Law (L = lambda x W) bridges them and sizes concurrency exactly.\n- The queueing knee: wait time explodes near 100% utilization; provision headroom.\n- Scale stateless tiers out, scale stateful tiers up until you must shard; let estimates decide when.\n- Diagnose the actual bottleneck before adding machines to the wrong tier.",
+        "widgets": [
+          {
+            "id": "sd-perf-scale-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "rps=180 svcms=50 servers=10",
+              "processFunction": "function process(input){var defs={rps:180,svcms:50,servers:10};var toks=String(input==null?'':input).toLowerCase().split(/[^a-z0-9.]+/).filter(Boolean);var v={};var notes=[];for(var i=0;i+1<toks.length;i+=2){var k=toks[i];var x=toks[i+1];if(!(k in defs))continue;var n=Number(x);if(x===''||isNaN(n)){notes.push('Ignored '+k+' (not a number)');continue;}v[k]=n;}var mins={rps:1,svcms:1,servers:1};Object.keys(mins).forEach(function(k){if(v[k]!==undefined&&v[k]<mins[k]){notes.push('Guard: '+k+' must be >= '+mins[k]+'; using default '+defs[k]);v[k]=defs[k];}});var missing=Object.keys(defs).filter(function(k){return !(k in v);});var p={};Object.keys(defs).forEach(function(k){p[k]=(v[k]!==undefined)?v[k]:defs[k];});var cap=p.servers*1000/p.svcms;var u=p.rps/cap;var L=p.rps*p.svcms/1000;var verdict;var resp;if(u>=1){verdict='OVERLOADED - queue grows without bound';resp='unbounded';}else{resp=(p.svcms/(1-u)).toFixed(0)+' ms';verdict=u<0.7?'SUSTAINABLE':(u<0.95?'AT THE KNEE':'QUEUE BUILDING');}var out=[];out.push('Inputs: rps='+p.rps+' svcms='+p.svcms+' servers='+p.servers);out.push('Capacity: '+cap.toFixed(0)+' req/s | utilization: '+(u*100).toFixed(1)+'%');out.push('Concurrency (Little): L = '+L.toFixed(1)+' requests in flight');out.push('Mean response (M/M/1 approx): '+resp);out.push('Verdict: '+verdict);if(missing.length)out.push('Using defaults for: '+missing.join(', '));if(notes.length)out.push(notes.join(' | '));return out.join(String.fromCharCode(10));}",
+              "label": "Capacity & Little's Law lab",
+              "widgetId": "sd-perf-scale-lab"
+            }
+          },
+          {
+            "id": "sd-perf-scale-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Peak load exceeds one machine. How do you scale?",
+              "requireJustification": true,
+              "explanation": "The durable answer is hybrid: scale the stateless tier out (cheap, fault-tolerant), scale the stateful tier up until you cannot, then shard - and optimize the hot path first so you do not buy hardware to mask a serial bottleneck. Pure vertical hits a ceiling and a single point of failure; pure horizontal forces distributed-data problems immediately; optimizing alone cannot exceed physical limits.",
+              "options": [
+                {
+                  "id": "vertical",
+                  "name": "Scale up (bigger instance)",
+                  "description": "Move to a larger machine with more CPU and RAM; no code changes.",
+                  "pros": [
+                    "Simple, no distributed problems",
+                    "Great for a stateful primary"
+                  ],
+                  "cons": [
+                    "Hard ceiling at the largest instance",
+                    "Single point of failure",
+                    "Cost grows super-linearly"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "horizontal",
+                  "name": "Scale out (more instances)",
+                  "description": "Add machines behind a load balancer; keep the tier stateless.",
+                  "pros": [
+                    "Near-limitless capacity",
+                    "Fault tolerant",
+                    "Cheap commodity nodes"
+                  ],
+                  "cons": [
+                    "Forces statelessness + distributed data",
+                    "Load distribution and discovery needed"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 7,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "optimize",
+                  "name": "Optimize the hot path first",
+                  "description": "Shrink the serial fraction (batch writes, cache, remove locks) before adding hardware.",
+                  "pros": [
+                    "Often removes the bottleneck for free",
+                    "Raises the ceiling before you pay"
+                  ],
+                  "cons": [
+                    "Cannot exceed physical limits",
+                    "Engineering time",
+                    "Diminishing returns"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "hybrid",
+                  "name": "Hybrid: out + up, then shard",
+                  "description": "Stateless tier out, stateful tier up until you must, then shard; optimize first.",
+                  "pros": [
+                    "Matches each tier's nature",
+                    "Defers distributed complexity",
+                    "Scales with the estimate"
+                  ],
+                  "cons": [
+                    "More moving parts over time",
+                    "Sharding is a one-way door"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
