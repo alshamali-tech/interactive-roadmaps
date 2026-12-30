@@ -1,0 +1,915 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "software-architecture",
+    "title": "Software Design & Architecture",
+    "description": "From clean code and design principles to architectural styles, domain-driven design, and architecture in practice - the judgment layer that turns a working system into a maintainable one. Reuses the backend craft modules rather than re-teaching them."
+  },
+  "module": {
+    "id": "sa08-architect-in-practice",
+    "title": "The Architect in Practice",
+    "order": 8,
+    "description": "The architect role itself: levels of scope and responsibilities, requirements elicitation and quality-attribute scenarios with an availability-budget lab, build-versus-buy total cost of ownership with a three-year TCO lab, communication and coaching, and an awareness map of frameworks, enterprise platforms and certifications. Absorbs the role-specific nodes of the software-architect roadmap."
+  },
+  "lessons": [
+    {
+      "id": "sa-arch-levels",
+      "title": "What an Architect Is: Levels & Responsibilities",
+      "description": "Architecture as hard-to-reverse decisions; application, solution and enterprise scope; the five responsibilities; architect versus senior engineer and the T-shape; deciding at the last responsible moment and simplifying as the core skill.",
+      "prerequisites": [
+        "sa-anti-patterns"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "architect-role",
+          "architecture-levels",
+          "responsibilities",
+          "decision-making",
+          "scope"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A software architect is not the person who draws the biggest diagrams. The job is to make the decisions that are expensive to reverse, and to make them early enough that the team is not blocked and late enough that they are made with real information. Everything else - the boxes, the arrows, the framework choices, the meetings - is in service of that one sentence. If you have ever watched a team spend a month building on a database choice nobody explicitly made, you have seen what happens when the architect role is vacant: the hard-to-reverse decisions still get made, just by accident, by whoever typed the first import. This lesson is about owning those decisions on purpose, at the right scope, and knowing what the role actually asks of you day to day.\n\n## What architecture actually is\n\nArchitecture is the set of structural decisions that shape a system's quality attributes and are costly to change later. Two words carry the weight. Structural: the decision changes how parts relate, not what one function computes. Costly to change: reversing it means touching many places at once. Choosing a variable name is not architecture; choosing whether services share a database is. The test is reversibility. A decision you can undo in an afternoon with a config flag is a detail, delegate it. A decision that would take six modules and three weeks each to undo - eighteen weeks of rework - is architecture, and it deserves a written record and a second opinion. This is why the architect's core skill is not knowing every technology but judging which decisions are load-bearing and which are decoration.\n\nThe second thing architecture is about is quality attributes, the -ilities: availability, latency, modifiability, security, scalability. Functional requirements say what the system does; quality attributes say how well it must do it under stress, and they are what structural decisions actually buy or spend. You cannot make a system more modifiable and more performant in the same breath without a trade-off; the architect's job is to name that trade-off explicitly rather than let it be discovered in production. The practice module's lesson on quality attributes and fitness functions builds the measurement side of this; here the point is that architecture is the discipline of spending a finite budget of complexity on the qualities that matter most to the business.\n\n## The three levels of scope\n\nThe role exists at three zoom levels, and confusing them is the most common career mistake. Application architecture is one system: its components, its data model, its internal boundaries. The horizon is weeks to months, the audience is one delivery team, and the questions are concrete - where does this logic live, what owns this table, how do these two modules talk. Solution architecture spans several systems that together deliver a business capability: how the checkout service, the payment provider, the inventory system and the notification pipeline fit into one working flow. The horizon is months, the audience is several teams plus a product owner, and the questions are about integration and end-to-end quality. Enterprise architecture spans the whole organization: the portfolio of systems, the shared platforms, the standards, the multi-year direction. The horizon is years, the audience is leadership, and the questions are about consolidation, buy-versus-build at portfolio scale, and where the company is investing.\n\nThese are not seniority ranks you climb and leave behind. A good architect moves between them fluidly, because a decision at one level is a constraint at another. An enterprise standard - say, all customer data stays in one region - is a hard constraint on a solution design, which becomes a concrete boundary in an application. The diagram below shows the nesting and the two inputs that feed every level: business strategy from above, quality attributes from the side. Click each node for its scope and horizon.\n\n{{widget:sa-arch-levels-widget-1}}\n\n## What the role is responsible for\n\nStrip away the title and five responsibilities remain. First, make and own the load-bearing technical decisions, and write them down so they survive you leaving the room. Second, set and enforce standards - but enforce them through automation (a lint rule, a fitness function, a CI gate) rather than through policing, because a standard a human must remember to check is a standard that decays. Third, collaborate across teams and translate between engineering and the business, which is most of the actual calendar. Fourth, coach and mentor: an architect who makes every decision alone creates a team that cannot decide, which is a single point of failure with a job title. Fifth, manage technical risk - identify what could sink the system, and spend effort there first rather than on the interesting-but-safe parts.\n\nNotice that none of these is 'be the best programmer in the room'. The architect is frequently not the strongest coder on the team, and that is fine. The value is breadth plus judgment plus the ability to get a decision made and adopted, not depth in any one stack.\n\n## Architect versus senior engineer, and the T-shape\n\nA senior engineer goes deep: they can take one hard problem and solve it better than anyone. An architect goes broad and connects: they can see how eight teams' decisions interact and where the system will crack. The healthy shape is T-shaped - real depth in at least one area (the vertical bar, so your judgment is grounded and engineers respect it) plus working breadth across many (the horizontal bar, so you can reason about the whole). The failure shapes are the dash (broad but shallow, an architect who cannot evaluate any claim and just aggregates opinions) and the pipe (deep but narrow, an architect who forces every problem into the one stack they know - the golden hammer the anti-patterns lesson catalogued).\n\nThe practical difference shows up in a week. A senior engineer might spend it making one service twice as fast. An architect spends it noticing that three teams are each building their own authentication, deciding to consolidate, and getting all three to adopt the shared one. The speed win is real but local; the consolidation win is structural and compounds. Both are needed; they are different jobs.\n\n## Decision-making and simplifying as the core skill\n\nIf you reduce the role to one activity it is deciding under uncertainty, and the discipline is to decide at the last responsible moment - the point after which waiting costs more than the information you would gain by waiting. Decide too early and you commit on guesses; too late and you block everyone. The architect holds decisions open deliberately, gathers the cheapest evidence that resolves the uncertainty (a spike, a benchmark, a prototype), and then commits and records. The companion skill is simplifying: the best structural decision is often the one that removes a part rather than adds one. Every component you do not build is a component that cannot fail, cannot drift, and cannot need a meeting. When two designs meet the quality targets, the one with fewer moving parts wins, because complexity is the tax you pay forever.\n\nThe trade-off below is about how an organization structures this deciding function. There is no universally right answer; pick one and justify it before reading the explanation.\n\n{{widget:sa-arch-levels-widget-2}}\n\n## A decision walked through the three levels\n\nTake one real decision and watch it change shape as it descends. Enterprise level: leadership decides that all customer personal data must stay within one legal region, because the company sells into markets with data-residency law. That is a portfolio constraint, years long, and it is not negotiable by any single team. Solution level: the checkout capability spans a checkout service, a payment provider, an inventory system and a notification pipeline; the solution architect must now ensure every one of those stores and processes customer data in-region, which rules out a particular global payment vendor and forces a regional one, and forces the analytics copy to be regional too. Application level: inside the checkout service this becomes a concrete boundary - a regional database, a config that pins the storage region, and a test that fails if a dependency tries to write abroad. One enterprise sentence became a vendor choice became a table location and a CI check. If the levels are not connected, the enterprise sentence stays a poster and the application quietly writes to a global bucket. The architect's job is to keep that thread unbroken, and to push back up when a lower-level reality makes a higher-level constraint infeasible.\n\n## How the week actually goes\n\nThe calendar is the job description nobody writes down. A working architect spends roughly a third of the week with engineers - design reviews, pairing on a hard boundary, reading pull requests that touch load-bearing code; a third with the business and adjacent teams - eliciting what quality actually matters, negotiating scope, translating constraints; and a third producing the artifacts that make decisions durable. The trap is letting the meeting third eat the other two: an architect who is only in meetings has become a router, forwarding opinions without adding judgment. Protect maker time. The stakeholder map is small but real - the delivery teams who must adopt your decisions, the product owner who funds the quality budget, the security and compliance partners whose constraints are non-negotiable, and leadership who set direction. Each needs a different view of the same system, which is why the communication lesson later in this module treats audience-tailored views as a core skill rather than a soft extra.\n\n## The artifacts you leave behind\n\nDecisions that live only in your head leave when you do. Four artifacts make them durable. Architecture decision records capture each load-bearing choice with its context, the decision, its status and its consequences, append-only so a superseded decision is replaced rather than erased. A context map shows the systems and their relationships, so a new engineer sees the whole in one page. Fitness functions turn the standards you care about into checks that run on every commit, so enforcement does not depend on anyone remembering. A risk register names what could sink the system and what you are doing about it, ordered by blast radius rather than by how interesting the risk is. None of these is bureaucracy when it is short and lived-in; all of them become bureaucracy when they are long and stale. The test for each artifact is whether a new team member could make a correct decision from it without asking you. If not, it is decoration.\n\n## Deciding at the last responsible moment, concretely\n\nHere is the discipline with numbers. Suppose you must choose between a managed queue and running your own broker, and you do not yet know the message rate. Deciding now is a guess. The last responsible moment is the point after which the team is blocked from building the consumer. So you run a two-day spike that replays a day of production traffic against both options and measures throughput and operational cost. Two days of evidence resolves the uncertainty that a month of debate would not. If the spike shows the managed service handles ten times your peak at a tenth of the operational effort, you commit, write the record, and move on; the reversibility is high because the consumer talks to an interface, so you have actually turned a load-bearing decision into a reversible one by adding a boundary - which is the simplification skill and the decision skill working together. Waiting past the spike to gather more data would cost more in blocked engineers than the data could possibly save. That balance, not certainty, is what you are optimizing.\n\n## Failure modes\n\nSymptom: every significant decision waits for one person, who is in every meeting and is the bottleneck. Diagnosis: the architect is deciding alone instead of setting standards and coaching; span of control is too wide. One architect covering eight teams at five architectural decisions per team per week faces forty decisions a week - a queue, not a practice. Fix: delegate reversible decisions to teams, embed architecture champions, and reserve the central architect for the genuinely cross-cutting, hard-to-reverse calls.\n\nSymptom: a beautiful architecture document that nobody follows. Diagnosis: standards enforced by policing and a wiki, not by automation. Fix: turn each load-bearing standard into a check that runs in CI, so the architecture is enforced by the pipeline rather than by memory.\n\nSymptom: the architect forces every service into the same database or framework regardless of fit. Diagnosis: the pipe shape, golden hammer. Fix: evaluate each decision against its own quality targets; breadth means knowing when your favorite tool is wrong.\n\n## Check yourself\n\n1. What single test separates an architectural decision from a detail? (Reversibility cost: expensive and structural to undo is architecture; cheap to undo is a detail to delegate.)\n2. Name the three levels and how their horizon and audience differ. (Application: one system, weeks, one team; solution: several systems, months, several teams; enterprise: portfolio, years, leadership.)\n3. Why is 'the best programmer in the room' the wrong hiring target for an architect? (The value is breadth, judgment, and getting decisions adopted; depth in one stack without breadth produces the golden-hammer pipe.)\n\n## What this lesson does not cover\n\nSpecific enterprise frameworks (TOGAF and friends), certification paths, and the enterprise-platform landscape - the awareness lesson later in this module names them without depth. Org design and reporting lines beyond the operating-model trade-off, and the interview kata itself (the mastery module). The levels here are a lens for scope, not a job ladder your company must adopt verbatim.",
+        "widgets": [
+          {
+            "id": "sa-arch-levels-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "architecture",
+                "title": "Architecture levels and scope",
+                "nodes": [
+                  {
+                    "id": "biz",
+                    "label": "Business Strategy",
+                    "type": "input",
+                    "description": "Goals, budget and multi-year direction. The input that constrains every level from above."
+                  },
+                  {
+                    "id": "ent",
+                    "label": "Enterprise Arch",
+                    "type": "service",
+                    "description": "Portfolio scope. Horizon: years. Audience: leadership. Consolidation, shared platforms, portfolio buy-vs-build."
+                  },
+                  {
+                    "id": "sol",
+                    "label": "Solution Arch",
+                    "type": "service",
+                    "description": "Several systems delivering one capability. Horizon: months. Audience: several teams plus product. Integration and end-to-end quality."
+                  },
+                  {
+                    "id": "app",
+                    "label": "Application Arch",
+                    "type": "service",
+                    "description": "One system. Horizon: weeks to months. Audience: one delivery team. Components, data model, internal boundaries."
+                  },
+                  {
+                    "id": "team",
+                    "label": "Delivery Team",
+                    "type": "process",
+                    "description": "Implements the application architecture and owns the reversible detail decisions day to day."
+                  },
+                  {
+                    "id": "code",
+                    "label": "Code & Components",
+                    "type": "storage",
+                    "description": "Where decisions become concrete: modules, tables, interfaces. The artifact the levels above shape."
+                  },
+                  {
+                    "id": "qual",
+                    "label": "Quality Attributes",
+                    "type": "process",
+                    "description": "Availability, latency, modifiability, security, scalability. The side input every level spends its complexity budget on."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "biz",
+                    "to": "ent",
+                    "label": "constrains"
+                  },
+                  {
+                    "from": "ent",
+                    "to": "sol",
+                    "label": "standards"
+                  },
+                  {
+                    "from": "sol",
+                    "to": "app",
+                    "label": "boundaries"
+                  },
+                  {
+                    "from": "app",
+                    "to": "team",
+                    "label": "guides"
+                  },
+                  {
+                    "from": "team",
+                    "to": "code",
+                    "label": "builds"
+                  },
+                  {
+                    "from": "qual",
+                    "to": "sol",
+                    "label": "targets"
+                  },
+                  {
+                    "from": "qual",
+                    "to": "app",
+                    "label": "targets"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sa-arch-levels-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A 40-engineer org with six teams keeps making inconsistent, hard-to-reverse decisions. How do you structure the architecture function?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "embedded",
+                  "name": "Embedded architects",
+                  "description": "Each team has its own architect who sits with the team full time.",
+                  "pros": [
+                    "Decisions made with full local context",
+                    "No central bottleneck; fast for the team",
+                    "Standards adopted because the architect lives the pain"
+                  ],
+                  "cons": [
+                    "Cross-team consistency drifts without a forum",
+                    "Duplicated effort and divergent platform choices",
+                    "Hard to grow the role; architects feel isolated"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "central",
+                  "name": "Central architecture board",
+                  "description": "A separate group reviews and approves every significant decision.",
+                  "pros": [
+                    "Strong consistency across the portfolio",
+                    "One place accountable for standards",
+                    "Good for regulated, audit-heavy domains"
+                  ],
+                  "cons": [
+                    "Ivory-tower risk: approvals without context",
+                    "Becomes the bottleneck; forty decisions a week queue",
+                    "Teams disown decisions they did not make"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 4,
+                    "complexity": 6,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "federated",
+                  "name": "Federated core plus champions",
+                  "description": "A small core sets standards as automation; rotating team champions apply them.",
+                  "pros": [
+                    "Consistency via CI gates, not policing",
+                    "Scales: reversible calls stay in teams",
+                    "Grows architects through the champion rotation"
+                  ],
+                  "cons": [
+                    "Needs investment in fitness functions and tooling",
+                    "Champions need protected time or the role collapses",
+                    "Core must resist doing every decision itself"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "none",
+                  "name": "No explicit function",
+                  "description": "Senior engineers decide ad hoc; no named architecture ownership.",
+                  "pros": [
+                    "Zero overhead; maximum team autonomy",
+                    "Fine for a single small product",
+                    "No approval latency at all"
+                  ],
+                  "cons": [
+                    "Load-bearing decisions made by accident",
+                    "No cross-team coherence at six teams",
+                    "Technical risk unowned until it becomes an incident"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 6,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "At six teams the failure mode is inconsistency plus a bottleneck, which rules out both pure central approval (queue) and no function (accident). A federated model - a small core that encodes standards as automated fitness functions plus rotating team champions - keeps reversible decisions local while making the load-bearing ones coherent. Embedded architects work at smaller scale; a central board fits regulated domains where audit trail outweighs speed. The deciding factor is whether you can invest in automation: without it, federation degrades into the no-function case."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-requirements",
+      "title": "Requirements Elicitation & Quality Attributes",
+      "description": "Elicitation techniques; functional versus quality versus constraint versus assumption; six-part quality-attribute scenarios; turning availability nines into a spendable downtime budget; percentiles not averages; prioritization with cost of delay.",
+      "prerequisites": [
+        "sa-arch-levels",
+        "be-capstone-production"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "requirements",
+          "elicitation",
+          "quality-attributes",
+          "availability",
+          "error-budget"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Make it scalable. Make it fast. Make it secure. These three sentences are not requirements; they are wishes, and a team that builds against wishes will argue about whether it succeeded because nobody ever said what success was. A requirement is a statement you can test: a number, a condition, a boundary. The architect's first job on any new capability is to turn the wishes into statements that can fail, and the discipline that does this is requirements elicitation paired with quality-attribute scenarios. This lesson is about the conversation that produces those statements, the four kinds of requirement you must keep separate, and the arithmetic that turns a vague availability ask into a downtime budget a team can actually spend.\n\n## Elicitation is a skill, not a meeting\n\nElicitation means drawing out what people need, which is rarely what they first say. Four techniques cover most of it. Interviews get the depth: sit with one stakeholder and ask why five times until you reach the actual business goal behind the feature request. Workshops get the breadth and the conflicts: put the competing stakeholders in one room and let the contradictions surface, because the sales team's 'instant' and the finance team's 'exactly right' cannot both be free. Observation gets the truth people cannot articulate: watch someone do the job for an hour and you will find the workaround they forgot to mention. Document study gets the constraints already written down: the contract, the regulation, the existing SLA. The failure mode is using only one - usually the interview with the loudest person - and mistaking that person's wish for the requirement. The trade-off at the end of this lesson is about choosing among these techniques under a real time budget.\n\n## Four kinds of statement, kept separate\n\nA functional requirement says what the system does: a user can reset their password by email. A quality requirement says how well it must do it: the reset email arrives within sixty seconds for ninety-nine percent of requests. A constraint is a non-negotiable boundary you do not get to trade away: customer data stays in one region, the stack must run on the existing cloud account. An assumption is something you are treating as true without proof, and the discipline is to write it down and assign someone to verify it, because an unexamined assumption is where projects die. Mixing these is the root of most scope fights. 'The system must be fast' is a quality wish; 'the system must use PostgreSQL' is a constraint someone may have invented; 'we assume ten thousand concurrent users' is an assumption that needs a source. Sort every statement into one of the four buckets before you design anything, and the design conversation stops being about taste.\n\n## Quality-attribute scenarios: the six parts\n\nThe practice module's lesson on quality attributes and fitness functions introduced the scenario as the unit of a quality requirement; here we elicit them. A complete scenario has six parts: a source (who or what triggers it), a stimulus (the event), an environment (the conditions), an artifact (the part of the system affected), a response (what the system does), and a response measure (the number that makes it testable). 'The system should be available' has none of these. 'When a single server fails during peak load, the load balancer reroutes traffic and ninety-nine point nine percent of requests still succeed within two seconds' has all six, and now it is a thing you can build toward and test. The measure is the part teams skip and the part that matters most: without it, 'available' is unfalsifiable. Eliciting the measure is where the architect earns the title, because it forces the business to say what it actually values - is a slow answer acceptable, or only a fast one, and at what percentile.\n\n## From nines to a budget you can spend\n\nAvailability is the clearest case of turning a wish into arithmetic. An availability target of three nines - ninety-nine point nine percent - sounds abstract until you convert it to time. Over a thirty-day month of forty-three thousand two hundred minutes, zero point one percent is forty-three point two minutes of allowed downtime. That is your error budget for the month, and it is spent by everything that takes the service down: deployments that are not zero-downtime, and incidents multiplied by how long they take to repair. The lab below does this accounting. With the defaults - three nines, eight deploys a month at five minutes of downtime each, and two incidents at thirty minutes to repair - the deploy cost is forty minutes and the incident cost is sixty, for a hundred minutes against a budget of forty-three point two. You are over budget before you write a line of code, and the verdict tells you incidents dominate, so the first investment is detection and fast rollback, not a faster deploy pipeline. Change deploymin to zero and the deploy cost vanishes; change incidents to zero and you are within budget. The point is that the nines target is not a slogan - it is a constraint that tells you which engineering work to fund first.\n\n{{widget:sa-requirements-widget-1}}\n\nThe lab also prints the request-side error budget: at three nines and a million requests a month, one thousand failed requests are allowed. That framing matters because time-based and request-based budgets can disagree - a brief outage during peak burns far more of the request budget than of the clock budget - and a mature team picks the one that matches how users experience failure. The nines ladder in the output shows why each extra nine is roughly an order of magnitude more expensive: four nines is four point three two minutes a month, five nines is zero point four three, and six nines is four hundredths of a minute. Nobody should promise six nines without a multi-region active-active design and the budget to match.\n\n## Prioritization when everything is important\n\nYou will elicit more requirements than you can build, so prioritization is part of the job, not an afterthought. Two tools earn their keep. MoSCoW sorts into must, should, could and won't, and its value is forcing the 'won't' list to exist - a scope with no explicit exclusions is a scope that will grow. Cost of delay asks what each week of postponement costs the business, and divides by the work's duration to get a sequencing weight; a small item that unlocks revenue next month beats a large item that unlocks it next year. The architect's contribution is to attach the quality targets to the priority, because 'must have checkout' is incomplete without 'must have checkout at two hundred requests per second with a ninety-nine point nine percent success rate'. A priority without a measure is just a louder wish.\n\n{{widget:sa-requirements-widget-2}}\n\n## A worked elicitation, end to end\n\nWatch the method turn wishes into statements for a payments capability. The product owner opens with 'checkout must be fast and never lose money.' Two wishes. The interview question is why: fast because users abandon slow checkout, never lose money because a double charge triggers refunds and support cost. Now the workshop puts finance and growth in one room, and the conflict appears - growth wants one-click checkout with stored cards, finance wants a confirmation step on every charge. The resolution is a quality scenario, not a vote: for a returning user with a stored card, a charge completes in under eight hundred milliseconds at the ninety-ninth percentile, and no charge is ever applied twice even if the client retries. Observation of the current flow reveals the workaround nobody mentioned - support manually refunds duplicates every morning - which becomes the functional requirement that the system must be idempotent on the payment key. Document study of the processor contract adds the constraint that settlement files arrive once a day, which bounds how fresh reconciliation can be. In one week the two wishes have become a measurable latency scenario, an idempotency requirement, a reconciliation constraint, and an assumption - that peak is two hundred requests per second - assigned to someone to verify against last year's traffic. That is elicitation producing design inputs, not adjectives.\n\n## Constraints and assumptions: the silent killers\n\nFunctional and quality requirements get the attention; constraints and assumptions cause the failures. A constraint masquerading as a requirement is the classic trap: 'we must use the existing message broker' may be a real constraint - the ops team will only support one - or may be an assumption nobody checked, and the difference is worth a question. If it is real, design within it and stop debating alternatives. If it is invented, you have just recovered freedom the team did not know it had. Assumptions are bets about the world: peak load, data volume, the latency of a dependency, the willingness of a vendor to sign a data-processing agreement. The discipline is a written log where each assumption has an owner, a verification method, and a date, sorted by how badly the design breaks if it is wrong. The riskiest assumption gets spiked first, because a two-day experiment that disproves a load assumption is cheaper than a quarter of building on it. Projects rarely die from a hard problem they knew about; they die from an easy assumption nobody wrote down.\n\n## Writing the measure: percentiles, not averages\n\nThe response measure is where quality requirements live or die, and the most common mistake is averaging. 'Average latency under two hundred milliseconds' is nearly meaningless, because a system can average one hundred and still leave one user in twenty waiting two seconds. Tail latency is what users feel and what cascades: if one request fans out to five services and each has a one percent chance of a slow response, the chance that at least one is slow is about five percent, so the parent's tail is dominated by its children. Write measures at a percentile - ninety-ninth or ninety-nine point ninth - and state the load and the window: 'p99 under eight hundred milliseconds at two hundred requests per second over a five-minute window.' Now the requirement is testable, the load test has a target, and the argument about whether it was met has an answer. The same discipline applies to every quality: durability as an annual probability of loss, modifiability as the person-days to add a named kind of change, security as the time to patch a named class of flaw. A quality without a number and a condition is a wish wearing a suit.\n\n## Prioritization with a number attached\n\nHere is cost of delay made concrete. Suppose a small feature unlocks a partnership worth twelve thousand a month and takes two weeks, while a large platform rewrite unlocks the same twelve thousand a month but takes six months. The weekly cost of delay is three thousand for both, but dividing by duration gives the small feature a sequencing weight of fifteen hundred per week against the rewrite's five hundred - so the small feature goes first, and the rewrite starts after, not before. The arithmetic does not replace judgment - the rewrite may be a constraint that everything else depends on - but it forces the conversation to be about money and time rather than about which team argues loudest. Attach the quality target to whichever item wins, and the priority becomes a complete instruction: build this, to this measure, before that.\n\n## Failure modes\n\nSymptom: the team ships and the stakeholder says it is not what they asked for, though every feature is present. Diagnosis: functional requirements were elicited but quality requirements were never made measurable, so 'fast' meant different things to each side. Fix: write six-part scenarios with response measures for the qualities that matter, and get the stakeholder to agree the number before design.\n\nSymptom: a project slips because a 'small assumption' - that the legacy API could handle the load - turned out false in integration. Diagnosis: an assumption was never written down or assigned an owner. Fix: keep an explicit assumption log with a verification task and a date for each, and spike the riskiest ones first.\n\nSymptom: an availability promise of four nines is missed every month and nobody can say why. Diagnosis: the nines were never converted to a downtime budget, so deploy and incident costs were invisible. Fix: run the budget arithmetic, measure actual downtime against it, and fund the dominant cost first.\n\n## Check yourself\n\n1. What are the four kinds of statement, and why must they be kept separate? (Functional, quality, constraint, assumption; mixing them turns testable requirements into unfalsifiable wishes and hides unverified bets.)\n2. Name the six parts of a quality-attribute scenario. (Source, stimulus, environment, artifact, response, response measure - the measure is what makes it testable.)\n3. At three nines over a thirty-day month, how many minutes of downtime are allowed, and what spends them? (Forty-three point two minutes; non-zero-downtime deploys plus incidents times repair time.)\n\n## What this lesson does not cover\n\nThe full requirements-engineering discipline (the BABOK body of knowledge), formal specification languages, and the measurement machinery of fitness functions (the practice module). The lab uses thirty-day months and a stated incident model; real budgets use calendar months and measured, not assumed, incident rates. Elicitation here is a working method, not a substitute for a dedicated requirements analyst on large programs.",
+        "widgets": [
+          {
+            "id": "sa-requirements-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Availability budget lab",
+              "placeholder": "Try deploymin=0, incidents=0, nines=4, or mttr=10 - any order",
+              "initialState": "nines=3 requests=1000000 deploys=8 deploymin=5 mttr=30 incidents=2",
+              "processFunction": "function process(input) {\n  var defaults = { nines: 3, requests: 1000000, deploys: 8, deploymin: 5, mttr: 30, incidents: 2 };\n  var cfg = {}; var seen = {};\n  var re = /([a-z]+)\\s*[:=]\\s*([^\\s,]+)/gi; var m;\n  while ((m = re.exec(input)) !== null) { var k = m[1].toLowerCase(); if (k in defaults) { var n = Number(m[2]); if (isFinite(n)) { cfg[k] = n; seen[k] = 1; } } }\n  var missing = [];\n  for (var key in defaults) { if (!(key in seen)) { cfg[key] = defaults[key]; missing.push(key); } }\n  function whole(x, lo, hi) { return x >= lo && x <= hi && x === Math.floor(x); }\n  if (!whole(cfg.nines, 1, 6)) return 'nines must be a whole number from 1 to 6.';\n  if (!whole(cfg.requests, 1, 1000000000000)) return 'requests must be a whole number from 1 to 1e12.';\n  if (!whole(cfg.deploys, 0, 1000)) return 'deploys must be a whole number from 0 to 1000.';\n  if (!whole(cfg.deploymin, 0, 100000)) return 'deploymin must be a whole number from 0 to 100000.';\n  if (!whole(cfg.mttr, 0, 100000)) return 'mttr must be a whole number from 0 to 100000.';\n  if (!whole(cfg.incidents, 0, 10000)) return 'incidents must be a whole number from 0 to 10000.';\n  var monthMin = 43200; var yearMin = 525600;\n  var budget = monthMin * Math.pow(10, -cfg.nines);\n  var budgetYear = yearMin * Math.pow(10, -cfg.nines);\n  var deployDown = cfg.deploys * cfg.deploymin;\n  var incidentDown = cfg.incidents * cfg.mttr;\n  var total = deployDown + incidentDown;\n  var failedAllowed = cfg.requests * Math.pow(10, -cfg.nines);\n  function r2(x) { return String(Math.round(x * 100) / 100); }\n  var lines = [];\n  lines.push('target: ' + cfg.nines + ' nines = ' + (100 - Math.pow(10, -cfg.nines) * 100) + '% availability');\n  lines.push('downtime budget: ' + r2(budget) + ' min/month (' + r2(budgetYear) + ' min/year at 365 days)');\n  lines.push('planned deploy downtime: ' + cfg.deploys + ' x ' + cfg.deploymin + ' = ' + deployDown + ' min/month');\n  lines.push('incident downtime: ' + cfg.incidents + ' x ' + cfg.mttr + ' = ' + incidentDown + ' min/month');\n  lines.push('total expected downtime: ' + total + ' min/month vs budget ' + r2(budget));\n  lines.push('error budget in requests: ' + Math.round(failedAllowed) + ' failed of ' + cfg.requests + ' allowed per month');\n  var ladder = [];\n  for (var n = 1; n <= 6; n++) ladder.push(n + ': ' + r2(monthMin * Math.pow(10, -n)) + ' min/mo');\n  lines.push('nines ladder (month): ' + ladder.join(' | '));\n  var verdict;\n  if (total <= budget) verdict = 'WITHIN BUDGET - the plan fits the availability target.';\n  else if (deployDown > incidentDown) verdict = 'OVER BUDGET - DEPLOYS DOMINATE; go zero-downtime before chasing MTTR.';\n  else if (incidentDown > deployDown) verdict = 'OVER BUDGET - INCIDENTS DOMINATE; invest in detection and rollback.';\n  else verdict = 'OVER BUDGET - DEPLOYS AND INCIDENTS TIED; attack both.';\n  lines.push(verdict);\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "sa-requirements-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You have one week to elicit requirements for a new payments capability with five competing stakeholders. Which technique do you lead with?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "interviews",
+                  "name": "One-on-one interviews",
+                  "description": "Deep conversations with each stakeholder separately.",
+                  "pros": [
+                    "Reaches the real goal behind the request",
+                    "Safe space for sensitive constraints",
+                    "Builds individual trust"
+                  ],
+                  "cons": [
+                    "Conflicts between stakeholders stay hidden",
+                    "Slow across five people in one week",
+                    "Loudest voice can dominate the synthesis"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "workshop",
+                  "name": "Facilitated joint workshop",
+                  "description": "All stakeholders in one room to surface and resolve conflicts live.",
+                  "pros": [
+                    "Contradictions surface immediately",
+                    "Shared understanding forms in the room",
+                    "Fast breadth across many voices"
+                  ],
+                  "cons": [
+                    "Needs a skilled facilitator or it derails",
+                    "Dominant personalities can steer it",
+                    "Hard to schedule five busy people"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "observation",
+                  "name": "Observation plus document study",
+                  "description": "Watch the current job and read the contracts and SLAs that already bind it.",
+                  "pros": [
+                    "Finds unarticulated workarounds",
+                    "Constraints come from real documents",
+                    "Low dependence on stakeholder availability"
+                  ],
+                  "cons": [
+                    "Misses future intent and strategy",
+                    "Slow to cover a whole capability",
+                    "Cannot resolve conflicts it only observes"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 5,
+                    "complexity": 4,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "survey",
+                  "name": "Async survey then synthesize",
+                  "description": "A structured questionnaire to all five, synthesized into a draft for review.",
+                  "pros": [
+                    "Scales to many stakeholders cheaply",
+                    "Everyone answers on their own time",
+                    "Written record from the start"
+                  ],
+                  "cons": [
+                    "No probing of vague answers",
+                    "Conflicts appear only in synthesis",
+                    "Low response quality without follow-up"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 4,
+                    "complexity": 2,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "With five competing stakeholders and one week, the binding problem is hidden conflict, so a facilitated joint workshop leads: it surfaces the sales-versus-finance contradiction in the room instead of in integration. Follow it with targeted interviews to probe the vague answers and observation or document study to pin the non-negotiable constraints. A survey alone scales but cannot probe, so it fits as a pre-read, not the lead. The deciding factor is whether you have a facilitator who can hold the room; without one, the workshop derails and interviews become the safer lead."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-build-vs-buy",
+      "title": "Build vs Buy, TCO & Estimation",
+      "description": "Total cost of ownership on both sides including the maintenance tail and the risk-adjusted exit; buy commodity build differentiator; lock-in and exit strategy; the hybrid; estimation as ranges with reference classes; reversibility as the tiebreaker.",
+      "prerequisites": [
+        "sa-requirements"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "build-vs-buy",
+          "tco",
+          "estimation",
+          "vendor-lock-in",
+          "strategy"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Building looks free because the cost is your own salary, already paid. Buying looks expensive because the cost is an invoice, arriving every month. Both sticker prices lie, and the lie is symmetric: the build price hides the years of maintenance you just volunteered for, and the buy price hides the integration, the operational dependency, and the exit you will pay if the vendor changes the terms. The decision that actually matters is not build versus buy in the abstract but total cost of ownership over a real horizon, weighed against whether the capability is a commodity or the thing that makes your product different. This lesson is the arithmetic of that decision, the strategic rule that overrides the arithmetic, and the estimation discipline that keeps the numbers honest when they are inevitably uncertain.\n\n## Total cost of ownership, both sides\n\nBuild cost is not the engineer-months to write the first version. It is that plus the annual maintenance - the bug fixes, the dependency upgrades, the security patches, the on-call - which for a non-trivial capability commonly runs twenty to twenty-five percent of the initial build cost every year, forever. It is also the opportunity cost: the engineers building your home-grown auth are not building the feature that distinguishes you. Buy cost is not the license. It is the license plus the engineer-months to integrate it plus the operational cost of depending on it plus a risk-adjusted exit cost - the migration you will fund if the vendor raises prices, degrades, or gets acquired. The exit term is the one teams forget, and it is the one that turns a cheap subscription into a trap. The lab below puts all of these on the table over a three-year horizon so you can see which sticker is lying harder.\n\n{{widget:sa-build-vs-buy-widget-1}}\n\nWith the defaults - eight engineer-months to build at twelve thousand a month, twenty-five percent annual maintenance, versus a vendor at twenty-four thousand a year plus six thousand ops, two engineer-months to integrate, and a forty thousand exit cost at a thirty percent probability - the build sticker is ninety-six thousand but the three-year total is a hundred and sixty-eight thousand once maintenance is added. The buy total is a hundred and twenty-six thousand including the risk-adjusted exit. Buy is cheaper, and the reason is visible: the build's hidden maintenance of seventy-two thousand over three years is what flips the decision. The lab also prints the crossover year - twelve - the point at which build would finally become cheaper, far beyond any reasonable horizon. Raise the license to a hundred thousand a year and the verdict flips to build; the arithmetic is a tool for seeing the shape, not a verdict handed down.\n\n## The strategic rule that overrides the math\n\nThe arithmetic answers 'which is cheaper.' Strategy answers 'which should we do even if it costs more,' and it usually wins. The rule: buy commodity capabilities, build differentiators. Authentication, email delivery, payment processing, search infrastructure, observability - these are solved problems where a vendor's economies of scale and dedicated security team will beat your home-grown version on quality and cost, and where building your own buys you nothing except a maintenance liability and a CVE backlog. Your core domain - the recommendation logic, the pricing engine, the workflow that is the product - is where building earns its keep, because no vendor sells your differentiation and outsourcing it hands your advantage to a supplier. The trap is building commodity because it is fun or because the team trusts its own code more than a vendor's; the opposite trap is buying your core because it looks cheaper this quarter and discovering you have rented your competitive advantage. When the lab says build is cheaper for a commodity, the right answer is still usually buy, because the opportunity cost the lab cannot see - the differentiated feature you did not build - is the largest term on the page.\n\n## Lock-in and the exit you should price\n\nEvery buy decision is a bet on a vendor's future behavior, and the hedge is an exit strategy priced in advance. Lock-in has degrees: a data-format lock-in is mild if you can export everything in a standard format; a workflow lock-in is severe if your team's daily process is shaped by the vendor's UI; a contractual lock-in is the worst if leaving means rewriting integrations under a deadline. The mitigation is to keep the dependency behind an interface you own - an adapter, in the structural-patterns sense - so the vendor is a detail you can swap rather than a foundation you must keep. Price the exit honestly: the engineer-months to migrate the data, rewrite the integration, and retrain the team, times the probability you will actually need to. A vendor with a thirty percent chance of forcing a migration in three years and a forty thousand migration carries a twelve thousand expected exit cost, and a decision that ignores it is comparing against a fantasy. The trade-off below is the build-versus-buy call for a concrete commodity, authentication; pick and justify before reading the explanation.\n\n{{widget:sa-build-vs-buy-widget-2}}\n\n## Estimation as ranges, not points\n\nThe numbers you feed the lab are estimates, and a single-point estimate is a lie with decimal places. The honest form is a range with a reference class. Instead of 'this will take six engineer-months,' say 'similar integrations we have done took four to nine months, so plan for six with a checkpoint at month two.' The reference class - the set of comparable past efforts - is what makes the range credible rather than a guess widened for comfort. The cone of uncertainty is the empirical shape: early in a project the true effort can be a factor of four either side of the estimate, narrowing as you learn. So commit to ranges early and to points late, and re-estimate at each checkpoint rather than defending the original number. For build-versus-buy this matters because the build estimate is systematically optimistic - teams estimate the happy path and forget the maintenance tail - while the buy estimate is systematically pessimistic about integration and optimistic about lock-in. Correct both biases by using reference classes, and the comparison stops being a contest between two motivated reasoners.\n\n## A worked decision, with the opportunity cost named\n\nSuppose the capability is transactional email. Build: two engineer-months to wire an SMTP pipeline, plus deliverability, bounce handling, suppression lists, and the ongoing war with spam filters - a maintenance tail that never ends because the email ecosystem keeps changing. Buy: a vendor at a few hundred a month with deliverability as their core competence. The lab would show buy cheaper by a wide margin, but the decisive term is the one outside the lab: those two engineers, and every future hour spent on deliverability, are hours not spent on the product. Email is commodity; the strategic rule and the arithmetic agree, so buy, behind an interface so you can swap vendors. Now suppose the capability is your pricing engine. Build is more expensive in engineer-months, but no vendor sells your pricing logic, it is the product, and renting it is renting your advantage. The strategic rule overrides the arithmetic: build. The skill is knowing which case you are in before you run the numbers, because the numbers will happily justify either answer if you feed them the wrong framing.\n\n## The maintenance tail, quantified\n\nWhy does maintenance run twenty to twenty-five percent of the build cost every year rather than fading to zero? Because software rots in place even when you change nothing. Dependencies release security patches you must apply or accept the CVE. The runtime and the operating system move under you. The email ecosystem tightens its spam rules and your deliverability decays. A library you pinned three years ago reaches end of life. Each of these is a small task, and the sum is a standing tax. On a capability that took eight engineer-months to build, a quarter of that is two engineer-months a year of pure upkeep - not features, not improvement, just keeping the thing alive and safe. Over three years that is six engineer-months, seventy-two thousand at the lab's rate, which is exactly the term that flipped the default decision from build to buy. The build sticker is the down payment; the maintenance tail is the mortgage, and teams consistently estimate the down payment and forget the mortgage. When you compare, compare the totals over the horizon, and be suspicious of any build estimate that has no maintenance line at all.\n\n## Make-or-buy is not binary\n\nThe cleanest decisions are rarely pure build or pure buy; they are buy the commodity core and build the differentiated edge. For authentication that means a vendor stores credentials, handles MFA and breach response, while you build only the product-specific session and onboarding experience that is actually yours. For search it means a managed engine indexes and ranks, while you build the ranking signals and the query understanding that encode your domain. The hybrid shrinks the build surface to the part that earns its keep and outsources the part that is a liability, at the cost of a boundary you must keep clean. That boundary is an interface you own, and its quality decides whether the hybrid is the best of both worlds or the worst - a leaky boundary gives you two systems to debug instead of one. The structural patterns of adapters and facades exist precisely to make this boundary swappable, so the vendor remains a detail. Price the hybrid honestly: the integration and the boundary maintenance are real costs, and they belong in the lab's integration term.\n\n## When building a commodity is actually right\n\nThe strategic rule has exceptions, and naming them keeps it from becoming dogma. Build a commodity when your scale makes the vendor's pricing punitive - at a volume where per-user fees exceed the fully loaded cost of running it yourself, the economies reverse, and large platforms routinely bring auth or messaging in-house for exactly this reason. Build when a regulatory or data-residency constraint rules out every available vendor, so the choice is build or do without. Build when your model is genuinely unusual and no vendor serves it without so much customization that you have effectively built it anyway. And build when the capability, though commodity today, is on the path to becoming your differentiator - the thing you will innovate on faster than any vendor roadmap. The common thread is that the exception is justified by a specific, named force - scale, regulation, fit, or trajectory - not by the team's preference for its own code. 'We trust our code more' is not a force; it is the golden hammer wearing a build-versus-buy costume.\n\n## Reversibility: the tiebreaker the lab omits\n\nWhen the totals are close - the lab's within-ten-percent verdict - the deciding term is reversibility, which the arithmetic does not capture. A buy behind a clean interface is reversible: you can swap vendors or bring it in-house later when you have more information. A build is also reversible in principle, but the sunk maintenance and the team's attachment make it politically hard to abandon. A buy welded into your workflow is the least reversible of all, because leaving means retraining everyone under a deadline. So when the numbers tie, prefer the option that keeps the future open: the one behind an interface you own, with data exportable in a standard format, and with the exit priced. This is the last-responsible-moment discipline applied to procurement - do not foreclose options you do not yet need to foreclose. The cheapest decision today that traps you tomorrow is more expensive than the slightly dearer one that keeps you free, and the lab's ten-percent band is exactly where that judgment, not the calculator, should decide.\n\n## Failure modes\n\nSymptom: a home-grown auth system is breached and the team spends a quarter on security work it was never staffed for. Diagnosis: built a commodity whose quality bar - security - is a vendor's full-time job and your part-time afterthought. Fix: migrate to a maintained provider behind an interface, and reserve building for differentiators.\n\nSymptom: a vendor triples its price and the team cannot leave because the workflow is welded to the UI. Diagnosis: an unpriced exit and no interface around the dependency. Fix: wrap the vendor in an adapter you own, export data in a standard format on a schedule, and price the migration before signing, not after the price hike.\n\nSymptom: every build estimate is missed by half and every buy integration takes twice as long as planned. Diagnosis: point estimates with no reference class, build optimism and buy-integration pessimism uncorrected. Fix: estimate as ranges from comparable past work, checkpoint and re-estimate, and add the maintenance tail to every build number.\n\n## Check yourself\n\n1. Name the hidden term on each side of build versus buy. (Build: annual maintenance plus opportunity cost. Buy: integration plus operational dependency plus risk-adjusted exit.)\n2. What strategic rule overrides the cheaper number, and why? (Buy commodity, build differentiators; building commodity buys a maintenance liability, buying your core rents away your advantage.)\n3. Why is a single-point estimate dishonest, and what replaces it? (Early effort is uncertain by a factor of several; use ranges grounded in a reference class of comparable past work, narrowing at checkpoints.)\n\n## What this lesson does not cover\n\nVendor evaluation and procurement process, contract negotiation, and the detailed economics of specific platforms - the awareness lesson later in this module names the enterprise landscape without depth. The lab uses stated probabilities and a fixed horizon; real exits are uncertain and real maintenance is lumpy. Opportunity cost is named but not quantified in the lab, because it is the term only your strategy can price. Treat the arithmetic as a lens that exposes hidden costs, not as an oracle that decides for you.",
+        "widgets": [
+          {
+            "id": "sa-build-vs-buy-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Three-year TCO lab",
+              "placeholder": "Try licenseyr=100000, maintainpct=0, exitprob=80, or years=5 - any order",
+              "initialState": "buildeng=8 engcost=12000 maintainpct=25 licenseyr=24000 integeng=2 opsyr=6000 exityr=40000 exitprob=30 years=3",
+              "processFunction": "function process(input) {\n  var defaults = { buildeng: 8, engcost: 12000, maintainpct: 25, licenseyr: 24000, integeng: 2, opsyr: 6000, exityr: 40000, exitprob: 30, years: 3 };\n  var cfg = {}; var seen = {};\n  var re = /([a-z]+)\\s*[:=]\\s*([^\\s,]+)/gi; var m;\n  while ((m = re.exec(input)) !== null) { var k = m[1].toLowerCase(); if (k in defaults) { var n = Number(m[2]); if (isFinite(n)) { cfg[k] = n; seen[k] = 1; } } }\n  var missing = [];\n  for (var key in defaults) { if (!(key in seen)) { cfg[key] = defaults[key]; missing.push(key); } }\n  function whole(x, lo, hi) { return x >= lo && x <= hi && x === Math.floor(x); }\n  if (!whole(cfg.buildeng, 1, 200)) return 'buildeng must be a whole number from 1 to 200.';\n  if (!whole(cfg.engcost, 1, 1000000)) return 'engcost must be a whole number from 1 to 1000000.';\n  if (!whole(cfg.maintainpct, 0, 200)) return 'maintainpct must be a whole number from 0 to 200.';\n  if (!whole(cfg.licenseyr, 0, 10000000)) return 'licenseyr must be a whole number from 0 to 10000000.';\n  if (!whole(cfg.integeng, 0, 200)) return 'integeng must be a whole number from 0 to 200.';\n  if (!whole(cfg.opsyr, 0, 10000000)) return 'opsyr must be a whole number from 0 to 10000000.';\n  if (!whole(cfg.exityr, 0, 100000000)) return 'exityr must be a whole number from 0 to 100000000.';\n  if (!whole(cfg.exitprob, 0, 100)) return 'exitprob must be a whole number from 0 to 100.';\n  if (!whole(cfg.years, 1, 20)) return 'years must be a whole number from 1 to 20.';\n  var buildBase = cfg.buildeng * cfg.engcost;\n  var buildMaintYr = cfg.maintainpct / 100 * buildBase;\n  var buildTCO = buildBase + buildMaintYr * cfg.years;\n  var buyInteg = cfg.integeng * cfg.engcost;\n  var buyRecurYr = cfg.licenseyr + cfg.opsyr;\n  var buyExit = cfg.exityr * cfg.exitprob / 100;\n  var buyTCO = buyInteg + buyRecurYr * cfg.years + buyExit;\n  function money(x) { return String(Math.round(x)); }\n  var lines = [];\n  lines.push('horizon: ' + cfg.years + ' years');\n  lines.push('BUILD sticker (first version): ' + money(buildBase) + ' (' + cfg.buildeng + ' eng-months x ' + cfg.engcost + ')');\n  lines.push('BUILD maintenance: ' + cfg.maintainpct + '% x ' + money(buildBase) + ' x ' + cfg.years + ' yr = ' + money(buildMaintYr * cfg.years));\n  lines.push('BUILD total cost of ownership: ' + money(buildTCO));\n  lines.push('BUY integration: ' + money(buyInteg) + ' (' + cfg.integeng + ' eng-months)');\n  lines.push('BUY recurring: (' + cfg.licenseyr + ' license + ' + cfg.opsyr + ' ops) x ' + cfg.years + ' yr = ' + money(buyRecurYr * cfg.years));\n  lines.push('BUY risk-adjusted exit: ' + money(cfg.exityr) + ' x ' + cfg.exitprob + '% = ' + money(buyExit));\n  lines.push('BUY total cost of ownership: ' + money(buyTCO));\n  var denom = buyRecurYr - buildMaintYr;\n  if (denom > 0 && buildBase > buyInteg) {\n    var cross = (buildBase - buyInteg) / denom;\n    lines.push('crossover: build becomes cheaper after year ' + (Math.round(cross * 10) / 10) + (cross > cfg.years ? ' (beyond the horizon)' : ' (within the horizon)'));\n  } else {\n    lines.push('crossover: build maintenance keeps pace with buy recurring; no catch-up by slope');\n  }\n  var verdict;\n  var gap = Math.abs(buildTCO - buyTCO);\n  if (gap <= 0.1 * Math.max(buildTCO, buyTCO)) verdict = 'CLOSE - DECIDE ON STRATEGY; the numbers are within ten percent.';\n  else if (buildTCO < buyTCO) verdict = 'BUILD CHEAPER - but check it is a differentiator, not a commodity.';\n  else verdict = 'BUY CHEAPER - the build maintenance tail is the hidden term.';\n  lines.push(verdict);\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "sa-build-vs-buy-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your product needs user authentication. The team can build it, buy an identity provider, or use a managed cloud service. What do you choose?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "build",
+                  "name": "Build your own",
+                  "description": "Hand-rolled sessions, password hashing, reset flows, MFA.",
+                  "pros": [
+                    "Full control over every flow",
+                    "No per-user vendor fee",
+                    "Fits an unusual auth model exactly"
+                  ],
+                  "cons": [
+                    "Security is a full-time job you are doing part-time",
+                    "A breach is your liability, not a vendor's",
+                    "Maintenance tail never ends; CVEs are yours"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 6,
+                    "complexity": 8,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "idp",
+                  "name": "Buy an identity provider",
+                  "description": "A dedicated auth vendor behind an interface you own.",
+                  "pros": [
+                    "Security and compliance are their core competence",
+                    "MFA, SSO and breach response built in",
+                    "Swap vendors behind your adapter"
+                  ],
+                  "cons": [
+                    "Per-user cost grows with success",
+                    "Integration and a dependency to operate",
+                    "Some flow customization is constrained"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "cloud",
+                  "name": "Managed cloud auth service",
+                  "description": "The auth service bundled with your existing cloud account.",
+                  "pros": [
+                    "No new vendor relationship",
+                    "Tight integration with your cloud IAM",
+                    "Pay-as-you-go, scales to zero"
+                  ],
+                  "cons": [
+                    "Deepest lock-in to one cloud",
+                    "Egress and migration cost if you leave",
+                    "Feature set tied to the cloud roadmap"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "hybrid",
+                  "name": "Buy core, build the edge",
+                  "description": "Vendor handles credentials and MFA; you build only product-specific session logic.",
+                  "pros": [
+                    "Commodity security outsourced",
+                    "Differentiated UX stays yours",
+                    "Smallest build surface to maintain"
+                  ],
+                  "cons": [
+                    "Two systems to keep in sync",
+                    "Boundary bugs between vendor and your edge",
+                    "Needs a clear interface contract"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Authentication is the canonical commodity: its quality bar is security, which is a vendor's full-time job and your part-time afterthought, so building it buys a liability, not an advantage. A dedicated identity provider behind an interface you own is the default - it outsources the hard part while keeping the exit open. The managed cloud service is cheaper still if you are already committed to that cloud and accept the lock-in; the hybrid buys the commodity core and builds only the differentiated edge. Build-your-own is defensible only for a genuinely unusual auth model that no vendor serves, and even then behind a provider for the credential storage. The deciding factor is lock-in tolerance: the cloud service wins on cost, the independent provider wins on exit freedom."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-communication",
+      "title": "Documentation, Communication & Coaching",
+      "description": "Audience-tailored views of one model; the design-doc/RFC skeleton; presenting trade-offs honestly; decision rights and disagree-and-commit; reviews that work; coaching and enforcing standards through automation; the channel-cost arithmetic; a strangler migration told to three audiences.",
+      "prerequisites": [
+        "sa-c4-adrs"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "communication",
+          "design-docs",
+          "rfc",
+          "coaching",
+          "decision-rights"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A decision nobody understands is a decision nobody follows. You can pick the right architecture and still watch it fail because the people who must build it never grasped why it was chosen, what it costs, or what they are allowed to change. Communication is not the soft extra you do after the real work; for an architect it is the real work, because a structural decision only exists once it is adopted, and adoption happens through words and diagrams aimed at a specific audience. This lesson is about turning one model of a system into the several views different people need, writing design docs that survive review, presenting trade-offs without selling, and coaching a team toward good decisions instead of policing them.\n\n## Why architecture communication fails\n\nThe most common failure is audience mismatch: the architect presents the same artifact to everyone and wonders why neither the executive nor the engineer is satisfied. The executive wants cost, risk and time; the engineer wants interfaces, failure modes and what changes in their code; the ops partner wants deploy, rollback and alerts. One diagram cannot serve all three, and a deck that tries becomes noise. The second failure is the model-in-the-head problem: the architect holds a rich, connected picture and emits fragments of it, assuming the listener will reassemble the whole. They will not. The third is writing that buries the decision under context, so a reader who gives you two minutes leaves without knowing what you actually want them to approve. The fix for all three is the same discipline: know your audience, lead with the point, and tailor the view to the question that audience is really asking.\n\n## One model, many views\n\nThe C4 lesson in the practice module taught the four zoom levels; the communication skill is choosing which level and which view for which reader. The 4+1 view model names the same idea from another angle: a logical view (the parts and their responsibilities), a process view (how they talk at runtime), a development view (how the code is organized), a physical view (where it runs), all anchored by scenarios that show the views working together. You do not draw all of these for every decision. You keep one coherent model of the system and project the slice each audience needs. An executive gets a context-level picture with three boxes and a cost line; an engineer gets a container or component view with the interfaces and the failure paths; ops gets the physical view with the deploy and rollback story. The model stays consistent underneath, so the views never contradict each other, which is exactly what happens when teams draw ad-hoc diagrams per meeting.\n\n## Audience-tailored artifacts\n\nThree artifacts cover most architectural communication. The executive one-pager answers, in under a page: what are we deciding, what does it cost, what is the risk, what happens if we do nothing, and what do you need from the reader. No component diagrams; a single context picture at most. The engineering design doc answers: what changes, what are the interfaces and data contracts, what are the failure modes, what are the alternatives and why were they rejected, and how do we roll it out and back. The ops runbook answers: how is it deployed, how is it rolled back, what alerts fire and what do they mean, and what is the on-call story. Writing all three from one model is cheap once the model exists; the expensive mistake is writing only the engineering doc and then improvising the executive story in a meeting, where it comes out as either too much detail or unjustified confidence.\n\n## The design doc / RFC skeleton\n\nA good design doc has a fixed skeleton so readers know where to look. Context: the problem and the constraints, in a few sentences. Goals and non-goals: what this design does and, just as important, what it explicitly does not do, because a scope with no exclusions will grow. Proposal: the design itself, with the load-bearing interfaces and data contracts. Alternatives considered: at least two, each with the reason it lost, because a doc with no alternatives reads as a fait accompli and invites rebellion. Risks and mitigations: what could go wrong and what you will do. Rollout and rollback: how it ships incrementally and how it is undone. Open questions: what you still do not know, assigned to someone. The skeleton is the contract that makes review efficient: a reviewer can jump to alternatives to check your reasoning, or to rollout to check operability, without reading linearly. Lead with a one-paragraph summary at the top so the two-minute reader still leaves with the decision.\n\n{{widget:sa-communication-widget-1}}\n\n## Presenting trade-offs honestly\n\nThe architect's credibility rests on presenting trade-offs as trade-offs, not as a sales pitch for the option you already picked. Lead with your recommendation and the reason, then state what would change your mind - the condition under which the other option wins. Steelman the alternatives: give each its strongest form before explaining why it lost, because a reviewer who sees you considered their favorite fairly will trust your conclusion even when they disagree. Name the costs of your own choice out loud; a design presented as all upside is either naive or hiding something, and experienced engineers smell both. The trade-off widget below is about how to announce a breaking platform change to eight teams, and the right answer depends less on the channel than on whether you give teams a real window to surface the constraints you missed.\n\n## Disagreement and decision rights\n\nDisagreement is healthy; unresolved disagreement that blocks work is not. Separate the decision from the debate by naming who decides. A lightweight RAPID or DACI mapping - who recommends, who agrees, who decides, who is informed - prevents the failure where everyone debates and nobody owns the call. When you cannot reach consensus, escalate on criteria, not authority: return to the quality targets and let the option that meets them win, rather than letting the loudest voice or the most senior title win. Once a decision is made, disagree-and-commit applies: a team member who lost the argument still ships the decision, and the architect owes them a recorded rationale and a revisit trigger - the measurable condition that would reopen the call. This is how you keep both speed and trust: people accept losing when the process was fair and the reasoning is written down.\n\n## Reviews that work\n\nAn architecture review is not a status meeting and not a design-by-committee rewrite. Timebox it, send the doc ahead so the room starts informed, and run a checklist rather than vibes: are the failure modes covered, is data ownership clear, is the rollout reversible, is the cost stated, are the quality targets attached to the design. The reviewer's job is to find the load-bearing risk, not to redesign the feature in their own image. Capture decisions and action items in the doc itself so the review produces a durable artifact, not a memory. A review that ends with nobody knowing what changed is a meeting that should have been an async comment thread, and recognizing which is which is itself a communication skill.\n\n{{widget:sa-communication-widget-2}}\n\n## Coaching and enforcing without policing\n\nThe architect scales by making the team able to decide, not by deciding for them. Coach through pairing on a hard boundary, through review comments that explain the principle rather than just the fix, and through architecture katas where the team practices the decision method on a throwaway problem. Enforce standards through automation - a lint rule, a fitness function, a CI gate - because a standard a human must remember to check decays the moment attention moves. The combination is what lets one architect serve many teams: the automation carries the non-negotiables, the coaching carries the judgment, and the architect reserves personal attention for the genuinely cross-cutting, hard-to-reverse calls. An architect who polices every pull request has become a bottleneck and has taught the team to wait rather than to think.\n\n## Async-first writing quality\n\nMost architectural communication is written, not spoken, and writing quality is leverage. Put the conclusion first - bottom line up front - so a busy reader gets the decision in the first paragraph and the reasoning if they want it. Give every diagram a legend and a one-sentence caption stating what it shows, because a diagram without a caption is interpreted differently by every reader. Version the docs and date the decisions so a reader knows what is current. Keep them short enough to be read: a forty-page design doc is a doc nobody reviews, and the discipline of cutting it to six pages is the discipline of knowing what actually matters. The collaboration tooling - Git for the docs themselves, a chat channel for fast questions, a board for tracking the action items - is ordinary; the skill is writing something worth reading in any of them.\n\n## A worked communication: the strangler migration\n\nTake the strangler-fig migration from the boundary-depth lesson and watch it become three artifacts. The executive one-pager says: we are replacing the billing monolith incrementally behind a routing seam, the cost is two engineers for a quarter, the risk is a period of running two systems, and doing nothing means another year of rising change-cost; the ask is the quarter of budget. The engineering doc says: the seam routes new billing paths to the new service while old paths stay on the monolith, the contract between them is this interface, the failure mode is a routing misconfiguration and the mitigation is a canary plus a kill switch, and the alternatives - big-bang rewrite and leave-it - lost on risk and on cost respectively. The ops runbook says: deploy behind the flag, shift traffic by percentage, roll back by flipping the seam, and alert on the error-rate delta between old and new paths. One model, three views, no contradiction - and each audience can act on its own artifact without asking you to translate.\n\n## The cost of the channel, in numbers\n\nChannel choice is a budget decision, and the arithmetic is worth doing out loud. A one-hour synchronous review with eight people costs eight person-hours, and it only works if all eight are free at the same time; an async comment window where each of the eight spends twenty minutes costs about two point seven person-hours and schedules itself. Sync is not wrong - it is the right tool for resolving a genuine conflict that needs live back-and-forth - but using it for a first read burns the most expensive resource you have. The same logic applies to the doc itself: a six-page design doc read by twelve reviewers is seventy-two reads, so every page you cut saves twelve readings, and every paragraph that buries the decision costs twelve people the time to dig it out. This is why bottom-line-up-front and a fixed skeleton are not stylistic preferences; they are multipliers on the attention of everyone who touches the decision. Spend sync minutes only where async cannot reach, and make the written artifact cheap to read, because you are paying for it twelve times over.\n\n## Failure modes\n\nSymptom: the executive approves a design they clearly did not understand, and reverses it a month later. Diagnosis: you presented an engineering doc to an executive audience. Fix: write the one-pager in cost, risk and time, and lead with the ask.\n\nSymptom: a design doc gets no review comments and then fails in implementation. Diagnosis: the doc was too long or buried the decision, so nobody engaged. Fix: cut to the skeleton, lead with a summary, and send it ahead with a pointed question for each reviewer.\n\nSymptom: the team waits for you on every call. Diagnosis: you are deciding instead of coaching, and standards live in your head. Fix: encode the non-negotiables as CI checks and coach the judgment, delegating reversible decisions.\n\n## Check yourself\n\n1. Why can one diagram not serve the executive, the engineer and the ops partner? (Each asks a different question - cost/risk, interfaces/failure modes, deploy/rollback - so each needs a tailored view of one consistent model.)\n2. What sections make a design doc reviewable? (Context, goals/non-goals, proposal, alternatives with reasons, risks, rollout/rollback, open questions - plus a summary up front.)\n3. How do you enforce a standard so it does not decay? (Automation - lint, fitness function, CI gate - not human policing.)\n\n## What this lesson does not cover\n\nThe C4 levels themselves and ADR structure (the practice module), the full requirements-elicitation method (earlier in this module), and the frameworks and certifications landscape (the next lesson). Communication here is a working method for architects, not a general writing or public-speaking course.",
+        "widgets": [
+          {
+            "id": "sa-communication-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "From RFC to an adopted decision",
+                "nodes": [
+                  {
+                    "id": "draft",
+                    "label": "Draft RFC",
+                    "type": "input",
+                    "description": "The design doc with context, goals, proposal, alternatives, risks and rollout. Sent ahead so reviewers start informed."
+                  },
+                  {
+                    "id": "stake",
+                    "label": "Stakeholders",
+                    "type": "input",
+                    "description": "Engineers, ops and product who comment. Their constraints are the input the async window is designed to surface."
+                  },
+                  {
+                    "id": "async",
+                    "label": "Async review",
+                    "type": "process",
+                    "description": "A comment window where each reviewer reads and responds on their own time. Cheap in person-hours; surfaces most issues."
+                  },
+                  {
+                    "id": "gate",
+                    "label": "Resolved?",
+                    "type": "decision",
+                    "description": "Are the raised concerns resolved in writing? If yes, record; if a genuine conflict remains, take it synchronous."
+                  },
+                  {
+                    "id": "sync",
+                    "label": "Sync meeting",
+                    "type": "process",
+                    "description": "A timeboxed live discussion only for the unresolved conflict. Sync minutes are spent where async cannot reach."
+                  },
+                  {
+                    "id": "record",
+                    "label": "Record ADR",
+                    "type": "process",
+                    "description": "Write the decision, its rationale, its consequences and a revisit trigger. Append-only so it survives the author leaving."
+                  },
+                  {
+                    "id": "adopt",
+                    "label": "Adopted decision",
+                    "type": "output",
+                    "description": "The decision is published and adopted. Teams can act on it without asking the architect to translate."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "draft",
+                    "to": "async"
+                  },
+                  {
+                    "from": "stake",
+                    "to": "async"
+                  },
+                  {
+                    "from": "async",
+                    "to": "gate"
+                  },
+                  {
+                    "from": "gate",
+                    "to": "record",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "gate",
+                    "to": "sync",
+                    "label": "no"
+                  },
+                  {
+                    "from": "sync",
+                    "to": "record"
+                  },
+                  {
+                    "from": "record",
+                    "to": "adopt"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sa-communication-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You must move eight teams off a shared platform onto a new one within a quarter. How do you communicate the breaking change?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "allhands",
+                  "name": "All-hands presentation",
+                  "description": "One live talk to everyone announcing the change and the timeline.",
+                  "pros": [
+                    "Everyone hears the same story at once",
+                    "Good for momentum and a shared moment",
+                    "Q and A in the room"
+                  ],
+                  "cons": [
+                    "Eight teams' constraints cannot surface in one talk",
+                    "No durable artifact to reference later",
+                    "Time-zone and scheduling cost for a live slot"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "rfc",
+                  "name": "RFC plus async comment window",
+                  "description": "A written proposal with a fixed window for each team to raise constraints.",
+                  "pros": [
+                    "Every team's constraints surface in writing",
+                    "Durable, reviewable artifact",
+                    "Async schedules itself across time zones"
+                  ],
+                  "cons": [
+                    "Needs a clear owner and a real deadline",
+                    "Quiet teams may not comment without a nudge",
+                    "Slower to a final decision than a talk"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "guide",
+                  "name": "Migration guide plus office hours",
+                  "description": "A step-by-step guide with drop-in help sessions during the migration.",
+                  "pros": [
+                    "Actionable per-team steps",
+                    "Support exactly when teams hit the wall",
+                    "Low ceremony"
+                  ],
+                  "cons": [
+                    "Assumes the decision is already made",
+                    "Less room to challenge the design itself",
+                    "Guide can go stale as the platform moves"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "email",
+                  "name": "Big-bang email",
+                  "description": "A single email announcing the change and the cutover date.",
+                  "pros": [
+                    "Cheapest to produce",
+                    "Fast to send",
+                    "No meeting to schedule"
+                  ],
+                  "cons": [
+                    "No place for constraints to surface",
+                    "Reads as a fait accompli; invites resistance",
+                    "No durable reasoning, just a date"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 4,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "The failure mode with eight teams is missed constraints plus resentment, which rules out the big-bang email (no surface for constraints) and makes a pure all-hands talk insufficient (one talk cannot absorb eight teams' edge cases). An RFC with a real async comment window is the default because it lets every team surface its constraints in writing and leaves a durable rationale; a migration guide plus office hours is the right companion once the decision is made, not a substitute for making it well. The deciding factor is whether you give teams a genuine window to change your mind before the cutover date is fixed."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-landscape",
+      "title": "Frameworks, Enterprise Platforms & Certifications (Awareness)",
+      "description": "Awareness map of the enterprise landscape: TOGAF ADM and Zachman, BABOK, delivery frameworks and the architecture runway, vendor platforms you integrate with not replace, standards bodies and the data-engineering survey, what certifications signal, and where to invest your growth time.",
+      "prerequisites": [
+        "sa-arch-levels"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "enterprise-architecture",
+          "togaf",
+          "babok",
+          "platforms",
+          "certifications",
+          "awareness"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Walk into a large organization as an architect and you will meet a landscape that no startup tutorial mentions: enterprise architecture frameworks with named phases, delivery frameworks with ceremonies, vendor platforms that run the business, and a wall of certifications on people's profiles. None of it is the core craft you have learned in this track, and all of it shapes where your decisions land and which artifacts people expect from you. This lesson is a map of that landscape, taught as awareness rather than depth: what each thing is, when it pays off, when it is overhead, and what it signals. The goal is not to make you a TOGAF practitioner or a SAP expert; it is to let you read the room, recognize the forces, and choose where to invest your own growth without cargo-culting a framework you do not need.\n\n## Why an architect needs the enterprise map\n\nThe application-level skills from the earlier lessons are necessary but not sufficient once you work across an organization. Decisions get made inside frameworks you did not choose, by people whose incentives you do not control, on platforms you cannot replace. An architect who only knows clean code and microservices will be repeatedly surprised - by a procurement cycle that blocks a vendor choice, by a scaled-agile ceremony that owns the roadmap, by an ERP that no team is allowed to touch. Knowing the map is how you stop being surprised and start working with the forces instead of against them. It is also how you avoid the two opposite errors: dismissing all enterprise machinery as bureaucracy, and adopting all of it as best practice. Both are wrong; the skill is judging which parts earn their weight in your specific context.\n\n## Enterprise architecture frameworks\n\nTOGAF is the best-known enterprise architecture framework, and its center is the ADM - the Architecture Development Method - a cycle of phases from a preliminary setup through architecture vision, business architecture, information systems architecture, technology architecture, opportunities and solutions, migration planning, implementation governance, and change management. It is a thorough process for aligning a large portfolio of systems with business strategy over years, and it produces a defined set of deliverables. Zachman is older and different in shape: a matrix that classifies architecture artifacts by six questions - what, how, where, who, when, why - against six perspectives from planner to owner to designer. These frameworks pay off in large, regulated, multi-year environments where many teams must coordinate and an audit trail matters. In a ten-person product company they are pure overhead: the ceremony costs more than the coordination it buys. The architect's judgment is to borrow the useful artifacts - a capability map, a standards catalog - without importing the whole method when the scale does not justify it.\n\n## Business analysis: BABOK\n\nBABOK, the Business Analysis Body of Knowledge, is the reference for the requirements discipline: elicitation, requirements lifecycle, strategy analysis, requirements analysis and design definition, solution evaluation, and the underlying competencies. The requirements lesson earlier in this module taught a working elicitation method; BABOK is the full professional body of knowledge behind that method, and it is what a dedicated business analyst on a large program works from. You do not need to memorize it, but you should know it exists and what it covers, because on big programs the architect partners with a BA whose vocabulary comes from BABOK, and recognizing the knowledge areas lets you collaborate instead of talking past each other. The boundary is clean: the BA owns the requirements discipline in depth; the architect owns the structural decisions those requirements constrain.\n\n## Delivery frameworks and the architecture runway\n\nArchitecture decisions live inside a delivery process, and the process determines when you get to make them. Scrum works in fixed sprints with a product owner and a backlog; architecture that spans sprints needs an explicit runway, or it gets squeezed out by feature pressure. Kanban limits work in progress and flows continuously, which suits operational and platform work but needs the same explicit protection for structural work. Scaled frameworks - SAFe with its program increments and PI planning, LeSS with its scaled Scrum - coordinate many teams, and they create formal slots, like the architecture runway and the system demo, where cross-team decisions can be made. Shape Up bets on fixed-time appetite-bounded projects instead of backlogs. The point is not to pick a favorite but to see where architecture fits in each: in every one of them, structural work that is not explicitly scheduled is structural work that does not happen, so the architect's job is to make the runway visible inside whatever ceremony the organization already runs.\n\n{{widget:sa-landscape-widget-1}}\n\n## Enterprise platforms: integrate, do not replace\n\nA large share of the world's business runs on vendor platforms: SAP ERP and its HANA database for finance and operations, Microsoft Dynamics for ERP and CRM, Salesforce for customer relationship management, IBM BPM and similar suites for business process management, and document systems like EMC Documentum. These are not systems you rewrite; they are systems you integrate with, because they encode decades of business rules and the organization has bet its operations on them. The architect's role is to draw clean boundaries around them - anti-corruption layers so their data models do not leak into your domain, integration contracts so your services talk to them through stable interfaces, and a clear stance on which system owns which data. BPM and its orchestration language BPEL are the process-automation side of this world: long-running business processes coordinated across systems. You will not become a SAP consultant, but you must be able to design a system that lives beside one without being corrupted by it, and that is an architecture skill, not a vendor skill.\n\n## Standards bodies and the web survey\n\nTwo more names worth recognizing. The W3C and WHATWG are the standards bodies that define the web platform - HTML, the DOM, the browser APIs - and an architect making web-facing decisions should know that the platform evolves through these bodies, not through any one vendor. Reactive programming - streams and change propagation, as in Rx libraries - is a paradigm you will meet in frontend and event-driven code; it is named here as awareness, with depth deferred to the frontend track. The role roadmap also lists a web and mobile survey - single-page apps, server-side rendering, static generation, microfrontends - and those are frontend-track topics, pointed to here rather than taught, because this track stays on the architecture judgment layer.\n\n## The data-engineering survey\n\nThe role roadmap includes a data-engineering survey, and an architect should recognize its shape: ETL and ELT pipelines that move and transform data, data warehouses and lakehouses for analytics, and the distributed-processing ecosystem - Hadoop, Spark, MapReduce - that processes data at scale. The system-design track's data-in-motion module covers the streaming side in depth; here the point is awareness that analytics and operational systems are different worlds with different consistency and latency needs, and that an architect designing a platform must decide where the analytical copy lives and how fresh it must be. You do not need to write Spark jobs to make that boundary decision, but you need to know the options exist and what they cost.\n\n{{widget:sa-landscape-widget-2}}\n\n## Certifications: what they signal\n\nCloud architect certifications - the AWS, Azure and Google Cloud architect tracks - and framework certifications like TOGAF signal that someone studied a body of material and passed an exam. What they reliably signal is familiarity with a vendor's services or a framework's vocabulary, and the discipline to prepare. What they do not signal is judgment under uncertainty, the ability to get a decision adopted, or taste in boundaries - the things this track actually teaches. A certification can open a door, especially in consulting and enterprise hiring where it is a filter, and the study can fill real gaps in a platform you use. But collecting certifications instead of building and deciding is a trap: the credential is a proxy, and proxies stop correlating with the real skill once you optimize for the proxy. Treat a certification as a structured way to learn a platform you already need, not as a substitute for the practice of architecture.\n\n## Choosing your investment\n\nYour growth time is finite, so the choice of where to put it is itself an architecture decision about your career. The T-shape from the levels lesson is the guide: keep one area of real depth so your judgment stays grounded, and broaden across the portfolio so you can connect decisions. If you work in a cloud-heavy product shop, a cloud architect certification plus deeper distributed-systems practice pays off. If you work in a large regulated enterprise, TOGAF vocabulary and an understanding of the ERP landscape pay off because that is the room you are in. If you are early, depth first - frameworks and certifications before you have built anything are decoration on a pipe. The trade-off above is exactly this choice for a quarter of growth time, and the right answer depends on your context, not on a universal ranking.\n\n## Where architects sit in organizations\n\nThe role's shape changes with where it sits. In a product company the architect is usually a staff-plus engineer on the technical ladder, embedded with or floating across a few teams, and the authority is influence plus the fitness functions you encode. In a consultancy the solution architect is client-facing, scoping engagements and defending designs to a customer, and the certification filters matter more because they are how clients shortlist. In a large enterprise a dedicated enterprise architecture group may sit apart from delivery, owning standards and the portfolio, with the ivory-tower risk the levels lesson warned about. None of these is the right shape universally; the operating-model trade-off in the levels lesson is exactly this choice. What matters for reading the landscape is knowing which seat you are in, because it determines whether your leverage is a CI gate, a client relationship, or a portfolio standard, and therefore which of the frameworks and artifacts around you actually carry weight.\n\n## Reading the room: which artifacts matter where\n\nThe map is only useful if it changes what you produce. In a startup, the artifacts that earn their keep are a handful of ADRs and a one-page context map; an ADM deliverable set would be theater. In a scaled product organization, the architecture runway and a shared standards catalog carried by automation are what coordinate the teams. In a regulated enterprise, the capability map, the standards catalog and an audit trail of decisions are what the environment expects, and producing them is part of being credible there. The skill is matching the artifact to the room: the same underlying decision can be recorded as a lightweight ADR in one organization and as a formal architecture deliverable in another, and neither is wrong in its context. Carry the judgment from this track into whatever form the organization reads, and do not mistake the form for the substance.\n\n## Failure modes\n\nSymptom: a small team adopts a full enterprise framework and drowns in deliverables. Diagnosis: framework cargo-culting - importing a method whose coordination payoff only exists at a scale you do not have. Fix: borrow the few artifacts that help, drop the ceremony.\n\nSymptom: an architect tries to rewrite the ERP instead of integrating with it. Diagnosis: misreading a vendor platform as a system you own. Fix: draw an anti-corruption boundary and integrate through stable contracts.\n\nSymptom: a profile full of certifications and no shipped decisions. Diagnosis: optimizing the proxy instead of the skill. Fix: spend the next quarter building and deciding, and certify only a platform you actually use.\n\n## Check yourself\n\n1. When does an enterprise architecture framework like TOGAF pay off, and when is it overhead? (Large, regulated, multi-year, multi-team coordination with audit needs; overhead in a small product team where ceremony exceeds coordination payoff.)\n2. Why do you integrate with an ERP rather than replace it? (It encodes decades of business rules and the organization's operations depend on it; the architect's job is clean boundaries, not a rewrite.)\n3. What does a certification reliably signal, and what does it not? (Familiarity with a body of material and preparation discipline; not judgment, adoption skill, or boundary taste.)\n\n## What this lesson does not cover\n\nDepth in any framework or platform - this is awareness, not a TOGAF course or a SAP guide. The frontend web survey and reactive programming are deferred to the frontend track; the streaming data side is in the system-design track. The aim is recognition and judgment about where to invest, not mastery of the enterprise stack.",
+        "widgets": [
+          {
+            "id": "sa-landscape-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You have one quarter of protected growth time. Where do you invest it?",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "depth",
+                  "name": "Deepen one stack",
+                  "description": "Go deeper in the area you already work in: distributed systems, a database, a runtime.",
+                  "pros": [
+                    "Grounds your judgment in real experience",
+                    "Compounds with the work you already do",
+                    "Keeps the vertical bar of the T strong"
+                  ],
+                  "cons": [
+                    "Narrows breadth if overdone",
+                    "Less visible to enterprise hiring filters",
+                    "Risk of the pipe shape if it is all you do"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "cert",
+                  "name": "Cloud architect certification",
+                  "description": "Study and pass a cloud provider's architect certification.",
+                  "pros": [
+                    "Structured survey of a platform you may use",
+                    "Opens consulting and enterprise doors",
+                    "Fills real gaps in a cloud you run on"
+                  ],
+                  "cons": [
+                    "Signals familiarity, not judgment",
+                    "Can become proxy-collecting",
+                    "Time spent on exam material, not building"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "framework",
+                  "name": "Enterprise framework (TOGAF)",
+                  "description": "Learn the enterprise architecture method and its deliverables.",
+                  "pros": [
+                    "Vocabulary for large regulated organizations",
+                    "Credibility where ADM deliverables are expected",
+                    "Portfolio-level coordination skills"
+                  ],
+                  "cons": [
+                    "Overhead if you are not at that scale",
+                    "Ceremony can crowd out judgment",
+                    "Little payoff in a small product team"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 5,
+                    "complexity": 6,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "breadth",
+                  "name": "Broaden across the portfolio",
+                  "description": "Study adjacent domains: data, security, frontend, the enterprise landscape.",
+                  "pros": [
+                    "Builds the horizontal bar of the T",
+                    "Lets you connect cross-team decisions",
+                    "Matches the architect's connecting role"
+                  ],
+                  "cons": [
+                    "Can become the dash shape if too shallow",
+                    "Harder to measure than a credential",
+                    "Needs a depth anchor to stay grounded"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "There is no universal ranking; the right investment is the one your context rewards. Early in a career, depth first - a certification or framework before you have built anything is decoration on a pipe. In a cloud-heavy product shop, depth plus a cloud certification pays off; in a large regulated enterprise, framework vocabulary and the platform landscape pay off because that is the room you are in. Breadth is the architect's connecting skill but needs a depth anchor or it becomes the dash. The deciding factor is your current seat and the gap that most blocks your next decision, not a generic prestige ordering."
+            }
+          },
+          {
+            "id": "sa-landscape-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "architecture",
+                "title": "The enterprise landscape an architect reads",
+                "nodes": [
+                  {
+                    "id": "strategy",
+                    "label": "Business strategy",
+                    "type": "input",
+                    "description": "Goals, budget and multi-year direction. The input that constrains the whole landscape from above."
+                  },
+                  {
+                    "id": "ea",
+                    "label": "Enterprise Arch",
+                    "type": "service",
+                    "description": "Portfolio scope: standards, shared platforms, consolidation. Where the frameworks and platforms are governed."
+                  },
+                  {
+                    "id": "framework",
+                    "label": "EA Frameworks",
+                    "type": "process",
+                    "description": "TOGAF ADM and Zachman: methods for aligning a large portfolio with strategy over years. Pay off at scale, overhead below it."
+                  },
+                  {
+                    "id": "delivery",
+                    "label": "Delivery Frameworks",
+                    "type": "process",
+                    "description": "Scrum, Kanban, SAFe, LeSS, Shape Up. The process that decides when architecture gets scheduled - the runway."
+                  },
+                  {
+                    "id": "platforms",
+                    "label": "Enterprise Platforms",
+                    "type": "storage",
+                    "description": "SAP ERP/HANA, Dynamics, Salesforce, IBM BPM, document systems. Vendor systems you integrate with, not replace."
+                  },
+                  {
+                    "id": "apps",
+                    "label": "Custom apps",
+                    "type": "service",
+                    "description": "The systems your teams build, living beside the vendor platforms behind anti-corruption boundaries."
+                  },
+                  {
+                    "id": "certs",
+                    "label": "Certifications",
+                    "type": "process",
+                    "description": "Cloud architect and TOGAF credentials. Signal familiarity and preparation, not judgment; a filter in enterprise hiring."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "strategy",
+                    "to": "ea",
+                    "label": "guides"
+                  },
+                  {
+                    "from": "ea",
+                    "to": "framework",
+                    "label": "uses"
+                  },
+                  {
+                    "from": "ea",
+                    "to": "delivery",
+                    "label": "aligns"
+                  },
+                  {
+                    "from": "ea",
+                    "to": "platforms",
+                    "label": "governs"
+                  },
+                  {
+                    "from": "ea",
+                    "to": "apps",
+                    "label": "shapes"
+                  },
+                  {
+                    "from": "framework",
+                    "to": "certs",
+                    "label": "certifies"
+                  },
+                  {
+                    "from": "delivery",
+                    "to": "certs",
+                    "label": "certifies"
+                  },
+                  {
+                    "from": "platforms",
+                    "to": "apps",
+                    "label": "integrates"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
