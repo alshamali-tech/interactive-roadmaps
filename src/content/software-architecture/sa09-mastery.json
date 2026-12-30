@@ -1,0 +1,330 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "software-architecture",
+    "title": "Software Design & Architecture",
+    "description": "From clean code and design principles to architectural styles, domain-driven design, and architecture in practice - the judgment layer that turns a working system into a maintainable one. Reuses the backend craft modules rather than re-teaching them."
+  },
+  "module": {
+    "id": "sa09-mastery",
+    "title": "Mastery & Interview",
+    "order": 9,
+    "description": "The exit of the track: a timed, scored architecture kata that performs the whole judgment layer on a clock, with an offline self-run interview bank, and a spaced-retrieval challenge that keeps the load-bearing trade-offs warm - both provider-free."
+  },
+  "lessons": [
+    {
+      "id": "sa-architecture-interview",
+      "title": "Mock Architecture Interview / Kata",
+      "description": "A timed architecture kata scored on framing, coherence, trade-off depth and decision ownership; quality-attribute scenarios as the currency, a worked ticketing transcript, and a six-question offline self-run interview bank.",
+      "prerequisites": [
+        "be-interview-system",
+        "sa-c4-adrs",
+        "sa-anti-patterns",
+        "sa-requirements"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 50,
+        "tags": [
+          "architecture",
+          "interview",
+          "kata",
+          "trade-offs",
+          "capstone"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "An architecture interview is not a coding round and it is not a scale-estimation round. It is a judgment round: the interviewer hands you a vague problem and watches how you turn it into a set of load-bearing decisions you can defend. You have already learned the pieces - the styles catalog, the component principles, domain-driven design, clean architecture, C4 and ADRs, fitness functions, and the kata method from the anti-patterns lesson. The backend interview lesson and the system-design mock taught you to run a clock and size a problem. This lesson is the capstone rep for the architecture track specifically: a timed kata where the score comes from the quality of your trade-offs, not the number of boxes you draw. The point is to make the method automatic, so that when someone says 'design our ticketing platform' your first move is to ask what quality matters most, not to name a database.\n\n## What the round is actually scoring\n\nA coding round scores whether your code runs. A system-design round scores whether your system survives scale. An architecture round scores whether your structure survives change - and four axes capture that. Problem framing: did you turn a vague ask into explicit quality-attribute scenarios, or did you start choosing technology? Structural coherence: do the components and boundaries follow from those qualities, with dependencies pointing the right way? Trade-off depth: can you name what each decision buys, what it costs, and when you would revisit it? Decision ownership: do you drive the conversation, write the decisions down, and defend them under follow-up? A reasonable weighting is 25 percent framing, 30 percent coherence, 30 percent depth, 15 percent ownership - which sums to 100 and tells you where to spend your minutes. A brilliant discussion of event-sourcing replay cannot rescue a design that never established which quality was binding, because the framing axis was already lost. This is why the first ten minutes deserve disproportionate practice, exactly as in the system-design mock, but the currency here is quality attributes rather than requests per second.\n\n## The forty-five-minute kata budget\n\nAllocate the clock before you start and defend the allocation when the interviewer pulls you toward a tangent. Five minutes to frame the problem and name the stakeholders. Five minutes to write quality-attribute scenarios - the stimulus, the environment, the response, and the measure. Five minutes to select a structural style as a consequence of those scenarios. Fifteen minutes for one deep dive on the boundary with the most teeth. Ten minutes to defend two or three trade-offs as sentences with numbers and revisit triggers. Five minutes of buffer. That is 5 + 5 + 5 + 15 + 10 + 5 = 45. The deep dive gets the largest block because that is where the depth axis is scored, and you choose it deliberately - the boundary with a real failure mode, not the one you happen to like. The buffer is not slack; it is what you spend when the interviewer changes a requirement, which they will, because adapting is itself a signal. If you are twenty minutes in without a written quality scenario, stop and write one - you are building on sand.\n\n## Quality-attribute scenarios are the currency\n\nThe single habit that separates an architect from a senior engineer in this round is refusing to choose a structure until a quality is measurable. 'It should be reliable' is not a requirement; 'when the payment provider times out during checkout, the system retries with backoff and never double-charges, and p99 checkout latency stays under 400 milliseconds' is a scenario you can design against and test. The requirements lesson taught the six-part shape - stimulus, environment, response, measure - and the quality-fitness lesson taught you to turn each into a check. In the kata, write two or three of these and let them pick the style. A modifiability scenario - 'a new payment provider can be added in under a day without touching checkout logic' - forces a ports-and-adapters boundary. An availability scenario forces replication and a queue. A latency scenario forces caching or a read model. Each scenario is a fork in the decision tree, and naming it aloud is what scores the framing axis. The trade-off below makes you commit to a style under a real constraint and defend it before reading the explanation.\n\n{{widget:sa-architecture-interview-widget-2}}\n\n## Worked transcript: the first ten minutes\n\nHere is the shape of a strong opening on a ticketing kata, timed. Minutes 0-5: 'I will cover browsing events, reserving a seat, and paying; can I defer refunds and the admin dashboard?' - 'Yes.' - 'What is the scale and the spike shape?' - 'About 20,000 seats per event, and a flash sale that hits roughly fifty times baseline.' - 'What quality is non-negotiable?' - 'We must never oversell a seat, and checkout must stay responsive during the spike.' You now have a contract: 20,000 seats, a 50x spike, no oversell, responsive checkout. Minutes 5-10: write the scenarios and estimate aloud. Baseline checkout is about 20 requests per second, so the spike is about 1,000 per second. The no-oversell rule is an invariant on seat inventory, which means the seat decrement must be atomic - a compare-and-set, not a read-then-write. At 1,000 requests per second with a 50-millisecond read-then-write window, about 50 operations are in flight at once, so a naive read-then-write would double-sell; the atomic decrement deletes that conflict class. The responsive-checkout rule means the spike must be absorbed by a queue rather than hitting the database directly. Compare this to the candidate who spent ten minutes naming Kafka and Cassandra: you have earned the right to choose a structure, and every component traces to a quality the interviewer gave you.\n\n## Choosing the deep dive\n\nThe deep dive is where you separate yourself, so pick the boundary with a real failure mode and a real number. For ticketing it is the seat-reservation boundary: the invariant, the atomic transition, and what happens when the queue backs up. State why you are choosing it - 'the interesting failure here is oversell under concurrency, so let me go deep on the seat decrement.' Then price it, show the failure, and show the fix. If 60,000 attempts arrive in the first minute but only 20,000 seats exist, and the processor admits 500 per second, the seats are allocated in about 40 seconds and the queue bounds the wait rather than letting the database melt. A deep dive without a number is a tour; a deep dive with a computed conflict rate and a mechanism that deletes it is engineering. The same move works for any kata: for a payments ledger it is the exactly-once posting boundary, for a multi-tenant SaaS it is the tenant-isolation boundary, for a content platform it is the cache-invalidation boundary. Pick the one where being wrong is expensive, and show you know exactly how it breaks.\n\n## Defending trade-offs as sentences with numbers\n\nClose every decision with a sentence that has a number and a revisit trigger - the ADR shape from the C4 lesson, spoken aloud. 'I commit to a modular monolith with a queue because the team is four engineers with eight weeks - thirty-two engineer-weeks - and six microservices would spend about six of those weeks, roughly nineteen percent of the budget, on scaffolding before a single feature ships; I revisit if the team grows past twelve or a service needs independent scaling.' 'I use an atomic seat decrement because at fifty concurrent operations a read-then-write double-sells, and the compare-and-set makes exactly one winner per seat; I revisit only if the inventory model changes to holds with expiry.' The pattern is decision, number, revisit trigger. Naming the revisit trigger is what makes the answer sound like ownership rather than a memorized diagram, because it shows you can run the system after you design it and know which conditions would force a change. An interviewer who hears you say what you would change as conditions change trusts your judgment, which is the entire point of the round.\n\n## Running the mock offline\n\nThe interview widget below runs a timed kata with six questions drawn from this track - framing, style selection, boundaries, aggregates, CQRS and event sourcing, and decision records. With a connected model it acts as an adaptive interviewer and grades your answers; that AI-graded behavior is the optional part and needs a provider. Without a provider it runs a self-run interview: you write an answer to each question, reveal the model answer, and score yourself honestly from 1 to 5, then read the summary and download the report. Six questions at a maximum of 5 points is 30; an average of 4 or better is a strong rep, and any question you score below 3 is a topic to revisit, not a verdict on you. The self-run form is a real interview, not a placeholder - the question bank is authored - so you can rehearse on a phone with no key. The scoring rubric is the one the component prints: 1 means you could not answer, 3 means right idea but missing mechanism or numbers, 5 means mechanism, trade-off and failure mode all covered. Human mocks remain the gold standard for the ownership axis, because a model cannot interrupt you the way a person does.\n\n{{widget:sa-architecture-interview-widget-1}}\n\n## Failure mode: the style that precedes the quality\n\nSymptom: the interviewer keeps asking 'why this style?' and the design collapses under the third follow-up. Diagnosis: you chose microservices or event sourcing before establishing which quality was binding, so the structure is an answer to a question nobody asked. Fix: write the quality-attribute scenarios first and make the style a consequence. If the binding quality is modifiability for a four-person team, a modular monolith with clean boundaries is the correct answer, and microservices is over-engineering you would have to defend. The styles lesson's rule holds: select by quality attribute, not by fashion.\n\n## Failure mode: the pattern catalog recital\n\nSymptom: you name every pattern you know - CQRS, saga, outbox, circuit breaker - and the interviewer cannot tell which one the problem actually needs. Diagnosis: breadth without selection reads as keyword recall, the golden hammer in catalog form. Fix: name at most two or three patterns, each tied to a specific quality scenario and a specific failure it deletes, and explicitly say which patterns you are NOT using and why. Selection is the signal; the catalog is not.\n\n## Failure mode: the silent architect\n\nSymptom: your reasoning is sound but the interviewer keeps redirecting you, and the ownership axis is lost. Diagnosis: you are deciding silently and drawing without narrating, so the interviewer cannot see your judgment. Fix: narrate the why aloud - 'I am choosing a queue here because the availability scenario says checkout must stay responsive under the spike' - and check in at each phase boundary: 'does that framing work for you?' Driving the conversation is itself a scored signal, and writing the decision where it can be seen is what makes it durable.\n\n## When the requirement changes mid-kata\n\nInterviewers introduce a curveball on purpose - 'now the compliance team says no customer data may leave the country', or 'now the team doubles to twelve engineers' - because adapting is a scored signal. The wrong move is to silently bolt on complexity; the right move is to name which quality scenario changed and revisit only the decisions that scenario drove. 'Data residency changes the storage and vendor lines, so let me revisit the payment provider and the analytics copy; the seat-increment boundary is unaffected, so I leave it intact.' You point at the written scenarios, change the affected decisions, and leave the rest alone. This is the levels lesson's discipline - an enterprise constraint becomes a solution vendor choice becomes an application boundary - applied live, and it is far stronger than pretending you anticipated everything.\n\n## How to practice so it transfers\n\nRehearse the method, not the answers. Run the same kata method on three different prompts - ticketing, a payments ledger, a multi-tenant SaaS - and notice that the first ten minutes are identical even though the structures differ. Record yourself once and watch it: you will hear the silent stretches and the style-before-quality reflex immediately. Then run the timed mock below, score yourself honestly, and revisit only the questions you scored below 3. Spaced repetition beats a single marathon: three short katas across a week transfer better than one four-hour cram, because the skill is recall under pressure, and pressure is what you must rehearse. The trade-off review lesson that follows this one is the spaced-retrieval companion; use it on day three and day seven to keep the decision rules warm.\n\n## Check yourself\n\n1. What single habit separates an architect from a senior engineer in this round? (Refusing to choose a structure until a quality is measurable - writing quality-attribute scenarios before selecting a style.)\n2. How many minutes should the deep dive get, and why the largest block? (Fifteen, because the depth axis is scored there, on one boundary's real failure mode.)\n3. What three things must a trade-off sentence contain? (A decision, a number, and a revisit trigger.)\n4. If you score yourself 2 on the aggregate-consistency question, what is the right next move? (Revisit the DDD tactical lesson's aggregate boundary, not conclude you cannot architect systems.)\n\n## What this lesson does not cover\n\nThis lesson rehearses the architecture interview method and provides a timed, scored kata; it does not guarantee passing any specific company's loop, and it does not re-teach the styles, patterns, or DDD material - those are the prerequisites you draw on. The AI-graded interviewer behavior needs a connected provider and is rehearsal, not judgment; the offline self-run form is fully usable without one. Human mocks remain the best practice for the ownership axis. The rubric weighting here is a teaching shape; real loops weight the axes differently, so calibrate to the company you are interviewing with. The ticketing numbers are illustrative defaults for one kata; recompute them for the prompt you are actually given.\n\n## Key takeaways\n\n- The architecture round scores judgment under change: framing, coherence, trade-off depth, and decision ownership - not the number of boxes.\n- Allocate the 45 minutes deliberately - 5/5/5/15/10/5 - and give the deep dive the largest block on one boundary's failure mode.\n- Quality-attribute scenarios are the currency; write them before selecting a style, and let them pick the structure.\n- Defend every trade-off as a sentence with a decision, a number, and a revisit trigger; selection beats catalog recital.\n- Rehearse the method across prompts and run the timed mock; the offline self-run form is a real interview, and a low score is a topic to revisit, not a verdict.",
+        "widgets": [
+          {
+            "id": "sa-architecture-interview-widget-1",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "interview",
+              "topic": "Software Architecture Mock: Kata on a Clock",
+              "difficulty": "senior",
+              "timeLimit": 45,
+              "maxQuestions": 6,
+              "challengeQuestions": [
+                {
+                  "question": "The kata says 'design our ticketing platform, it must never oversell and must stay responsive during flash sales.' What is your first move, and what does it earn you?",
+                  "modelAnswer": "Write quality-attribute scenarios before choosing any structure. No-oversell becomes an invariant on seat inventory: the seat decrement must be an atomic compare-and-set, because at a 50x spike (about 1,000 req/s) a 50 ms read-then-write window leaves about 50 operations in flight and would double-sell. Responsive-checkout becomes a queue that absorbs the spike so the database is not hit directly. These two scenarios pick the structure; naming them scores the framing axis and makes every later component a consequence of a requirement."
+                },
+                {
+                  "question": "Four engineers, eight weeks, a 50x spike. Commit to a structural style and defend it with a number and a revisit trigger.",
+                  "modelAnswer": "A modular monolith with clean module boundaries plus a queue for the spike. The budget is 4 x 8 = 32 engineer-weeks; six microservices would spend about six of those weeks (roughly 19 percent) on CI, deploy and monitoring scaffolding before a feature ships. The monolith keeps the seat-increment boundary atomic and in-process, and the queue decouples the spike. Revisit if the team grows past twelve or a module needs independent scaling; the boundary makes that split cheap later."
+                },
+                {
+                  "question": "Where do you draw the boundary so a new payment provider can be added in under a day without touching checkout logic?",
+                  "modelAnswer": "A ports-and-adapters (hexagonal) boundary: checkout depends on a PaymentPort interface it owns, and each provider is an adapter behind it. The dependency rule points inward - the provider SDK depends on the port, never the reverse - so adding a provider is a new adapter plus a config entry, not a checkout edit. This is the modifiability scenario made structural; the failure it deletes is provider SDK types leaking into domain logic, which is what makes swaps take weeks instead of a day."
+                },
+                {
+                  "question": "The order aggregate keeps growing until every checkout locks the whole customer record. Diagnose and fix.",
+                  "modelAnswer": "The aggregate is too large: its transactional boundary spans entities that do not share an invariant, so unrelated orders contend on one lock. Shrink the aggregate to the consistency boundary that actually needs atomicity - one order with its lines - and reference other aggregates by id, reconciling across them with domain events and eventual consistency. The DDD tactical rule: an aggregate is a consistency boundary, not a convenience graph; giant aggregates turn concurrency into a queue."
+                },
+                {
+                  "question": "A teammate proposes full event sourcing for the ticketing ledger. When is that the right call, and when is it over-engineering?",
+                  "modelAnswer": "Event sourcing earns its cost when you need a complete, replayable audit history and temporal queries - reconstruct state at any past point, rebuild projections, prove what happened. For a plain ledger that only needs current balance plus an audit trail, a CRUD write model with an append-only audit table is simpler and cheaper. The cost is real: at 200 events/s and 300 bytes each that is about 5.184 GB/day, and replaying 30 days (about 518 million events) at 50,000/s takes about 2.88 hours. Choose ES when replay and audit are requirements, not by default; name the revisit trigger."
+                },
+                {
+                  "question": "How do you make the load-bearing decisions durable so they survive you leaving the room?",
+                  "modelAnswer": "Write architecture decision records: context, decision, status, consequences - append-only, so a superseded decision is replaced rather than erased. Pair each load-bearing standard with a fitness function that runs in CI, so enforcement is automated rather than remembered. A C4 context or container diagram gives a newcomer the whole on one page. The test for each artifact is whether a new team member could make a correct decision from it without asking you; if not, it is decoration. This is how ownership outlives the meeting."
+                }
+              ]
+            }
+          },
+          {
+            "id": "sa-architecture-interview-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "The ticketing kata: 20,000 seats, a 50x flash-sale spike, four engineers, eight weeks. Which structural style do you commit to?",
+              "requireJustification": true,
+              "explanation": "Metrics: higher performance/scalability is better; higher cost/complexity is worse. The budget is 4 x 8 = 32 engineer-weeks. Six microservices spend about six of those weeks (roughly 19 percent) on scaffolding before a feature ships, and the no-oversell invariant is easier to keep atomic in-process. A modular monolith with clean boundaries plus a queue absorbs the 1,000 req/s spike (50x the 20 req/s baseline) while the atomic seat decrement deletes the double-sell class; at 500 seats/s the 20,000 seats allocate in about 40 seconds. Serverless scales well but cold starts and per-invocation cost bite a sustained spike; a boundary-less monolith is cheap now but cannot split later. Revisit the monolith choice if the team passes twelve engineers or a module needs independent scaling.",
+              "options": [
+                {
+                  "id": "modular-monolith",
+                  "name": "Modular monolith + queue",
+                  "description": "One deployable with clean module boundaries; a queue absorbs the flash-sale spike.",
+                  "pros": [
+                    "Fits 32 engineer-weeks with little scaffolding",
+                    "Seat invariant stays atomic in-process",
+                    "Boundaries make a later split cheap"
+                  ],
+                  "cons": [
+                    "One deploy unit until you split",
+                    "Spike handling needs the queue discipline"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 7,
+                    "complexity": 3,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "microservices",
+                  "name": "Microservices from day one",
+                  "description": "Six services, each with its own CI, deploy and monitoring.",
+                  "pros": [
+                    "Independent scaling per service",
+                    "Team autonomy at large headcount"
+                  ],
+                  "cons": [
+                    "About 6 of 32 engineer-weeks on scaffolding (~19%)",
+                    "Distributed transactions threaten no-oversell",
+                    "Operational surface for a four-person team"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 7,
+                    "complexity": 9,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "serverless",
+                  "name": "Serverless-first",
+                  "description": "Managed functions plus a managed queue and database.",
+                  "pros": [
+                    "Scales to the spike automatically",
+                    "No servers to operate"
+                  ],
+                  "cons": [
+                    "Cold starts hurt p99 at spike onset",
+                    "Per-invocation cost on sustained load",
+                    "Vendor lock-in and local-dev friction"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "bare-monolith",
+                  "name": "Single monolith, no boundaries",
+                  "description": "One framework app, shared everything, no module seams.",
+                  "pros": [
+                    "Fastest to first feature",
+                    "Lowest immediate complexity"
+                  ],
+                  "cons": [
+                    "No seam to split later",
+                    "Provider SDKs leak into domain logic",
+                    "Modifiability scenario fails"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 5,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-tradeoff-review",
+      "title": "Retrieval: Architectural Trade-offs",
+      "description": "Spaced retrieval of the track's load-bearing decision rules - style by quality, dependencies inward, aggregate as consistency boundary, ES only for replay, buy by TCO, fitness in CI, decisions as ADRs - with an eight-question offline self-check and a capstone persistence trade-off.",
+      "prerequisites": [
+        "sa-quality-fitness",
+        "sa-architecture-interview"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "architecture",
+          "retrieval",
+          "trade-offs",
+          "spaced-repetition",
+          "mastery"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "You can pass an architecture interview once on fresh knowledge and still lose the skill three weeks later, because architecture is a judgment discipline and judgment decays when it is not retrieved. Re-reading the styles catalog feels productive - the pages look familiar, the diagrams make sense - but familiarity is not recall, and the interview does not let you browse. This lesson is the spaced-retrieval companion to the whole track: a set of challenge questions that force you to pull the load-bearing trade-offs out of memory, compare against an authored model answer, and score yourself honestly. The mechanism matters more than the content. Effortful recall strengthens a memory far more than re-reading it, and the slight discomfort of not-quite-remembering is the signal that learning is happening. Treat this as a rep, not a review: answer first, reveal second, and let the gaps tell you exactly which lesson to revisit.\n\n## Why retrieval beats re-reading\n\nWhen you re-read, the material is in front of you and your brain reports fluency - 'I know this' - without ever exercising the retrieval path the interview will demand. When you close the page and try to reconstruct the decision rule, you either succeed, which strengthens the path, or you fail, which exposes a gap you can now fix. Both outcomes beat the fluency illusion. This is the testing effect, and it is why the challenge widget makes you write an answer before it reveals anything. The architecture track is unusually well suited to this because its knowledge is a small set of decision rules with numbers attached, not a mass of facts: select a style by quality attribute, point dependencies inward, size an aggregate to its consistency boundary, choose event sourcing only when replay is a requirement. Eight rules, each with a mechanism and a revisit trigger, is a retrievable spine. The goal of this lesson is to make those rules fire automatically under pressure, which is exactly what the kata scores.\n\n## How to run the challenge offline\n\nThe challenge widget below holds eight questions spanning the track. With a connected model it grades your answer against the model answer and explains the verdict; that AI grading is the optional part and needs a provider. Without a provider it runs a self-check: you write your answer, reveal the model answer, and pick the honest verdict - Got it (100), Partial (60), or Missed it (20). Eight questions at a maximum of 100 is 800 points; the score is your own judgement, not a model grade, and the honest comparison is the exercise. The component is explicit that it never fabricates a grade: a self-check is labelled self-checked, and the app records your verdict rather than inventing one. Compare mechanism, trade-offs and failure modes, not just keywords - an answer that names 'event sourcing' without saying when NOT to use it is a Partial at best. Run all eight, note every question you score below 100, and revisit the specific lesson that owns it before your next rep.\n\n{{widget:sa-tradeoff-review-widget-1}}\n\n## The decision rules to retrieve\n\nThese are the load-bearing trade-offs the questions draw on. Read them once to orient, then close the page and retrieve them - the reading is the map, the retrieval is the exercise. Style selection: default to a modular monolith with clean boundaries and select a distributed style only when a concrete quality forces it; the revisit trigger is team size past a dozen or a module needing independent scaling, and the number is the scaffolding tax (six services can spend about six of thirty-two engineer-weeks, roughly nineteen percent, before a feature ships). The dependency rule: in clean or hexagonal architecture dependencies point inward toward policy, so a provider SDK depends on a port the domain owns, never the reverse; the failure it deletes is detail leaking into policy, which is what makes swaps take weeks instead of a day. Component coupling: the stable-dependencies and stable-abstractions principles push you to depend on stable, abstract components, and the main-sequence distance flags the zone of pain (stable and concrete) and the zone of uselessness (abstract and unstable); an acyclic dependency graph is the fitness function that keeps it honest.\n\nThe remaining rules carry the same shape. DDD: an aggregate is a consistency boundary, not a convenience graph - shrink it to the entities that share an invariant and reference other aggregates by id, reconciling with domain events; a giant aggregate turns concurrency into a lock queue. CQRS and event sourcing: separate the read model when reads and writes diverge, and choose full event sourcing only when a replayable audit history or temporal query is a requirement, because the cost is real - at 200 events per second and 300 bytes each that is about 5.184 GB per day, and replaying thirty days of roughly 518 million events at 50,000 per second takes about 2.88 hours. Build versus buy: default to buy for commodity capabilities (auth, email, payments) and compare three-year total cost of ownership, not sticker price - the maintenance tail is what flips the decision, and a build that looks cheaper in year one can lose once you price the years of keeping it alive. Fitness functions and communication: turn each load-bearing standard into a check that runs in CI so enforcement is automated not remembered, and record each decision as an ADR with context, decision, status and consequences, tailored to its audience, so a newcomer can decide correctly without asking you.\n\n## A worked retrieval, end to end\n\nTake one question and watch the loop. The prompt: 'When is full event sourcing the right call, and when is it over-engineering?' You close the page and retrieve: ES earns its cost when you need a complete replayable history and temporal queries; for a plain ledger a CRUD write model plus an append-only audit table is simpler. You write that, then reveal the model answer and compare. If your answer named the mechanism (replay, projections) and the trade-off (cost versus audit) but forgot the number (5.184 GB per day, 2.88-hour replay) or the failure mode (replay time growing without snapshots), it is a Partial - right idea, missing mechanism or numbers. You score it 60, and the gap tells you to revisit the CQRS and event-sourcing lesson's replay arithmetic, not to re-read the whole track. That is the entire method: retrieve, compare, score, act on the specific gap. The capstone trade-off below is the same loop applied to a real decision rather than a recall question.\n\n{{widget:sa-tradeoff-review-widget-2}}\n\n## Scoring honestly and acting on gaps\n\nThe value of a self-check collapses if you score generously. A 100 means you covered mechanism, trade-off and failure mode without looking; a 60 means the idea was right but a piece was missing; a 20 means you could not reconstruct it. Be stricter than feels comfortable, because the interview will be. Then convert each gap into a specific action: a missed style-selection question means re-running the styles lesson's quality-attribute rule; a missed aggregate question means the DDD tactical lesson's consistency boundary; a missed build-versus-buy question means the TCO lab's maintenance tail. The point of the score is not a grade - it is a routing table to the exact lesson that owns the gap. Re-run only the questions you scored below 100 on your next rep, and watch the count shrink. When all eight fire at 100 cold, the spine is automatic and you are ready for the kata under pressure.\n\n## Anatomy of a complete answer\n\nHere is the rubric made concrete on one rule, so you can calibrate your self-scoring. The question: 'When do you build a capability versus buy it?' A 100 answer states the mechanism (compare three-year total cost of ownership, not sticker price, and default to buy for commodity capabilities like auth, email and payments), the trade-off with a number (the TCO lab's default puts build at 168,000 versus buy at 126,000 over three years, and a 72,000 maintenance tail is what flips the decision, with a crossover around year twelve), and the failure mode (a build that looks cheaper in year one loses once you price the years of keeping it alive, plus the exit cost if you later switch). A 60 answer says 'buy commodity, build differentiators' and maybe names TCO, but omits the maintenance tail and the crossover - right idea, missing the number and the failure. A 20 answer says 'it depends on the team' with no mechanism at all. Notice that the difference between 60 and 100 is precisely the number and the failure mode, which is exactly what the interview follow-up probes. Calibrate yourself against this anatomy on every question and the generous-score failure mode disappears.\n\n## Scheduling the reps\n\nSpaced repetition beats a single marathon because the skill is recall under a delay, and a delay is what you must rehearse. Run the challenge on day zero (today, after the kata), then day three, then day seven, then day twenty-one. Four sessions at twenty minutes each is eighty minutes total - one third of a single four-hour cram (240 minutes) - and it transfers far better, because each session re-exercises the retrieval path just as it starts to fade. The first session will feel slow and the gaps will be many; that is the signal it is working. By day twenty-one the rules should fire cold. Pair this with the kata: the interview lesson is the performance, this lesson is the conditioning that keeps the performance reproducible. If you only ever do one rep, do it cold after a delay, not warm right after reading - the warm rep measures fluency, the cold rep measures the skill.\n\n## Failure mode: re-reading as comfort\n\nSymptom: you re-read the catalog before each rep and feel ready, then blank on the cold question. Diagnosis: you exercised recognition, not recall, and the fluency fooled you. Fix: close the page and write the answer before revealing anything; let the discomfort of not-quite-remembering be the exercise. The challenge widget enforces this by hiding the model answer until you submit.\n\n## Failure mode: keyword matching instead of mechanism\n\nSymptom: your answer names the right pattern and you score it 100, but the model answer's mechanism and failure mode are absent from yours. Diagnosis: you matched a keyword, not the decision rule, and the interview follow-up will expose it. Fix: a complete answer has mechanism, trade-off and failure mode; if any is missing, it is a Partial. Score against the structure, not the vocabulary.\n\n## Failure mode: the generous self-score\n\nSymptom: every question is a 100 and the kata still goes badly. Diagnosis: you graded yourself against a vague impression rather than the model answer's specifics. Fix: compare line by line - did you state the number, the revisit trigger, the failure it deletes? If not, it is not a 100. Honest scoring is the whole exercise; a fabricated grade is worse than no grade.\n\n## Check yourself\n\n1. Why does the challenge hide the model answer until you submit? (To force retrieval before recognition - effortful recall strengthens the path; re-reading only builds fluency.)\n2. What three things must a complete answer contain to score 100? (Mechanism, trade-off, and failure mode - not just the pattern name.)\n3. What is the spaced schedule and its total cost? (Day 0, 3, 7, 21; four 20-minute sessions = 80 minutes, one third of a 240-minute cram.)\n4. A question scores 60. What is the right next move? (Route to the specific lesson that owns the gap and revisit it, then re-run that question cold next rep.)\n\n## What this lesson does not cover\n\nThis lesson is a retrieval and self-assessment companion; it does not re-teach the styles, patterns, DDD, or TCO material - the model answers point you back to the lessons that own each rule. The AI-graded challenge behavior needs a connected provider and is rehearsal, not judgment; the offline self-check is fully usable without one and never fabricates a score. The eight questions are a representative spine, not an exhaustive exam, and the schedule is a teaching shape you can compress or stretch. Self-assessment is useful for spotting gaps, not a hiring signal; the kata and a human mock remain the real tests.\n\n## Key takeaways\n\n- Architecture knowledge decays; effortful retrieval rebuilds it far better than re-reading, which only builds fluency.\n- Answer first, reveal second, score honestly: a complete answer has mechanism, trade-off and failure mode, not just a keyword.\n- The eight decision rules are a retrievable spine - style by quality, dependencies inward, aggregate as consistency boundary, ES only for replay, buy by TCO, fitness in CI, decisions as ADRs.\n- Convert every gap into a specific lesson to revisit; the score is a routing table, not a grade.\n- Space the reps (day 0, 3, 7, 21; 80 minutes total) and run them cold; the kata is the performance, this is the conditioning.",
+        "widgets": [
+          {
+            "id": "sa-tradeoff-review-widget-1",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "challenge",
+              "difficulty": "senior",
+              "timeLimit": 15,
+              "challengeQuestions": [
+                {
+                  "question": "What is the default structural style for a new system, and what number justifies staying there?",
+                  "modelAnswer": "A modular monolith with clean module boundaries. Select a distributed style only when a concrete quality forces it. The number: six microservices can spend about six of thirty-two engineer-weeks (roughly 19 percent) on scaffolding before a feature ships. Revisit when the team passes a dozen engineers or a module needs independent scaling; the boundaries make the later split cheap. The failure it avoids is paying distributed-system cost for a problem that fits one deployable."
+                },
+                {
+                  "question": "In clean or hexagonal architecture, which way do dependencies point, and what failure does that delete?",
+                  "modelAnswer": "Inward, toward policy. The domain owns a port (interface) and each provider is an adapter behind it, so the SDK depends on the port, never the reverse. This deletes detail leaking into policy - provider types in domain logic - which is what makes a provider swap take weeks instead of a day. The modifiability scenario ('add a provider in under a day') is the requirement this boundary buys."
+                },
+                {
+                  "question": "Name the coupling principles that keep a component graph healthy and the fitness function that enforces it.",
+                  "modelAnswer": "Stable-dependencies (depend in the direction of stability) and stable-abstractions (stable components should be abstract), with the main-sequence distance flagging the zone of pain (stable and concrete) and the zone of uselessness (abstract and unstable). Acyclic dependencies is the structural rule. The fitness function is a CI check that fails on any dependency cycle, so the graph stays acyclic by automation rather than by memory."
+                },
+                {
+                  "question": "An aggregate keeps growing until unrelated writes contend on one lock. What is the rule and the fix?",
+                  "modelAnswer": "An aggregate is a consistency boundary, not a convenience graph. Shrink it to the entities that share an invariant that must be atomic - one order with its lines - and reference other aggregates by id, reconciling across them with domain events and eventual consistency. The failure a giant aggregate causes is turning concurrency into a lock queue: unrelated orders serialize on one customer record."
+                },
+                {
+                  "question": "When is full event sourcing the right call rather than over-engineering? Give the cost number.",
+                  "modelAnswer": "Only when a replayable audit history or temporal query is a requirement - reconstruct state at any past point, rebuild projections, prove what happened. For a plain ledger, CRUD plus an append-only audit table is simpler. The cost: at 200 events/s and 300 bytes each, about 5.184 GB/day; replaying thirty days (about 518 million events) at 50,000/s takes about 2.88 hours. Choose ES for replay, not by default, and name the revisit trigger."
+                },
+                {
+                  "question": "Build versus buy: what do you compare, and what flips the decision?",
+                  "modelAnswer": "Three-year total cost of ownership, not sticker price; default to buy for commodity capabilities (auth, email, payments). The maintenance tail flips it: the TCO lab's default is build 168,000 versus buy 126,000 over three years, with a 72,000 maintenance tail and a crossover around year twelve. The failure is a build that looks cheaper in year one but loses once you price years of upkeep plus exit cost."
+                },
+                {
+                  "question": "How do you make a load-bearing standard enforce itself and a decision survive you leaving?",
+                  "modelAnswer": "Turn the standard into a fitness function that runs in CI, so enforcement is automated not remembered. Record the decision as an ADR - context, decision, status, consequences - append-only so a superseded decision is replaced not erased. The test: a newcomer could decide correctly from the artifact without asking you. The failure it deletes is standards that decay because a human must remember to check them."
+                },
+                {
+                  "question": "The codebase is a big ball of mud and every problem gets the same favorite tool. Name the anti-patterns and the remediation.",
+                  "modelAnswer": "Big ball of mud (no boundaries, everything coupled) and golden hammer (forcing every problem into one familiar tool). Remediate with the strangler pattern: draw a boundary, route new work behind it, and migrate piece by piece rather than a big-bang rewrite; select each tool by its own quality target, not habit. A fitness function (acyclic dependencies, module seams) keeps the mud from re-forming. The failure is a rewrite that stalls because it tried to boil the ocean."
+                }
+              ]
+            }
+          },
+          {
+            "id": "sa-tradeoff-review-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A payments ledger must never lose a write, must support audit, and the team is five engineers. Which persistence architecture do you commit to?",
+              "requireJustification": true,
+              "explanation": "Metrics: higher performance/scalability is better; higher cost/complexity is worse. Never-lose-a-write means a transactional write plus a reliable event path (a transactional outbox), not necessarily full event sourcing. The audit requirement is the fork: if you only need an audit trail, CRUD plus an append-only audit table is simplest; if you need temporal replay, full event sourcing earns its cost. Price it: at 200 events/s and 300 bytes each that is about 5.184 GB/day and 155.52 GB over thirty days, and replaying about 518 million events at 50,000/s takes about 2.88 hours. For five engineers, CQRS without ES or an outbox with event-carried state transfer usually wins; full ES is justified only when replay is a stated requirement. Name the revisit trigger.",
+              "options": [
+                {
+                  "id": "crud-audit",
+                  "name": "CRUD + append-only audit table",
+                  "description": "Relational write model with current state, plus an immutable audit trail.",
+                  "pros": [
+                    "Simplest for five engineers",
+                    "Never-lose-write via one transaction",
+                    "Audit trail without replay machinery"
+                  ],
+                  "cons": [
+                    "No temporal state reconstruction",
+                    "Audit queries grow with the table"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "full-es",
+                  "name": "Full event sourcing + projections",
+                  "description": "The event log is the source of truth; read models are projections.",
+                  "pros": [
+                    "Complete replayable history",
+                    "Temporal queries and rebuildable projections"
+                  ],
+                  "cons": [
+                    "5.184 GB/day, 2.88 h to replay 30 days",
+                    "Projection lag and eventual consistency",
+                    "High complexity for a small team"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 6,
+                    "complexity": 8,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "cqrs-no-es",
+                  "name": "CQRS, CRUD write side",
+                  "description": "Separate read store optimized for queries; writes stay CRUD.",
+                  "pros": [
+                    "Read and write scale independently",
+                    "No event-log replay burden"
+                  ],
+                  "cons": [
+                    "Two stores to keep consistent",
+                    "Read-your-writes needs care"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "outbox-ecst",
+                  "name": "Transactional outbox + events",
+                  "description": "Write and outbox in one transaction; relay events to consumers.",
+                  "pros": [
+                    "Reliable events without full ES",
+                    "Decouples downstream consumers"
+                  ],
+                  "cons": [
+                    "Relay and idempotency to operate",
+                    "Eventual consistency downstream"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
