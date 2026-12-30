@@ -204,6 +204,131 @@ export function nextLessonInModule(
   return node.lessonIds.find((id) => !done.has(id)) ?? node.firstLessonId;
 }
 
+// ─── Cross-track foundations: the "start here" on-ramp ──────────────────────
+//
+// A track can sit ON TOP of another (System Design reuses Backend lessons as
+// prerequisites). A learner who came only for this track must be told which
+// foundations to pick up first — not "go do all 122 Backend lessons". The minimum
+// on-ramp is DERIVED from the same lesson DAG: count how many lessons in this
+// track depend on each cross-track prerequisite and surface the most-reused ones.
+// No hand-authored pointer list to drift; drop a lesson in and the count updates.
+// Advisory only — nothing is locked (open curriculum).
+
+export interface TrackFoundation {
+  id: string;
+  title: string;
+  /** Source track that owns this prerequisite lesson. */
+  trackId: string;
+  trackTitle: string;
+  /** How many lessons in the dependent track list this as a prerequisite. */
+  dependents: number;
+  /** Learning order within the source track (module index, then lesson index). */
+  order: number;
+  completed: boolean;
+}
+
+export interface FoundationGroup {
+  trackId: string;
+  trackTitle: string;
+  /** Every cross-track foundation from this source track, in learning order. */
+  foundations: TrackFoundation[];
+  completed: number;
+}
+
+export interface TrackFoundations {
+  /** Source-track groups (a track may build on more than one other track). */
+  groups: FoundationGroup[];
+  /** Top `limit` by reuse, re-sorted into learning order for display. */
+  top: TrackFoundation[];
+  /** Distinct cross-track foundations across all source tracks. */
+  total: number;
+  /** Distinct cross-track foundations not yet completed. */
+  remaining: number;
+}
+
+/**
+ * The cross-track "start here" foundations for `track`, derived from the lesson
+ * DAG. `top` is the most-reused `limit` prerequisites (ties broken by learning
+ * order, then id code-point), presented in learning order; `groups` carries the
+ * full set per source track for an expandable "show all". A track with no
+ * cross-track prerequisites (e.g. Backend itself) returns empty groups/top.
+ */
+export function getTrackFoundations(
+  track: Track,
+  allTracks: Track[],
+  completedLessons: string[],
+  limit = 6
+): TrackFoundations {
+  // Global lesson index across every track: id -> owner + learning order.
+  const index = new Map<
+    string,
+    { title: string; trackId: string; trackTitle: string; order: number }
+  >();
+  for (const t of allTracks) {
+    t.modules.forEach((m, mi) => {
+      m.lessons.forEach((l, li) => {
+        index.set(l.id, {
+          title: l.title,
+          trackId: t.id,
+          trackTitle: t.title,
+          order: mi * 10000 + li,
+        });
+      });
+    });
+  }
+
+  const done = new Set(completedLessons);
+  const counts = new Map<string, number>();
+  for (const m of track.modules) {
+    for (const l of m.lessons) {
+      for (const p of l.prerequisites) {
+        const info = index.get(p);
+        if (!info || info.trackId === track.id) continue; // unknown or same-track
+        counts.set(p, (counts.get(p) ?? 0) + 1);
+      }
+    }
+  }
+
+  const foundations: TrackFoundation[] = [...counts.entries()].map(([id, dependents]) => {
+    const info = index.get(id)!;
+    return {
+      id,
+      title: info.title,
+      trackId: info.trackId,
+      trackTitle: info.trackTitle,
+      dependents,
+      order: info.order,
+      completed: done.has(id),
+    };
+  });
+
+  const byReuse = (a: TrackFoundation, b: TrackFoundation) =>
+    b.dependents - a.dependents || a.order - b.order || byCodePoint(a.id, b.id);
+  const byLearning = (a: TrackFoundation, b: TrackFoundation) =>
+    a.order - b.order || byCodePoint(a.id, b.id);
+
+  const top = [...foundations].sort(byReuse).slice(0, limit).sort(byLearning);
+
+  const groupMap = new Map<string, FoundationGroup>();
+  for (const f of [...foundations].sort(byLearning)) {
+    let g = groupMap.get(f.trackId);
+    if (!g) {
+      g = { trackId: f.trackId, trackTitle: f.trackTitle, foundations: [], completed: 0 };
+      groupMap.set(f.trackId, g);
+    }
+    g.foundations.push(f);
+    if (f.completed) g.completed += 1;
+  }
+  const groups = [...groupMap.values()].sort((a, b) => byCodePoint(a.trackId, b.trackId));
+
+  return {
+    groups,
+    top,
+    total: foundations.length,
+    remaining: foundations.filter((f) => !f.completed).length,
+  };
+}
+
 // ─── Phases: the journey view + the phase-column graph ──────────────────────
 //
 // A 31-module track rendered as one longest-path chain is ~3600px tall, so a
@@ -232,6 +357,34 @@ const PHASE_LABELS: Record<string, Record<number, string>> = {
     3: 'AI Engineering',
     4: 'Projects',
     5: 'Mastery',
+  },
+  'system-design': {
+    0: 'Design Core',
+    1: 'Advanced Cases & Mastery',
+  },
+  frontend: {
+    0: 'Foundations',
+    1: 'Core Frontend',
+    2: 'Quality & Production',
+    3: 'AI-Assisted Frontend',
+    4: 'Projects',
+    5: 'Mastery',
+  },
+  fullstack: {
+    0: 'Orientation',
+    1: 'Feature Delivery',
+    2: 'Deploy & Automate',
+    4: 'Projects',
+    5: 'Mastery',
+  },
+  'ai-productivity': {
+    0: 'Foundations & Prompting',
+    1: 'Workflows',
+    4: 'Projects',
+    5: 'Mastery',
+  },
+  dsa: {
+    0: 'Structures, Algorithms & Techniques',
   },
 };
 

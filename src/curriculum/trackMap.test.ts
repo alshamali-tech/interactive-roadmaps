@@ -15,6 +15,7 @@ import {
   buildTrackMap,
   moduleProgress,
   nextLessonInModule,
+  getTrackFoundations,
   MAP_NODE_WIDTH,
   MAP_NODE_HEIGHT,
   MAP_GAP_Y,
@@ -195,5 +196,98 @@ describe('moduleProgress / nextLessonInModule', () => {
     expect(nextLessonInModule(node, [])).toBe('l1');
     expect(nextLessonInModule(node, ['l1', 'l2'])).toBe('l3');
     expect(nextLessonInModule(node, ids)).toBe('l1');
+  });
+});
+
+describe('getTrackFoundations — cross-track on-ramp (synthetic)', () => {
+  const backend: Track = {
+    id: 'backend', title: 'Backend', description: '',
+    modules: [
+      { id: 'mb0', title: '', description: '', lessons: [mkLesson('b-fw')] },
+      { id: 'mb1', title: '', description: '', lessons: [mkLesson('b-lat')] },
+      { id: 'mb2', title: '', description: '', lessons: [mkLesson('b-cache')] },
+      { id: 'mb3', title: '', description: '', lessons: [mkLesson('b-q')] },
+      { id: 'mb4', title: '', description: '', lessons: [mkLesson('b-shard')] },
+      { id: 'mb5', title: '', description: '', lessons: [mkLesson('b-rep')] },
+    ],
+  };
+  const sd: Track = {
+    id: 'system-design', title: 'System Design', description: '',
+    modules: [
+      { id: 'ms0', title: '', description: '', lessons: [mkLesson('s1', ['b-fw']), mkLesson('s2', ['b-lat', 'b-cache'])] },
+      { id: 'ms1', title: '', description: '', lessons: [mkLesson('s3', ['b-cache', 'b-q']), mkLesson('s4', ['b-q', 'b-shard'])] },
+      { id: 'ms2', title: '', description: '', lessons: [mkLesson('s5', ['b-q', 'b-rep']), mkLesson('s6', ['b-shard']), mkLesson('s7', ['s1', 'b-cache'])] },
+    ],
+  };
+  const all = [backend, sd];
+
+  it('counts cross-track reuse and excludes same-track prerequisites', () => {
+    const r = getTrackFoundations(sd, all, [], 6);
+    const counts = Object.fromEntries(
+      r.groups.flatMap((g) => g.foundations).map((f) => [f.id, f.dependents])
+    );
+    expect(counts).toEqual({ 'b-fw': 1, 'b-lat': 1, 'b-cache': 3, 'b-q': 3, 'b-shard': 2, 'b-rep': 1 });
+    expect(r.total).toBe(6);
+  });
+
+  it('selects the most-reused, displayed in learning order, and respects the limit', () => {
+    const r = getTrackFoundations(sd, all, [], 4);
+    expect(r.top.map((f) => f.id)).toEqual(['b-fw', 'b-cache', 'b-q', 'b-shard']);
+  });
+
+  it('tracks completion and remaining', () => {
+    const r = getTrackFoundations(sd, all, ['b-fw'], 4);
+    expect(r.remaining).toBe(5);
+    expect(r.groups[0].completed).toBe(1);
+    expect(r.top.find((f) => f.id === 'b-fw')!.completed).toBe(true);
+  });
+
+  it('is empty for a track with no cross-track prerequisites', () => {
+    const r = getTrackFoundations(backend, all, [], 6);
+    expect(r.total).toBe(0);
+    expect(r.top).toEqual([]);
+    expect(r.groups).toEqual([]);
+  });
+
+  it('is deterministic across calls', () => {
+    expect(getTrackFoundations(sd, all, ['b-fw'], 4)).toEqual(getTrackFoundations(sd, all, ['b-fw'], 4));
+  });
+});
+
+describe('getTrackFoundations — live system-design track', () => {
+  const sd = tracks.find((t) => t.id === 'system-design');
+  it('exists (non-vacuous)', () => {
+    expect(sd).toBeDefined();
+  });
+  if (!sd) return;
+  const r = getTrackFoundations(sd, tracks, [], 6);
+  const allIds = new Set(tracks.flatMap((t) => t.modules.flatMap((m) => m.lessons.map((l) => l.id))));
+
+  it('builds on another track and every foundation id is real', () => {
+    expect(r.total).toBeGreaterThan(0);
+    for (const g of r.groups) {
+      for (const f of g.foundations) {
+        expect(allIds.has(f.id)).toBe(true);
+        expect(f.trackId).not.toBe('system-design');
+        expect(f.dependents).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('top is at most 6, in non-decreasing learning order, and most-reused first', () => {
+    expect(r.top.length).toBeLessThanOrEqual(6);
+    for (let i = 1; i < r.top.length; i++) {
+      expect(r.top[i].order).toBeGreaterThanOrEqual(r.top[i - 1].order);
+    }
+    const topIds = new Set(r.top.map((f) => f.id));
+    const rest = r.groups.flatMap((g) => g.foundations).filter((f) => !topIds.has(f.id));
+    const maxRest = rest.length ? Math.max(...rest.map((f) => f.dependents)) : 0;
+    expect(Math.min(...r.top.map((f) => f.dependents))).toBeGreaterThanOrEqual(maxRest);
+  });
+
+  it('backend itself has no cross-track foundations', () => {
+    const be = tracks.find((t) => t.id === 'backend');
+    expect(be).toBeDefined();
+    if (be) expect(getTrackFoundations(be, tracks, [], 6).total).toBe(0);
   });
 });

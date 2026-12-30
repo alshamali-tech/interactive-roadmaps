@@ -13,4 +13,29 @@ import { loadJsonTracks } from './jsonTracks';
  * Every live bundle under src/content/** (drafts excluded) is merged by the
  * loader; see src/curriculum/jsonTracks.ts for the bundle contract.
  */
-export const tracks: Track[] = [...loadJsonTracks()];
+/**
+ * Pedagogical track order (owner decision): backend first, then system-design,
+ * then software-architecture, then the three applied tracks (frontend, fullstack,
+ * ai-productivity), then dsa (foundational; appended as the newest planned track -
+ * moving it earlier is a reasonable future re-order). The loader sorts tracks by id, which would otherwise interleave
+ * them alphabetically; this explicit list is the display policy only. Unknown/new
+ * track ids sort after the listed ones (by id), so shipping a new track still
+ * requires no edit here — only a deliberate re-ordering does.
+ */
+const TRACK_ORDER = [
+  'backend',
+  'system-design',
+  'software-architecture',
+  'frontend',
+  'fullstack',
+  'ai-productivity',
+  'dsa',
+];
+const trackRank = (id: string): number => {
+  const i = TRACK_ORDER.indexOf(id);
+  return i === -1 ? TRACK_ORDER.length : i;
+};
+
+export const tracks: Track[] = [...loadJsonTracks()].sort(
+  (a, b) => trackRank(a.id) - trackRank(b.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+);
