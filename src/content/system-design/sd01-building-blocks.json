@@ -1,0 +1,699 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "system-design",
+    "title": "System Design",
+    "description": "Design large-scale systems on a clock: requirements, back-of-envelope estimation, building blocks, data and consistency, distributed algorithms, reliability patterns, and worked case studies — reusing the backend track rather than re-teaching it."
+  },
+  "module": {
+    "id": "sd01-building-blocks",
+    "title": "Building Blocks",
+    "order": 1,
+    "description": "The composable pieces of a large design: DNS and CDN at the edge, load balancers and proxies, cache strategies and layers, and asynchronism. Built on the backend track; the new teaching is placement, pricing and the decision math."
+  },
+  "lessons": [
+    {
+      "id": "sd-edge",
+      "title": "DNS, CDN & the Edge",
+      "description": "Place DNS and CDN in a design and price the placement: TTL as a failover budget, push vs pull, origin shield, cache-key discipline, and the latency and cost the edge buys.",
+      "prerequisites": [
+        "sd-perf-scale",
+        "be-dns-domains",
+        "be-http-caching"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "system-design",
+          "dns",
+          "cdn",
+          "edge"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Every request to your system crosses two layers before it reaches any code you wrote: DNS decides where the request goes, and a CDN decides how close the answer lives. You already know how DNS records and TTLs work, and how HTTP freshness and validators work - those are recommended prerequisites from the backend track. This lesson is about placing those pieces in a design and pricing the placement, because in a system design interview the edge is where you buy the most latency and the most cost reduction for the least engineering.\n\n## DNS as traffic steering, not just naming\n\nThe record types (A, AAAA, CNAME) and resolution are prerequisite knowledge. The design lens is different: DNS is your first traffic-steering layer. GeoDNS answers with the nearest region; latency-based routing answers with the fastest measured path; anycast advertises one IP from many sites and lets the network pick. The knob that matters most is TTL, and it is a failover budget, not a performance knob. A resolver caches your answer for the TTL, so if you fail over to a new IP, resolvers that cached the old one keep sending traffic to a dead address until the TTL expires. At a 300 second TTL that window is up to five minutes; at 2,000 requests per second that is up to 600,000 requests aimed at a corpse before DNS converges. Drop the TTL to 30 seconds and the window shrinks tenfold, but authoritative query load rises tenfold: 100,000 clients refreshing every 300 seconds is about 333 queries per second, versus about 3,333 at 30 seconds. The rule: short TTL on records you may fail over, long TTL on stable delegations, and when seconds matter, reroute below DNS with anycast or the CDN rather than waiting for resolvers.\n\n## Push versus pull CDN\n\nA pull CDN fetches from your origin on the first miss and caches the result; it is simple and self-filling, but the first user in each region pays origin latency, and a purge can trigger a thundering herd of misses. A push CDN requires you to upload content ahead of time; it is predictably warm and you control staleness, but you pay to push objects nobody requests. The arithmetic decides the mix. A catalog of 2,000,000 objects at 150 KB is 300 GB; if the hot 5% (100,000 objects, 15 GB) serves 95% of requests, push the hot 15 GB and let pull handle the long tail. You get warmth where it pays and laziness where it does not.\n\n## Origin shield: collapsing the miss fan-in\n\nWithout a shield, every edge point of presence misses independently. With 30 PoPs, a 60 second TTL, and 100,000 hot objects, each object is fetched once per PoP per TTL: 30 x 100,000 / 60 = 50,000 origin requests per second. An origin shield is a single mid-tier cache that all PoPs miss into, so the origin sees one fetch per object per TTL: 100,000 / 60 is about 1,667 requests per second - a 30x reduction. The shield is the difference between an origin that melts on a cache flush and one that shrugs.\n\n{{widget:sd-edge-widget-1}}\n\n## Cache key discipline\n\nA shared cache is only as good as its key. If you vary the cache key on a session cookie, every user gets a distinct key and the hit ratio collapses toward zero - you built a per-user cache that nobody shares. Normalize query parameters (drop tracking params, sort the rest), never vary on cookies for public content, and mark authenticated responses private so they are never stored in a shared cache. The last rule is a security boundary, not an optimization: a personalized page served from a shared cache is one user seeing another user's data.\n\n## What belongs at the edge\n\nStatic assets, anonymous HTML, redirects, token verification, and A/B bucketing belong at the edge because they are either public or computable from the request alone. Personalized writes and anything needing strong consistency do not. stale-while-revalidate lets the edge serve a slightly stale object while it refreshes in the background, so a 200 ms origin revalidation never lands on the user's critical path - the tail sees cache-hit latency instead of origin latency.\n\n## Worked example: a global photo site\n\nDemand is 4,000 requests per second, each object 150 KB, CDN hit ratio 92%, origin capacity 500 requests per second. Origin load is 4,000 x 0.08 = 320 requests per second, which fits with 36% headroom. Total egress is 4,000 x 150 KB = 600 MB/s; the CDN serves 552 MB/s and the origin serves 48 MB/s, which is 4.15 TB/day from the origin versus 51.84 TB/day without a CDN. At $0.02/GB CDN egress and $0.08/GB origin egress, the CDN path costs about $954/day for the CDN-served bytes plus $332/day origin, versus $4,147/day if the origin served everything. The CDN is not a latency luxury; it is a 4x cost reduction and the reason the origin fits at all. For steering, put the failover record on a 30 second TTL: 250,000 clients refreshing every 30 seconds is about 8,333 authoritative queries per second, a load managed DNS absorbs cheaply, and the failover window drops from minutes to half a minute.\n\n{{widget:sd-edge-widget-2}}\n\n## Failure mode: the hit ratio collapsed at launch\n\nSymptom: origin load jumped tenfold the day a new feature shipped. Diagnosis: the feature added a session cookie to the cache key (or a unique query param), so every request became a miss. Fix: normalize the key, mark personalized responses private, and verify with the CDN hit-ratio header before and after. The cache did not break; its key space exploded.\n\n## Failure mode: failover took five minutes\n\nSymptom: a health check flipped traffic to a healthy region, but errors persisted for minutes. Diagnosis: resolvers had cached the old IP for the 300 second TTL. Fix: use a short TTL on steering records, and prefer rerouting below DNS (anycast or CDN-level) when the recovery budget is seconds, not minutes.\n\n## Failure mode: a user saw another user's page\n\nSymptom: personalized HTML appeared for the wrong account. Diagnosis: an authenticated response was stored in a shared cache because it lacked Cache-Control: private. Fix: never shared-cache authenticated responses; serve an anonymous shell and personalize client-side, or set private and s-maxage discipline. This is the highest-severity edge bug because it is a data leak, not a slowdown.\n\n## Anycast versus GeoDNS, concretely\n\nGeoDNS steers by answering with a regional IP, so failover waits for TTLs. Anycast advertises the same IP from every site and lets BGP pick the nearest; when a site dies, its route is withdrawn and traffic reconverges in seconds, below DNS, with no resolver cache to wait out. That is why CDNs and DNS providers themselves use anycast. The trade-off is that routing can flap and long-lived connections may land on a different site mid-session, so anycast suits short request/response traffic and needs session affinity handled above it. The design sentence: use anycast or the CDN for second-scale rerouting, and reserve DNS steering for coarse, minutes-scale geography.\n\n## The cold miss and the purge storm\n\nA pull CDN's first request in each region pays full origin latency - the cold miss. For a global launch that is one slow request per object per region, usually acceptable. The dangerous version is a purge: invalidate a popular object and every PoP misses at once, a thundering herd aimed at the origin. Two mitigations compose: request coalescing at the edge (one in-flight fetch per key, the same single-flight idea as the backend stampede protection, a prerequisite) and stale-if-error (serve the expired object while revalidating, so a slow origin does not become an error). Together they turn a purge from an outage into a brief freshness dip.\n\n## The latency budget the edge buys\n\nThe edge is not only about load; it is about round trips. A user 8,000 km from the origin pays roughly 80-100 ms of round-trip time per request, and a TLS handshake adds two more round trips before the first byte. Terminating TLS at a nearby PoP collapses those round trips to a 10 ms local hop, so the first byte arrives in tens of milliseconds instead of hundreds. For a page that fetches twenty objects, the saved round trips compound. This is why a CDN improves p99 even for cache misses: the connection setup is local even when the content fetch is not. When you defend the edge in an interview, cite the round-trip budget, not just the hit ratio - the handshake savings apply to every request, hit or miss.\n\n## Check yourself\n\nBefore reading on: your CDN hit ratio is 90% and origin capacity is 500 requests per second. What total demand can you serve, and what happens to origin load if the hit ratio drops to 80%? (Think: 500 / 0.10 = 5,000 requests per second at 90%; at 80% the same 5,000 demand sends 1,000 to the origin - double its capacity.)\n\n## Honest scope\n\nThis lesson places DNS and CDN in a design and prices the placement. It does not re-teach DNS record types or HTTP validators (the backend prerequisites own those), it does not cover BGP internals, and the egress prices are illustrative models, not a quote from any provider. Load-balancer algorithms live in the next lesson; cache write strategies live in the one after.\n\n## Key takeaways\n\n- DNS TTL is a failover budget: short on steering records, long on stable delegations; reroute below DNS when seconds matter.\n- Push the hot minority, pull the long tail; let the hit distribution decide the mix.\n- An origin shield collapses N PoP misses into one origin fetch per object per TTL.\n- Cache key discipline is a correctness and security boundary, not just a hit-ratio tweak.\n- The edge is usually a cost reduction and a capacity fit, not only a latency win.",
+        "widgets": [
+          {
+            "id": "sd-edge-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Request path at the edge",
+                "nodes": [
+                  {
+                    "id": "client",
+                    "label": "Client",
+                    "type": "input",
+                    "description": "A user request enters the network. Nothing of yours has run yet."
+                  },
+                  {
+                    "id": "dns",
+                    "label": "DNS resolver",
+                    "type": "process",
+                    "description": "Steers to a region or PoP. TTL bounds how fast this can fail over."
+                  },
+                  {
+                    "id": "pop",
+                    "label": "Edge PoP",
+                    "type": "process",
+                    "description": "The nearest point of presence terminates TLS and looks up the object."
+                  },
+                  {
+                    "id": "hit",
+                    "label": "Cache hit?",
+                    "type": "decision",
+                    "description": "Is a fresh copy cached at this PoP?"
+                  },
+                  {
+                    "id": "serve",
+                    "label": "Serve at edge",
+                    "type": "output",
+                    "description": "Fresh object returned locally. No origin round trip."
+                  },
+                  {
+                    "id": "shield",
+                    "label": "Origin shield",
+                    "type": "process",
+                    "description": "A mid-tier cache that collapses many PoP misses into one origin fetch."
+                  },
+                  {
+                    "id": "origin",
+                    "label": "Origin",
+                    "type": "process",
+                    "description": "Your servers generate or fetch the object on a shield miss."
+                  },
+                  {
+                    "id": "fill",
+                    "label": "Fill and serve",
+                    "type": "output",
+                    "description": "Cache the response at shield and edge, then return it."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "client",
+                    "to": "dns"
+                  },
+                  {
+                    "from": "dns",
+                    "to": "pop"
+                  },
+                  {
+                    "from": "pop",
+                    "to": "hit"
+                  },
+                  {
+                    "from": "hit",
+                    "to": "serve",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "hit",
+                    "to": "shield",
+                    "label": "no"
+                  },
+                  {
+                    "from": "shield",
+                    "to": "origin"
+                  },
+                  {
+                    "from": "origin",
+                    "to": "fill"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sd-edge-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your audience is global and the origin is one region. How do you serve and steer them?",
+              "requireJustification": true,
+              "explanation": "Metrics: higher performance/scalability is better; higher cost/complexity is worse. For most read-heavy global products, anycast edge plus an origin shield buys second-scale rerouting and a 30x origin offload at moderate complexity. Single region plus pull CDN is the cheap default until latency or failover budgets force more; multi-region active-active is the expensive answer you reach for only when a whole region must be survivable with local writes.",
+              "options": [
+                {
+                  "id": "single",
+                  "name": "Single region + pull CDN",
+                  "description": "One origin region; a pull CDN caches static and anonymous content globally.",
+                  "pros": [
+                    "Cheapest and simplest",
+                    "CDN absorbs most reads",
+                    "No distributed data"
+                  ],
+                  "cons": [
+                    "Writes and misses cross the ocean",
+                    "Failover bounded by DNS TTL",
+                    "One region is a failure domain"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 2,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "geo",
+                  "name": "GeoDNS to regional origins",
+                  "description": "DNS answers with the nearest region; each region has its own origin and cache.",
+                  "pros": [
+                    "Lower latency per region",
+                    "Regional failure isolation"
+                  ],
+                  "cons": [
+                    "Failover waits for TTL",
+                    "Data residency and replication across regions",
+                    "More origins to operate"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "anycast",
+                  "name": "Anycast edge + origin shield",
+                  "description": "Anycast routes to the nearest PoP; a shield collapses misses into one origin fetch.",
+                  "pros": [
+                    "Second-scale rerouting below DNS",
+                    "30x origin offload",
+                    "Local TLS termination"
+                  ],
+                  "cons": [
+                    "Routing can flap",
+                    "Session affinity handled above",
+                    "Shield is an extra tier"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "active",
+                  "name": "Multi-region active-active",
+                  "description": "Every region serves reads and writes; data replicates across regions.",
+                  "pros": [
+                    "Survives a whole region",
+                    "Lowest latency everywhere",
+                    "No single failure domain"
+                  ],
+                  "cons": [
+                    "Conflict resolution and consistency cost",
+                    "Most expensive to build and run",
+                    "Data residency complexity"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 9,
+                    "complexity": 9,
+                    "scalability": 9
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sd-lb",
+      "title": "Load Balancers & Proxies",
+      "description": "L4 vs L7, balancer vs reverse proxy, the algorithms with numbers, health-check detection windows, and the N+1 headroom rule - with an interactive fleet lab.",
+      "prerequisites": [
+        "sd-edge",
+        "be-nginx-tls",
+        "be-caching"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "system-design",
+          "load-balancing",
+          "proxy"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "A load balancer is the first piece of code you control in the request path: it turns N machines into one address and decides who pays for each request. You have configured nginx as a reverse proxy and you know caching - those are recommended prerequisites. This lesson is the design lens: which layer balances, which algorithm, how failures are detected, and how much headroom the fleet needs. Every claim here is arithmetic you can check in the lab.\n\n## Layer 4 versus layer 7\n\nA layer 4 balancer sees the TCP/UDP four-tuple (source and destination IP and port) and forwards packets; it is fast, protocol-agnostic, and cannot read content. A layer 7 balancer terminates the connection and sees HTTP - method, path, headers, cookies - so it can route by path, terminate TLS, retry idempotent requests, and rewrite headers, at the cost of parsing every request. The design rule: put L4 in front for raw throughput and failover, and L7 behind it when you need content routing. A common stack is anycast or DNS to an L4 tier, which spreads to a horizontally-scaled L7 tier, which routes to services.\n\n## Load balancer versus reverse proxy\n\nEvery load balancer is a reverse proxy, but not every reverse proxy is a load balancer. A reverse proxy sits in front of upstreams and forwards on their behalf; a single-upstream nginx is a proxy, not a balancer. The distinguishing features of a balancer are choice among multiple upstreams plus a health policy. If you cannot name the algorithm and the health check, you have a proxy, not a balancer.\n\n## The algorithms, with numbers\n\nRound-robin cycles through upstreams and is correct when servers are equal and work is uniform. Weighted round-robin gives a 3x-capacity server a 3x share. Least-connections sends to the server with the fewest in-flight requests, which matters when service time varies. By Little's Law (L = lambda x W, a prerequisite), in-flight count is arrival rate times service time: if one server slows from 50 ms to 200 ms while round-robin keeps sending it half the traffic, its in-flight count quadruples while its peers idle. Least-connections instead equalizes in-flight, shifting roughly 80% of traffic to the fast server and 20% to the slow one until service times reconverge. Power-of-two-choices picks two random servers and takes the less loaded - near-least-connections quality at O(1) instead of an O(N) scan, which is why large fleets use it. Consistent hashing maps a key to the same upstream, giving local-cache affinity; the ring math is derived in a later module, but the design reason is here: it turns a fleet of local caches into one effective cache.\n\n{{widget:sd-lb-widget-2}}\n\n## Health checks and the detection window\n\nActive checks probe every interval and eject after a threshold of failures: interval 5 seconds x threshold 3 = a 15 second detection window. A server taking 300 requests per second fails 4,500 requests in that window before ejection. Passive checks (outlier ejection) watch real traffic and eject after consecutive 5xx, reacting in sub-second time. The design move is both: passive ejection for speed, active checks to catch a server that is up but wrong. Retrying idempotent GETs to a healthy peer hides most of the window from users, but retries spend capacity, so keep a retry budget rather than retrying everything.\n\n## The N+1 capacity rule\n\nTo survive k failures while staying under a target utilization u, you need N >= ceil(demand / (u x capacity)) + k. Worked: demand 1,800 requests per second, 400 per server, target 80%: 1,800 / 320 = 5.625, so 6 servers, plus one = 7. At 6 servers losing one, utilization is 1,800 / 2,000 = 90% - past the queueing knee (a prerequisite), where wait time explodes. The seventh server is what keeps a single failure from becoming an incident.\n\n## The balancer is itself a single point of failure\n\nAn L7 tier scales horizontally because it is stateless, but the entry balancer needs its own redundancy: an active-passive pair sharing a virtual IP, or anycast fronting. Connection draining stops new requests to a departing server while letting in-flight ones finish; drain for at least the p99 service time so you do not reset live requests during a deploy.\n\n## Worked example: the lab defaults\n\nSix servers at 400 requests per second each, demand 1,800, none down: fleet capacity 2,400, utilization 75.0%, HEADROOM OK. Lose one: 90.0%, AT RISK. Lose two: 112.5%, OVERLOADED. Detection is 15 seconds; a newly failing server was carrying 300 requests per second, so 4,500 requests are at risk before ejection. The N+1 recommendation is 7. Type down=1 and down=2 into the lab and watch the verdict cross the knee.\n\n{{widget:sd-lb-widget-1}}\n\n## Failure mode: one server pegged, others idle\n\nSymptom: one upstream at 100% CPU while peers sit at 20%. Diagnosis: round-robin with heterogeneous work, or sticky sessions pinning a whale tenant to one server. Fix: least-connections or power-of-two-choices, and break stickiness for the heavy path. The algorithm must match the variance.\n\n## Failure mode: errors for 15 seconds after every deploy\n\nSymptom: a brief error spike on each release. Diagnosis: the active-check window plus no draining, so requests hit a server that is shutting down. Fix: passive ejection, connection draining, and slow-start so a cold server is not handed full share instantly.\n\n## Failure mode: the balancer CPU pegged at modest load\n\nSymptom: the L7 tier saturates well below the service tier. Diagnosis: it is doing TLS plus regex routing per request. Fix: terminate TLS once, put L4 in front, or scale the proxy tier - it is stateless, so adding instances is cheap.\n\n## Sticky sessions: when affinity is a trap\n\nSticky sessions pin a user to one upstream by cookie or source IP. They make local session state work, but they break least-connections (the balancer can no longer move load), break scaling (a new server gets no existing sessions), and create whale tenants (one heavy user pegs one server). The durable fix is to externalize session state to a shared store so any upstream can serve any request, then let the balancer balance freely. Keep affinity only where a protocol truly requires it - a WebSocket upgrade, or a local cache whose hit ratio you have measured - and even then prefer consistent hashing over cookie pinning because it degrades gracefully when the fleet changes.\n\n## Slow start and weighted warmup\n\nA freshly started server has cold JIT, empty connection pools, and cold caches; handing it full share instantly re-overloads it and can flap it back out. Slow start ramps its weight from zero to full over, say, 30 seconds, so pools warm and caches fill before it carries peak. Pair it with draining on the way out and you get deploys that neither reset live requests nor crush cold ones. The lab's detection window is the floor; slow start is what keeps the recovery from oscillating.\n\n## A minimal upstream configuration\n\n```text\nupstream app {\n  least_conn;\n  server 10.0.0.1:8080 max_fails=3 fail_timeout=15s;\n  server 10.0.0.2:8080 max_fails=3 fail_timeout=15s;\n  server 10.0.0.3:8080 max_fails=3 fail_timeout=15s;\n}\n```\n\nThat is least-connections with passive ejection: three failures in 15 seconds ejects a server. It is a sketch, not a production config - add active health checks, draining, and slow start - but it shows the two decisions (algorithm and health policy) living in one place.\n\n## Global versus local: two tiers of balancing\n\nBalancing happens at two scales. A global tier (GSLB, usually DNS or anycast) picks a region based on geography, health, and load; a local tier (the L4/L7 stack inside a region) picks a server. They fail over differently: the global tier is bounded by DNS TTL or BGP convergence (seconds to minutes), the local tier by health-check intervals (seconds). A robust design fails over locally first - eject the bad server, keep the region serving - and only fails over globally when a whole region is unhealthy, because cross-region failover moves latency and may move data residency. The design sentence: keep the blast radius local whenever a local fix exists, and treat global failover as the expensive last resort it is. This two-tier picture is also why the entry balancer needs its own redundancy: it is the one component whose failure takes down a whole region's entry point.\n\n## Connection limits and the accept queue\n\nA balancer also caps concurrency. Each upstream has a max connection count and an accept queue; when in-flight requests exceed it, new connections queue or are refused. By Little's Law, 300 requests per second at 50 ms service holds 15 connections; if a dependency slows to 500 ms, the same load holds 150, and a 100-connection limit starts refusing. So a connection limit is a bulkhead: it protects the upstream from being crushed, but set it from the expected concurrency plus headroom, not from a guess. When you see refusals at modest request rates, check whether service time grew - the limit did not change, the concurrency did.\n\n## Check yourself\n\nBefore reading on: demand is 3,000 requests per second, each server handles 500, and your target is 75% utilization. How many servers for steady state, and how many to survive one failure? (Think: 3,000 / 375 = 8, plus one = 9.)\n\n## Honest scope\n\nThis lesson covers layer choice, algorithms, health checks, and fleet headroom. It does not prove the power-of-two-choices bound, does not derive the consistent-hash ring (a later module owns that), and does not re-teach nginx configuration (the prerequisite owns that). The lab is a static capacity model, not a packet simulation.\n\n## Where the load balancer gets its list\n\nA load balancer is only as good as its pool of upstreams, and that pool is a living thing. Instances join when autoscaling reacts to load and leave when they fail a health check or are drained for a deploy; a balancer configured with a fixed list of addresses will route to the dead and ignore the new. Service discovery is what feeds the balancer a current pool: a registry such as Consul or etcd, DNS answers that resolve to the healthy set, or the platform's own endpoints API in Kubernetes. Two health notions cooperate here - discovery decides which instances exist, and health checks decide which of those are fit to receive traffic - and conflating them is a common bug: a registered instance can be alive but not ready. The practical trap is TTL caching: DNS-based pools linger on removed instances until the cache expires, which is why mesh and registry approaches push changes instead of waiting to be polled. The backend service-mesh lesson covers the sidecar form; the point here is that balancing presupposes discovery.\n\n## Key takeaways\n\n- L4 forwards fast and blind; L7 reads content and routes; stack them by need.\n- A balancer is a reverse proxy with upstream choice plus a health policy.\n- Match the algorithm to the variance: least-connections or P2C when service times differ.\n- Detection window x per-server load = requests at risk; passive ejection shrinks it.\n- N+1 is arithmetic, not a vibe: size for the failure, not just the peak.",
+        "widgets": [
+          {
+            "id": "sd-lb-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "servers=6 cap=400 rps=1800 down=0 interval=5 threshold=3",
+              "processFunction": "function process(input){var defs={servers:6,cap:400,rps:1800,down:0,interval:5,threshold:3};var toks=String(input==null?'':input).toLowerCase().split(/[^a-z0-9.]+/).filter(Boolean);var v={};var notes=[];for(var i=0;i+1<toks.length;i+=2){var k=toks[i];var x=toks[i+1];if(!(k in defs))continue;var n=Number(x);if(x===''||isNaN(n)){notes.push('Ignored '+k+' (not a number)');continue;}v[k]=n;}var mins={servers:1,cap:1,rps:0,down:0,interval:1,threshold:1};Object.keys(mins).forEach(function(k){if(v[k]!==undefined&&v[k]<mins[k]){notes.push('Guard: '+k+' must be >= '+mins[k]+'; using default '+defs[k]);v[k]=defs[k];}});var p={};Object.keys(defs).forEach(function(k){p[k]=(v[k]!==undefined)?v[k]:defs[k];});if(p.down>=p.servers){notes.push('Guard: down must be < servers; using default 0');p.down=0;}var live=p.servers-p.down;var fleet=live*p.cap;var u=p.rps/fleet;var verdict=u>=1?'OVERLOADED - queue grows':(u>=0.8?'AT RISK - past the 80% target':'HEADROOM OK');var det=p.interval*p.threshold;var share=p.rps/live;var risk=Math.round(share*det);var rec=Math.ceil(p.rps/(0.8*p.cap))+1;var out=[];out.push('Inputs: servers='+p.servers+' cap='+p.cap+' rps='+p.rps+' down='+p.down+' interval='+p.interval+' threshold='+p.threshold);out.push('Live servers: '+live+' of '+p.servers+' | fleet capacity: '+fleet+' req/s');out.push('Utilization: '+(u*100).toFixed(1)+'% | verdict: '+verdict);out.push('Failure detection: '+det+' s (interval '+p.interval+' x threshold '+p.threshold+')');out.push('At-risk if one more fails: '+risk+' requests before ejection ('+share.toFixed(0)+' req/s x '+det+' s)');out.push('N+1 recommendation: '+rec+' servers (ceil(rps/(0.8 x cap))+1)');var missing=Object.keys(defs).filter(function(k){return !(k in v);});if(missing.length)out.push('Using defaults for: '+missing.join(', '));if(notes.length)out.push(notes.join(' | '));return out.join(String.fromCharCode(10));}",
+              "label": "Fleet headroom & detection lab",
+              "widgetId": "sd-lb-lab"
+            }
+          },
+          {
+            "id": "sd-lb-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Service times vary across your fleet and some requests are cache-sensitive. Which algorithm?",
+              "requireJustification": true,
+              "explanation": "Metrics: higher performance/scalability is better; higher cost/complexity is worse. Round-robin is correct only for uniform servers and work. Least-connections handles variance; power-of-two-choices gives near-least-connections at O(1) for large fleets. Consistent hashing trades load balance for cache affinity - choose it when local caches dominate, and prefer bounded-load variants to avoid hot keys.",
+              "options": [
+                {
+                  "id": "rr",
+                  "name": "Round-robin",
+                  "description": "Cycle through upstreams equally.",
+                  "pros": [
+                    "Trivial and stateless",
+                    "Perfect for uniform work"
+                  ],
+                  "cons": [
+                    "Ignores server speed and load",
+                    "Pegs a slow server while peers idle"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 4,
+                    "complexity": 1,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "lc",
+                  "name": "Least-connections",
+                  "description": "Send to the upstream with fewest in-flight requests.",
+                  "pros": [
+                    "Adapts to service-time variance",
+                    "Keeps in-flight balanced"
+                  ],
+                  "cons": [
+                    "O(N) scan per decision",
+                    "Needs accurate in-flight counts"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "ch",
+                  "name": "Consistent hashing",
+                  "description": "Map a key to the same upstream for cache affinity.",
+                  "pros": [
+                    "Turns local caches into one effective cache",
+                    "Minimal remap on fleet change"
+                  ],
+                  "cons": [
+                    "Hot keys can peg one server",
+                    "Poor load balance without bounded loads"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "p2c",
+                  "name": "Power of two choices",
+                  "description": "Pick two random servers, take the less loaded.",
+                  "pros": [
+                    "Near-least-connections at O(1)",
+                    "Scales to huge fleets"
+                  ],
+                  "cons": [
+                    "Slightly less optimal than full scan",
+                    "Randomness can miss the true minimum"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 9
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sd-caching-strategies",
+      "title": "Caching Strategies & Layers",
+      "description": "The five write/read strategies and the failure each buys, the five cache layers and how misses multiply, invalidation ownership, and sizing the working set - with a layers lab.",
+      "prerequisites": [
+        "sd-lb",
+        "be-caching",
+        "be-http-caching",
+        "be-redis"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "system-design",
+          "caching",
+          "consistency"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "You know cache freshness and stampede protection, HTTP validators, and Redis data structures - those are recommended prerequisites. What this lesson adds is the write side and the layer math: the five strategies for keeping a cache coherent with its source of truth, and the multiplicative arithmetic of stacking cache layers. In a design interview, naming a cache is easy; defending its write strategy and its place in the layer stack is the skill.\n\n## The five strategies, each buying a failure\n\nCache-aside: the app reads the cache, and on a miss reads the database and fills the cache. Simple and read-optimized, but stale-by-TTL and stampede-prone (both prerequisite knowledge). Read-through: the cache library itself loads on a miss - same math, different owner. Write-through: every write goes to cache and database synchronously, so reads are always fresh but write latency is the sum. Write-behind: write the cache now and flush to the database asynchronously, so write latency is tiny but a crash loses the unflushed window. Refresh-ahead: renew hot keys before they expire, keeping them warm at the cost of refreshing keys nobody reads.\n\nThe numbers make the choice concrete. If a database write is 8 ms and a cache write is 1 ms, write-through costs 9 ms per write; write-behind costs 1 ms plus a flush lag. With a 5 second flush lag at 200 writes per second, up to 1,000 acknowledged writes sit in the cache at any moment and are lost if it crashes. That is acceptable for view counters and unacceptable for orders - so money paths use write-through (or no cache), and tolerable-loss paths use write-behind.\n\n{{widget:sd-caching-strategies-widget-2}}\n\n## The five layers, and how misses multiply\n\nCaches stack: client, CDN, web/gateway, application, database. Each layer absorbs a fraction of what reaches it, so the load that survives to the next layer is the product of the miss fractions. Worked: 10,000 requests per second; the client cache absorbs 40% (6,000 reach the network); the CDN absorbs 70% of those (1,800 reach your infra); the application cache absorbs 80% of those (360 reach the database). If the database handles 500 requests per second, 360 fits at 72% utilization with room to spare. Drop the application hit ratio to 50% and the database sees 900 - 1.8x its capacity. One layer's hit ratio, not the whole stack, decides whether the database fits. The combined offload here is 96.4%: only 3.6% of requests ever touch the database.\n\n{{widget:sd-caching-strategies-widget-1}}\n\n## Key design and invalidation ownership\n\nEach layer has an owner and an invalidation path. The CDN is purged by URL or surrogate key; the application cache is deleted by key on write; the database buffer pool manages itself. Write-through keeps layers coherent at a latency price; TTL is the only cross-layer invalidation that composes without coordination, and its cost is staleness equal to the TTL plus any replication lag. The design decision is who invalidates what, and what staleness each layer is allowed. If a price update must be visible in seconds, a 300 second TTL at two layers is wrong; you need event-driven invalidation (an outbox publishing the change, a prerequisite) or a much shorter TTL where staleness costs money.\n\n## When not to add a layer\n\nLayers compose in your favor for load - two 80% layers offload 96%, better than one 95% layer - but each adds a staleness window and an invalidation surface. Add a layer when the load it removes pays for that surface. A database buffer pool you get for free is not a decision; a CDN in front of authenticated JSON is a decision with a security boundary. The honest rule: every cache is a consistency bet, so only make bets whose staleness you can afford.\n\n## Failure mode: the database got busier after adding a cache\n\nSymptom: DB load rose after a cache was introduced. Diagnosis: write-through on a write-heavy path with a low read hit ratio - you added a write hop without removing reads. Fix: cache only read-heavy keys and use write-around for bulk writes. Measure hit ratio by path, not in aggregate.\n\n## Failure mode: prices stale for minutes after an update\n\nSymptom: a price change takes minutes to appear. Diagnosis: a 300 second TTL at the CDN and application layers with no invalidation. Fix: event-driven purge/delete on write, or a shorter TTL where staleness costs money. Staleness is a product decision wearing a cache costume.\n\n## Failure mode: a crash lost acknowledged orders\n\nSymptom: orders confirmed to users vanished after a cache node died. Diagnosis: write-behind without a durable queue - the flush window was in volatile memory. Fix: write-through for money, write-behind only for tolerable-loss counters, and if you must buffer writes, buffer them in a durable log, not a cache.\n\n## Read-through versus cache-aside: who owns the miss\n\nIn cache-aside the application owns the miss path: read cache, on miss read database, fill cache. In read-through the cache library owns it: the app asks the cache and the cache loads transparently. Read-through gives uniform access and less app code, but it loads everything asked of it, including cold keys you would rather not cache. Cache-aside lets you be selective - cache only the hot, read-heavy paths and skip the rest - at the cost of writing the miss logic yourself. The choice is ownership versus selectivity; both have the same hit-ratio math.\n\n## Refresh-ahead and the hot-key renewal budget\n\nRefresh-ahead renews a key before it expires, but only for keys accessed recently, so you do not refresh the cold tail. With 100,000 hot keys on a 60 second TTL renewed at 80% of TTL, the background refresh rate is about 100,000 / 60 = 1,667 renewals per second - steady, predictable load instead of a stampede at expiry. The budget rule: refresh-ahead is worth it when the hot set is small and stable; if the hot set churns faster than the TTL, you are refreshing keys nobody will read again.\n\n## TTL plus replication lag: the real staleness\n\nStaleness is not just the TTL. If the application cache fills from a read replica that lags the primary by 2 seconds, a 60 second TTL yields up to 62 seconds of staleness, and a write-then-read can miss the write entirely. Read-your-own-writes needs routing the author's reads to the primary (or a session token that waits for the replica to catch up), not a shorter TTL. Price the staleness as TTL plus lag, and decide per path whether that window is acceptable.\n\n## A worked invalidation path\n\nA price changes: the write commits, an outbox row publishes the change (the outbox is a prerequisite), a consumer purges the CDN surrogate key and deletes the application cache key, and the next read fills fresh from the database. The two invariants from the queues lesson hold: the event is published only if the write committed, and the purge is idempotent so a redelivery does not corrupt anything. This is event-driven invalidation - the alternative to waiting out a TTL - and it is what makes a short staleness window affordable without a one-second TTL everywhere.\n\n## Sizing the cache: the working set\n\nA cache only helps if the hot working set fits in memory. Access is usually skewed - a small fraction of keys serves most requests - so you size to the working set, not the whole dataset. If 5% of 2,000,000 objects serve 95% of reads and each value is 2 KB, the hot set is 100,000 x 2 KB = 200 MB, which fits in a modest cache and yields a high hit ratio. Cache the whole 4 GB dataset and you pay for memory that rarely earns its keep; cache too little and the hit ratio collapses and the database takes the load back. The lab's sensitivity line is this lesson in miniature: dropping the application hit ratio from 80% to 50% nearly triples the database load, because the working set no longer fits. Measure the hit ratio as you grow the cache and stop when the marginal hit no longer pays for the marginal memory - that knee is your cache size.\n\n## Cache versus materialized view\n\nA cache is lossy and rebuildable: evict it and the next read refills from the source of truth. A materialized view is a derived, durable copy that you refresh on a schedule or on change - it survives restarts and is often the source for a whole read path. The distinction matters for correctness: you can flush a cache without fear, but dropping a materialized view breaks reads until it is rebuilt. If a read path must survive a cold start with no origin load spike, you want a materialized view (a later module covers it), not a cache. Use a cache for hot-key acceleration; use a materialized view for a durable, precomputed read model.\n\n## Check yourself\n\nBefore reading on: 10,000 requests per second, client absorbs 50%, CDN 80%, application 90%. How many reach the database, and does a 200 requests-per-second database fit? (Think: 10,000 x 0.5 x 0.2 x 0.1 = 100, which fits at 50%.)\n\n## Honest scope\n\nThis lesson covers the write strategies and the layer composition math. It does not re-teach freshness, stampede protection, or Redis data structures (the prerequisites own those), and it does not cover distributed cache consistency protocols. The lab is a steady-state load model, not a simulation of invalidation races.\n\n## The first cache layer: the client and the browser\n\nThe cheapest request is the one that never reaches your servers, and the first place to stop it is the client itself. A browser cache holds responses according to HTTP cache headers: Cache-Control with max-age says how long a response is fresh, and during that window the browser serves it from disk or memory without any network call. When freshness expires, a validator lets the browser revalidate cheaply - it sends If-None-Match with the response's ETag, and the server answers 304 Not Modified with no body when the content is unchanged, saving the transfer even though a round trip happened. This is a distinct layer from the server-side caches this lesson focuses on, and it sits in front of them: browser cache, then CDN or edge cache, then the application cache, then the database. Each layer absorbs reads the next would otherwise serve. The discipline is to set deliberate freshness and validation on every cacheable response, because an unset policy leaves browsers guessing - and a too-long max-age on a mutable resource serves stale data you cannot recall. Name the client layer first; it is the one you control with headers, not infrastructure.\n\n## Key takeaways\n\n- Name the write strategy and the failure it buys: write-through for freshness, write-behind for latency with a loss window.\n- Misses multiply down the layer stack; one layer's hit ratio decides whether the database fits.\n- Every layer adds an invalidation surface; add it only when the load it removes pays for it.\n- TTL is the only coordination-free cross-layer invalidation, and its price is staleness.\n- Money paths use write-through or no cache; tolerable-loss paths may use write-behind.",
+        "widgets": [
+          {
+            "id": "sd-caching-strategies-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "rps=10000 client=40 cdn=70 app=80 dbcap=500",
+              "processFunction": "function process(input){var defs={rps:10000,client:40,cdn:70,app:80,dbcap:500};var toks=String(input==null?'':input).toLowerCase().split(/[^a-z0-9.]+/).filter(Boolean);var v={};var notes=[];for(var i=0;i+1<toks.length;i+=2){var k=toks[i];var x=toks[i+1];if(!(k in defs))continue;var n=Number(x);if(x===''||isNaN(n)){notes.push('Ignored '+k+' (not a number)');continue;}v[k]=n;}var pct={client:1,cdn:1,app:1};Object.keys(pct).forEach(function(k){if(v[k]!==undefined&&(v[k]<0||v[k]>100)){notes.push('Guard: '+k+' must be 0..100; using default '+defs[k]);v[k]=defs[k];}});var mins={rps:1,dbcap:1};Object.keys(mins).forEach(function(k){if(v[k]!==undefined&&v[k]<mins[k]){notes.push('Guard: '+k+' must be >= '+mins[k]+'; using default '+defs[k]);v[k]=defs[k];}});var p={};Object.keys(defs).forEach(function(k){p[k]=(v[k]!==undefined)?v[k]:defs[k];});var afterClient=p.rps*(100-p.client)/100;var afterCdn=afterClient*(100-p.cdn)/100;var db=afterCdn*(100-p.app)/100;var u=db/p.dbcap;var verdict=u>1?'OVERLOADED':(u>=0.8?'AT CEILING':'FITS');var offload=(1-db/p.rps)*100;var db50=afterCdn*0.5;var out=[];out.push('Inputs: rps='+p.rps+' client='+p.client+' cdn='+p.cdn+' app='+p.app+' dbcap='+p.dbcap);out.push('After client cache: '+afterClient.toFixed(0)+' req/s reach the network');out.push('After CDN: '+afterCdn.toFixed(0)+' req/s reach your infra');out.push('After app cache: '+db.toFixed(0)+' req/s reach the database');out.push('DB utilization: '+(u*100).toFixed(1)+'% of '+p.dbcap+' req/s | verdict: '+verdict);out.push('Combined offload: '+offload.toFixed(1)+'% of requests never touch the DB');out.push('Sensitivity: app hit 50% -> '+db50.toFixed(0)+' req/s at the DB ('+(db50/p.dbcap).toFixed(1)+'x capacity)');var missing=Object.keys(defs).filter(function(k){return !(k in v);});if(missing.length)out.push('Using defaults for: '+missing.join(', '));if(notes.length)out.push(notes.join(' | '));return out.join(String.fromCharCode(10));}",
+              "label": "Cache layers & hit-ratio lab",
+              "widgetId": "sd-caching-strategies-lab"
+            }
+          },
+          {
+            "id": "sd-caching-strategies-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A read-heavy path needs fresh-enough data and low write latency. Which write strategy?",
+              "requireJustification": true,
+              "explanation": "Metrics: higher performance/scalability is better; higher cost/complexity is worse. Cache-aside is the selective default for read-heavy paths. Write-through buys freshness at the cost of write latency - use it for money. Write-behind buys write latency but owns a loss window - use it only for tolerable-loss data. Refresh-ahead keeps a small stable hot set warm; it wastes work if the hot set churns.",
+              "options": [
+                {
+                  "id": "aside",
+                  "name": "Cache-aside",
+                  "description": "App reads cache, fills from DB on miss; writes go to DB and invalidate.",
+                  "pros": [
+                    "Selective - cache only hot paths",
+                    "Simple and read-optimized"
+                  ],
+                  "cons": [
+                    "Stale-by-TTL",
+                    "Stampede on miss without single-flight"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 7,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "through",
+                  "name": "Write-through",
+                  "description": "Write cache and DB synchronously; reads always fresh.",
+                  "pros": [
+                    "Reads never stale",
+                    "Coherent layers"
+                  ],
+                  "cons": [
+                    "Write latency is the sum",
+                    "Writes pay cache hop even for cold keys"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 4,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "behind",
+                  "name": "Write-behind",
+                  "description": "Write cache now, flush to DB asynchronously.",
+                  "pros": [
+                    "Tiny write latency",
+                    "Absorbs write bursts"
+                  ],
+                  "cons": [
+                    "Crash loses the flush window",
+                    "Harder correctness for money paths"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 7,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "refresh",
+                  "name": "Refresh-ahead",
+                  "description": "Renew hot keys before expiry in the background.",
+                  "pros": [
+                    "Hot keys never expire under load",
+                    "Predictable background refresh"
+                  ],
+                  "cons": [
+                    "Wasted refreshes if hot set churns",
+                    "Needs access tracking"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sd-async",
+      "title": "Asynchronism, Queues & Idempotency",
+      "description": "Compose async design on top of the backend queue machinery: the seam test, task vs message vs stream, the 202 contract, one-key-two-gates idempotency, and backpressure sized with Little's Law.",
+      "prerequisites": [
+        "sd-caching-strategies",
+        "be-queues",
+        "be-rabbitmq-kafka",
+        "be-timeouts-retries"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "system-design",
+          "async",
+          "queues",
+          "idempotency"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Asynchronism is the design move that trades an immediate answer for a durable promise: accept the work, return a receipt, do the work later. The backend track already taught the machinery - at-least-once delivery, dedupe by unique constraint, dead-letter queues, the dual-write trap and the outbox, and the retry amplification that turns three layers of three attempts into twenty-seven calls. Those lessons are recommended prerequisites, and this one will not re-teach them. What it adds is the design-level composition: deciding which work leaves the request path, what API contract replaces the synchronous answer, how to size the buffer, and how idempotency becomes a property of the whole pipeline rather than a worker detail.\n\n## The seam test: what must be true before the response\n\nDraw the request path and ask of each step: must this be true before the client gets an answer? Charging a card before confirming an order - usually yes. Sending the confirmation email, generating the invoice PDF, updating the search index, notifying the warehouse - no. Everything in the second group is a candidate to move behind a queue. The seam is not free: every step you move loses read-your-writes (the client can no longer see the effect immediately) and gains availability (the step can be down without failing the request). Price it with the chain rule from the queues lesson: three 99.9% dependencies in the request path multiply to 99.7% - about 129.5 minutes of failure per 30-day month - while an accept path that only needs the API and its database sits at 99.8%, about 86.4 minutes. The seam buys roughly 43 minutes a month and a request latency that no longer includes the slowest downstream.\n\n## Three kinds of async work\n\nTask queues distribute work: competing consumers pull jobs, each job runs once logically, and results are tracked per job - image resizing, report generation, email sends. Message queues carry commands between services: one consumer owns the command and the sender does not wait - the decoupling case from the backend track. Event streams retain facts: many consumer groups read the same log at their own offsets, and replay is a feature - analytics, feed fan-out, audit. The design question is which shape the work is: distribute it (task queue), route it (message queue), or broadcast and retain it (stream). The broker lesson taught the queue-versus-log mechanics; the design skill is naming which one a requirement implies. A thumbnail is a task. A send-email command is a message. Order-placed is a fact - and facts belong in a log, because the analytics team will want last month's facts next week.\n\n## The 202 contract: async request-reply\n\nMoving work behind a queue changes the API, and the contract deserves explicit design. The endpoint validates, persists the job durably, and returns 202 Accepted with a job id and a Location header pointing at a status resource. GET on that resource returns queued, running, succeeded or failed, with the result or the error when terminal. Add Retry-After so pollers back off, and offer a completion push - a webhook or a server-sent event - so clients that can receive one need not poll at all. Polling is load too: 10,000 pending jobs polling every 2 seconds is 5,000 status reads per second; a 10 second Retry-After cuts that to 1,000, and a completion push removes it entirely. This is the async request-reply pattern, and its UX cost is real: the client must render a pending state. Design that state on purpose - a spinner with a job id is a feature, not an afterthought - because the alternative (blocking until the work finishes) is the synchronous design you just rejected. In the worked example below, accepting takes about 12 ms while the downstream call it replaces takes about 850 ms at p99 - a 70x cut in what the user waits for.\n\n## One key, two gates: idempotency as a system property\n\nAt-least-once delivery means duplicates are normal, so the pipeline must be idempotent end to end - and that takes two gates on one key. Gate one is at the API: the client sends an Idempotency-Key header, and the accept path dedupes job creation, so a client retry after a timeout gets the same job id back instead of a second job. Gate two is at the worker: before performing side effects, the worker checks a dedupe table by event id inside the same transaction that writes the effects, so a broker redelivery after a crash acks without re-running. One gate alone leaks: API-only dedupe still double-processes broker redeliveries; worker-only dedupe still creates duplicate jobs that race. The key must be issued by the producer (the client or the upstream service), scoped to the operation, and retained at least as long as the longest retry window - the retries lesson taught that a timeout leaves the outcome unknown, which is exactly why the producer must be able to retry safely with the same key. This composition is what people mean by exactly-once effects: at-least-once delivery plus an idempotent sink. The broker lesson showed that Kafka's exactly-once is narrow - it covers reads and writes inside Kafka transactions, not your database - so the two-gate design, not a broker flag, is what protects money.\n\n{{widget:sd-async-widget-1}}\n\n## Backpressure is a contract, not a hope\n\nA queue is a buffer, and every buffer needs an admission policy and a drain plan. Size both with Little's Law from the performance lesson: in-flight work equals arrival rate times time in system. Worked burst: a partner replays 60 seconds of events at 2,000 per second - 120,000 events - while your workers drain 500 per second. The backlog peaks at (2,000 - 500) x 60 = 90,000, takes 180 seconds to drain, and the last event waits three minutes. If the freshness SLA is 60 seconds, that plan fails on paper before you write any code. Two levers: drain faster or admit less. Scaling workers to 1,500 per second cuts the peak to 30,000 and the drain to 20 seconds - inside the SLA. Or cap admission: with a 60 second deadline and a 500 per second drain, only 30,000 queued events can still finish in time, so anything beyond that is dead on arrival and should be shed at the door with a 429 and Retry-After, not buffered to die slowly. Scale on queue age or depth, never on worker CPU - a worker blocked on a slow downstream burns no CPU while the backlog grows.\n\n{{widget:sd-async-widget-2}}\n\n## Worked example: partner event ingestion\n\nDesign it end to end. A partner posts events in bursts of 2,000 per second; the downstream system of record accepts 500 per second. The receiver verifies the request signature (the integration-patterns module covers webhook signatures in depth), writes the event and an outbox row in one transaction, and returns 202 in about 12 ms. A relay publishes to the queue; competing workers dedupe by the partner's event id, call the downstream, and mark the event applied in the same transaction. Redelivery is expected: at a 2% duplicate rate the queue delivers 122,400 messages for 120,000 events, and the dedupe gate turns 2,400 would-be double-writes into cheap acks - exactly 120,000 effects. Without the gate, those 2,400 duplicates are double-applied payments or double-counted inventory. The inline alternative fails arithmetic, not taste: calling the 500 per second downstream directly from the receiver rejects 1,500 of every 2,000 events during the burst - a 75% error rate - while the queued design rejects nothing and finishes 20 seconds late at worst with scaled workers. Permanent failures (schema violations, rejected ids) go to the dead-letter queue with the payload, where a human or a replay job decides; transient failures retry with the backoff the retries lesson owns.\n\n## Failure mode: duplicate effects after a broker failover\n\nSymptom: after a broker restart, downstream shows double-applied events. Diagnosis: the worker deduped on a payload hash or an internal delivery id, not the producer's event id - redelivery changed the key. Fix: dedupe on the producer-issued id inside the effect transaction, and make the mark-applied write part of the same commit.\n\n## Failure mode: the queue grows every day at noon\n\nSymptom: backlog climbs at peak and drains by evening; the freshness SLA is missed daily. Diagnosis: arrival rate exceeds service rate at peak, and autoscaling watches CPU, which stays low because workers are I/O-bound. Fix: scale on oldest-message age or depth, size the worker fleet from the burst arithmetic, and add an admission cap so the queue cannot accept work that is already doomed.\n\n## Failure mode: 202 returned, work never happens\n\nSymptom: jobs sit in queued forever after a deploy crash. Diagnosis: the handler committed the job row and then published to the broker as a second write - the crash landed between them, the dual-write trap from the queues lesson. Fix: write the job and the outbox row in one transaction and let a relay publish; the same discipline covers a worker that acks before committing - ack after the effect transaction, never before.\n\n## Check yourself\n\nBefore reading on: arrivals run at 1,200 per second for 50 seconds against a 400 per second drain. What is the peak backlog, how long until the queue empties, and does the last event meet a 90 second freshness SLA? (Think: peak (1,200 - 400) x 50 = 40,000; drain 40,000 / 400 = 100 seconds, so the 90 second SLA fails - you need a drain of about 429 per second, or shed the excess at the door.)\n\n## Honest scope\n\nThis lesson composes the async design: the seam, the contract, the buffer, the gates. It does not re-teach delivery semantics, DLQ mechanics, or retry backoff (the backend prerequisites own those), it does not cover ordering and partitioning (the broker lesson does), and the burst model is steady-rate arithmetic, not a simulation of jitter. Saga-style compensation across services is a later module.\n\n## Key takeaways\n\n- Apply the seam test: only work that must be true before the answer stays in the request path.\n- Name the async shape: task queue to distribute, message queue to route, event stream to retain and replay.\n- Design the 202 contract explicitly: job id, status resource, Retry-After, completion push, and a real pending state.\n- Idempotency is one producer-issued key honored at two gates: job creation and side effects.\n- Size the buffer with Little's Law; admit only work that can still meet its deadline; scale on age, not CPU.",
+        "widgets": [
+          {
+            "id": "sd-async-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Async pipeline with an idempotency gate",
+                "nodes": [
+                  {
+                    "id": "client",
+                    "label": "Client",
+                    "type": "input",
+                    "description": "Posts the job with an Idempotency-Key header. Retries after a timeout reuse the same key."
+                  },
+                  {
+                    "id": "api",
+                    "label": "API: accept fast",
+                    "type": "process",
+                    "description": "Validates, writes job + outbox row in one transaction, returns 202 + job id in ~12 ms. No side effects inline."
+                  },
+                  {
+                    "id": "queue",
+                    "label": "Broker / queue",
+                    "type": "process",
+                    "description": "Durable buffer with at-least-once delivery. Duplicates are expected; the gate below makes them harmless."
+                  },
+                  {
+                    "id": "dedupe",
+                    "label": "Seen this key?",
+                    "type": "decision",
+                    "description": "Has this event id already been applied? Checked inside the worker's effect transaction."
+                  },
+                  {
+                    "id": "skip",
+                    "label": "Ack duplicate",
+                    "type": "process",
+                    "description": "Already applied: ack and drop. Same key, same result - the work never runs twice."
+                  },
+                  {
+                    "id": "work",
+                    "label": "Worker: do work",
+                    "type": "process",
+                    "description": "Perform side effects, write the result, mark the key applied - one commit, then ack."
+                  },
+                  {
+                    "id": "dlq",
+                    "label": "DLQ + alert",
+                    "type": "output",
+                    "description": "Permanent failures land here with the payload. A human or replay job decides; transient failures retry with backoff."
+                  },
+                  {
+                    "id": "done",
+                    "label": "Result + notify",
+                    "type": "output",
+                    "description": "Result readable at the status resource; a completion push or poll tells the client."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "client",
+                    "to": "api",
+                    "label": "POST + key"
+                  },
+                  {
+                    "from": "api",
+                    "to": "queue",
+                    "label": "outbox relay"
+                  },
+                  {
+                    "from": "queue",
+                    "to": "dedupe",
+                    "label": "at-least-once"
+                  },
+                  {
+                    "from": "dedupe",
+                    "to": "skip",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "dedupe",
+                    "to": "work",
+                    "label": "no"
+                  },
+                  {
+                    "from": "work",
+                    "to": "done",
+                    "label": "commit"
+                  },
+                  {
+                    "from": "work",
+                    "to": "dlq",
+                    "label": "permanent fail"
+                  },
+                  {
+                    "from": "skip",
+                    "to": "done",
+                    "label": "same result"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sd-async-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Bursty ingestion at 2,000 events/s against a 500/s downstream. Where does the work run?",
+              "requireJustification": true,
+              "explanation": "Metrics: higher performance/scalability is better; higher cost/complexity is worse. Inline is only right when the answer must be in the response. Queue + workers is the default for bursty side effects: it buffers, retries and scales on depth. Scheduled batch is the cheapest async when minutes of latency are fine. A retained log pays when replay and many consumer groups are requirements, not hopes.",
+              "options": [
+                {
+                  "id": "inline",
+                  "name": "Inline (sync)",
+                  "description": "Call the downstream inside the request path and return its answer.",
+                  "pros": [
+                    "Simplest - no new components",
+                    "Read-your-writes for free"
+                  ],
+                  "cons": [
+                    "Availability is the product of the chain",
+                    "Burst rejects 75% at the downstream cap",
+                    "Tail latency includes the downstream"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "queue",
+                  "name": "Queue + workers",
+                  "description": "Accept fast with 202; a durable queue feeds competing workers.",
+                  "pros": [
+                    "Absorbs bursts; rejects nothing",
+                    "Retry + DLQ owned by the broker",
+                    "Scale workers on depth or age"
+                  ],
+                  "cons": [
+                    "202 contract and a pending-state UX",
+                    "Dedupe gates required",
+                    "One more component to operate"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "batch",
+                  "name": "Scheduled batch",
+                  "description": "Write rows now; a cron-style sweep processes them every few minutes.",
+                  "pros": [
+                    "No broker to run",
+                    "Coalesces work cheaply"
+                  ],
+                  "cons": [
+                    "Latency equals the interval",
+                    "Catch-up storms after downtime",
+                    "Missed-fire handling is on you"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 4,
+                    "complexity": 3,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "log",
+                  "name": "Log + consumer groups",
+                  "description": "Retain events in a partitioned log; many groups read at their own offsets.",
+                  "pros": [
+                    "Replay and new consumers for free",
+                    "Ordering within a partition",
+                    "Fan-out without republishing"
+                  ],
+                  "cons": [
+                    "Partition count ceilings parallelism",
+                    "Retention is a storage bill",
+                    "Heaviest to operate"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 8,
+                    "complexity": 7,
+                    "scalability": 9
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
