@@ -137,8 +137,21 @@ describe('widget audit — census', () => {
     for (const { widget } of widgets) census[widget.type] = (census[widget.type] ?? 0) + 1;
     // eslint-disable-next-line no-console
     console.info('[widget audit] census:', JSON.stringify(census), 'total', widgets.length);
+    // Factual offline-coverage census. The old label called ALL socratic widgets
+    // "provider-gated", which overstated it: interview/challenge widgets with an
+    // authored question bank self-run / self-check with no provider. Report mode +
+    // bank counts so provider dependence is visible, not guessed.
+    const socratic = byType('socratic-chat');
+    const modeCensus: Record<string, number> = {};
+    let withBank = 0;
+    for (const { widget } of socratic) {
+      const p = widget.props as { mode?: string; challengeQuestions?: unknown[] };
+      const mode = p.mode ?? 'tutor';
+      modeCensus[mode] = (modeCensus[mode] ?? 0) + 1;
+      if (Array.isArray(p.challengeQuestions) && p.challengeQuestions.length > 0) withBank++;
+    }
     // eslint-disable-next-line no-console
-    console.info('[widget audit] provider-gated socratic-chat:', byType('socratic-chat').length);
+    console.info('[widget audit] socratic-chat:', socratic.length, 'by mode:', JSON.stringify(modeCensus), '| with offline question bank:', withBank);
   });
 });
 
@@ -155,19 +168,26 @@ describe('widget audit — sandbox runs on its default', () => {
       expect(err, `sandbox ${widgetId} in ${lessonId} threw on its own default: ${err}`).toBeNull();
 
       // Report-only: key=value labs should tolerate reordering and have no dead keys.
-      // Extract COMPLETE pairs: keys may contain digits (e2e, n1) and values may
-      // be decimals (tls=1.3, avail=99.9). The old [A-Za-z]+ *= *[A-Za-z0-9]+
-      // pattern truncated those, which manufactured false tolerance/dead-key
-      // findings for labs whose parsers were already tolerant.
-      const pairs = props.initialState.match(/[A-Za-z][A-Za-z0-9]*\s*[=:]\s*[A-Za-z0-9._-]+/g);
+      // Extract COMPLETE pairs: keys may contain digits (e2e, n1) and values may be
+      // decimals (tls=1.3, avail=99.9), URLs (origin=https://app.example.com) or
+      // pipe-lists (headers=content-type|authorization). The value class must mirror
+      // the labs' own grammar ([^\s,]+ = any run that is not whitespace or a comma).
+      // An earlier [A-Za-z0-9._-]+ class truncated at ':' and '|', so the reordered
+      // probe fed a DIFFERENT config (origin=https, headers=content-type) and reported
+      // a false "reorder changes output" finding for be-cors-csp-widget-1, whose parser
+      // is in fact order-invariant (verified over all 120 permutations of its 5 pairs).
+      const pairs = props.initialState.match(/[A-Za-z][A-Za-z0-9]*\s*[=:]\s*[^\s,]+/g);
       if (pairs && pairs.length >= 2 && /^\s*[A-Za-z][A-Za-z0-9]*\s*[=:]/.test(props.initialState)) {
         const base = runSandbox(pf, props.initialState).out;
         const reordered = runSandbox(pf, [...pairs].reverse().join(' ')).out;
         if (reordered !== base) toleranceFindings.push(`${lessonId}/${widgetId}: reorder changes output`);
         const TOGGLE: Record<string, string> = { no: 'yes', yes: 'no', open: 'closed', closed: 'open', up: 'down', down: 'up', on: 'off', off: 'on', true: 'false', false: 'true', fixed: 'sliding', sliding: 'fixed' };
         for (const pair of pairs) {
-          const key = pair.split(/[=:]/)[0].trim();
-          const val = pair.split(/[=:]/)[1].trim();
+          // Split on the FIRST separator only: a URL value (https://...) contains
+          // further ':' that a naive split(/[=:]/)[1] would truncate.
+          const sep = pair.search(/[=:]/);
+          const key = pair.slice(0, sep).trim();
+          const val = pair.slice(sep + 1).trim();
           // Perturb with a value that can actually flip behaviour (numeric bump
           // or enum toggle), and also try removing the key. A key is only flagged
           // when NONE of those change the output - and even then it is usually a
