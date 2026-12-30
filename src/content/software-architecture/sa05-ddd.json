@@ -1,0 +1,487 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "software-architecture",
+    "title": "Software Design & Architecture",
+    "description": "From clean code and design principles to architectural styles, domain-driven design, and architecture in practice - the judgment layer that turns a working system into a maintainable one. Reuses the backend craft modules rather than re-teaching them."
+  },
+  "module": {
+    "id": "sa05-ddd",
+    "title": "Domain-Driven Design",
+    "order": 5,
+    "description": "Strategic DDD - ubiquitous language, bounded contexts and context mapping; tactical DDD - aggregates, value objects and domain events; and model-driven design that keeps behavior with data instead of leaking it into anemic service layers."
+  },
+  "lessons": [
+    {
+      "id": "sa-ddd-strategic",
+      "title": "DDD Strategic: Bounded Contexts & Mapping",
+      "description": "Ubiquitous language, bounded contexts, core/supporting/generic subdomains, context-mapping patterns, and event storming - drawing the map of the domain before furnishing any room on it.",
+      "prerequisites": [
+        "sa-boundaries",
+        "sa-event-styles"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "ddd",
+          "bounded-contexts",
+          "context-mapping",
+          "ubiquitous-language",
+          "event-storming"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Domain-driven design has two halves, and most teams learn them backwards. They start with the tactical patterns - entities, aggregates, repositories - and only later discover that the hard part was never the objects inside a module. It was deciding where one model stops and another begins. Strategic DDD is that decision: drawing the map of your domain before you furnish any room on it. Get the boundaries right and the tactical patterns fall into place; get them wrong and no amount of clean code inside a module saves you from a system where every change ripples across teams. This lesson is about the map - the language, the boundaries, and the relationships between them.\n\n## The ubiquitous language\n\nThe first tool is not a diagram, it is a vocabulary. A ubiquitous language is one shared set of terms that developers and domain experts use identically - in conversation, in tickets, and in the code itself. If the sales expert says a deal is won when the contract is signed, but the code marks an Order won when payment clears, you have two languages pretending to be one, and every translation between them is a place a bug can hide. The discipline is to refuse synonyms: pick one word, use it everywhere, and rename the code when the business renames the concept. The payoff is concrete. When a requirement arrives in the same words the code already uses, the distance from request to change collapses; when it arrives in a different dialect, someone must translate, and translation is where meaning leaks. A ubiquitous language is not documentation you write once - it is a living contract you enforce in every identifier.\n\n## Bounded contexts: where a model is true\n\nHere is the observation that makes strategic DDD necessary: the same word legitimately means different things in different parts of a large system. A Product in the catalog is a description, images, and a category. A Product in shipping is a weight, a box dimension, and a customs code. A Product in billing is a price, a tax class, and a revenue account. These are not one concept with many fields - they are three concepts that happen to share a name. A bounded context is an explicit boundary inside which a particular model and its language are consistent and true. Inside the shipping context, Product means the shipping thing, full stop; it does not carry the catalog's marketing copy. The boundary is what lets each team model its own slice cleanly instead of negotiating one universal definition. The mistake is to treat the shared name as proof of a shared concept. It is not. The name is a coincidence; the model is local.\n\n## Core, supporting, and generic subdomains\n\nNot every bounded context deserves the same investment. DDD sorts the domain into three kinds of subdomain. The core subdomain is where you win - the pricing engine, the matching algorithm, the risk model - the thing competitors cannot copy by buying software. It deserves your best people and your richest model. Supporting subdomains are custom but not differentiating: your fulfilment workflow, your internal reporting. They matter, but a simpler model is fine. Generic subdomains are commodity problems everyone has - identity, payments, email, search infrastructure - where buying or adopting a standard solution beats building. The strategic move is to spend your modeling budget where it compounds. Pouring rich-domain effort into a generic identity system is waste; treating your core pricing logic as a CRUD script is how you lose your edge. Classify each context before you decide how much design it gets, and revisit the classification as the business moves - today's supporting feature can become tomorrow's core.\n\n## Context mapping: the relationships between contexts\n\nBoundaries do not mean isolation; contexts must integrate, and the pattern of integration is a strategic choice with a name. A partnership means two contexts succeed or fail together and coordinate their releases. A shared kernel is a small common model both teams own - cheap until it grows into a dumping ground every change must touch. A customer-supplier relationship has an upstream that serves a downstream, with the downstream's needs negotiated into the upstream's plan. A conformist relationship is what you accept when the upstream will not negotiate: you adopt their model as-is and bend yours to fit. An anti-corruption layer, or ACL, is a translation seam you build when you must integrate with a model you do not want leaking into yours - the legacy ERP's awkward schema stops at the ACL. Separate ways is the honest admission that two contexts need not integrate at all. And an open-host service with a published language is the upstream's gift to many downstreams: one stable, versioned integration contract instead of a bespoke handshake per consumer. Naming the relationship out loud is the point - it forces you to decide who has power, who translates, and who is allowed to change.\n\nThe diagram below is a context map for a small commerce system. Catalog is upstream and publishes an open-host service; Sales is the core and emits events Billing and Shipping react to; Billing reaches the legacy ERP only through an anti-corruption layer; everyone is a conformist downstream of a bought Identity system. Click each node to read the relationship it carries:\n\n{{widget:sa-ddd-strategic-widget-1}}\n\n## Event storming: discovering the boundaries\n\nHow do you find the contexts in the first place? Event storming is a workshop, not a notation. You gather developers and domain experts at a wall and write domain events - past-tense facts like OrderPlaced, PaymentCaptured, ShipmentDispatched - on sticky notes along a timeline. Then you add the commands that triggered them, the actors who issued those commands, and the policies that react to events. Clusters of events that share a vocabulary and change together reveal a bounded context; the seams between clusters are your candidate boundaries. The value is not the sticky notes, it is the argument they provoke: when two experts disagree about what PaymentCaptured means, you have found a boundary or a language gap, and you found it in an afternoon instead of a year of refactoring. Treat the output as a hypothesis to validate against the code, not a decree. A workshop surfaces forty events and four contexts in two hours; the real test is whether those four contexts can evolve independently for the next year.\n\n## The canonical-model trap, with numbers\n\nThe most seductive wrong answer is the enterprise canonical model: one Product, one Customer, one Account that every context shares. It feels efficient - define it once, reuse it everywhere. Watch what it costs. Suppose Sales needs 8 fields of an Account, Billing needs 12, and Identity needs 6. The shared class accumulates the union: 8 plus 12 plus 6 is 26 fields. A Sales developer opening that class reads 26 fields, of which 18 are noise belonging to other contexts. Worse, the coupling is structural. With six contexts sharing one model, a change relevant to only one of them still forces every consumer to re-test: if each context has 30 tests touching Account, a Billing-only field change triggers 6 times 30, or 180, test runs and six teams coordinating, instead of the 30 a bounded model would touch. And the integration surface explodes: six contexts wired pairwise is 6 times 5 divided by 2, or 15, relationships to negotiate; an open-host service hub reduces that to 5. The canonical model does not remove complexity, it concentrates it into one fragile, universally-coupled artifact. These are illustrative numbers on stated assumptions, not a measurement of your system - but the shape is real, and you can count your own.\n\n## A worked map: one Product, three models\n\nMake the boundary concrete. In the Catalog context, a Product is { sku, title, description, images, category } - the things a shopper reads. In the Shipping context, a Product is { sku, weightGrams, boxMm, customsCode } - the things a warehouse and a customs form need. In the Billing context, a Product is { sku, priceCents, taxClass, revenueAccount } - the things an invoice and a ledger need. They share only the sku, which is an identifier, not a model. Forcing them into one class gives you a Product with all eleven fields, and each context now carries six or seven fields it never uses and must ignore in every test. The healthy shape is three small models that agree on the sku and translate at the seam: when Shipping needs a product's weight, it asks Catalog's published contract for the weight by sku, not for the whole catalog record. The translation is a few lines in one place, and a Catalog change to marketing copy cannot break a customs form. This is the whole strategic argument in miniature: shared identifier, local models, a named seam between them.\n\nThe trade-off below is the integration decision for two contexts that must share product data, where the upstream legacy team will not reshape its model for you. Pick the relationship and defend the power and translation cost you accept:\n\n{{widget:sa-ddd-strategic-widget-2}}\n\n## Failure mode: the model that everyone owns and no one can change\n\nSymptom: a single Product class has grown to sixty fields, five teams edit it, and every release that touches it requires a meeting to coordinate who breaks. A rename that should be local becomes a cross-team project. Diagnosis: the team built an enterprise canonical model and called it reuse, but a model owned by everyone is owned by no one - it is a shared kernel that swallowed the whole domain, the worst point on the coupling spectrum. Fix: split the canonical model into per-context models along the seams event storming revealed, connect them with named relationships - an open-host service where one upstream serves many, an ACL where a legacy model must not leak - and let each context own its vocabulary again. The sixty-field class becomes four focused ones, and a Billing change stops being a Sales problem. The deeper lesson: reuse of a model across boundaries is usually false economy; reuse of a stable contract is the real win.\n\n## Moving a boundary you got wrong\n\nBoundaries are hypotheses, and some will be wrong. The tell is a change that always crosses the same seam: if every pricing change also forces a shipping change, the seam between Sales and Shipping is probably in the wrong place, or a concept is split across it. Do not redraw the map in one big-bang rewrite. Move the boundary gradually: introduce the new model behind an anti-corruption layer, route new behavior to it, migrate old behavior piece by piece, and delete the old path only when nothing reaches it. This is the strangler approach applied to a model rather than a service - you will meet its mechanics in the system-design track's boundary-depth material; here the minimum is that a boundary moves through a translation seam, never through a coordinated freeze of every team. The cost of a wrong boundary is paid in cross-team changes; the cost of moving it is paid once, in translation code you can delete. Prefer the second, and prefer it early, before the wrong seam calcifies into shared tables no one dares split.\n\n## Check yourself\n\n- The word Customer means a prospect in Sales and a ledger in Billing. Why is forcing one Customer class a strategic mistake, and what does a bounded context do instead?\n- Six contexts share one Account model and each has 30 tests touching it. How many test runs does a one-context change trigger, and how many would a bounded model touch?\n- You must integrate with a legacy ERP whose model you cannot change and do not want leaking into yours. Which relationship pattern fits, and why not conformist?\n- Which subdomain type is your pricing engine, and which is your login system? How should that change where you spend modeling effort?\n\n## Honest scope\n\nThis lesson is the strategic half of DDD: language, boundaries, subdomains, context maps, and event storming. It does not teach the tactical patterns - entities, value objects, aggregates, domain events, repositories - which the next lesson covers inside a single context. It does not pretend a workshop finds perfect boundaries on the first try; boundaries are hypotheses you refine against real change. And the numbers here are arithmetic on stated assumptions to make the coupling tangible, not benchmarks of your codebase. Count your own fields, your own tests, and your own integration edges before you act.\n\n## Key takeaways\n\n- Strategic DDD draws the map before the rooms: a ubiquitous language, bounded contexts where a model is true, and named relationships between them.\n- The same word can mean different concepts in different contexts; a shared name is not a shared model.\n- Spend rich modeling on the core subdomain, keep supporting contexts simple, and buy generic ones.\n- Name the integration relationship - shared kernel, customer-supplier, conformist, ACL, separate ways, open-host service - because it decides who translates and who may change.\n- The enterprise canonical model concentrates coupling: 26 union fields, 180 re-tests, 15 pairwise edges in the worked case. Prefer per-context models behind stable contracts.",
+        "widgets": [
+          {
+            "id": "sa-ddd-strategic-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "relationship",
+                "title": "Context map: OHS, events, ACL, conformist",
+                "nodes": [
+                  {
+                    "id": "catalog",
+                    "label": "Catalog",
+                    "type": "process",
+                    "description": "Upstream source of product truth. Publishes an open-host service with a published language so downstreams conform to a stable contract, not its internal tables."
+                  },
+                  {
+                    "id": "sales",
+                    "label": "Sales (core)",
+                    "type": "process",
+                    "description": "The core subdomain. Owns pricing and the deal model. Consumes Catalog via its published language and emits domain events Billing and Shipping react to."
+                  },
+                  {
+                    "id": "billing",
+                    "label": "Billing",
+                    "type": "process",
+                    "description": "Supporting context. Owns invoices and ledgers. Reacts to Sales events and reaches the legacy ERP only through an anti-corruption layer."
+                  },
+                  {
+                    "id": "shipping",
+                    "label": "Shipping",
+                    "type": "process",
+                    "description": "Supporting context. Owns fulfilment and its own Product view (weight, dimensions). Subscribes to Sales events; never reads Sales tables directly."
+                  },
+                  {
+                    "id": "acl",
+                    "label": "ERP ACL",
+                    "type": "process",
+                    "description": "Anti-corruption layer. Translates the ERP's awkward model into Billing's language so the legacy schema cannot leak in and corrupt the local model."
+                  },
+                  {
+                    "id": "erp",
+                    "label": "Legacy ERP",
+                    "type": "service",
+                    "description": "A generic external system whose model is fixed and awkward. We conform to it nowhere directly; the ACL is the only seam between it and Billing."
+                  },
+                  {
+                    "id": "identity",
+                    "label": "Identity",
+                    "type": "service",
+                    "description": "A generic subdomain we buy. Every context is a conformist downstream of its tokens and user ids; we do not reshape our model to please it twice."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "catalog",
+                    "to": "sales",
+                    "label": "OHS"
+                  },
+                  {
+                    "from": "catalog",
+                    "to": "billing",
+                    "label": "OHS"
+                  },
+                  {
+                    "from": "sales",
+                    "to": "billing",
+                    "label": "events"
+                  },
+                  {
+                    "from": "sales",
+                    "to": "shipping",
+                    "label": "events"
+                  },
+                  {
+                    "from": "billing",
+                    "to": "acl",
+                    "label": "calls"
+                  },
+                  {
+                    "from": "acl",
+                    "to": "erp",
+                    "label": "translates"
+                  },
+                  {
+                    "from": "identity",
+                    "to": "sales",
+                    "label": "conformist"
+                  },
+                  {
+                    "from": "identity",
+                    "to": "billing",
+                    "label": "conformist"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sa-ddd-strategic-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Two bounded contexts must share product data. Sales needs a stable contract, and the legacy ERP team will not reshape its model for you. How do you integrate?",
+              "options": [
+                {
+                  "id": "shared-kernel",
+                  "name": "Shared kernel",
+                  "description": "Both teams own a small common model packaged and versioned together.",
+                  "pros": [
+                    "No translation layer; one model both sides read",
+                    "Fast to start when the overlap is genuinely tiny"
+                  ],
+                  "cons": [
+                    "Every kernel change couples both teams and both test suites",
+                    "The kernel tends to grow into a dumping ground no one dares trim"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "acl",
+                  "name": "Anti-corruption layer",
+                  "description": "The downstream builds a translation seam that maps the upstream model into its own language.",
+                  "pros": [
+                    "Protects the local model; upstream is free to change",
+                    "The legacy schema stops at one named place"
+                  ],
+                  "cons": [
+                    "Translation code to write and maintain",
+                    "Mappings can drift if the upstream contract is not tested"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "conformist",
+                  "name": "Conformist",
+                  "description": "The downstream adopts the upstream model as-is and bends its own model to fit.",
+                  "pros": [
+                    "Zero translation; the fastest integration to ship",
+                    "No negotiation needed with an uncooperative upstream"
+                  ],
+                  "cons": [
+                    "Your model inherits their names and mistakes",
+                    "Their changes ripple straight into your code"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "ohs",
+                  "name": "Open-host service + published language",
+                  "description": "The upstream publishes one stable, versioned integration contract for many downstreams.",
+                  "pros": [
+                    "One contract serves many consumers; evolution decoupled",
+                    "Downstreams depend on a published language, not internal tables"
+                  ],
+                  "cons": [
+                    "Upstream must version and govern the contract",
+                    "More upfront design than a one-off handshake"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "Bars are favorable ratings out of 10. A shared kernel is cheap only while it stays tiny; past that it couples every release. An anti-corruption layer costs translation code but protects your model from a legacy schema you cannot change. Conformist is fastest but lets the upstream's mistakes leak in. An open-host service with a published language scales to many downstreams behind one versioned contract - the right shape when one upstream serves several contexts.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-ddd-tactical",
+      "title": "DDD Tactical: Aggregates & Domain Events",
+      "description": "Entities versus value objects, aggregates as the transactional consistency boundary, one aggregate per transaction, domain events for cross-aggregate consistency, and repositories, factories and specifications.",
+      "prerequisites": [
+        "sa-ddd-strategic",
+        "be-saga-events"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "ddd",
+          "aggregates",
+          "value-objects",
+          "domain-events",
+          "repositories"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Once a bounded context is drawn, you furnish it. Tactical domain-driven design is the set of building blocks that live inside one context and keep its model honest: entities, value objects, aggregates, domain events, repositories, factories, and specifications. The strategic half decided where the model is true; the tactical half decides how the model stays true while it changes. The central idea is small and powerful: a cluster of objects that must change together is guarded by one object, the aggregate root, and that cluster is the unit of consistency. Get this right and invariants hold by construction; get it wrong and you are back to hoping every caller remembers every rule. This lesson builds the blocks and prices the boundaries between them.\n\n## Entities and value objects\n\nAn entity is defined by its identity, not its attributes. A Customer is the same Customer after it changes its name, address, and email, because it carries an id that persists through those changes; you compare entities by id. A value object is defined entirely by its attributes and has no identity. Money of 1000 cents is interchangeable with any other Money of 1000 cents; an Address, a DateRange, a Percentage are value objects. You compare them by value, and you never mutate them - you replace them. The distinction is not academic. Modeling Money as a mutable entity with an id invites aliasing bugs where two parts of the code share one Money and one of them changes it under the other. Modeling it as an immutable value object makes that class of bug impossible: to change an amount you create a new Money, and the old one is untouched. Prefer value objects aggressively; reach for an entity only when something genuinely needs a persistent identity.\n\n## Value objects in practice: Money and the rounding rule\n\nMoney is the value object you will write most, and it teaches the discipline. Store an integer amount in cents and a currency; never a float, because 0.1 plus 0.2 is not 0.3 in binary floating point and a ledger that drifts by a cent is a ledger you cannot trust. Make every operation return a new Money: add, subtract, multiply by a quantity. The subtle one is allocation - splitting an amount across parts without losing or inventing a cent. Split 1000 cents three ways and a naive 1000 divided by 3 gives 333.33 each, which rounds to 999 and loses a cent. The correct rule is integer division plus remainder distribution: 333 to each, then hand the leftover 1 cent to the first part, giving 334, 333, 333, which sums to exactly 1000. Because Money is a value object, this rule lives in one method and every caller gets it right by construction. That is the tactical payoff in one example: a rule that would otherwise be copied, and occasionally copied wrong, into every place that splits a bill lives once, behind an immutable type.\n\n## Aggregates: the consistency boundary\n\nAn aggregate is a cluster of entities and value objects that you treat as a single unit for data changes, with one entity designated the aggregate root. The root is the only door: outside code may hold a reference to the root, but never to the internals. An Order is a root; its OrderLines are inside the aggregate, reachable only through the Order. Why? Because some invariants span the cluster - the order total must equal the sum of its line totals, and you cannot add a line to an order that has already shipped. If outside code could grab an OrderLine and edit it directly, no object would be responsible for keeping the total correct. Routing every change through the root means the root re-checks the cluster's rules on every mutation, in one place. The aggregate is therefore not just a grouping; it is a transactional consistency boundary, the set of objects that must be correct together at the end of a transaction.\n\n## The transactional rule: one transaction, one aggregate\n\nHere is the rule that separates people who have used DDD from people who have read about it: modify one aggregate per transaction. An Order and a Customer are different aggregates, so placing an order and updating the customer's credit are two transactions, not one. That sounds like a limitation, and it is - deliberately. Loading two aggregates into one transaction means locking both, which serializes unrelated work and loads object graphs you did not need. The discipline of one-aggregate-per-transaction forces small aggregates and pushes cross-aggregate consistency into the open, where you must design it explicitly instead of hiding it inside a giant lock. Reference other aggregates by id, not by a navigable object graph: an Order holds a customerId, not a Customer object you can wander into. Small aggregates, referenced by id, changed one per transaction - that is the shape that scales and stays correct.\n\n## How small is small: designing the boundary\n\nThe hardest tactical judgment is where one aggregate ends. Three heuristics keep you honest. First, protect only true invariants inside the boundary - rules that must be correct at the instant a transaction commits. The order total equaling its lines is a true invariant; the customer's credit being up to date is not, because it can lag a moment without harm. Second, reference other aggregates by id, never by a navigable object graph, so loading one aggregate never drags another in behind it. Third, when two rules seem to need the same transaction, ask whether a brief window of inconsistency actually hurts; if it does not, split the aggregates and bridge them with an event. A useful test is the concurrency one: if two users editing different orders for the same customer must not block each other, those orders cannot share an aggregate with the customer. Small aggregates are not a stylistic preference; they are what lets unrelated work proceed in parallel. When in doubt, draw the boundary smaller and add an event, rather than larger and add a lock.\n\n## Domain events: consistency across aggregates\n\nIf you cannot change two aggregates in one transaction, how does the customer's credit update when an order is placed? With a domain event: a past-tense fact the aggregate publishes, like OrderPlaced, carrying the id and the amount. A handler in the Customer context reacts and adjusts credit in its own transaction. The two aggregates are now eventually consistent - for a brief window the credit has not caught up - and that window is a design decision you make openly, not an accident. This is the same machinery as the saga and outbox patterns you met in the data-correctness material: events carry facts across boundaries, handlers are idempotent because delivery is at-least-once, and a failure is repaired by compensation rather than a distributed lock. The tactical lesson is that domain events are not an optional flourish; they are the required consequence of the one-aggregate-per-transaction rule. Choose small aggregates and you have chosen eventual consistency between them; name the window and design for it.\n\n## Repositories, factories, and specifications\n\nThree more blocks complete the kit. A repository gives you a collection-like interface to aggregates - save an Order, find an Order by id - while hiding persistence entirely, so the domain never imports the ORM. One repository per aggregate root, not per table; the root is the unit you load and store. A factory encapsulates the creation of a complex aggregate when a constructor would be a tangle of validation and wiring - reconstituting an Order from storage, or building a valid new one with its invariants already checked. A specification encapsulates a rule or query as an object - an OverdueInvoice specification you can reuse to select invoices and to validate one - so a business predicate lives in one named place instead of being copied into every query. None of these is ceremony for its own sake; each exists to keep a specific kind of logic from leaking. When a context is simple CRUD, you may not need all three, and pretending you do is over-engineering.\n\nThe mutator below is an Order aggregate's addLine operation with two broken invariants. A confirmed order must refuse new lines, and the total must be the sum of price times quantity over every line - not the old total plus a single price. As shipped it passes exactly three of six tests: the cases where quantity is one or price is zero hide the total bug, and only the confirmed-order case exposes the missing guard. Adding a line of price 50 and quantity 3 to a 200-cent order should report 350 cents; the broken code reports 250 because it forgets the quantity. Fix both rules so all six pass:\n\n{{widget:sa-ddd-tactical-widget-1}}\n\n## Worked example: the Order aggregate\n\nHere is the shape the fixed operation moves toward - the rules live on the aggregate, and the total is derived, never stored stale:\n\n```js\nfunction addLine(order, price, qty) {\n  if (order.status !== 'draft') {\n    return { ok: false, reason: 'confirmed' };\n  }\n  const lines = order.lines.concat([{ price: price, qty: qty }]);\n  const total = lines.reduce(function (s, l) { return s + l.price * l.qty; }, 0);\n  return { ok: true, total: total, count: lines.length };\n}\n```\n\nRead it as the aggregate guarding itself. The status check is the invariant that a confirmed order is frozen; the reduce is the invariant that the total always equals the sum of its lines. Neither rule lives in a caller. A real Order would also raise an OrderLineAdded domain event so other aggregates could react, and a repository would persist the whole aggregate in one transaction. The numbers are integer cents throughout - money is never a float - so 100 times 2 plus 50 times 3 is exactly 350, with no rounding drift to explain away.\n\nThe trade-off below is the cross-aggregate rule the one-transaction discipline forces into the open: an Order must not exceed the Customer's credit limit, but Order and Customer are separate aggregates. Pick how you enforce it and defend the consistency window and concurrency you accept:\n\n{{widget:sa-ddd-tactical-widget-2}}\n\n## Failure mode: the giant aggregate\n\nSymptom: placing an order is slow and gets slower under load, and a profiler shows the order transaction loading the customer, every past order, and the entire product catalog. Diagnosis: the team modeled one giant aggregate - Customer containing Orders containing Lines containing Products - so every change loads and locks the whole graph, and unrelated orders for the same customer serialize behind one lock. If each order transaction holds the customer lock for 20 milliseconds, the ceiling for a single customer is 1000 divided by 20, or 50 orders per second, no matter how many servers you add. Fix: shrink the aggregates. Order references customerId, not a Customer; Product is referenced by id, not embedded; credit becomes its own concern updated by an OrderPlaced event. The graph stops being loaded, the lock stops being shared, and throughput stops being capped by one row. The deeper lesson: aggregate size is a concurrency decision, not a modeling convenience - every object you pull inside the boundary is an object you lock on every write.\n\n## Check yourself\n\n- Money has no persistent identity and is compared by amount. Is it an entity or a value object, and what bug does mutability invite?\n- Why does DDD insist on one aggregate per transaction, and how does a Customer's credit update when an Order is placed in a different aggregate?\n- An order transaction holds the customer lock for 20 ms. What is the per-customer throughput ceiling, and how do small aggregates remove it?\n- Adding price 50, quantity 3 to a 200-cent order: what total is correct, and what does the broken addLine report, and why?\n\n## Honest scope\n\nThis lesson is the tactical blocks inside one bounded context: entities, value objects, aggregates, domain events, repositories, factories, specifications. It does not re-teach the saga and outbox mechanics - those live in the backend data-correctness material this lesson builds on, and the system-design track prices them at scale. It does not claim eventual consistency is free; the window between aggregates is real and must be designed, monitored, and reconciled. The mutator's numbers are integer-cent arithmetic you can verify by hand; the throughput ceiling is arithmetic on a stated lock time, not a benchmark of your database.\n\n## Key takeaways\n\n- Entities have identity and are compared by id; value objects have none, are compared by value, and are never mutated - prefer them.\n- An aggregate is a cluster guarded by one root, and it is the transactional consistency boundary: invariants across the cluster hold because every change goes through the root.\n- Modify one aggregate per transaction; reference others by id; cross-aggregate consistency is eventual, carried by domain events.\n- Repositories (one per root), factories, and specifications each keep a specific kind of logic from leaking - use them when they earn it, not as ceremony.\n- Aggregate size is a concurrency decision: a giant aggregate loads and locks the whole graph and caps throughput at 50 orders/s per customer in the worked case.",
+        "widgets": [
+          {
+            "id": "sa-ddd-tactical-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "function addLine(order, price, qty) {\n  const lines = order.lines.concat([{ price: price, qty: qty }]);\n  const total = order.total + price;\n  return { ok: true, total: total, count: lines.length };\n}",
+              "hint": "An aggregate guards its own invariants. Which order status should refuse a new line, and how is a line's contribution to the total really computed - price alone, or price times quantity summed across every line?",
+              "testCases": [
+                "addLine({ status: 'draft', lines: [{ price: 100, qty: 2 }], total: 200 }, 50, 3) => { ok: true, total: 350, count: 2 }",
+                "addLine({ status: 'draft', lines: [], total: 0 }, 100, 1) => { ok: true, total: 100, count: 1 }",
+                "addLine({ status: 'draft', lines: [], total: 0 }, 0, 5) => { ok: true, total: 0, count: 1 }",
+                "addLine({ status: 'confirmed', lines: [{ price: 100, qty: 1 }], total: 100 }, 100, 1) => { ok: false, reason: 'confirmed' }",
+                "addLine({ status: 'draft', lines: [{ price: 10, qty: 10 }], total: 100 }, 10, 1) => { ok: true, total: 110, count: 2 }",
+                "addLine({ status: 'draft', lines: [], total: 0 }, 7, 4) => { ok: true, total: 28, count: 1 }"
+              ],
+              "title": "Guard the Order aggregate"
+            }
+          },
+          {
+            "id": "sa-ddd-tactical-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An Order must not exceed the Customer's credit limit, but Order and Customer are separate aggregates. How do you enforce this cross-aggregate rule?",
+              "options": [
+                {
+                  "id": "big-aggregate",
+                  "name": "One Order+Customer aggregate",
+                  "description": "Load both in a single transaction and check the limit under one lock.",
+                  "pros": [
+                    "Strong consistency; the rule is a simple synchronous check",
+                    "No eventual-consistency window to reason about"
+                  ],
+                  "cons": [
+                    "Locks the Customer for every order; about 50 orders/s ceiling per customer at 20 ms",
+                    "Loads object graphs you did not need; concurrency collapses"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 3,
+                    "complexity": 5,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "saga",
+                  "name": "Separate aggregates + domain event saga",
+                  "description": "Place the Order, emit OrderPlaced, check credit asynchronously, compensate if over.",
+                  "pros": [
+                    "Orders proceed in parallel; aggregates stay small",
+                    "Failure is repaired by compensation, not a distributed lock"
+                  ],
+                  "cons": [
+                    "Eventual consistency: a brief oversell window exists",
+                    "Compensation and idempotency logic to write and test"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 8,
+                    "complexity": 8,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "reservation",
+                  "name": "Credit reservation aggregate",
+                  "description": "Reserve credit atomically in a dedicated aggregate before placing the order.",
+                  "pros": [
+                    "Bounded oversell; holds are explicit and auditable",
+                    "The hot lock is a small reservation, not the whole customer"
+                  ],
+                  "cons": [
+                    "An extra aggregate with expiry and release rules",
+                    "A two-phase feel that adds moving parts"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 7,
+                    "complexity": 7,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "readmodel",
+                  "name": "Optimistic check on a read model",
+                  "description": "Check the limit at command time against a read model and accept slight staleness.",
+                  "pros": [
+                    "Fast; no lock on the customer at order time",
+                    "Simple to implement on an existing projection"
+                  ],
+                  "cons": [
+                    "A race can allow a brief oversell",
+                    "Needs reconciliation to catch the rare breach"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Bars are favorable ratings out of 10. One big aggregate buys strong consistency at the price of a per-customer throughput ceiling (about 50 orders/s at a 20 ms lock) and a loaded graph. A saga keeps aggregates small and parallel but opens an eventual-consistency window you must compensate for. A reservation aggregate bounds oversell with explicit holds. An optimistic read-model check is fastest but races; reconcile the rare breach. The one-aggregate-per-transaction rule is what forces this choice into the open.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-ddd-modeling",
+      "title": "Model-Driven Design & the Anemic Trap",
+      "description": "The code is the model: rich versus anemic domain models, the service-layer god object, transaction script versus domain model, and refactoring behavior back onto the objects that own the data.",
+      "prerequisites": [
+        "sa-ddd-tactical",
+        "be-oop-solid"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "ddd",
+          "domain-model",
+          "anemic",
+          "rich-model",
+          "tell-dont-ask"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The deepest idea in domain-driven design is also the easiest to state and the hardest to keep: the code is the model. Not a diagram of the model, not a document describing the model - the running code is the model, and when the model and the code disagree, the code is what actually happens to your users. Model-driven design is the discipline of keeping one model, expressed in code, that the whole team reasons about. Its most common enemy is a pattern that looks object-oriented but is not: the anemic domain model, where objects are bags of getters and setters and every rule lives in a separate service. You met the anemic model in the objects and SOLID lesson; here we go deeper into why it spreads, what it costs, and how to refactor back to a model that owns its own behavior.\n\n## Rich versus anemic, beyond the definition\n\nAn anemic domain model separates data from behavior: an Order class holds fields and accessors, and an OrderService holds confirm, discount, ship, and forty other operations that reach into the Order's fields and decide what is allowed. A rich domain model puts the behavior with the data: Order.confirm() knows its own rules, refuses to confirm an empty order, and computes the charge from its own state. The difference is not aesthetics, it is where an invariant lives. In the anemic shape, the rule that an empty order cannot be confirmed lives in OrderService.confirm - and in every other service method that might confirm, and in the batch job that confirms in bulk, and in the admin tool. In the rich shape it lives once, in Order.confirm, and every path goes through it. The anemic model is not wrong everywhere; it is wrong when the domain has real rules, because real rules duplicated across services are real rules waiting to be copied incompletely.\n\n## The drift problem: why two models become three\n\nThe reason model-driven design insists on one model is that two models always drift. Teams keep an analysis model - the whiteboard diagram, the design document, the entity-relationship picture - and a separate code model, and they start in sync. Then a requirement changes, someone patches the code under deadline, and the diagram is not updated. A month later the diagram describes a system that no longer exists, and a new hire who trusts it writes code against a fiction. Now there are effectively three models: the diagram, the code, and the one in the senior engineer's head that reconciles them. The discipline is to refuse the separate analysis model as a source of truth. Sketch on a whiteboard to think, but the moment a decision is real it lives in code with the ubiquitous language's names, and any diagram is generated from or checked against that code, never maintained by hand in parallel. A model that is not the code is a comment, and comments rot. This is why the refactor in this lesson matters: moving a rule into the object is not tidiness, it is keeping the one true model honest about where its rules live.\n\n## The service-layer god object\n\nThe anemic style has a characteristic endpoint: the god service. It starts as a tidy OrderService with five methods. Every new feature adds operations, because the Order itself cannot do anything - it is data - so all behavior accretes in the service. After a year the service has forty methods, knows every rule, and is edited by every team. A new feature that touches confirming, charging, and notifying adds three more methods, and five such features turn forty into fifty-five. The service is now a bottleneck for changes and a magnet for coupling: it imports everything, every test must set up its whole world, and two teams editing different features collide in the same file. This is the single-responsibility principle violated at architectural scale - the service has as many reasons to change as the domain has behaviors. The fix is not to split the service into five smaller services that still reach into anemic objects; that just relocates the problem. The fix is to move the behavior into the objects, so the service thins into orchestration and the rules live with the data they guard.\n\n## Transaction script versus domain model\n\nFowler named the honest alternative: the transaction script. A transaction script is one procedure per business operation - a function that takes input, does the steps, and writes the result, with no rich objects in between. For genuinely simple CRUD, it is the right tool: a script that creates a record and sends a receipt is clearer than an aggregate with a factory and a repository for a problem that has no invariants. The domain model earns its cost when the logic is complex and shared - when many operations must respect the same rules, when invariants span objects, when the rules change often. The judgment is not which is better in the abstract, but which fits this slice of the system. A common healthy shape is a hybrid: a rich domain model for the core where rules are dense, and transaction scripts for the trivial edges where they are not. The mistake is applying one style everywhere - rich objects for trivial CRUD is ceremony, and transaction scripts for a complex core is how rules scatter and duplicate.\n\n## Behavior belongs with data: tell, do not ask\n\nThe refactoring direction has a name you also met in the SOLID lesson: tell, do not ask. Anemic code asks an object for its data and decides outside it - read order.total, read order.discount, subtract, write order.total back - and that ask-then-mutate sequence is copied wherever charging happens. Rich code tells the object what you want - order.confirm() - and the object applies its own rules to its own state. The structural win is that the rule and the data it protects are in the same place, so they change together and cannot drift apart. The testing win is that you test Order.confirm once, against its own state, without mocking a service's entire dependency graph. The concurrency win is that the object can guard its mutation in one method instead of hoping every caller locks correctly. Tell-dont-ask is not a slogan; it is the operational form of putting behavior with data, and it is the lever you pull to drain a god service back into a model.\n\nThe mutator below is an anemic confirmOrder service function with two bugs that show exactly why rules leak. It charges order.total and ignores the discount, and it confirms an order with no lines at all. As shipped it passes three of six tests: the cases with zero discount hide the charging bug, and only the empty-order case exposes the missing guard. A 1000-cent order with a 100-cent discount should charge 900; the broken code charges 1000. The deeper fix is not just to patch this function but to move both rules into Order.confirm so no other caller can get them wrong. Make all six tests pass:\n\n{{widget:sa-ddd-modeling-widget-1}}\n\n## Worked example: moving the rule into the model\n\nThe patched function looks like this, but read it as a step toward the rich model, not the destination:\n\n```js\nfunction confirmOrder(order) {\n  if (order.lines === 0) {\n    return { status: 'rejected', reason: 'empty' };\n  }\n  return { status: 'confirmed', charged: order.total - order.discount };\n}\n```\n\nThe empty guard and the discount subtraction are domain rules, and in a rich model they would live on Order.confirm(), reading the order's own fields, returning a Confirmation value object. The service would shrink to loading the Order, calling confirm, and saving the result - orchestration, not rules. The reason to move them is duplication: if charging logic lives in this function, the refund function, and the bulk-confirm job, a change to how discounts apply must be made in three places, and the fourth place someone adds next quarter will be missed. Put the rule on the object and there is one place, found by every caller, changed once. That is the whole argument for the rich model expressed as a maintenance count: one rule, one home, every path through it.\n\n## Refactoring anemic to rich, step by step\n\nYou do not rewrite a god service in a weekend; you drain it with small, safe moves, each keeping the tests green. Start with move method: take a service function that mostly reads and writes one object's fields and move it onto that object, leaving the service to call it. Then encapsulate field: replace public getters and setters that let callers mutate state with intention-revealing methods - confirm, applyDiscount, addLine - so the object guards its own invariants. Where a service branches on a type code to pick behavior, replace conditional with polymorphism so each variant owns its rule. Where a value is computed from raw fields in many places, introduce a value object - Money, Discount - that computes it once. Each move shrinks the service and grows the model, and each is reversible if it proves wrong. The mutator in this lesson is the smallest such move: the charging rule and the empty guard are exactly the kind of logic that belongs on Order.confirm, and patching the function is the first step before the method migrates onto the aggregate. Refactor toward the model in moves small enough to verify, not in a rewrite big enough to fear.\n\nThe trade-off below is the architectural choice underneath the refactor: where should the rules for confirming and charging an order live? Pick a style and defend the duplication and modeling cost you accept:\n\n{{widget:sa-ddd-modeling-widget-2}}\n\n## Failure mode: the rule that lived in eight places\n\nSymptom: a change to how discounts apply ships, and three weeks later support finds orders charged the old way through the refund path and the bulk job. Diagnosis: the discount rule was anemic - it lived in OrderService.confirm, and was copied into refund, bulkConfirm, the admin tool, and four other methods, eight places in all. The change updated the obvious one and missed the rest, because nothing forced them to share it. This is shotgun surgery, the characteristic disease of the anemic model: one logical change, eight scattered edits, and the ones you miss become production bugs. Fix: move the rule into Order.confirm (or a Money/Discount value object), delete the seven copies, and route every path through the one method. The change surface drops from eight places to one, and the next discount change is a single edit verified by a single test. The deeper lesson: count how many places a rule lives; if the answer is more than one, you have not finished modeling, you have only finished typing.\n\n## Check yourself\n\n- An Order class is all getters and setters and an OrderService holds every rule. Is this rich or anemic, and where does the empty-order invariant actually live?\n- A god service has 40 methods and each of five new features adds three. How many methods now, and which SOLID principle is violated at scale?\n- When is a transaction script the right tool rather than a rich domain model, and what is the healthy hybrid?\n- A 1000-cent order with a 100-cent discount: what should confirm charge, what does the broken code charge, and where should the rule live so it is never copied wrong?\n\n## Honest scope\n\nThis lesson deepens the anemic-versus-rich distinction and tell-dont-ask from the objects and SOLID lesson; it does not re-teach encapsulation or SOLID from scratch. It does not claim the rich model is always right - for trivial CRUD a transaction script is honest and cheaper, and forcing aggregates there is ceremony. It does not cover the tactical blocks themselves, which the previous lesson taught, nor the strategic boundaries that decide which context a model belongs to. The mutator's charges are integer-cent arithmetic you can check by hand; the method and duplication counts are illustrative arithmetic on stated assumptions, meant to make the maintenance cost of an anemic model tangible, not a measurement of your codebase.\n\n## Key takeaways\n\n- Model-driven design means the code is the model; keep one model the whole team reasons about, expressed in running code.\n- Anemic models put data in objects and rules in services, so invariants duplicate; rich models put behavior with data, so each rule lives once.\n- The god service is the anemic endpoint - 40 methods growing to 55 - violating single responsibility at architectural scale; drain it back into the objects.\n- Transaction scripts fit trivial CRUD; rich domain models fit dense, shared, changing rules; a hybrid is often the honest answer.\n- Tell, do not ask is the lever: count how many places a rule lives, and if it is more than one, move it onto the object that owns the data.",
+        "widgets": [
+          {
+            "id": "sa-ddd-modeling-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "function confirmOrder(order) {\n  return { status: 'confirmed', charged: order.total };\n}",
+              "hint": "The charging rule and the empty-order guard are domain rules, not service plumbing. What should the charged amount subtract, and when should confirmation be refused outright?",
+              "testCases": [
+                "confirmOrder({ total: 1000, discount: 0, lines: 2 }) => { status: 'confirmed', charged: 1000 }",
+                "confirmOrder({ total: 1000, discount: 100, lines: 2 }) => { status: 'confirmed', charged: 900 }",
+                "confirmOrder({ total: 0, discount: 0, lines: 0 }) => { status: 'rejected', reason: 'empty' }",
+                "confirmOrder({ total: 500, discount: 0, lines: 1 }) => { status: 'confirmed', charged: 500 }",
+                "confirmOrder({ total: 2000, discount: 250, lines: 3 }) => { status: 'confirmed', charged: 1750 }",
+                "confirmOrder({ total: 300, discount: 0, lines: 1 }) => { status: 'confirmed', charged: 300 }"
+              ],
+              "title": "Move the rule into the model"
+            }
+          },
+          {
+            "id": "sa-ddd-modeling-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Where should the rules for confirming and charging an order live?",
+              "options": [
+                {
+                  "id": "anemic",
+                  "name": "Anemic model + service scripts",
+                  "description": "Order is data; an OrderService holds confirm, charge, and every other rule.",
+                  "pros": [
+                    "Familiar shape; trivial CRUD is quick to write",
+                    "No object-mapping ceremony for simple records"
+                  ],
+                  "cons": [
+                    "Rules duplicate across methods; the empty guard and discount live in many places",
+                    "The service becomes a god object edited by every team"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 6,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "rich",
+                  "name": "Rich domain model",
+                  "description": "Order.confirm() owns its rules, reading its own state and returning a Confirmation.",
+                  "pros": [
+                    "One home per rule; tell-dont-ask; testable in isolation",
+                    "Invariants hold by construction on every path"
+                  ],
+                  "cons": [
+                    "More upfront modeling effort",
+                    "ORM mapping and aggregate boundaries need care"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "functional",
+                  "name": "Functional core, imperative shell",
+                  "description": "Immutable data plus pure functions for rules; effects pushed to the edges.",
+                  "pros": [
+                    "Pure rules are trivial to test; no mutation bugs",
+                    "Rules compose without shared mutable state"
+                  ],
+                  "cons": [
+                    "Discipline required at the imperative edges",
+                    "Less OO tooling and familiar scaffolding"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "hybrid",
+                  "name": "Hybrid: rich core, scripts for CRUD",
+                  "description": "A domain model where rules are dense; transaction scripts where they are trivial.",
+                  "pros": [
+                    "Effort lands where it pays; pragmatic",
+                    "Avoids ceremony on trivial edges and scatter in the core"
+                  ],
+                  "cons": [
+                    "Two styles to keep straight",
+                    "Requires judgment about which slice is which"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Bars are favorable ratings out of 10. The anemic style is cheapest to start but duplicates every rule across service methods and grows a god object. A rich domain model gives each rule one home and makes invariants structural, at the cost of upfront modeling. A functional core gets the same one-home property with pure functions and immutable data. A hybrid spends rich modeling on the dense core and scripts on trivial CRUD. The decision is about where a rule lives and how many places it is copied, not about which style is fashionable.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
