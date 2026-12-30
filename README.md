@@ -31,7 +31,9 @@ One exception worth knowing: **"From URL" sends the URL to `r.jina.ai`**, a thir
   tutor and AI generation need a model (local Ollama keeps that fully offline).
 - **Open curriculum** — no lesson locks. Prerequisites are shown as *Recommended first*, never
   as gates, so an experienced engineer can jump straight to any lesson. The sidebar shows one
-  track at a time with a filter box, per-track progress and expand/collapse-all controls.
+  track at a time with a filter box, per-track progress and expand/collapse-all controls, and a
+  **Track map** link opens the whole track as a visual React Flow map at `/track/:id/map`
+  (modules as cards, edges derived from the lesson prerequisites, click to jump in).
 
 ### 🧩 Universal Widget Engine
 Instead of building 100 domain-specific UIs, we built **5 universal interaction primitives** that work across ANY roadmap:
@@ -87,24 +89,38 @@ Turn any article, documentation page, or roadmap into a personalized interactive
 - **Resume interrupted generation** — `src/engine/generationSession.ts` persists the plan, source text and finished lessons as you go, so reloading mid-run no longer discards everything. The generator offers "Resume — N of M lessons done", regenerates only the unfinished slice, and clears the session on save or discard.
 - **In-browser model (experimental)** — an optional WebGPU provider that loads WebLLM from a pinned CDN URL only when selected, so the dependency stays out of the bundle. It is hard-capped at the weak tier, so heavy widgets (diagrams, code drills) are never requested from it.
 - **Accessibility** — Skip link, labelled icon buttons, `aria-live` generation status, focus traps in both dialogs, and a mobile drawer that is `inert` (not just off-screen) when closed. A full WCAG 2.1 AA audit has **not** been done.
-- **Metadata and structured data, not search presence** — every route sets title/description/OpenGraph, and lesson pages emit schema.org `Course` JSON-LD (the one measure that works on a client-rendered site without a build step). Be aware of the limits: `index.html` still ships `noindex, nofollow` with a matching `robots.txt`, and there is no prerendering, so this improves link previews and rich-result eligibility rather than making lessons findable. See [docs/EVALUATION.md](docs/EVALUATION.md) for what is measured versus asserted.
+- **Findable lessons (build-time prerendering)** — `npm run build` runs `scripts/prerender.mjs`
+  after Vite: it writes one static HTML file per track and per lesson into `dist/` with the real
+  title, description, canonical, OpenGraph tags, schema.org `Course` + `BreadcrumbList` JSON-LD
+  and a readable no-JavaScript summary, plus a full `sitemap.xml`. Cloudflare Pages serves
+  `lesson/<id>.html` at the clean URL `/lesson/<id>`, so crawlers and link previews get real
+  per-lesson content; React replaces the summary on mount and `usePageMeta` keeps the head in
+  sync during in-app navigation. Indexing is **on** (`index, follow` + `robots.txt` `Allow: /`,
+  kept in sync). There is still no branded `og:image`. See [docs/EVALUATION.md](docs/EVALUATION.md)
+  for what is measured versus asserted.
 
 ---
 
 ## 🗺️ Roadmaps
 
-The **Backend Development** track ships complete (31 modules / 122 lessons / 255 widgets);
-System Design and Software Design & Architecture are drafted next. Anything else you can
-generate yourself from an article or doc page (see the Course Generator).
+The **Backend Development** track ships complete (31 modules / 122 lessons / 255 widgets) and
+**System Design** is complete (11 modules / 45 lessons / 91 widgets, including the breadth expansion).
+**Software Design & Architecture** is in progress (sa00–sa06 live, 20 lessons; 10 modules / 30 lessons planned).
+Four more tracks — **Frontend**, **Full-Stack**, **AI Tools & Prompting**, and **Data Structures & Algorithms** —
+are drafted next. The live app totals **49 modules / 187 lessons / 386 widgets** (validator census).
+Each track has a list view
+(`/track/:id`) and a visual **map** (`/track/:id/map`). Anything else you can generate yourself
+from an article or doc page (see the Course Generator).
 
 | Roadmap | Status | Description |
 | :--- | :--- | :--- |
 | **Backend Development** | ✅ Complete | 31 modules · 122 lessons · 255 widgets — fundamentals through distributed systems, AI-assisted coding, 8 guided projects and mastery interviews |
-| **System Design** | 📝 Planned | 8 modules / 33 lessons drafted in `src/content/_drafts/system-design/` — estimation, distributed algorithms, cloud patterns, 11 case studies |
-| **Software Design & Architecture** | 📝 Planned | 9 modules / 25 lessons drafted in `src/content/_drafts/software-architecture/` — principles, patterns, DDD, clean/hexagonal, C4 & ADRs |
-| **Software Engineering** | 🟡 Legacy | `track-software-engineering` — Programming Fundamentals module (3 lessons) |
-| **AI Engineer** | 🟡 Legacy | `ai-engineer` — Foundations module with sandbox, mutator, trade-off and context-diagram widgets |
-| **Frontend** | 🔴 Low priority | Intentionally deferred — the backend, system design and architecture tracks come first |
+| **System Design** | ✅ Complete | 11 modules · 45 lessons · 91 widgets — estimation, distributed algorithms, cloud patterns, expanded case studies, data-in-motion (streams, Lambda/Kappa, ID generation), AI-era infra + mock interview |
+| **Software Design & Architecture** | 🟡 In progress | 10 modules / 30 lessons planned; sa00–sa06 live (20 lessons) — clean code, principles, GoF/PoSA patterns, styles, DDD, clean/hexagonal & enterprise patterns; next C4/ADRs/fitness functions, then an "architect in practice" module absorbing the software-architect role roadmap |
+| **Frontend** | 📝 Planned | 18 modules / 52 lessons / 104 widgets drafted in `src/content/_drafts/frontend/` — HTML/CSS/JS, React + the framework field, web platform, SSR/SSG, testing, Core Web Vitals, a11y, security, deployment, PWAs, cross-platform |
+| **Full-Stack** | 📝 Planned | 7 modules / 21 lessons / 42 widgets drafted in `src/content/_drafts/fullstack/` — the integration layer on Backend + Frontend: API contracts, end-to-end auth, SSR data flow, monorepos, AWS deploy, CI/CD + observability |
+| **AI Tools & Prompting** | 📝 Planned | 10 modules / 26 lessons / 52 widgets drafted in `src/content/_drafts/ai-productivity/` — everyday AI use, prompting/reasoning, context engineering + RAG, evals, injection safety/privacy, agents, and engineer/professional workflows |
+| **Data Structures & Algorithms** | 📝 Planned | 8 modules / 23 lessons / 46 widgets drafted in `src/content/_drafts/dsa/` — complexity, linear structures, sorting/searching, trees/heaps, graphs, advanced structures, DP/greedy/backtracking patterns, mock interview |
 
 To add a track, drop JSON `track-module` bundles under `src/content/<track>/` — the loader
 (`src/curriculum/jsonTracks.ts`) auto-merges them and the graph integrity test rejects broken
@@ -143,17 +159,23 @@ src/
 │   ├── progress.ts          # Learner progress (localStorage)
 │   ├── chatHistory.ts / interviewState… etc.
 │   └── contentValidation.test.ts  # Validates all authored content against Zod
-├── curriculum/        # graph.ts (tracks → modules → lessons) + schema.ts (types, derived from Zod)
+├── curriculum/        # graph.ts + jsonTracks.ts (loader) + schema.ts (Zod-derived types)
+│                      # + trackMap.ts (pure module-map derivation for /track/:id/map)
 ├── content/           # Authored JSON module bundles (+ _drafts/ planning data)
 ├── data/              # promptLibrary.ts (16 starters)
-├── lib/               # utils.ts (cn), diagramLayout.ts (deterministic auto-layout)
+├── lib/               # utils.ts (cn), diagramLayout.ts, duration.ts (human time totals)
 ├── hooks/             # useAIStream, usePageMeta, useFocusTrap, useOnlineStatus
 ├── print.css          # P6 print / save-as-PDF rules
-└── pages/             # Home, Lesson, CourseGenerator, MyCourses, CustomCourse
+└── pages/             # Home, Lesson, TrackMap, CourseGenerator, MyCourses, CustomCourse, Study
+
+scripts/
+├── word-audit.mjs     # npm run audit:words — measured per-lesson word/floor audit
+├── prerender.mjs      # run by npm run build — per-lesson static SEO HTML + sitemap
 
 public/
-├── sw.js              # Service worker: caches the shell, never caches AI calls
-├── robots.txt, sitemap.xml, favicon.svg, icons.svg
+├── sw.js              # Service worker: caches the shell + per-URL pages, never AI calls
+├── _redirects         # comments only — Pages' built-in SPA fallback (no catch-all rewrite)
+├── robots.txt, sitemap.xml (dev fallback; build overwrites), favicon.svg, icons.svg
 
 _removed/              # Parked files (incl. the removed MCP server) — nothing imports these
 docs/                  # OLLAMA_SETUP.md, ARCHITECTURE.md, EVALUATION.md
@@ -226,8 +248,9 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 
 ```bash
 npx tsc -b                 # types (the test runner strips types without checking them)
-npx vitest run             # ~865 tests; every AI call is mocked, so no network and no cost
-npm run build              # production bundle
+npm run test:run           # one-shot suite (~1350 tests); every AI call is mocked, no network
+npm run build              # tsc + vite build + per-lesson SEO prerender (scripts/prerender.mjs)
+npm run audit:words        # measured per-lesson word counts vs the depth floors (--write records)
 ```
 
 **What a green suite does not prove:** nothing here calls a real model, so generation *quality* is
@@ -361,16 +384,20 @@ If you see "Cannot connect to AI" or CORS errors:
   by `src/engine/widgetAudit.test.ts`. The diff and the test suite are the review.
 - [x] **Content depth:** the backend track is complete at the depth contract — 31 modules,
   122 lessons, 255 widgets, all at the 1200/1600/2000-word floors with executed verification.
-  System Design (33 lessons) and Software Design & Architecture (25 lessons) are drafted.
-  Real-model *generation* quality remains unverified (see docs/EVALUATION.md).
+  System Design is complete (11 modules / 45 lessons / 91 widgets). Software Design & Architecture is
+  in progress (sa00–sa07 live, 23 lessons; 10 modules / 30 lessons planned). Frontend, Full-Stack, AI Tools &
+  Prompting and Data Structures & Algorithms are drafted (the DSA draft now also absorbs the LeetCode roadmap as pattern drills). Real-model *generation* quality remains unverified (see docs/EVALUATION.md).
 - [x] **Context Diagram Widget:** AI-generated, read-only React Flow diagram (Zod schema, staged prompts, auto-layout, parser registration and tests) — replaces the removed free-form DiagramWidget.
 
 ### 🟡 Phase 7: Production Hardening (mostly landed)
 - [x] Error boundaries — shared `ErrorBoundary` at the route outlet (reset keyed by pathname) and
   around every widget render; a throwing widget can no longer blank a lesson.
-- [x] SEO head metadata — per-route title/description/OpenGraph via `usePageMeta`, plus
-  `public/robots.txt` and `public/sitemap.xml`. Indexing is still **off** by the `noindex` meta in
-  `index.html` (a publishing decision), and there is no branded `og:image` yet.
+- [x] SEO head metadata + **build-time prerendering** — per-route title/description/OpenGraph via
+  `usePageMeta`, and `scripts/prerender.mjs` (run by `npm run build`) writes one static HTML file
+  per track/lesson with canonical, JSON-LD and a no-JS summary, plus a full `sitemap.xml`.
+  Indexing is **on** (`index, follow` + `robots.txt` `Allow: /`); the `_redirects` catch-all was
+  removed so it cannot shadow the prerendered pages (Pages' built-in SPA fallback handles the
+  rest). No branded `og:image` yet.
 - [x] PDF export — print stylesheet + in-page Print button (`src/print.css`); no PDF dependency.
 - [x] Offline support — service worker (`public/sw.js`) that never caches cross-origin AI traffic,
   plus an offline banner.
