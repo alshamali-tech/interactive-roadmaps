@@ -1,0 +1,352 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "software-architecture",
+    "title": "Software Design & Architecture",
+    "description": "From clean code and design principles to architectural styles, domain-driven design, and architecture in practice - the judgment layer that turns a working system into a maintainable one. Reuses the backend craft modules rather than re-teaching them."
+  },
+  "module": {
+    "id": "sa03-architectural-principles",
+    "title": "Architectural Principles",
+    "order": 3,
+    "description": "The component principles - REP/CCP/CRP cohesion and ADP/SDP/SAP coupling - plus policy versus detail, boundary drawing and connascence: the rules that keep a system changeable."
+  },
+  "lessons": [
+    {
+      "id": "sa-component-principles",
+      "title": "Component Cohesion & Coupling",
+      "description": "REP, CCP and CRP cohesion; ADP, SDP and SAP coupling; instability, abstractness and the main sequence - the physics of how classes group into deployable components.",
+      "prerequisites": [
+        "sa-design-principles",
+        "sa-structural"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "architecture",
+          "components",
+          "cohesion",
+          "coupling",
+          "main-sequence"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A component is the unit you version and ship - a jar, an npm package, a gem, or a folder your build treats as one thing. SOLID tells you how to arrange classes inside one of those units. This lesson is about the units themselves: which classes belong together, which units may depend on which, and how to measure whether the answer is healthy. Six principles - three about cohesion, three about coupling - plus two metrics you can compute from any import graph today. They are decades old, and they still predict which codebases absorb change cheaply and which turn every release into a negotiation between teams.\n\n## What counts as a component\n\nA component is a physical grouping with a boundary: it is built, released and reused as one thing, and it carries a version number. In a polyrepo world the component is the published package. In a monorepo it can be a folder with an enforced import rule - the physics are the same as long as something stops code from reaching across the boundary informally. The principles below do not care about the packaging technology; they care about the promise a component makes. Cohesion principles answer which classes should share that promise. Coupling principles answer which promises may rest on which other promises. If your 'components' are just folders anyone can import around, you have the vocabulary without the physics, and the metrics will flatter you while changes still ripple everywhere.\n\n## REP: the unit of reuse is the unit of release\n\nThe Reuse/Release Equivalence Principle says the granule of reuse is the granule of release: classes grouped into a component must be releasable together. That sounds bureaucratic until you try to reuse code without it. A consumer of your package needs a version to pin, a changelog to read, and confidence that the pieces inside were tested together. Copy-pasting five helper classes out of your repo gives them code, but no release: no version, no upgrade path, no notification when a bug is fixed. So REP pushes classes that are reused together into one released unit, authored by someone who owns versions and compatibility. It is an inclusive force - it grows components - because a package that promises 'all the money helpers, versioned together' is more reusable than five loose files, even if some consumers call only one helper.\n\n## CCP: gather what changes together\n\nThe Common Closure Principle is the single-responsibility principle at component scale: gather classes that change for the same reason, at the same time, and separate classes that change for different reasons. The goal is that a change request closes over one component. Here is the arithmetic from a platform package I audited. Five product teams consumed one fat package. In a quarter with 12 change requests, every package release asked all five teams to re-test, because nobody could prove a change was irrelevant to them: 12 times 5 is 60 team re-tests. Split by reason-to-change, 9 of those requests touched one package and 3 touched two: 9 times 1 plus 3 times 2 is 15 team re-tests. Same features shipped, 60 versus 15 - a factor of 4 - and the difference was purely which classes shared a release unit. CCP is also inclusive: it gathers everything that closes over the same change, even classes that look unrelated in a class diagram.\n\n## CRP: do not force unused dependencies\n\nThe Common Reuse Principle is interface segregation at component scale: do not make a consumer depend on things it does not use. When a money-helper package also contains the PDF exporter, importing one function drags the exporter's dependency tree into every consumer's build. When the exporter bumps a library, all five teams rebuild, re-test and re-deploy - for code they never call. CRP says classes that are not reused together should not live together, because depending on one class in a component is depending on the whole component: its rebuilds, its releases, its breakage. CRP is the exclusive force - it shrinks components - and it is the one fat shared packages violate first. The smell is a consumer pinning an old version not because the new one breaks their code, but because upgrading costs a re-test they cannot justify.\n\n## The tension triangle\n\nThe three cohesion principles pull against each other. REP and CCP are inclusive: they make components bigger, for releasability and change closure. CRP is exclusive: it makes components smaller, so consumers inherit nothing unused. You cannot satisfy all three at once; you can only pick an edge of the triangle and accept the cost of the opposite vertex. A project that maximizes REP and CCP without CRP ships fat packages that are easy to release and painful to consume. One that maximizes CRP and REP without CCP ships many tiny packages, and every change request touches a dozen of them in lockstep. One that maximizes CCP and CRP without REP copies code around with no release discipline. The honest guidance is developmental: young projects live near the CCP corner, because change cost dominates and reuse is speculative; as the codebase matures and outside consumers appear, slide toward REP and CRP. The dial moves over a project's life - and a team that never re-picks its edge is usually paying a tax it stopped noticing.\n\nFive teams, one shared platform package, and a PDF exporter that keeps forcing re-tests. Pick a packaging strategy and defend the vertex you are willing to pay for:\n\n{{widget:sa-component-principles-widget-1}}\n\n## ADP: no cycles in the component graph\n\nThe Acyclic Dependencies Principle says the component dependency graph must be a directed acyclic graph. The reason is mechanical, not aesthetic: with a DAG you can always find a topological order - build the leaves first, then what depends only on leaves, and so on - and you can always tell exactly who must re-test when a component changes. Introduce one cycle and both properties die. If Orders imports Billing, Billing imports Reporting, and Reporting imports Orders, then no build order exists, every release of any of the three is effectively a release of all three, and a change anywhere in the cycle re-tests the whole cycle. Four components in a cycle means four teams in lockstep forever. There are exactly two repairs: invert one dependency with an interface - the dependent defines the contract, the other side implements it - or extract the shared piece both sides need into a new component they both depend on. Both repairs remove an edge from the cycle; neither requires rewriting the features.\n\n## SDP: depend in the direction of stability\n\nThe Stable Dependencies Principle says a component should depend only on components that are more stable than itself. Stability here is measurable, and it is about effort to change, not runtime uptime. Count afferent coupling Ca - the number of outside classes that depend on classes inside your component - and efferent coupling Ce - the number of outside classes your component depends on. Instability is I = Ce / (Ca + Ce), ranging from 0 to 1. I = 0 means maximally stable: many dependents, no dependencies, so every change is expensive to justify. I = 1 means maximally unstable: nobody depends on you, you depend on many, so you are free to change. The principle: arrows should point toward lower I. A volatile component with I near 0 is a design error - something concrete and changeable has accumulated dependents, and every edit now taxes the whole graph. The repair is the same inversion as before: put an interface in front of the volatile thing so dependents rest on a stable abstraction instead.\n\n## SAP: stable things should be abstract\n\nThe Stable Abstractions Principle completes the picture: a stable component should be abstract, so its stability does not prevent extension; an unstable component should be concrete, so its instability is cheap to exercise. Measure abstractness A as abstract types - interfaces and abstract classes - divided by total types, also 0 to 1. Plot A against I and the healthy components sit near the main sequence, the line A + I = 1. Distance from it is D = |A + I - 1|, and the two far corners have names. The zone of pain is (0, 0): concrete and stable - the classic utils package, full of concrete helpers, imported by everything, impossible to change without a company-wide re-test, with no seams to extend it. The zone of uselessness is (1, 1): abstract and unused - speculative interfaces nobody implements and nobody imports. Worked numbers from the diagram below: the kernel has Ca = 5, Ce = 0, so I = 0, and 14 of its 20 types are abstract, so A = 0.7 and D = 0.3 - stable, mostly abstract, near the sequence. Orders has Ca = 1, Ce = 1, so I = 0.5, and 2 of 12 types abstract gives A = 0.17 and D = 0.33 - concrete policy, mid-stability, acceptable. The API has Ca = 0, Ce = 3: I = 1, A = 0, D = 0 - maximally concrete and volatile, exactly right for a composition root. A utils package with Ca = 9, Ce = 0 and no abstractions scores D = 1 in the zone of pain; an unused SPI with Ca = 0, Ce = 6 and all-abstract types scores D = 1 in the zone of uselessness. Same distance, opposite diseases.\n\nThe graph below is the shape these principles produce: every arrow points toward the stable, abstract kernel, details implement its interfaces, and nothing cycles. Click each node for its dependency story; the kernel and use-cases show their measured instability I:\n\n{{widget:sa-component-principles-widget-2}}\n\n## Failure mode: the cycle that froze releases\n\nSymptom: two teams cannot release independently; every deploy of Orders carries an untested Billing change, and the release calendar has become a shared meeting. Diagnosis: Orders imported Billing to compute a total, and Billing imported Orders for a status type - a two-component cycle created by one convenience import in each direction. The graph tool shows the cycle; the topological sort fails; no build order exists. Fix: move the status type into the kernel both already depend on, deleting one edge of the cycle. Ten minutes of work removed a quarterly coordination tax. The deeper lesson: cycles are almost never designed - they accrete one reasonable-looking import at a time, which is why the ADP check belongs in CI, not in a quarterly review.\n\n## Measuring your own graph\n\nYou do not need special tooling to start: count imports per component to get Ca and Ce, count interfaces and abstract classes for A, and compute I, D per component in a spreadsheet. Tools like dependency-cruiser for JavaScript, jdeps for the JVM, or NDepend for .NET automate the census and can fail CI on a new cycle or a new import against the declared direction. Watch trends rather than absolutes: a component drifting from D = 0.2 toward D = 0.8 is a refactor queue forming. And apply the metrics with judgment - a 200-line script does not need a main-sequence audit; the principles earn their keep where multiple teams or multiple release cadences share one graph.\n\n## Check yourself\n\n- A change request reliably touches three components at once. Which cohesion principle is being violated, and what is the repair?\n- Your utils package has Ca = 9, Ce = 0, A = 0. Where does it sit, why is that painful, and what moves it toward the sequence?\n- Orders and Billing import each other. Name both cycle-breaking repairs and what each does to the edge count.\n- Why is I = 1 exactly right for a composition root and alarming for a domain kernel?\n\n## Honest scope\n\nThis lesson is component-scale physics: grouping, direction, metrics. Object-scale principles live in the design-principles lesson, and the architectural styles that arrange whole systems come later in this track. Where the business seams should fall is a domain question - bounded contexts, later in the track - and these principles price whatever seams you draw; they do not find them for you. The metrics are guides, not laws: small codebases can ignore the audit entirely, and no number replaces reading the change history.\n\n## Key takeaways\n\n- REP: reuse rides on releases - versions, changelogs, tested-together pieces.\n- CCP gathers what changes together (60 team re-tests became 15); CRP evicts what is not used together. The triangle has no free corner.\n- ADP: cycles delete build order and independent release; break them by inversion or extraction.\n- SDP: I = Ce / (Ca + Ce); arrows point toward lower I. SAP: stable means abstract; stay near A + I = 1.\n- Zone of pain: concrete and stable. Zone of uselessness: abstract and unused. Both score D = 1.",
+        "widgets": [
+          {
+            "id": "sa-component-principles-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Five product teams all import one shared platform package. A change to its PDF exporter forces every team to re-test, even teams that only use its money helpers. How should the shared code be packaged?",
+              "options": [
+                {
+                  "id": "one-fat-package",
+                  "name": "One big platform package",
+                  "description": "Everything in one versioned unit: money, PDF, dates, HTTP.",
+                  "pros": [
+                    "One version to pin and one changelog to read",
+                    "REP satisfied: the release unit is the reuse unit"
+                  ],
+                  "cons": [
+                    "CRP broken: consumers inherit code they never call",
+                    "Every release re-tests five teams for changes only one uses",
+                    "CCP blurred: unrelated reasons to change share a unit"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "cohesive-split",
+                  "name": "Split by reason-to-change",
+                  "description": "platform-money, platform-pdf, platform-http - each cohesive, each released on its own cadence.",
+                  "pros": [
+                    "CRP: consumers depend only on what they use",
+                    "CCP: a tax-rule change touches one package",
+                    "Independent release cadence per package"
+                  ],
+                  "cons": [
+                    "More repos, pipelines and version pins to manage",
+                    "Cross-package changes need coordinated releases"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "per-team-fork",
+                  "name": "Each team forks what it needs",
+                  "description": "Copy the helpers into each codebase; no shared package at all.",
+                  "pros": [
+                    "Zero cross-team coupling; each team moves alone",
+                    "No version negotiation at all"
+                  ],
+                  "cons": [
+                    "Knowledge drifts: five copies of one tax rule",
+                    "A bug fix must find every fork",
+                    "DRY violated at component scale"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "vendored-monorepo",
+                  "name": "One repo, folder boundaries",
+                  "description": "A monorepo with per-folder owners and build-time import rules.",
+                  "pros": [
+                    "Atomic cross-cutting changes in one commit",
+                    "Boundaries enforced by tooling, not packages"
+                  ],
+                  "cons": [
+                    "Release unit is the repo unless tooling slices it",
+                    "Needs import-rule tooling or boundaries rot"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "Bars are favorable ratings out of 10. REP and CCP pull toward bigger units; CRP pulls toward smaller ones. There is no correct corner - pick the edge your project phase needs, and re-pick as it matures.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "sa-component-principles-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "architecture",
+                "title": "All dependencies point at the stable kernel",
+                "nodes": [
+                  {
+                    "id": "api",
+                    "label": "HTTP API",
+                    "type": "input",
+                    "description": "Composition root. Ca=0, Ce=3, so I=1: maximally unstable, and nothing depends on it. It wires the adapters at startup (wiring edges omitted for clarity)."
+                  },
+                  {
+                    "id": "orders",
+                    "label": "Orders",
+                    "type": "process",
+                    "description": "Use-case component. Ca=1, Ce=1: I=0.5. Concrete policy that changes when ordering rules change."
+                  },
+                  {
+                    "id": "billing",
+                    "label": "Billing",
+                    "type": "process",
+                    "description": "Use-case component. Ca=1, Ce=1: I=0.5. Changes when payment rules change - a different reason than Orders, so a different component (CCP)."
+                  },
+                  {
+                    "id": "reporting",
+                    "label": "Reporting",
+                    "type": "process",
+                    "description": "Use-case component. Ca=1, Ce=1: I=0.5. Read-heavy; changes when report formats change."
+                  },
+                  {
+                    "id": "kernel",
+                    "label": "Domain Kernel",
+                    "type": "storage",
+                    "description": "Interfaces and domain types only. Ca=5, Ce=0: I=0, maximally stable. 14 of 20 types abstract: A=0.7, so D=0.3 - near the main sequence."
+                  },
+                  {
+                    "id": "pg",
+                    "label": "Postgres Adapter",
+                    "type": "service",
+                    "description": "Detail. Implements kernel interfaces, so the source dependency points inward even though runtime control flow points outward."
+                  },
+                  {
+                    "id": "bus",
+                    "label": "Event Bus",
+                    "type": "service",
+                    "description": "Detail. Implements the kernel event-port interface. Swapping vendors edits this component and the wiring, never the use cases."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "api",
+                    "to": "orders"
+                  },
+                  {
+                    "from": "api",
+                    "to": "billing"
+                  },
+                  {
+                    "from": "api",
+                    "to": "reporting"
+                  },
+                  {
+                    "from": "orders",
+                    "to": "kernel"
+                  },
+                  {
+                    "from": "billing",
+                    "to": "kernel"
+                  },
+                  {
+                    "from": "reporting",
+                    "to": "kernel"
+                  },
+                  {
+                    "from": "pg",
+                    "to": "kernel"
+                  },
+                  {
+                    "from": "bus",
+                    "to": "kernel"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sa-boundaries",
+      "title": "Policy vs Detail, Boundaries & Connascence",
+      "description": "Policy versus detail, the dependency rule, what a boundary costs, and connascence - the strength ladder that tells you which couplings to break first.",
+      "prerequisites": [
+        "sa-component-principles",
+        "be-clean-code"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "architecture",
+          "boundaries",
+          "connascence",
+          "dependency-rule",
+          "policy-vs-detail"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A boundary is a line across which change must not ripple. On one side sits policy - the business rules that earn money: how an order is priced, when a refund is allowed, what counts as an active account. On the other side sit details - the database, the framework, the vendor SDK, the transport, the clock. Policy should not know which database stores it, and the database should not know what a refund means. This lesson is about drawing that line deliberately: what a boundary costs, what it buys, how the dependency rule keeps it honest, and connascence - a vocabulary that tells you which of your existing couplings to break first. It is the judgment layer under clean architecture, and you can apply all of it this week without adopting any framework.\n\n## Policy versus detail\n\nLevel is distance from input and output. High-level policy reads like the business: an order totals its lines, applies tax, refuses refunds after thirty days. Low-level detail reads like technology: open a socket, serialize JSON, run an UPDATE, format a date. The two change for different reasons and at different rates - tax law changes yearly, your ORM major version changes on the vendor's schedule, and neither event should force an edit in the other's code. When a pricing function imports the tax vendor's SDK, those two change streams are welded together: a vendor deprecation becomes a business-rules change request, reviewed by the wrong people, tested against the wrong things. Separate them and each stream flows through its own code. The test is blunt: can you exercise every business rule in a plain unit test with no database, no network and no framework boot? If not, detail has leaked into policy.\n\n## The dependency rule\n\nSource-code dependencies must point toward policy - inward, toward higher level. The interesting part is that control flow often points the other way: at runtime the pricing policy calls out to get a tax rate, which lives in a detail. The resolution is dependency inversion. Policy defines the interface it needs - a TaxRates port with one method - and the detail implements it. Now the source arrow points from the adapter to the policy even though the runtime call points from policy to adapter, and the composition root wires the concrete adapter in at startup. This is the whole trick of clean and hexagonal architecture: every outward runtime call crosses the boundary through an interface the inner side owns. The database becomes a plugin to the business rules. The web framework becomes a plugin. Plugins can be swapped; the rules they serve cannot be broken by the swap. Nothing here requires a layered folder ceremony - it requires that the import statements, not the runtime calls, all lean inward.\n\n## What a boundary costs\n\nBoundaries are not free, and pretending otherwise is how codebases drown in interfaces. A full seam - the kind that survives a vendor swap untouched - costs about five pieces: the port interface the policy owns, a request model, a response model, the adapter that implements the port, and a mapper between the models. Three such seams is 15 pieces a reader must learn, for three call sites. A partial boundary costs one: a strategy interface with your own types crossing it, no DTOs, no mapper - swappable for implementations that share your model, but a vendor with a foreign model will still force seam surgery. And no boundary costs zero pieces and reads top to bottom - the right answer whenever nothing on the other side will ever vary. The arithmetic of regret runs both ways: a speculative full seam pays its five-piece cost from day one for a swap that may never come; a missing seam on a proven axis of change charges a rewrite of the callers when the swap arrives - in the audit that motivated this lesson, a vendor swap with no seam edited 6 files including checkout itself, while the same swap behind a port touched 2: a new adapter and the wiring. Draw boundaries where you can name the axis of change in one sentence, and draw the cheapest seam that absorbs it.\n\nCheckout must call tax calculation. Today the rules are one function; a vendor may replace them next year - or may never. Pick how much boundary to draw now, and defend the cost you accept:\n\n{{widget:sa-boundaries-widget-2}}\n\n## The drill: policy that reached across its own boundary\n\nThe exercise below is the leak in miniature. quote(order, rates) is pricing policy: it receives the tax table through its boundary as an argument. As shipped it commits two violations. First, it ignores the injected rates and reads a TAX constant baked into the module - detail hidden inside policy, which means a new country or an overridden rate silently computes the wrong tax, or NaN. Second, it writes totalCents onto the caller's order object - a side effect reaching back across the boundary into data it does not own. The six tests isolate the two bugs: the three cases where the hidden table happens to agree with the injected one pass as shipped, exactly 3 of 6; the zero-rate override, the new country and the no-mutation check fail. Two edits - read the injected table, stop mutating the input - and all six pass. Notice what the fix does NOT do: it adds no interface, no DTO, no framework. The boundary was already drawn by the function signature; the bug was refusing to live behind it.\n\n{{widget:sa-boundaries-widget-1}}\n\n## Connascence: naming the strength of a coupling\n\nTwo pieces of code are connascent when a change to one forces a change to the other to keep the system correct. Connascence is a scale for that coupling, from weakest to strongest, and it is more useful than the word 'coupled' because it tells you which couplings to break first. The static forms, weakest first: connascence of name - two places must agree on a method's name; rename with tooling and both follow. Connascence of type - two places must agree a field is cents-as-integer; a type change ripples to every agreeing site. Connascence of meaning - two places must agree that the number 3 means paid; nothing in the code enforces it, and when one service decides 3 means refunded, the other silently misreads every record. Connascence of position - callers must pass arguments in the right order; five positional parameters have 120 possible orderings and the compiler checks none of the semantics. Connascence of algorithm - two implementations must compute the same thing, like a checksum written once in the writer and once in the reader; change one and every message fails until the other matches.\n\n## The dynamic forms, and the two rules\n\nThe dynamic forms are stronger still, because they bind at runtime where no compiler can help. Connascence of execution: step A must run before step B - charge before ship - and nothing in the types enforces the order. Connascence of timing: two things must happen within a window, like a timeout that must outlast the retry budget it wraps. Connascence of value: two writes must change together to keep an invariant - debit one account and credit the other, atomically, or the books break. Connascence of identity: two references must point at the same instance, like two caches that must share one object or serve contradictory reads. Two rules turn this vocabulary into action. First, convert strong connascence to weaker forms: replace the magic 3 with a named enum - meaning becomes name; replace five positional parameters with a named-field object - position becomes name; replace the duplicated checksum with one shared function - algorithm becomes name. Second, keep strong connascence local: value connascence between two writes is fine inside one aggregate in one transaction, and dangerous across two services. The refactor queue writes itself: list your strongest couplings, then weaken them or move them inside a boundary.\n\n## Crossing data: carry DTOs, not entities\n\nWhat crosses a boundary matters as much as the boundary itself. The models on the policy side should be plain structures owned by the policy - a request with the fields the rule needs, a response with the fields the rule produces. If an ORM entity crosses instead, its lazy-loading hooks, its annotations and its column names cross with it, and every consumer is now coupled to your schema. A column rename becomes a breaking change in code that never touches the database. The mapper that converts entity to DTO is tedious, and it is the point: it is the single place where schema knowledge is allowed to live. The same rule prices the partial boundary from the cost section: letting your own domain types cross a strategy interface is cheap and fine until the other side stops sharing your model - then the DTOs you skipped become the surgery you do under deadline.\n\n## A service is a boundary with a network in it\n\nExtracting a module into its own deployable does not create a new kind of boundary - it creates the same boundary with a network in the middle, and the network charges rent. A source-level seam costs pieces and hops; a service-level seam adds partial failure - the callee can be down while the caller is healthy - latency on every call, versioning of a wire contract you cannot refactor with tooling, and an ops surface: deploys, monitoring, on-call. The dependency rule still applies: consumers depend on the published contract, never on the service's internals. The honest ordering is to fix the import graph first. If policy and detail are tangled inside one process, extracting services freezes the tangle behind a network and makes it more expensive to repair. Draw source boundaries until the seams are real, then promote a seam to a service only when a quality attribute - independent scaling, independent deploy, team autonomy - pays the network's rent. The styles module later in this track prices that decision in full.\n\n## Failure mode: the entity that leaked\n\nSymptom: renaming one database column broke a reporting service, a PDF exporter and two controllers, none of which import the database layer. Diagnosis: the ORM's Order entity had been passed everywhere as a convenient data bag, so its annotations and lazy proxies traveled with it; a schema change rippled through every file that touched a field. Fix: introduce an OrderView DTO at the repository boundary, map once, and let policy and presentation consume the DTO. The rename became a one-file change plus a mapper line. The deeper lesson: convenience is how boundaries die - nobody decides to couple the exporter to the schema; they just pass the object that was already in scope.\n\n## Check yourself\n\n- Pricing imports the tax vendor's SDK. Which two change streams are now welded, and what is the inversion that separates them?\n- A full seam costs about five pieces. Name them, and name the condition under which a one-piece partial seam is the better buy.\n- Two services agree that status 3 means paid. What connascence is that, and what is the weakest form you can convert it to?\n- Why is value connascence acceptable inside one aggregate and dangerous across two services?\n\n## Honest scope\n\nThis lesson prices boundaries and names couplings; it does not draw your business seams for you - bounded contexts and aggregates come with the DDD module, and the full clean-architecture catalog comes later in this track. The quote drill is object-scale on purpose: the same violations at service scale become schema leaks and distributed transactions, and the repair vocabulary you just practiced is what those lessons reuse. Connascence here is the working subset; the full taxonomy has more forms, and the two rules - weaken, and localize - are what matter in practice.\n\n## Key takeaways\n\n- Policy is the rules that earn money; detail is everything that talks to the world. They change for different reasons, so they live on different sides of a line.\n- The dependency rule: imports point inward; outward runtime calls cross ports the policy owns. The database is a plugin.\n- A full seam costs about five pieces, a partial seam one, no seam zero - draw the cheapest boundary that absorbs a named axis of change.\n- Connascence ranks coupling from name to identity; convert strong forms to weaker ones and keep strong forms inside one boundary.\n- Carry DTOs across boundaries, never ORM entities - the mapper is where schema knowledge is allowed to live.",
+        "widgets": [
+          {
+            "id": "sa-boundaries-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Keep policy behind the boundary",
+              "brokenCode": "const TAX = { JO: 16, US: 7 }; // detail baked into policy\nfunction quote(order, rates) {\n  var subtotal = 0;\n  for (var i = 0; i < order.items.length; i++) {\n    subtotal += order.items[i].priceCents * order.items[i].qty;\n  }\n  var tax = Math.round(subtotal * TAX[order.country] / 100);\n  order.totalCents = subtotal + tax;\n  return { subtotalCents: subtotal, taxCents: tax, totalCents: subtotal + tax };\n}",
+              "hint": "The boundary says policy receives detail as an argument. Which parameter is being ignored in favor of a hidden constant, and what is the function writing onto an object it does not own? Two edits: read the injected table, and stop mutating the input.",
+              "testCases": [
+                "quote({ country: 'JO', items: [{ priceCents: 1000, qty: 2 }] }, { JO: 16 }) => { subtotalCents: 2000, taxCents: 320, totalCents: 2320 }",
+                "quote({ country: 'US', items: [{ priceCents: 250, qty: 4 }] }, { US: 7 }) => { subtotalCents: 1000, taxCents: 70, totalCents: 1070 }",
+                "quote({ country: 'JO', items: [{ priceCents: 999, qty: 1 }] }, { JO: 16 }) => { subtotalCents: 999, taxCents: 160, totalCents: 1159 }",
+                "quote({ country: 'JO', items: [{ priceCents: 1000, qty: 1 }] }, { JO: 0 }) => { subtotalCents: 1000, taxCents: 0, totalCents: 1000 }",
+                "quote({ country: 'DE', items: [{ priceCents: 500, qty: 1 }] }, { DE: 19 }) => { subtotalCents: 500, taxCents: 95, totalCents: 595 }",
+                "(() => { const o = { country: 'JO', items: [{ priceCents: 1000, qty: 1 }] }; quote(o, { JO: 16 }); return Object.keys(o).length; })() => 2"
+              ]
+            }
+          },
+          {
+            "id": "sa-boundaries-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Checkout must call tax calculation. Today the rules live in one function; tomorrow a vendor may replace them - or may never. How much boundary do you draw now?",
+              "options": [
+                {
+                  "id": "full-port",
+                  "name": "Full port-and-adapter now",
+                  "description": "TaxPort interface, request and response DTOs, adapter, mapper - the complete seam.",
+                  "pros": [
+                    "Vendor swap is a new adapter, zero policy edits",
+                    "Policy tests run with a fake, no network"
+                  ],
+                  "cons": [
+                    "Five-plus pieces for one call today",
+                    "Speculative if the vendor never arrives"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "partial-seam",
+                  "name": "Partial boundary: one interface",
+                  "description": "A TaxRule strategy interface; no DTOs yet, your own types cross the seam.",
+                  "pros": [
+                    "One hop, one piece; swap still possible",
+                    "Cheap today, upgradeable to a full port later"
+                  ],
+                  "cons": [
+                    "Domain types leak to the adapter side",
+                    "A vendor with a foreign model still forces seam surgery"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 8,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "no-boundary",
+                  "name": "Direct call, no seam",
+                  "description": "Checkout calls the concrete tax function directly.",
+                  "pros": [
+                    "Fewest pieces; reads top to bottom",
+                    "Right answer when nothing will vary"
+                  ],
+                  "cons": [
+                    "A vendor swap edits checkout itself",
+                    "Tests need the real implementation"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 9,
+                    "complexity": 8,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "remote-service",
+                  "name": "Tax as a network service",
+                  "description": "Extract tax to its own deployable now.",
+                  "pros": [
+                    "Independent deploy and scaling",
+                    "Language-agnostic consumers"
+                  ],
+                  "cons": [
+                    "Network failure modes inside a checkout",
+                    "Serialization, versioning and ops cost from day one",
+                    "A boundary you cannot justify pays rent forever"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Bars are favorable ratings out of 10. Boundaries cost pieces and hops; they pay only where an axis of change is real. Draw the cheapest seam that absorbs the variation you can name - and upgrade it when the second consumer appears.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
