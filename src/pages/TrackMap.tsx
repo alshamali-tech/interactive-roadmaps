@@ -17,7 +17,7 @@
  * Open curriculum: every module and lesson is reachable from the first visit;
  * prerequisites are recommendations, not gates.
  */
-import { useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import {
   ReactFlow,
@@ -31,6 +31,7 @@ import {
   type Edge,
   type NodeProps,
   type ReactFlowInstance,
+  type MiniMapNodeProps,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
@@ -243,27 +244,54 @@ interface ModuleNodeData extends Record<string, unknown> {
   state: ModuleState;
   isCurrent: boolean;
   onOpen: () => void;
+  /** Focus + neighbour highlighting: dimmed when a hovered card's prereq/dependent
+   *  closure does not include this module. */
+  dimmed: boolean;
+  /** Long-range (cross-phase, skip>=1 phase) prerequisites, shown as a port badge
+   *  instead of a long horizontal wire. Click to jump + focus the source. */
+  fromLong: { id: string; title: string }[];
+  /** Long-range dependents in later phases (outgoing port badge). */
+  toLong: { id: string; title: string }[];
+  onHover: () => void;
+  onLeave: () => void;
+  onJump: (id: string) => void;
 }
 type ModuleNode = Node<ModuleNodeData, 'moduleCard'>;
 
-function GraphModuleCard({ data }: NodeProps<ModuleNode>) {
+function GraphModuleCardInner({ data }: NodeProps<ModuleNode>) {
   const Icon = STATE_ICON[data.state];
+  const hasPorts = data.fromLong.length > 0 || data.toLong.length > 0;
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onClick={data.onOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          data.onOpen();
+        }
+      }}
+      onMouseEnter={data.onHover}
+      onMouseLeave={data.onLeave}
+      onFocus={data.onHover}
+      onBlur={data.onLeave}
       aria-label={`${data.title} — ${STATE_LABEL[data.state]}, ${data.completed} of ${data.lessonCount} lessons complete. Open lesson.`}
       className={cn(
-        'w-full h-full text-left rounded-lg border-2 shadow-sm cursor-pointer transition-shadow hover:shadow-md',
+        'relative w-full h-full text-left rounded-lg border-2 shadow-sm cursor-pointer transition-shadow hover:shadow-md',
         'px-3 py-2 flex flex-col gap-1.5',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
         STATE_CARD[data.state],
         data.isCurrent && 'ring-2 ring-ring'
       )}
-      style={{ width: PHASE_CARD_WIDTH, height: PHASE_CARD_HEIGHT }}
+      style={{ width: PHASE_CARD_WIDTH, height: PHASE_CARD_HEIGHT, opacity: data.dimmed ? 0.3 : 1, transition: 'opacity 150ms' }}
     >
       <Handle type="target" position={Position.Left} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
-      <div className="flex items-start gap-1.5">
+      {/* Top/bottom anchors let same-column prerequisite edges run straight down
+          the column's own gap instead of looping out through the neighbour column. */}
+      <Handle id="t" type="target" position={Position.Top} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+      <Handle id="b" type="source" position={Position.Bottom} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+      <div className={cn('flex items-start gap-1.5', hasPorts && 'pr-11')}>
         <Icon className={cn('size-4 shrink-0 mt-0.5', STATE_ICON_COLOR[data.state])} aria-hidden="true" />
         <span className="text-xs font-semibold text-foreground leading-snug line-clamp-2">{data.title}</span>
       </div>
@@ -277,9 +305,51 @@ function GraphModuleCard({ data }: NodeProps<ModuleNode>) {
         </span>
       </div>
       <ProgressBar percent={data.percent} state={data.state} label={`${data.title} progress`} />
+      {hasPorts && (
+        <span className="absolute top-1 right-1 flex items-center gap-1">
+          {data.fromLong.length > 0 && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); data.onJump(data.fromLong[0].id); }}
+              title={`Builds on ${data.fromLong.length} earlier-phase module(s): ${data.fromLong.map((f) => f.title).join(', ')}. Click to jump.`}
+              aria-label={`Jump to prerequisite ${data.fromLong[0].title}`}
+              className="inline-flex items-center gap-0.5 rounded border border-border bg-card px-1 py-0.5 text-[0.6rem] font-medium text-foreground/80 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              ↤{data.fromLong.length}
+            </button>
+          )}
+          {data.toLong.length > 0 && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); data.onJump(data.toLong[0].id); }}
+              title={`Feeds ${data.toLong.length} later-phase module(s): ${data.toLong.map((f) => f.title).join(', ')}. Click to jump.`}
+              aria-label={`Jump to dependent ${data.toLong[0].title}`}
+              className="inline-flex items-center gap-0.5 rounded border border-border bg-card px-1 py-0.5 text-[0.6rem] font-medium text-foreground/80 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              ↦{data.toLong.length}
+            </button>
+          )}
+        </span>
+      )}
       <Handle type="source" position={Position.Right} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
-    </button>
+    </div>
   );
+}
+
+// Memoised: hovering one card must not re-render every other card's DOM. React
+// Flow reuses a node's render when its object identity is stable (see the cache
+// in GraphView), and this skips the card body when its rendering fields match.
+const GraphModuleCard = memo(GraphModuleCardInner);
+
+// A real, simple minimap: draw each module as a state-coloured rect, skip the
+// background panels. The default minimap rendered a blank box because the custom
+// cards carry no measurable background; explicit rects from the layout contract
+// give a usable overview that pans/zooms the canvas.
+function MiniMapNode(props: MiniMapNodeProps) {
+  const node = props as unknown as ModuleNode;
+  if (node.type !== 'moduleCard') return null;
+  const fill = EDGE_COLOR[(node.data as ModuleNodeData).state];
+  return <rect x={props.x} y={props.y} width={props.width} height={props.height} rx={3} fill={fill} />;
 }
 
 interface PhasePanelData extends Record<string, unknown> {
@@ -316,6 +386,11 @@ function GraphView({ trackId }: { trackId: string }) {
   const track = tracks.find((t) => t.id === trackId)!;
   const graph = useMemo(() => buildPhaseGraph(track), [track]);
   const flowRef = useRef<ReactFlowInstance | null>(null);
+  // Focus + neighbour highlighting: hovering/focusing a card highlights its full
+  // upstream prerequisite chain and downstream dependents, and dims everything
+  // else. This is the review's primary fix for long-range edge clutter — the wires
+  // stay subtle by default and only the relevant path lights up on demand.
+  const [focusId, setFocusId] = useState<string | null>(null);
 
   const stateOf = useMemo(() => {
     const m = new Map<string, ModuleState>();
@@ -331,11 +406,86 @@ function GraphView({ trackId }: { trackId: string }) {
     );
   }, [graph, stateOf]);
 
-  const nodes = useMemo<Node[]>(() => {
+  const titleOf = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n.title])), [graph]);
+  const phaseOfNode = useMemo(() => {
+    const idx = new Map(graph.groups.map((g) => [g.id, g.index]));
+    return new Map(graph.nodes.map((n) => [n.id, idx.get(n.parentId) ?? 0]));
+  }, [graph]);
+
+  // Adjacency + transitive closure for focus highlighting (both directions).
+  const adjacency = useMemo(() => {
+    const up = new Map<string, string[]>();
+    const down = new Map<string, string[]>();
+    for (const e of graph.edges) {
+      down.set(e.from, [...(down.get(e.from) ?? []), e.to]);
+      up.set(e.to, [...(up.get(e.to) ?? []), e.from]);
+    }
+    return { up, down };
+  }, [graph]);
+  const related = useMemo(() => {
+    if (!focusId) return null;
+    const set = new Set<string>([focusId]);
+    for (const adj of [adjacency.up, adjacency.down]) {
+      const stack = [...(adj.get(focusId) ?? [])];
+      while (stack.length) {
+        const x = stack.pop()!;
+        if (set.has(x)) continue;
+        set.add(x);
+        stack.push(...(adj.get(x) ?? []));
+      }
+    }
+    return set;
+  }, [focusId, adjacency]);
+
+  // Partition edges: same-phase or adjacent-phase edges stay drawn (short, local);
+  // edges that skip >=1 phase become port badges on the cards instead of long
+  // horizontal beams that blur into parallel bus channels.
+  const { drawnEdges, longIncoming, longOutgoing } = useMemo(() => {
+    const drawn: typeof graph.edges = [];
+    const inc = new Map<string, string[]>();
+    const out = new Map<string, string[]>();
+    for (const e of graph.edges) {
+      const d = Math.abs((phaseOfNode.get(e.from) ?? 0) - (phaseOfNode.get(e.to) ?? 0));
+      if (d >= 2) {
+        inc.set(e.to, [...(inc.get(e.to) ?? []), e.from]);
+        out.set(e.from, [...(out.get(e.from) ?? []), e.to]);
+      } else {
+        drawn.push(e);
+      }
+    }
+    return { drawnEdges: drawn, longIncoming: inc, longOutgoing: out };
+  }, [graph, phaseOfNode]);
+
+  // Debounced hover intent: moving the pointer across cards no longer flips the
+  // highlight on every mouseenter/leave (the "constant refreshing" annoyance).
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onHover = useCallback((id: string) => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = setTimeout(() => setFocusId(id), 60);
+  }, []);
+  const onLeave = useCallback(() => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = setTimeout(() => setFocusId(null), 120);
+  }, []);
+  const onJump = useCallback((id: string) => {
+    const t = graph.nodes.find((x) => x.id === id);
+    if (t && flowRef.current) {
+      flowRef.current.setCenter(t.position.x + PHASE_CARD_WIDTH / 2, t.position.y + PHASE_CARD_HEIGHT / 2, { zoom: 0.8, duration: 300 });
+    }
+    setFocusId(id);
+  }, [graph]);
+  useEffect(() => () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); }, []);
+
+  // Stable base nodes: everything EXCEPT the focus-dependent `dimmed` flag. This
+  // memo does not depend on `related`, so hovering never rebuilds it. Explicit
+  // width/height give the minimap real bounds without waiting on measurement.
+  const baseNodes = useMemo<Node[]>(() => {
     const panels: PhasePanelNode[] = graph.groups.map((g) => ({
       id: g.id,
       type: 'phasePanel' as const,
       position: g.position,
+      width: g.width,
+      height: g.height,
       draggable: false,
       selectable: false,
       focusable: false,
@@ -349,6 +499,8 @@ function GraphView({ trackId }: { trackId: string }) {
         id: n.id,
         type: 'moduleCard' as const,
         position: n.position,
+        width: PHASE_CARD_WIDTH,
+        height: PHASE_CARD_HEIGHT,
         draggable: false,
         selectable: true,
         focusable: false,
@@ -363,27 +515,66 @@ function GraphView({ trackId }: { trackId: string }) {
           state: p.state,
           isCurrent: n.id === currentId,
           onOpen: () => navigate(`/lesson/${nextLessonInModule(n, completedLessons)}`),
+          dimmed: false,
+          fromLong: (longIncoming.get(n.id) ?? []).map((id) => ({ id, title: titleOf.get(id) ?? id })),
+          toLong: (longOutgoing.get(n.id) ?? []).map((id) => ({ id, title: titleOf.get(id) ?? id })),
+          onHover: () => onHover(n.id),
+          onLeave,
+          onJump,
         },
       };
     });
     return [...panels, ...cards];
-  }, [graph, completedLessons, currentId, navigate]);
+  }, [graph, completedLessons, currentId, navigate, longIncoming, longOutgoing, titleOf, onHover, onLeave, onJump]);
 
+  // Apply dimming while REUSING node object identity for cards whose flag did not
+  // change, so React Flow skips re-rendering them. The cache resets when the base
+  // changes (progress/navigation), keeping data fresh.
+  const nodeCache = useRef<{ base: Node[] | null; map: Map<string, Node> }>({ base: null, map: new Map() });
+  const nodes = useMemo<Node[]>(() => {
+    if (nodeCache.current.base !== baseNodes) nodeCache.current = { base: baseNodes, map: new Map() };
+    return baseNodes.map((n) => {
+      if (n.type !== 'moduleCard') return n;
+      const dimmed = related ? !related.has(n.id) : false;
+      const prev = nodeCache.current.map.get(n.id);
+      if (prev && (prev.data as ModuleNodeData).dimmed === dimmed) return prev;
+      const next = { ...n, data: { ...n.data, dimmed } };
+      nodeCache.current.map.set(n.id, next);
+      return next;
+    });
+  }, [baseNodes, related]);
+
+  const posOf = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph]);
   const edges = useMemo<Edge[]>(
     () =>
-      graph.edges.map((e) => {
+      drawnEdges.map((e, i) => {
         const done = stateOf.get(e.from) === 'complete' && stateOf.get(e.to) === 'complete';
-        const stroke = done ? '#22c55e' : 'var(--muted-foreground)';
+        // Higher contrast than the old 0.45 light-grey: slate-600 (#475569) is ~7:1
+        // on white. When a card is focused, only edges on its prereq/dependent path
+        // stay bright; everything else fades to near-invisible.
+        const onPath = related ? related.has(e.from) && related.has(e.to) : false;
+        const stroke = done ? '#16a34a' : '#475569';
+        const opacity = related ? (onPath ? 0.95 : 0.07) : done ? 0.9 : 0.65;
+        const s = posOf.get(e.from);
+        const t = posOf.get(e.to);
+        // Same sub-column, downward: a straight bottom->top edge stays inside the
+        // column's own gap and never crosses the neighbouring column's cards (the
+        // "connector cutting across Distributed Data" artifact).
+        const sameColumn = !!s && !!t && s.parentId === t.parentId && s.position.x === t.position.x && t.position.y > s.position.y;
         return {
           id: `e-${e.from}-${e.to}`,
           source: e.from,
           target: e.to,
-          type: 'smoothstep',
-          style: { stroke, strokeWidth: 2, opacity: done ? 0.9 : 0.45 },
+          sourceHandle: sameColumn ? 'b' : undefined,
+          targetHandle: sameColumn ? 't' : undefined,
+          type: sameColumn ? 'straight' : 'smoothstep',
+          // Stagger parallel cross-column trunks so completed/pending lanes stay distinct.
+          pathOptions: sameColumn ? undefined : { offset: 14 + (i % 4) * 6 },
+          style: { stroke, strokeWidth: onPath ? 3 : 2, opacity },
           markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
-        };
+        } as Edge;
       }),
-    [graph, stateOf]
+    [drawnEdges, stateOf, related, posOf]
   );
 
   const centerOn = (id: string | undefined, zoom = 0.8) => {
@@ -421,7 +612,7 @@ function GraphView({ trackId }: { trackId: string }) {
         Use the phase buttons above to jump, or the zoom controls. Nothing is locked.
       </p>
 
-      <div className="rounded-lg border border-border overflow-hidden bg-background h-[calc(100dvh-16rem)] min-h-[420px]">
+      <div className="relative rounded-lg border border-border overflow-hidden bg-background h-[calc(100dvh-16rem)] min-h-[420px]">
         <ReactFlow
           nodes={nodes}
           edges={edges}
@@ -457,15 +648,24 @@ function GraphView({ trackId }: { trackId: string }) {
           <MiniMap
             className="!bg-card !border-border hidden md:block"
             ariaLabel="Track overview minimap"
+            nodeComponent={MiniMapNode}
             nodeColor={(n) => (n.type === 'moduleCard' ? EDGE_COLOR[(n.data as ModuleNodeData).state] : 'transparent')}
             pannable
             zoomable
           />
         </ReactFlow>
+        {/* Right-edge fade: signals that the canvas continues (the clipped Projects
+            card) instead of reading as a broken layout. Pointer-events-none so it
+            never blocks panning; the "Fit whole track" button above fits it all. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background to-transparent"
+        />
       </div>
       <p className="text-xs text-muted-foreground">
-        Scroll to zoom, drag to pan. Click a module to open its next lesson — nothing is locked;
-        prerequisites are recommendations.
+        Scroll to zoom, drag to pan. Hover a module to highlight its prerequisites and dependents;
+        the ↤/↦ badges jump across phases. Click a module to open its next lesson — nothing is
+        locked; prerequisites are recommendations.
       </p>
     </div>
   );

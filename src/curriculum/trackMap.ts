@@ -341,7 +341,7 @@ export function getTrackFoundations(
 
 export const PHASE_CARD_WIDTH = 210;
 export const PHASE_CARD_HEIGHT = 92;
-export const PHASE_GAP_X = 28;
+export const PHASE_GAP_X = 32;
 export const PHASE_GAP_Y = 18;
 export const PHASE_PAD = 16;
 export const PHASE_HEADER = 40;
@@ -350,6 +350,9 @@ export const PHASE_GAP = 90;
 export const PHASE_MAX_PER_COL = 6;
 
 const PHASE_LABELS: Record<string, Record<number, string>> = {
+  'computer-science': {
+    0: 'CS Foundations',
+  },
   backend: {
     0: 'Foundations',
     1: 'Core Backend',
@@ -487,8 +490,26 @@ export function buildPhaseGraph(track: Track): PhaseGraph {
   let x = 0;
   let height = 0;
   for (const phase of phases) {
-    const subCols = Math.max(1, Math.ceil(phase.modules.length / PHASE_MAX_PER_COL));
-    const rows = Math.min(phase.modules.length, PHASE_MAX_PER_COL);
+    const n = phase.modules.length;
+    const subCols = Math.max(1, Math.ceil(n / PHASE_MAX_PER_COL));
+    // Balance the sub-columns: distribute n modules as evenly as possible across
+    // subCols columns (the first n%subCols columns get one extra). The old
+    // floor(i/MAX) split left a 6-card column beside a 1-card column (7 -> 6+1),
+    // creating large dead pockets; 7 now lays out 4+3, 10 -> 5+5, 9 -> 5+4.
+    const base = Math.floor(n / subCols);
+    const rem = n % subCols;
+    const rows = base + (rem > 0 ? 1 : 0);
+    const colOf: number[] = [];
+    const rowOf: number[] = [];
+    let idx = 0;
+    for (let c = 0; c < subCols; c++) {
+      const cnt = base + (c < rem ? 1 : 0);
+      for (let r = 0; r < cnt; r++) {
+        colOf[idx] = c;
+        rowOf[idx] = r;
+        idx++;
+      }
+    }
     const width = subCols * (PHASE_CARD_WIDTH + PHASE_GAP_X) - PHASE_GAP_X + 2 * PHASE_PAD;
     const gHeight =
       PHASE_HEADER + rows * (PHASE_CARD_HEIGHT + PHASE_GAP_Y) - PHASE_GAP_Y + PHASE_PAD_BOTTOM;
@@ -503,8 +524,8 @@ export function buildPhaseGraph(track: Track): PhaseGraph {
       minutes: phase.minutes,
     });
     phase.modules.forEach((mod, i) => {
-      const subCol = Math.floor(i / PHASE_MAX_PER_COL);
-      const row = i % PHASE_MAX_PER_COL;
+      const subCol = colOf[i];
+      const row = rowOf[i];
       nodes.push({
         ...mod,
         parentId: phase.id,
