@@ -329,6 +329,7 @@ const sitemapUrls = [
   { loc: `${SITE}/generate`, priority: '0.8', changefreq: 'monthly' },
   { loc: `${SITE}/my-courses`, priority: '0.5', changefreq: 'monthly' },
   { loc: `${SITE}/study`, priority: '0.6', changefreq: 'monthly' },
+  { loc: `${SITE}/review`, priority: '0.5', changefreq: 'monthly' },
 ];
 const llmsLines = [
   `# ${SITE_NAME}`,
@@ -495,6 +496,7 @@ writePage(
 const TOOLS = [
   ['generate', 'Generate Your Own Course', 'Turn any article, blog post or documentation into an interactive course with AI tutoring, sandboxes and instant feedback. Bring your own model.'],
   ['study', 'Study with Prof. Stack', 'Chunked tutoring on any narrow topic: you predict first, get corrected, and your weak spots come back two sessions later.'],
+  ['review', 'Review', 'Spaced-repetition review of the lessons you have completed, on an expanding schedule so they stick. Works offline.'],
   ['my-courses', 'My Courses', 'Your generated and saved courses, stored locally in this browser.'],
 ];
 for (const [slug, title, desc] of TOOLS) {

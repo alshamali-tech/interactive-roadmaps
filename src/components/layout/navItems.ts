@@ -1,4 +1,4 @@
-import { BookOpen, FolderOpen, MessageSquareText, Sparkles } from 'lucide-react';
+import { BookOpen, FolderOpen, MessageSquareText, Sparkles, Repeat } from 'lucide-react';
 
 /**
  * The app's sections, in one place.
@@ -10,6 +10,7 @@ import { BookOpen, FolderOpen, MessageSquareText, Sparkles } from 'lucide-react'
 export const NAV_ITEMS = [
   { to: '/', label: 'Tracks', icon: BookOpen, end: true },
   { to: '/study', label: 'Study', icon: MessageSquareText, end: false },
+  { to: '/review', label: 'Review', icon: Repeat, end: false },
   { to: '/generate', label: 'Generate', icon: Sparkles, end: false },
   { to: '/my-courses', label: 'My Courses', icon: FolderOpen, end: false },
 ] as const;

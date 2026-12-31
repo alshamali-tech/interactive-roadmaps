@@ -1,5 +1,6 @@
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useProgressStore } from '@/engine/progress';
+import { useSrsStore } from '@/engine/srs';
 import { classifyLesson, useContentUpdatesStore } from '@/engine/contentUpdates';
 import { tracks } from '@/curriculum/graph';
 import { Badge } from '@/components/ui/badge';
@@ -139,7 +140,9 @@ export function Lesson() {
   const processedLessonRef = useRef<string | null>(null);
   useEffect(() => {
     if (!lesson) {
-      setUpdateNotice(null);
+      // No lesson -> the not-found branch below renders; updateNotice is not shown
+      // there, so there is nothing to reset. (Resetting it here was a synchronous
+      // setState in an effect body — the cascading-render lint rule.)
       return;
     }
     // StrictMode (dev) runs effects twice on the same mount; without this guard
@@ -230,6 +233,8 @@ export function Lesson() {
       markIncomplete(currentLesson.id);
     } else {
       markComplete(currentLesson.id);
+      // Enroll the finished lesson in the spaced-repetition queue (idempotent).
+      useSrsStore.getState().enroll(currentLesson.id);
       track('lesson_completed', { lessonId: currentLesson.id });
     }
   };
@@ -272,7 +277,7 @@ export function Lesson() {
               — every widget on this page works without a model. Connect one to
               also chat: the bubble in the bottom-right corner or{' '}
               <kbd className="px-1.5 py-0.5 bg-muted rounded text-[0.65rem] font-mono">
-                Ctrl+K
+                Ctrl+J
               </kbd>
             </span>
           </div>
