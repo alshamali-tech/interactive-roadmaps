@@ -30,7 +30,9 @@ import {
   isModelLoaded,
   preloadModel,
   unloadModel,
+  fetchLocalModelCatalog,
   WEBLLM_MODELS,
+  type LocalModelInfo,
 } from '@/engine/webllm';
 
 interface SettingsModalProps {
@@ -99,15 +101,36 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const [browserProgress, setBrowserProgress] = useState('');
   const [browserError, setBrowserError] = useState('');
 
+  // Computed once: WebGPU presence does not change during a session, and the
+  // In-Browser tab must not offer a provider that cannot run. Declared BEFORE the
+  // catalogue effect below — its dependency array reads this binding during render,
+  // so a later `const` would be a temporal-dead-zone crash, not a style nit.
+  const webgpuSupported = isWebLLMSupported();
+
+  // Dynamic model catalogue from the installed runtime (quantized builds only).
+  // Loaded when the In-Browser tab opens; until then the curated fallback renders.
+  const [catalog, setCatalog] = useState<LocalModelInfo[] | null>(null);
+  const [catalogError, setCatalogError] = useState(false);
+  useEffect(() => {
+    if (tab !== 'browser' || !webgpuSupported || catalog) return;
+    let active = true;
+    fetchLocalModelCatalog()
+      .then((models) => {
+        if (active) setCatalog(models);
+      })
+      .catch(() => {
+        if (active) setCatalogError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tab, webgpuSupported, catalog]);
+
   // Focus stays inside the dialog while it is open; `aria-modal` alone does not
   // stop Tab from walking the page behind the overlay. Inputs opt into being the
   // initial target with `data-autofocus`, which the trap reads.
   const panelRef = useRef<HTMLDivElement>(null);
   useFocusTrap(panelRef, open);
-
-  // Computed once: WebGPU presence does not change during a session, and the
-  // In-Browser tab must not offer a provider that cannot run.
-  const webgpuSupported = isWebLLMSupported();
 
   // S6: live capability preview, recomputed from the draft so the user sees the
   // consequence of a model name before saving.
@@ -771,12 +794,44 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
                         }}
                         className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground"
                       >
-                        {WEBLLM_MODELS.map((model) => (
-                          <option key={model.id} value={model.id}>
-                            {model.label} — {model.approxSize} download
-                          </option>
-                        ))}
+                        {catalog ? (
+                          <>
+                            <optgroup label="Recommended — fits most devices">
+                              {catalog
+                                .filter((m) => m.lowResource || (m.vramMB ?? Infinity) <= 3072)
+                                .map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label} · {m.quant}
+                                    {m.vramMB ? ` · ~${(m.vramMB / 1024).toFixed(1)} GB VRAM` : ''}
+                                  </option>
+                                ))}
+                            </optgroup>
+                            <optgroup label="Larger — needs a desktop GPU">
+                              {catalog
+                                .filter((m) => !m.lowResource && (m.vramMB ?? Infinity) > 3072)
+                                .map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.label} · {m.quant}
+                                    {m.vramMB ? ` · ~${(m.vramMB / 1024).toFixed(1)} GB VRAM` : ''}
+                                  </option>
+                                ))}
+                            </optgroup>
+                          </>
+                        ) : (
+                          WEBLLM_MODELS.map((model) => (
+                            <option key={model.id} value={model.id}>
+                              {model.label} — {model.approxSize} download
+                            </option>
+                          ))
+                        )}
                       </select>
+                      <p className="mt-1.5 text-xs text-muted-foreground">
+                        {catalogError
+                          ? 'Could not read the runtime catalogue — showing the built-in shortlist.'
+                          : catalog
+                            ? `${catalog.length} quantized models from the installed runtime, smallest first. f16 builds need the shader-f16 GPU feature; if one fails to start, try a q4f32_1 build.`
+                            : 'Loading the model catalogue…'}
+                      </p>
                     </div>
 
                     <p className="text-xs text-muted-foreground">
