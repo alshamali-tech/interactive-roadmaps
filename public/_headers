@@ -1,8 +1,9 @@
 # Cloudflare Pages response headers.
 #
 # Scoped deliberately conservatively: the app injects inline <style> blocks (widget
-# animations) and loads a pinned CDN module for the optional WebLLM provider, so a strict
-# CSP would break both. Add a CSP only after auditing those two, and test with
+# animations) and the optional WebLLM runtime is a bundled npm dependency (lazy chunk),
+# so a strict CSP would still need auditing against Monaco/inline styles before it is
+# added. Add a CSP only after auditing those, and test with
 # `npm run build && npm run preview` first.
 /*
   X-Content-Type-Options: nosniff
@@ -17,3 +18,6 @@
 
 /skills/engineering-tutor.md
   Content-Type: text/markdown; charset=utf-8
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json; charset=utf-8

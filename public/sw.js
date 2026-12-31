@@ -13,8 +13,8 @@
  * - Hashed build assets are cache-first (immutable); anything else is stale-while-revalidate.
  */
 
-const CACHE = 'interactive-roadmaps-v2';
-const SHELL = ['/', '/index.html', '/favicon.svg', '/icons.svg'];
+const CACHE = 'interactive-roadmaps-v3';
+const SHELL = ['/', '/index.html', '/favicon.svg', '/icons.svg', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
