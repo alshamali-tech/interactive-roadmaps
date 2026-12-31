@@ -7,11 +7,13 @@ import {
   Sun,
   Moon,
   Monitor,
+  Search,
 } from 'lucide-react';
 import { useSidebarStore } from './sidebarStore';
 import { NAV_ITEMS } from './navItems';
 import { SettingsModal } from '@/components/core/SettingsModal';
 import { useSettingsGate } from '@/components/core/settingsGate';
+import { openSearch } from '@/components/core/searchGate';
 import { useSettingsStore } from '@/engine/settings';
 import { useTheme } from './themeStore';
 import { cn } from '@/lib/utils';
@@ -72,6 +74,17 @@ export function Header() {
       </nav>
 
       <div className="flex-1" />
+
+      <button
+        onClick={openSearch}
+        aria-label="Search lessons (Ctrl+K)"
+        title="Search lessons (Ctrl+K)"
+        className="inline-flex items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+      >
+        <Search className="size-4" />
+        <span className="hidden lg:inline">Search</span>
+        <kbd className="hidden lg:inline-block rounded border border-border px-1 text-[0.6rem]">Ctrl+K</kbd>
+      </button>
 
       {!connected && (
         <Button

@@ -79,7 +79,12 @@ export function FloatingAITutor({
   // viewport does shrink: when it is meaningfully shorter than the layout
   // viewport, size the panel to it. jsdom has no visualViewport, so this is a
   // no-op in tests and on desktop.
-  const [keyboardViewport, setKeyboardViewport] = useState<{ height: number; top: number } | null>(null);
+  const [keyboardViewport, setKeyboardViewport] = useState<{ height: number; top: number } | null>(() => {
+    const viewport = typeof window !== 'undefined' ? window.visualViewport : undefined;
+    if (!viewport) return null;
+    const keyboardOpen = window.innerHeight - viewport.height > 120;
+    return keyboardOpen ? { height: viewport.height, top: viewport.offsetTop } : null;
+  });
   useEffect(() => {
     const viewport = typeof window !== 'undefined' ? window.visualViewport : undefined;
     if (!viewport) return;
@@ -87,7 +92,6 @@ export function FloatingAITutor({
       const keyboardOpen = window.innerHeight - viewport.height > 120;
       setKeyboardViewport(keyboardOpen ? { height: viewport.height, top: viewport.offsetTop } : null);
     };
-    update();
     viewport.addEventListener('resize', update);
     viewport.addEventListener('scroll', update);
     return () => {
@@ -104,7 +108,9 @@ export function FloatingAITutor({
     }, 300);
   };
 
-  // ── Global keyboard shortcut: Ctrl+K / Cmd+K ────────────────────────────
+  // ── Global keyboard shortcut: Ctrl+J / Cmd+J ────────────────────────────
+  // (Ctrl+K is the cross-lesson search palette; the tutor moved to Ctrl+J so the
+  // two never fight over the same chord on a lesson page.)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Ignore when typing in other inputs
@@ -116,7 +122,7 @@ export function FloatingAITutor({
       ) {
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j') {
         e.preventDefault();
         onOpenChange(!open);
       }
@@ -145,8 +151,8 @@ export function FloatingAITutor({
       }, 180);
       return () => clearTimeout(timer);
     } else if (!open && !closing) {
-      // Return focus to FAB when fully closed
-      fabRef.current?.focus();
+      // Return focus to FAB when fully closed (without scrolling the page).
+      fabRef.current?.focus({ preventScroll: true });
     }
   }, [open, closing]);
 
@@ -166,8 +172,8 @@ export function FloatingAITutor({
       ref={fabRef}
       onClick={() => onOpenChange(true)}
       className="tutor-fab fixed bottom-6 right-6 z-50 group"
-      aria-label="Open AI Tutor (Ctrl+K)"
-      title="Open AI Tutor (Ctrl+K)"
+      aria-label="Open AI Tutor (Ctrl+J)"
+      title="Open AI Tutor (Ctrl+J)"
     >
       <div className="relative">
         <div
@@ -193,7 +199,7 @@ export function FloatingAITutor({
           >
             <div className="font-medium">AI Tutor</div>
             <div className="text-muted-foreground text-[0.65rem]">
-              Press Ctrl+K to open
+              Press Ctrl+J to open
             </div>
           </div>
         </div>

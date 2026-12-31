@@ -2,6 +2,7 @@
 import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
+import { SearchDialog } from '@/components/core/SearchDialog';
 import { ErrorBoundary } from '@/components/core/ErrorBoundary';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { track } from '@/engine/analytics';
@@ -86,6 +87,7 @@ export function Layout() {
         Skip to main content
       </a>
       <Sidebar />
+      <SearchDialog />
       <div className="flex-1 flex flex-col min-w-0">
         <Header />
         <main
