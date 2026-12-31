@@ -21,17 +21,28 @@ audit) and `scripts/prerender.mjs` (per-lesson SEO HTML, run by `npm run build`)
 
 | Task | Command |
 |---|---|
-| Dev server | `npm run dev` (port 5173) |
+| Dev server | `npm run dev` (port 5173; regenerates the catalog first) |
+| Regenerate catalog | `npm run gen:catalog` (after ANY content edit; dev/build/test run it automatically) |
 | Full test suite | `npx vitest run` |
 | Single file | `npx vitest run src/engine/contentValidation.test.ts` |
 | Typecheck | `npx tsc -b` (must be clean; **run it — Vitest strips types without checking**) |
-| Build | `npm run build` (`tsc -b && vite build && node scripts/prerender.mjs`) |
+| Build | `npm run build` (`gen:catalog && validate-content && tsc -b && og-image && vite build && prerender`) |
 | Word audit | `npm run audit:words` (`--write` records totals into backend topics.json) |
 | SEO prerender | `npm run prerender` (standalone, after a build; also run by `build`) |
 | Lint | `npx eslint <paths>` — see baseline warning below |
 | Validate authored content | `npx vitest run src/engine/contentValidation.test.ts` |
 
 `vitest --reporter=basic` no longer exists in Vitest 5; it fails at startup. Use the default.
+
+**Metadata/content split (first-paint fix).** `graph.ts` builds `tracks` synchronously from the
+generated `catalog.gen.ts` (ids, titles, prerequisites, difficulty, minutes, widget kinds, and a
+precomputed content fingerprint per lesson) — NOT from the lesson bodies. Markdown/widgets
+lazy-load per bundle via `ensureLessonContent()` when a lesson opens (`useLessonContent` gates the
+page). This took the ~1.2 MB gzip content corpus off the entry's critical path. **After editing any
+bundle, run `npm run gen:catalog`** (dev/build/test do it automatically); `validate-content.mjs` and
+`catalogFreshness.test.ts` fail if the catalog is stale. The catalog fingerprint equals the runtime
+`contentUpdates` fingerprint (gen applies the exact Zod strip+defaults), so returning learners get
+no false UPDATED badges — `catalogFreshness.test.ts` pins that equivalence across every lesson.
 There is **no MCP server** anymore (`mcp-server/`, `mcpBridge`, `McpDraftsPanel` were removed
 to `_removed/mcp/`). Content is authored directly as JSON and validated by the test suite.
 
@@ -59,7 +70,9 @@ src/pages/                  Home, Lesson, TrackMap (/track/:id/map), CourseGener
 src/lib/        utils (cn), diagramLayout + tokenCounter + tradeOffScenarios (widget internals),
                 wordStats (the one countWords/stripMarkdown), duration (human time totals)
 src/content/    authored curriculum: backend/*.json (live), _drafts/ (inert plans + briefs)
-src/curriculum/ graph.ts (tracks/modules/lessons), jsonTracks.ts (JSON loader),
+src/curriculum/ graph.ts (synchronous metadata skeleton + lazy content hydration),
+                catalog.ts + catalog.gen.ts (generated metadata spine), fingerprints.ts,
+                useLessonContent.ts (lesson content gate), jsonTracks.ts (lazy JSON loader),
                 trackMap.ts (pure module-map derivation), schema.ts — types DERIVED from Zod
 scripts/        word-audit.mjs (audit:words), prerender.mjs (per-lesson SEO HTML + sitemap)
 docs/           ARCHITECTURE.md, EVALUATION.md, OLLAMA_SETUP.md, COURSE_GENERATION_PLAN.md
@@ -300,8 +313,9 @@ The agent runs Python ports and byte/decode checks. The following are **the user
   The lab is order-invariant (verified over all 120 permutations of its 5 pairs); widgetAudit.test.ts's pair
   regex truncated URL/pipe values (origin=https, headers=content-type) so the reorder probe fed a different
   config. Fixed the harness only (value class [^\s,]+; first-separator key/val split). No content/version change.
-- **software-architecture** — NEARLY COMPLETE (sa00–sa09 live except sa08 Part B: 28 lessons / 56 widgets, 28 of 30
-  live; sa02 Part B promoted 2026-12-30 via scripts/promote-sa02b.mjs; sa09-mastery LIVE 2026-12-30; 10 modules / 30 lessons planned). Plan:
+- **software-architecture** — COMPLETE (10 modules / 30 lessons / 60 widgets; sa00–sa09 all live. sa08 Part B
+  promoted 2026-12-30 via scripts/promote-sa08b.mjs — owner ran it: sa08 now 5 lessons, 114,692 bytes; census
+  52 modules / 197 lessons / 406 widgets, all gates green). Plan:
   `src/content/_drafts/software-architecture/` (ONE track merging
   software-design-architecture + the role-specific topics of software-architect into
   sa08-architect-in-practice — see that PLAN.md §7). sa03-architectural-principles is the first advanced
@@ -310,12 +324,11 @@ The agent runs Python ports and byte/decode checks. The following are **the user
   microkernel/blackboard/space-based, event-driven/pub-sub/pipes-filters); sa05-ddd adds Domain-Driven
   Design (strategic: ubiquitous language/bounded contexts/context mapping/event storming; tactical:
   entities/value objects/aggregates/domain events/repositories; modeling: rich vs anemic, the god service).
-  Next: sa08 Part B (sa-communication, sa-landscape) STAGED 2026-12-30 in sa08-partB.lessons.json (43,377 bytes
+  sa08 Part B (sa-communication, sa-landscape) was STAGED 2026-12-30 in sa08-partB.lessons.json (43,377 bytes
   byte-exact: json.dumps indent=2 = disk, get_file_info confirmed; sa-communication 2086 prose / 2124 raw,
   sa-landscape 2076 / 2117, both advanced provider-free, floors cleared both methods; RFC-to-decision flow diagram
   7n/7e + enterprise-landscape architecture diagram 7n/8e pass every ported DiagramSchema rule; both trade-offs 4
-  options; prereqs sa-c4-adrs (sa07) / sa-arch-levels (sa08A) probed live; sha8 0d58480c / e0b42946). Run
-  scripts/promote-sa08b.mjs to append (predicted sa08 -> 113,450 bytes, 5 lessons; Part A bytes preserved) -> 30 of 30
+  options; prereqs sa-c4-adrs (sa07) / sa-arch-levels (sa08A) probed live; sha8 0d58480c / e0b42946). promote-sa08b.mjs was run by the owner 2026-12-30 (sa08 -> 114,692 bytes, 5 lessons; Part A bytes preserved) -> 30 of 30
   live (SA COMPLETE). sa09-mastery is LIVE 2026-12-30 (sa-architecture-interview: interview mode, 6-question offline
   self-run bank; sa-tradeoff-review: challenge mode, 8-question offline self-check bank; 49,628 bytes byte-exact,
   get_file_info confirmed; both advanced provider-free, floors 2402/2113 prose cleared both methods; sha8 8aba4fe3 / 05fb242a). sa08-architect-in-practice Part A is
@@ -325,6 +338,16 @@ The agent runs Python ports and byte/decode checks. The following are **the user
   sa06-architectural-patterns adds the architectural and enterprise
   patterns (clean/hexagonal/onion + the dependency rule; MVC/MVP/MVVM presentation; CQRS + event sourcing at code
   scale; PoEAA DTO/identity-map/unit-of-work/repository/mapper, with an identity-map mutator).
+- **computer-science** — PLANNED (2026-12-31). Draft: `src/content/_drafts/computer-science/{PLAN.md,topics.json}`
+  (9 modules / 22 lessons / 44 widgets; roadmap.sh/computer-science, 192 page-named topics mapped 0-missing/0-dup,
+  repo JSON path 404 so mapped against the page's named nodes). The FOUNDATION track for a complete beginner;
+  FIRST in TRACK_ORDER (display policy only, nothing locks). Teaches the theory beneath backend practice and dsa
+  drills; reuses be-pick-language/be-complexity/be-concurrency/be-networking/be-hashing/be-indexes etc.
+- **Pending content scripts (2026-12-31, staged, owner to run):** scripts/fix-review-errors.mjs (the 2 sd
+  prose-method floor ERRORs: sd-edge-patterns 1969, sd-case-crawler 1990) and scripts/backend-prose-topup.mjs
+  (the 37 backend prose-method floor WARNs; one real field-note section each, pre-verified >= floor+34 under BOTH
+  count methods, scoped raw surgery + version bump + backup + idempotent). After running: npm run gen:catalog,
+  then npm run audit:words -- --write and node scripts/review-sd-sa.mjs (expect 0 ERROR / 0 backend prose WARN).
 - **frontend** — PLANNED. Draft: `src/content/_drafts/frontend/{PLAN.md,topics.json}`
   (18 modules / 52 lessons / 104 widgets; roadmap.sh/frontend, 113 slugs mapped 0-missing/0-dup).
 - **fullstack** — PLANNED. Draft: `src/content/_drafts/fullstack/{PLAN.md,topics.json}`

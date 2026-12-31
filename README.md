@@ -96,18 +96,20 @@ Turn any article, documentation page, or roadmap into a personalized interactive
   `lesson/<id>.html` at the clean URL `/lesson/<id>`, so crawlers and link previews get real
   per-lesson content; React replaces the summary on mount and `usePageMeta` keeps the head in
   sync during in-app navigation. Indexing is **on** (`index, follow` + `robots.txt` `Allow: /`,
-  kept in sync). There is still no branded `og:image`. See [docs/EVALUATION.md](docs/EVALUATION.md)
+  kept in sync). A branded `og:image` is generated at build (`scripts/og-image.mjs`), and the
+  build also writes `catalog.json` + validates the ARD agent-discovery manifest
+  (`public/.well-known/ard.json`). See [docs/EVALUATION.md](docs/EVALUATION.md)
   for what is measured versus asserted.
 
 ---
 
 ## 🗺️ Roadmaps
 
-The **Backend Development** track ships complete (31 modules / 122 lessons / 255 widgets) and
-**System Design** is complete (11 modules / 45 lessons / 91 widgets, including the breadth expansion).
-**Software Design & Architecture** is in progress (sa00–sa06 live, 20 lessons; 10 modules / 30 lessons planned).
-Four more tracks — **Frontend**, **Full-Stack**, **AI Tools & Prompting**, and **Data Structures & Algorithms** —
-are drafted next. The live app totals **49 modules / 187 lessons / 386 widgets** (validator census).
+The **Backend Development** track ships complete (31 modules / 122 lessons / 255 widgets),
+**System Design** is complete (11 modules / 45 lessons / 91 widgets, including the breadth expansion),
+and **Software Design & Architecture** is complete (10 modules / 30 lessons / 60 widgets).
+Five more tracks — **Computer Science Foundations**, **Frontend**, **Full-Stack**, **AI Tools & Prompting**, and **Data Structures & Algorithms** —
+are drafted next. The live app totals **52 modules / 197 lessons / 406 widgets** (validator census).
 Each track has a list view
 (`/track/:id`) and a visual **map** (`/track/:id/map`). Anything else you can generate yourself
 from an article or doc page (see the Course Generator).
@@ -116,11 +118,12 @@ from an article or doc page (see the Course Generator).
 | :--- | :--- | :--- |
 | **Backend Development** | ✅ Complete | 31 modules · 122 lessons · 255 widgets — fundamentals through distributed systems, AI-assisted coding, 8 guided projects and mastery interviews |
 | **System Design** | ✅ Complete | 11 modules · 45 lessons · 91 widgets — estimation, distributed algorithms, cloud patterns, expanded case studies, data-in-motion (streams, Lambda/Kappa, ID generation), AI-era infra + mock interview |
-| **Software Design & Architecture** | 🟡 In progress | 10 modules / 30 lessons planned; sa00–sa06 live (20 lessons) — clean code, principles, GoF/PoSA patterns, styles, DDD, clean/hexagonal & enterprise patterns; next C4/ADRs/fitness functions, then an "architect in practice" module absorbing the software-architect role roadmap |
+| **Software Design & Architecture** | ✅ Complete | 10 modules · 30 lessons · 60 widgets — clean code, principles, GoF/PoSA patterns, styles, DDD, clean/hexagonal & enterprise patterns, C4/ADRs/fitness functions, architect-in-practice, and an offline mastery interview + trade-off review |
+| **Computer Science Foundations** | 📝 Planned | 9 modules / 22 lessons / 44 widgets drafted in `src/content/_drafts/computer-science/` — how computers work, numbers/encodings, math & growth, structure/algorithm vocabulary, P vs NP, OS, networks/crypto, data modeling/UML, design primer. The foundation track for a complete beginner; first in display order |
 | **Frontend** | 📝 Planned | 18 modules / 52 lessons / 104 widgets drafted in `src/content/_drafts/frontend/` — HTML/CSS/JS, React + the framework field, web platform, SSR/SSG, testing, Core Web Vitals, a11y, security, deployment, PWAs, cross-platform |
 | **Full-Stack** | 📝 Planned | 7 modules / 21 lessons / 42 widgets drafted in `src/content/_drafts/fullstack/` — the integration layer on Backend + Frontend: API contracts, end-to-end auth, SSR data flow, monorepos, AWS deploy, CI/CD + observability |
 | **AI Tools & Prompting** | 📝 Planned | 10 modules / 26 lessons / 52 widgets drafted in `src/content/_drafts/ai-productivity/` — everyday AI use, prompting/reasoning, context engineering + RAG, evals, injection safety/privacy, agents, and engineer/professional workflows |
-| **Data Structures & Algorithms** | 📝 Planned | 8 modules / 23 lessons / 46 widgets drafted in `src/content/_drafts/dsa/` — complexity, linear structures, sorting/searching, trees/heaps, graphs, advanced structures, DP/greedy/backtracking patterns, mock interview |
+| **Data Structures & Algorithms** | 📝 Planned | 10 modules / 31 lessons / 62 widgets drafted in `src/content/_drafts/dsa/` — complexity, linear structures, sorting/searching, trees/heaps, graphs, advanced structures, DP/greedy/backtracking patterns, the LeetCode pattern catalog (dsa08–dsa09) and mock interview |
 
 To add a track, drop JSON `track-module` bundles under `src/content/<track>/` — the loader
 (`src/curriculum/jsonTracks.ts`) auto-merges them and the graph integrity test rejects broken
