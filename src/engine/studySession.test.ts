@@ -8,6 +8,11 @@ import {
   endsWithStopToken,
   extractWeakSpots,
   isTeachBackChunk,
+  scheduleWeakSpot,
+  isWeakSpotDue,
+  advanceWeakSpot,
+  RETEST_DELAY,
+  RETEST_MAX_REPS,
   STOP_TOKEN,
   MAX_CHUNK_WORDS,
   STUDY_DOMAINS,
@@ -24,10 +29,11 @@ const memory = {
   chunkIndex: 1,
   previousSessions: [],
   weakSpots: [],
+  dueWeakSpots: [],
 };
 
 beforeEach(() => {
-  useStudyStore.setState({ sessions: [], activeSessionId: null });
+  useStudyStore.setState({ sessions: [], activeSessionId: null, seq: 0 });
   localStorage.clear();
 });
 
@@ -126,6 +132,8 @@ describe('turn helpers', () => {
     // Markdown emphasis and a stray label inside a sentence still resolve.
     expect(extractWeakSpots('WEAK: **retry storms**\nother text')).toEqual(['retry storms']);
     expect(extractWeakSpots('no marker here at all')).toEqual([]);
+    // A mid-line mention is NOT a weak-spot marker (anchored to line start).
+    expect(extractWeakSpots('The model said WEAK: inline should not count')).toEqual([]);
     // Empty, and over-long phrases are not concepts.
     expect(extractWeakSpots('WEAK:   \nWEAK: ' + 'x'.repeat(80))).toEqual([]);
   });
@@ -264,5 +272,50 @@ describe('buildStudyMemory / composeStudyPrompt', () => {
   it('exposes the domain and level choices the UI renders', () => {
     expect(STUDY_DOMAINS).toContain('System Design');
     expect(STUDY_LEVELS).toEqual(['Beginner', 'Mid', 'Senior']);
+  });
+});
+
+describe('code-enforced re-test scheduling', () => {
+  it('schedules a spot due 2 sessions out and expands the interval per rep', () => {
+    const rec = scheduleWeakSpot('retry storms', 1);
+    expect(rec.dueSeq).toBe(1 + RETEST_DELAY);
+    expect(isWeakSpotDue(rec, 2)).toBe(false);
+    expect(isWeakSpotDue(rec, 3)).toBe(true);
+
+    const r1 = advanceWeakSpot(rec, 3);
+    expect(r1.reps).toBe(1);
+    expect(r1.dueSeq).toBe(5); // +2
+    const r2 = advanceWeakSpot(r1, 5);
+    expect(r2.dueSeq).toBe(8); // +3 (expanding)
+    const r3 = advanceWeakSpot(r2, 8);
+    expect(r3.reps).toBe(RETEST_MAX_REPS);
+    expect(isWeakSpotDue(r3, 99)).toBe(false); // retired after 3 reps
+  });
+
+  it('surfaces due spots in the prompt and advances them once per session', () => {
+    useStudyStore.getState().startSession(config);
+    useStudyStore
+      .getState()
+      .appendTurn({ role: 'assistant', content: `wrong\nWEAK: backpressure\n${STOP_TOKEN}` });
+    useStudyStore.getState().closeSession();
+
+    // Two more sessions advance the clock; the spot becomes due at seq 3.
+    useStudyStore.getState().startSession({ ...config, topic: 'topic two' });
+    useStudyStore.getState().closeSession();
+    useStudyStore.getState().startSession({ ...config, topic: 'topic three' });
+
+    const state = useStudyStore.getState();
+    const mem = buildStudyMemory(state, state.activeSessionId);
+    expect(mem.dueWeakSpots).toContain('backpressure');
+    expect(buildStudySystemPrompt(config, mem)).toContain('DUE FOR RE-TEST NOW');
+
+    const prompt = composeStudyPrompt({ ...config, topic: 'topic three' });
+    expect(prompt).toContain('backpressure');
+    const after = useStudyStore.getState();
+    const rec = after.sessions
+      .flatMap((s) => s.weakSpotRecords ?? [])
+      .find((r) => r.phrase === 'backpressure')!;
+    expect(rec.reps).toBe(1);
+    expect(rec.dueSeq).toBeGreaterThan(after.seq);
   });
 });

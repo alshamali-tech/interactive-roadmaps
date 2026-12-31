@@ -13,8 +13,15 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { StudyConfig, StudyMemory } from './studySession';
-import { buildStudySystemPrompt, chunkViolations, extractWeakSpots } from './studySession';
+import type { StudyConfig, StudyMemory, WeakSpotRecord } from './studySession';
+import {
+  buildStudySystemPrompt,
+  chunkViolations,
+  extractWeakSpots,
+  scheduleWeakSpot,
+  isWeakSpotDue,
+  advanceWeakSpot,
+} from './studySession';
 import { clearConversationsMatching } from './chatHistory';
 
 export interface StudyTurn {
@@ -32,6 +39,8 @@ export interface StudySessionRecord {
   chunkCount: number;
   turns: StudyTurn[];
   weakSpots: string[];
+  /** Scheduled re-test records (code-enforced spacing). Optional for old persisted rows. */
+  weakSpotRecords?: WeakSpotRecord[];
   done: boolean;
   /**
    * Format breaches from the most recent chunk (word cap, missing stop token).
@@ -48,6 +57,8 @@ const MAX_SESSIONS = 20;
 interface StudyState {
   sessions: StudySessionRecord[];
   activeSessionId: string | null;
+  /** Monotonic count of sessions created; the clock for re-test scheduling. */
+  seq: number;
 
   startSession: (config: StudyConfig) => StudySessionRecord;
   resumeSession: (id: string) => void;
@@ -56,6 +67,8 @@ interface StudyState {
   markComplete: (id: string) => void;
   deleteSession: (id: string) => void;
   getActive: () => StudySessionRecord | null;
+  /** Push the given due spots' next re-test out (called once per session start). */
+  advanceDueSpots: (phrases: string[]) => void;
 }
 
 function byRecent(a: StudySessionRecord, b: StudySessionRecord): number {
@@ -67,6 +80,7 @@ export const useStudyStore = create<StudyState>()(
     (set, get) => ({
       sessions: [],
       activeSessionId: null,
+      seq: 0,
 
       startSession: (config) => {
         // Re-opening a topic continues it instead of forgetting everything: the
@@ -91,12 +105,15 @@ export const useStudyStore = create<StudyState>()(
           chunkCount: 0,
           turns: [],
           weakSpots: [],
+          weakSpotRecords: [],
           done: false,
         };
 
         set((state) => ({
           sessions: [session, ...state.sessions].slice(0, MAX_SESSIONS),
           activeSessionId: session.id,
+          // A new session advances the re-test clock; resuming an existing one does not.
+          seq: (state.seq ?? 0) + 1,
         }));
         return session;
       },
@@ -118,6 +135,14 @@ export const useStudyStore = create<StudyState>()(
                   ...spots.filter((spot) => !session.weakSpots.includes(spot)),
                 ].slice(-10)
               : session.weakSpots;
+            // Schedule each NEW weak spot for re-test 2 sessions out (code-enforced).
+            const existingRecords = session.weakSpotRecords ?? [];
+            const newRecords = spots
+              .filter((spot) => !existingRecords.some((r) => r.phrase === spot))
+              .map((spot) => scheduleWeakSpot(spot, get().seq ?? 0));
+            const weakSpotRecords = newRecords.length
+              ? [...existingRecords, ...newRecords].slice(-20)
+              : existingRecords;
             return {
               ...session,
               // Chunk counting tracks assistant turns, which is what the loop rules key on.
@@ -125,6 +150,7 @@ export const useStudyStore = create<StudyState>()(
               lastViolations:
                 turn.role === 'assistant' ? chunkViolations(turn.content) : session.lastViolations,
               weakSpots,
+              weakSpotRecords,
               turns: turns.slice(-MAX_TURNS_PER_SESSION),
               lastActiveAt: Date.now(),
             };
@@ -153,10 +179,30 @@ export const useStudyStore = create<StudyState>()(
         const { sessions, activeSessionId } = get();
         return sessions.find((session) => session.id === activeSessionId) ?? null;
       },
+
+      advanceDueSpots: (phrases) =>
+        set((state) => {
+          const seq = state.seq ?? 0;
+          const wanted = new Set(phrases);
+          return {
+            sessions: state.sessions.map((session) => ({
+              ...session,
+              weakSpotRecords: (session.weakSpotRecords ?? []).map((rec) =>
+                wanted.has(rec.phrase) && isWeakSpotDue(rec, seq)
+                  ? advanceWeakSpot(rec, seq)
+                  : rec
+              ),
+            })),
+          };
+        }),
     }),
     {
       name: 'interactive-roadmaps-study-sessions',
-      partialize: (state) => ({ sessions: state.sessions, activeSessionId: state.activeSessionId }),
+      partialize: (state) => ({
+        sessions: state.sessions,
+        activeSessionId: state.activeSessionId,
+        seq: state.seq,
+      }),
     }
   )
 );
@@ -179,10 +225,22 @@ export function buildStudyMemory(state: StudyState, activeId: string | null): St
       weakSpots: session.weakSpots,
     }));
 
+  const seq = state.seq ?? 0;
+  const dueWeakSpots = [
+    ...new Set(
+      state.sessions.flatMap((session) =>
+        (session.weakSpotRecords ?? [])
+          .filter((rec) => isWeakSpotDue(rec, seq))
+          .map((rec) => rec.phrase)
+      )
+    ),
+  ];
+
   return {
     chunkIndex: (active?.chunkCount ?? 0) + 1,
     previousSessions: previous,
     weakSpots: active?.weakSpots ?? [],
+    dueWeakSpots,
   };
 }
 
@@ -203,5 +261,13 @@ export function composeStudyPrompt(config: StudyConfig): string | null {
     null;
 
   const activeId = session?.id ?? store.activeSessionId;
-  return buildStudySystemPrompt(config, buildStudyMemory(store, activeId));
+  const memory = buildStudyMemory(store, activeId);
+  const prompt = buildStudySystemPrompt(config, memory);
+  // Once per session (its first turn), surface the due spots and push their next
+  // re-test out. Later turns of the same session do not re-advance the clock.
+  const active = store.sessions.find((s) => s.id === activeId);
+  if (active && active.chunkCount === 0 && memory.dueWeakSpots.length > 0) {
+    store.advanceDueSpots(memory.dueWeakSpots);
+  }
+  return prompt;
 }

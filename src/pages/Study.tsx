@@ -25,6 +25,7 @@ import { useSettingsStore } from '@/engine/settings';
 import {
   STUDY_DOMAINS,
   STUDY_LEVELS,
+  isWeakSpotDue,
   type StudyDomain,
   type StudyLevel,
 } from '@/engine/studySession';
@@ -64,6 +65,10 @@ export function Study() {
   const deleteSession = useStudyStore((state) => state.deleteSession);
   const markComplete = useStudyStore((state) => state.markComplete);
   const aiConnected = useSettingsStore((state) => state.isAIConnected);
+  // Weak spots the app has scheduled as due for re-test now (code-enforced clock).
+  // Computed with useMemo from the already-selected sessions + seq, NOT inside a
+  // selector that returns a fresh array (which would break useSyncExternalStore).
+  const seq = useStudyStore((state) => state.seq ?? 0);
 
   const [params, setParams] = useSearchParams();
   const mode = params.get('mode') === 'interview' ? 'interview' : 'study';
@@ -76,6 +81,17 @@ export function Study() {
   const [domain, setDomain] = useState<StudyDomain>(active?.config.domain ?? 'Backend');
   const [level, setLevel] = useState<StudyLevel>(active?.config.level ?? 'Mid');
   const [showForm, setShowForm] = useState(sessions.length === 0);
+
+  const dueSpots = useMemo(
+    () => [
+      ...new Set(
+        sessions.flatMap((s) =>
+          (s.weakSpotRecords ?? []).filter((r) => isWeakSpotDue(r, seq)).map((r) => r.phrase)
+        )
+      ),
+    ],
+    [sessions, seq]
+  );
 
   usePageMeta({
     title: 'Study Sessions · Interactive Roadmaps',
@@ -344,6 +360,21 @@ export function Study() {
                   >
                     {spot}
                   </button>
+                ))}
+              </div>
+            )}
+            {active && dueSpots.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[0.7rem] font-medium text-emerald-600 dark:text-emerald-400">
+                  Due for re-test now:
+                </span>
+                {dueSpots.map((spot) => (
+                  <span
+                    key={spot}
+                    className="inline-flex h-5 items-center rounded-4xl border border-emerald-500/40 bg-emerald-500/10 px-2 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                  >
+                    {spot}
+                  </span>
                 ))}
               </div>
             )}

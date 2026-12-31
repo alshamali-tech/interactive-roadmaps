@@ -49,6 +49,8 @@ export interface StudyMemory {
   }>;
   /** Open questions the learner got wrong and has not re-answered yet. */
   weakSpots: string[];
+  /** Weak spots the APP has scheduled as due for re-test this session (code-enforced). */
+  dueWeakSpots: string[];
 }
 
 /** The literal stop token the model must end every chunk with. */
@@ -61,16 +63,52 @@ export const STOP_TOKEN = '--- YOUR BET, THEN I CONTINUE ---';
  */
 export const WEAK_SPOT_MARKER = 'WEAK:';
 
-/** Reads the `WEAK: <concept>` lines out of a chunk; longest accepted phrase is 60 chars. */
+/** Reads the `WEAK: <concept>` lines out of a chunk; longest accepted phrase is 60 chars.
+ *  Anchored to the START of a line (optionally after a list/blockquote marker) so a
+ *  sentence that merely mentions "WEAK:" mid-prose is not captured as a weak spot. */
 export function extractWeakSpots(text: string): string[] {
   const found: string[] = [];
   for (const line of text.split('\n')) {
-    const index = line.toUpperCase().indexOf(WEAK_SPOT_MARKER.toUpperCase());
-    if (index === -1) continue;
-    const spot = line.slice(index + WEAK_SPOT_MARKER.length).replace(/[*_`#]/g, '').trim();
+    const m = /^\s*(?:[-*•>]\s*)?WEAK:\s*(.+)$/i.exec(line);
+    if (!m) continue;
+    const spot = m[1].replace(/[*_`#]/g, '').trim();
     if (spot.length > 1 && spot.length <= 60 && !found.includes(spot)) found.push(spot);
   }
   return found;
+}
+
+// ─── Code-enforced re-test scheduling ────────────────────────────────────────
+//
+// "re-test 2 sessions later" used to be a prompt instruction with nothing backing
+// it — the model could re-test immediately, or never. Now the APP owns the clock:
+// each weak spot is a record with a due session-sequence number; the prompt is
+// handed exactly the spots that are due, and after they are surfaced their next
+// due date is pushed out (expanding interval) until they retire after 3 reps.
+
+export const RETEST_DELAY = 2;
+export const RETEST_MAX_REPS = 3;
+
+export interface WeakSpotRecord {
+  phrase: string;
+  /** Session sequence number when the spot was first recorded. */
+  addedSeq: number;
+  /** Session sequence number at which this spot becomes due for re-test. */
+  dueSeq: number;
+  /** How many times it has already been surfaced for re-test. */
+  reps: number;
+}
+
+export function scheduleWeakSpot(phrase: string, seq: number): WeakSpotRecord {
+  return { phrase, addedSeq: seq, dueSeq: seq + RETEST_DELAY, reps: 0 };
+}
+
+export function isWeakSpotDue(rec: WeakSpotRecord, seq: number): boolean {
+  return rec.dueSeq <= seq && rec.reps < RETEST_MAX_REPS;
+}
+
+/** Push the next due date out (expanding +2/+3/+4) and count the rep. */
+export function advanceWeakSpot(rec: WeakSpotRecord, seq: number): WeakSpotRecord {
+  return { ...rec, reps: rec.reps + 1, dueSeq: seq + RETEST_DELAY + rec.reps };
 }
 
 /** Per-turn ceiling from the prompt; used for a soft warning, never a truncation. */
@@ -152,6 +190,15 @@ function memoryBlock(memory: StudyMemory): string {
       '',
       'KNOWN WEAK SPOTS — re-test at least one, without announcing it:',
       ...memory.weakSpots.map((spot) => `• ${spot}`)
+    );
+  }
+
+  if (memory.dueWeakSpots.length > 0) {
+    lines.push(
+      '',
+      'DUE FOR RE-TEST NOW (scheduled by the app, not by you) — work at least one of',
+      'these into this chunk\'s bet question, without announcing it as a re-test:',
+      ...memory.dueWeakSpots.map((spot) => `• ${spot}`)
     );
   }
 
@@ -245,7 +292,8 @@ Every chunk builds on that same case. Never introduce a new domain
   whenever a tangent appears. Never cover everything.
 • Failure modes come early, not in a late section. Break it while it's fresh.
 • Never say "obviously" or "it's simple."
-• Track my weak spots and re-test them 2 sessions later without warning.
+• Track my weak spots. The app schedules re-tests: when SESSION MEMORY lists DUE
+  FOR RE-TEST NOW, work one into the bet without warning. Do not invent your own timing.
 
 🎯 DEFINITION OF DONE
 Not "everything was mentioned." Done = I predicted, got it wrong, explained
