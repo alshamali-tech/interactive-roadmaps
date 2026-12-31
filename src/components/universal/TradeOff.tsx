@@ -334,11 +334,11 @@ export function TradeOff({
             placeholder="Explain your reasoning — weigh at least one alternative and one concrete constraint..."
             className="w-full rounded-lg border border-slate-200 dark:border-slate-700 p-3 text-base md:text-sm resize-y focus:outline-none focus:ring-2 focus:ring-blue-500 bg-background text-foreground"
           />
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span data-testid="sentence-count" className="text-xs text-muted-foreground">
               {sentenceCount}/{MIN_JUSTIFICATION_SENTENCES} sentences — a new line counts as one
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {/* Writing is encouraged, never required: the trade-offs are the point
                   of the widget and must not sit behind a word count. */}
               <button

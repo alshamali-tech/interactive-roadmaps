@@ -1,5 +1,5 @@
 ﻿import { Suspense, useEffect, useRef } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigationType } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { ErrorBoundary } from '@/components/core/ErrorBoundary';
@@ -30,8 +30,39 @@ function PageFallback() {
  */
 export function Layout() {
   const location = useLocation();
+  const navigationType = useNavigationType();
   const online = useOnlineStatus();
   const countedOffline = useRef(false);
+
+  // Scroll to the top on every forward navigation (PUSH/REPLACE). The app shell
+  // scrolls the window (main is min-h-dvh, not a fixed-height inner scroller), so
+  // finishing a lesson at the bottom and clicking "Next" used to land the new
+  // lesson at the same bottom offset. Reset both the window and the main region
+  // (whichever actually scrolls) so a new page always starts at its top.
+  // POP (back/forward) is skipped so the browser's own scroll restoration keeps
+  // the position you left; a hash target is skipped so anchor links still work.
+  useEffect(() => {
+    if (navigationType === 'POP') return;
+    if (location.hash) return;
+    // jsdom (App.test.tsx) implements window.scrollTo but NOT Element.scrollTo,
+    // so an unguarded el.scrollTo(0,0) throws "is not a function" and fails the
+    // route test. Guard both calls and fall back to scrollTop, which jsdom has.
+    if (typeof window.scrollTo === 'function') {
+      try {
+        window.scrollTo(0, 0);
+      } catch {
+        /* jsdom logs "not implemented"; the fallback below still resets scroll */
+      }
+    }
+    const el = document.getElementById('main-content');
+    if (el) {
+      if (typeof el.scrollTo === 'function') el.scrollTo(0, 0);
+      else {
+        el.scrollTop = 0;
+        el.scrollLeft = 0;
+      }
+    }
+  }, [location.pathname, location.hash, navigationType]);
 
   // "Offline sessions" was a row in the learning-stats panel that nothing produced.
   // One event per dropout, not per render, so the count means visits.
