@@ -9,6 +9,7 @@ import {
 import Editor from '@monaco-editor/react';
 import { countTokens } from '@/lib/tokenCounter';
 import { runSandboxIsolated } from '@/engine/learnerRuntime';
+import { runSqlIsolated } from '@/engine/sqlRuntime';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -139,7 +140,11 @@ export function Sandbox({
   placeholder = 'Type here...',
   tokenLimit,
   widgetId,
+  language,
+  seedSql,
 }: SandboxProps) {
+  // 'sql' labs run real SQLite (sql.js wasm); everything else is the JS sandbox.
+  const lang = language ?? 'javascript';
   // ─── State ────────────────────────────────────────────────────────────────
   const storageKey = widgetId ? `sandbox-state-${widgetId}` : null;
 
@@ -162,8 +167,12 @@ export function Sandbox({
   const [showHtmlSource, setShowHtmlSource] = useState(false);
   const [compareOutput, setCompareOutput] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [isMobile, setIsMobile] = useState(false);
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
+  );
+  const [isDarkMode, setIsDarkMode] = useState(
+    () => typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
+  );
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const runSeq = useRef(0);
@@ -173,31 +182,34 @@ export function Sandbox({
 
   const computeOutput = useCallback(
     (inputVal: string): Promise<{ out: string; err: string | null }> =>
-      // Learner code runs in an isolated Worker (no localStorage / DOM access), so
-      // it cannot read the API keys held in this origin; see engine/learnerRuntime.ts.
-      // In jsdom (no Worker) the same runLearner runs directly for the tests.
-      runSandboxIsolated(processFunction, inputVal),
-    [processFunction]
+      // SQL labs execute against a seeded in-memory SQLite database (sql.js).
+      // JS labs run learner code in an isolated Worker (no localStorage / DOM
+      // access), so it cannot read the API keys held in this origin; see
+      // engine/learnerRuntime.ts. In jsdom (no Worker) both fall back to a
+      // direct run for the tests.
+      lang === 'sql'
+        ? runSqlIsolated(inputVal, seedSql)
+        : runSandboxIsolated(processFunction, inputVal),
+    [processFunction, lang, seedSql]
   );
 
   // ─── Effects ──────────────────────────────────────────────────────────────
 
-  // Detect mobile viewport
+  // Detect mobile viewport (initial value read in the useState initializer above;
+  // the effect only subscribes to changes — no setState in the effect body).
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 768px)');
-    const handler = (e: MediaQueryListEvent | MediaQueryList) => setIsMobile(e.matches);
-    handler(mq);
-    mq.addEventListener('change', handler as (e: MediaQueryListEvent) => void);
-    return () => mq.removeEventListener('change', handler as (e: MediaQueryListEvent) => void);
+    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
   }, []);
 
-  // Detect dark mode
+  // Detect dark mode (initial value read above; observer handles later changes).
   useEffect(() => {
     const observer = new MutationObserver(() => {
       setIsDarkMode(document.documentElement.classList.contains('dark'));
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    setIsDarkMode(document.documentElement.classList.contains('dark'));
     return () => observer.disconnect();
   }, []);
 
@@ -364,6 +376,11 @@ export function Sandbox({
       <div className="flex items-center gap-2 bg-muted/50 px-4 py-2 border-b border-border">
         <Zap className="size-4 text-primary" />
         <span className="text-sm font-semibold text-foreground">{label}</span>
+        {lang === 'sql' && (
+          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[0.6rem] font-bold uppercase tracking-wide text-primary">
+            SQL
+          </span>
+        )}
         <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             <InputIcon className="size-3" />
@@ -468,7 +485,7 @@ export function Sandbox({
             {inputType === 'code' && !isMobile ? (
               <Editor
                 height="220px"
-                language="javascript"
+                language={lang === 'sql' ? 'sql' : 'javascript'}
                 theme={isDarkMode ? 'vs-dark' : 'light'}
                 value={input}
                 onChange={(val) => setInput(val ?? '')}

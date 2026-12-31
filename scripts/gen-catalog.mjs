@@ -100,7 +100,7 @@ const META_KEYS = ['difficulty', 'estimatedMinutes', 'tags', 'version'];
 const CONTENT_KEYS = ['markdown', 'widgets'];
 const WIDGET_KEYS = ['id', 'type', 'props'];
 const PROPS_KEYS = {
-  sandbox: ['inputType', 'outputType', 'initialState', 'processFunction', 'label', 'placeholder', 'tokenLimit', 'widgetId'],
+  sandbox: ['inputType', 'outputType', 'initialState', 'processFunction', 'label', 'placeholder', 'tokenLimit', 'widgetId', 'language', 'seedSql'],
   mutator: ['language', 'brokenCode', 'hint', 'testCases', 'title'],
   'trade-off': ['scenario', 'options', 'explanation', 'requireJustification'],
   'context-diagram': ['diagram'],

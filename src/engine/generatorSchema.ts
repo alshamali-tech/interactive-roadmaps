@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { truncateSmart } from './prompts';
+import { frameUntrustedSource, UNTRUSTED_SOURCE_RULE } from './sourceFraming';
 
 // ───────────────────────────────────────────────────────────────
 // Diagram Schema (W1.2 - Context-Aware Diagram final validation)
@@ -538,6 +539,12 @@ export const WidgetConfigSchema = z.discriminatedUnion('type', [
       placeholder: z.string().optional(),
       tokenLimit: z.number().positive().optional(),
       widgetId: z.string().optional(),
+      // Optional, NO default: existing JS sandboxes parse unchanged, so their
+      // content fingerprints (and returning learners' update badges) are stable.
+      // 'sql' runs the input through sql.js (SQLite wasm); seedSql sets up the
+      // schema + data before the learner's query. See engine/sqlRuntime.ts.
+      language: z.enum(['javascript', 'sql']).optional(),
+      seedSql: z.string().optional(),
     }),
   }),
   z.object({
@@ -811,7 +818,9 @@ ABSOLUTE RULES — VIOLATION MEANS FAILURE:
 6. The first character of your response MUST be "{"
 7. The last character of your response MUST be "}"
 
-If you write ANY text that is not part of the JSON object, the entire response is invalid and useless.`;
+If you write ANY text that is not part of the JSON object, the entire response is invalid and useless.
+
+${UNTRUSTED_SOURCE_RULE}`;
 
 export const buildPlanUserPrompt = (sourceContent: string, numLessons: number): string => {
   const { content: truncatedContent, strategy } = truncateSmart(sourceContent, 12000);
@@ -820,9 +829,7 @@ export const buildPlanUserPrompt = (sourceContent: string, numLessons: number): 
 Analyze the source text below and create a plan for EXACTLY ${numLessons} focused lessons.
 
 Source text${strategy !== 'full' ? ' (smart-truncated)' : ''}:
-"""
-${truncatedContent}
-"""
+${frameUntrustedSource(truncatedContent)}
 
 Return this EXACT JSON shape:
 {
@@ -879,7 +886,9 @@ ABSOLUTE RULES — VIOLATION MEANS FAILURE:
 5. The first character of your response MUST be "{"
 6. The last character of your response MUST be "}"
 
-If you write ANY text that is not part of the JSON object, the entire response is invalid.`;
+If you write ANY text that is not part of the JSON object, the entire response is invalid.
+
+${UNTRUSTED_SOURCE_RULE}`;
 
 export const buildLessonUserPrompt = (
   sourceContent: string,
@@ -940,9 +949,7 @@ Widget suggestions: ${JSON.stringify(targetLesson.widgetSuggestions)}
 ${previousContext}
 
 SOURCE TEXT${strategy !== 'full' ? ' (smart-truncated)' : ''}:
-"""
-${truncatedContent}
-"""
+${frameUntrustedSource(truncatedContent)}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 EDUCATIONAL WRITING GUIDELINES (CRITICAL — READ CAREFULLY)
@@ -1046,7 +1053,9 @@ You output ONLY markdown text. No JSON, no code blocks wrapping your entire outp
 
 Place interactive learning widgets directly in your content using :::widget markers (see examples below).
 
-Do NOT write placeholder text like "Intro paragraph" or "More explanation" — write ACTUAL educational content with real explanations, analogies, and examples.`;
+Do NOT write placeholder text like "Intro paragraph" or "More explanation" — write ACTUAL educational content with real explanations, analogies, and examples.
+
+${UNTRUSTED_SOURCE_RULE}`;
 
 export const buildFocusedUserPrompt = (
   sourceContent: string,
@@ -1088,9 +1097,7 @@ Key points to cover: ${targetLesson.keyPoints.join(', ')}
 ${coherenceRule}${previousContext}
 
 Source material${strategy !== 'full' ? ' (smart-truncated)' : ''}:
-"""
-${truncatedContent}
-"""
+${frameUntrustedSource(truncatedContent)}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 WRITING GUIDELINES
