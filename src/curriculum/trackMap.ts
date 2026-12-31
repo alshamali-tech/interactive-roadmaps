@@ -465,6 +465,10 @@ export interface PhaseGroup {
 export interface PhaseGraphNode extends PhaseModule {
   parentId: string;
   position: { x: number; y: number };
+  /** Sub-column index within the phase panel (0-based). */
+  col: number;
+  /** Row index within the sub-column (0-based). */
+  row: number;
 }
 
 export interface PhaseGraph {
@@ -529,6 +533,8 @@ export function buildPhaseGraph(track: Track): PhaseGraph {
       nodes.push({
         ...mod,
         parentId: phase.id,
+        col: subCol,
+        row,
         position: {
           x: x + PHASE_PAD + subCol * (PHASE_CARD_WIDTH + PHASE_GAP_X),
           y: PHASE_HEADER + row * (PHASE_CARD_HEIGHT + PHASE_GAP_Y),
@@ -539,4 +545,116 @@ export function buildPhaseGraph(track: Track): PhaseGraph {
     height = Math.max(height, gHeight);
   }
   return { groups, nodes, edges, width: x - PHASE_GAP, height };
+}
+
+// ─── Obstacle-free orthogonal edge routing ──────────────────────────────────
+//
+// The review's recurring defect: connectors slicing through card interiors. The
+// fix is to route every edge through channels that are card-free BY CONSTRUCTION:
+// the 18px row gaps (horizontal), the 32px gutters between sub-columns and the
+// 16px panel padding (vertical), and the 90px gap between phase panels. No segment
+// ever crosses a card body, so lines never obscure text regardless of z-order.
+//
+// Pure + deterministic so graphRouting.test.ts can assert, for EVERY ordered card
+// pair in a track, that no segment intersects any third card's interior.
+
+export interface RoutePoint {
+  x: number;
+  y: number;
+}
+
+/**
+ * Waypoints for the edge source→target. Endpoints sit on the two cards' borders;
+ * every interior segment runs inside a channel. `stagger` separates parallel
+ * cross-phase trunks so completed/pending lanes stay distinct.
+ */
+export function computeEdgeRoute(
+  s: PhaseGraphNode,
+  t: PhaseGraphNode,
+  groups: PhaseGroup[],
+  stagger = 0
+): RoutePoint[] {
+  const gs = groups.find((g) => g.id === s.parentId)!;
+  const gt = groups.find((g) => g.id === t.parentId)!;
+  const scx = s.position.x + PHASE_CARD_WIDTH / 2;
+  const scy = s.position.y + PHASE_CARD_HEIGHT / 2;
+  const tcx = t.position.x + PHASE_CARD_WIDTH / 2;
+  const tcy = t.position.y + PHASE_CARD_HEIGHT / 2;
+  const sBottom = s.position.y + PHASE_CARD_HEIGHT;
+  const tTop = t.position.y;
+  const sRight = s.position.x + PHASE_CARD_WIDTH;
+  const sLeft = s.position.x;
+  const tRight = t.position.x + PHASE_CARD_WIDTH;
+  const tLeft = t.position.x;
+  const subOf = (g: PhaseGroup) => Math.round((g.width - 2 * PHASE_PAD + PHASE_GAP_X) / (PHASE_CARD_WIDTH + PHASE_GAP_X));
+  const rightLane = (col: number, g: PhaseGroup) =>
+    g.position.x + PHASE_PAD + col * (PHASE_CARD_WIDTH + PHASE_GAP_X) + PHASE_CARD_WIDTH +
+    (col < subOf(g) - 1 ? PHASE_GAP_X / 2 : PHASE_PAD / 2);
+  const leftLane = (col: number, g: PhaseGroup) =>
+    col === 0
+      ? g.position.x + PHASE_PAD / 2
+      : g.position.x + PHASE_PAD + col * (PHASE_CARD_WIDTH + PHASE_GAP_X) - PHASE_GAP_X / 2;
+  const gapBelow = (row: number) => PHASE_HEADER + row * (PHASE_CARD_HEIGHT + PHASE_GAP_Y) + PHASE_CARD_HEIGHT + PHASE_GAP_Y / 2;
+  const gapAbove = (row: number) => PHASE_HEADER + row * (PHASE_CARD_HEIGHT + PHASE_GAP_Y) - PHASE_GAP_Y / 2;
+
+  if (s.parentId === t.parentId) {
+    if (s.col === t.col) {
+      if (t.row === s.row + 1) return [{ x: scx, y: sBottom }, { x: tcx, y: tTop }];
+      if (t.row > s.row) {
+        const lx = rightLane(s.col, gs);
+        return [{ x: sRight, y: scy }, { x: lx, y: scy }, { x: lx, y: tcy }, { x: tRight, y: tcy }];
+      }
+      const lx = leftLane(s.col, gs);
+      return [{ x: sLeft, y: scy }, { x: lx, y: scy }, { x: lx, y: tcy }, { x: tLeft, y: tcy }];
+    }
+    if (t.row === s.row) {
+      return t.col > s.col
+        ? [{ x: sRight, y: scy }, { x: tLeft, y: tcy }]
+        : [{ x: sLeft, y: scy }, { x: tRight, y: tcy }];
+    }
+    if (Math.abs(t.col - s.col) === 1) {
+      if (t.col > s.col) {
+        const lx = rightLane(s.col, gs);
+        return [{ x: sRight, y: scy }, { x: lx, y: scy }, { x: lx, y: tcy }, { x: tLeft, y: tcy }];
+      }
+      const lx = leftLane(s.col, gs);
+      return [{ x: sLeft, y: scy }, { x: lx, y: scy }, { x: lx, y: tcy }, { x: tRight, y: tcy }];
+    }
+    const y1 = gapBelow(s.row);
+    const y2 = gapAbove(t.row);
+    const lx = rightLane(s.col, gs);
+    return [{ x: scx, y: sBottom }, { x: scx, y: y1 }, { x: lx, y: y1 }, { x: lx, y: y2 }, { x: tcx, y: y2 }, { x: tcx, y: tTop }];
+  }
+
+  // Cross-phase: down into the row gap, across the inter-panel lane, into the row
+  // gap above the target, then down onto its top border.
+  const y1 = gapBelow(s.row);
+  const y2 = gapAbove(t.row);
+  const forward = gt.position.x > gs.position.x;
+  const lx = forward
+    ? gs.position.x + gs.width + 30 + (stagger % 3) * 15
+    : gs.position.x - 30 - (stagger % 3) * 15;
+  return [{ x: scx, y: sBottom }, { x: scx, y: y1 }, { x: lx, y: y1 }, { x: lx, y: y2 }, { x: tcx, y: y2 }, { x: tcx, y: tTop }];
+}
+
+/** Rounded orthogonal SVG path through waypoints (radius clamped to half the
+ *  shortest adjacent segment so corners never overshoot a channel). */
+export function orthPath(points: RoutePoint[], radius = 6): string {
+  if (points.length < 2) return '';
+  const dist = (a: RoutePoint, b: RoutePoint) => Math.hypot(b.x - a.x, b.y - a.y);
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const p = points[i - 1];
+    const c = points[i];
+    const n = points[i + 1];
+    const r = Math.min(radius, dist(p, c) / 2, dist(c, n) / 2);
+    const inX = c.x - Math.sign(c.x - p.x) * r;
+    const inY = c.y - Math.sign(c.y - p.y) * r;
+    const outX = c.x + Math.sign(n.x - c.x) * r;
+    const outY = c.y + Math.sign(n.y - c.y) * r;
+    d += ` L ${inX} ${inY} Q ${c.x} ${c.y} ${outX} ${outY}`;
+  }
+  const last = points[points.length - 1];
+  d += ` L ${last.x} ${last.y}`;
+  return d;
 }

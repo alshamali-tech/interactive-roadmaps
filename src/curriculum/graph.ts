@@ -48,7 +48,9 @@ const TRACK_ORDER = [
   'software-architecture',
   'dsa',
   'frontend',
+  'react',
   'fullstack',
+  'spring-boot',
   'ai-productivity',
 ];
 const trackRank = (id: string): number => {
