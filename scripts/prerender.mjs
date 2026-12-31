@@ -234,7 +234,10 @@ function renderPage({ path, title, description, type, jsonLd, rootHtml }) {
   html = replaceOnce(html, /<meta\s+property="og:type"[^>]*\/?>/, `<meta property="og:type" content="${type}" />`, 'og:type');
   html = replaceOnce(html, /<link\s+rel="canonical"[^>]*\/?>/, `<link rel="canonical" href="${escHtml(url)}" />`, 'canonical link');
   html = replaceOnce(html, '</head>', `    ${jsonLdScript(jsonLd)}\n  </head>`, '</head>');
-  html = replaceOnce(html, '<div id="root"></div>', `<div id="root"><div class="static-shell">${rootHtml}</div></div>`, 'root div');
+  // The home shell mirrors the app home's larger hero typography (text-3xl md:text-5xl)
+  // so its h1 is the largest contentful paint at first paint, not after React mounts.
+  const shellClass = path === '/' ? 'static-shell static-shell--home' : 'static-shell';
+  html = replaceOnce(html, '<div id="root"></div>', `<div id="root"><div class="${shellClass}">${rootHtml}</div></div>`, 'root div');
   return html;
 }
 function writePage(relPath, html) {
@@ -448,8 +451,8 @@ function homeBody() {
     })
     .join('');
   return [
-    `<h1>${escHtml(SITE_NAME)} — learn engineering by doing</h1>`,
-    `<p>Free, offline-friendly interactive engineering courses: live sandboxes, broken-code drills, trade-off simulations and diagrams. Every lesson is open — prerequisites are recommendations, not locks, and no lesson needs an AI provider.</p>`,
+    `<h1>Learn engineering by doing, not by watching.</h1>`,
+    `<p class="lead">Interactive lessons with live sandboxes, broken-code drills, trade-off simulations and diagrams. Every lesson is open and works without an AI key — connect your own model only if you want a tutor.</p>`,
     cards,
     `<h2>Tools</h2><ul><li><a href="/generate">Generate your own course from an article</a></li><li><a href="/study">Study with Prof. Stack</a></li><li><a href="/my-courses">My saved courses</a></li></ul>`,
   ].join('');
