@@ -5,7 +5,7 @@ import { Mutator } from './Mutator';
 
 // Mock Monaco Editor
 vi.mock('@monaco-editor/react', () => ({
-  default: ({ value, onChange, theme }: any) => (
+  default: ({ value, onChange, theme }: { value?: string; onChange?: (v: string) => void; theme?: string }) => (
     <div data-testid="monaco-editor" data-theme={theme}>
       <textarea
         data-testid="monaco-textarea"
