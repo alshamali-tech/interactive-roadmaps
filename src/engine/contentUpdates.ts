@@ -36,6 +36,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Lesson } from '@/curriculum/schema';
+import { registeredFingerprint } from '@/curriculum/fingerprints';
 
 export type LessonUpdateStatus = 'new' | 'updated' | 'seen';
 
@@ -86,13 +87,29 @@ function sdbm(str: string): number {
  */
 const fingerprintCache = new WeakMap<object, string>();
 
+/**
+ * Pure fingerprint over a lesson's canonical JSON — the change detector itself.
+ * Exported so catalogFreshness.test.ts can pin the gen-time catalog fingerprint
+ * equal to this runtime computation over the hydrated (Zod-parsed) lesson.
+ */
+export function computeLessonFingerprint(lesson: Lesson): string {
+  const canonical = canonicalJson(lesson);
+  return (
+    fnv1a(canonical).toString(16).padStart(8, '0') +
+    sdbm(canonical).toString(16).padStart(8, '0')
+  );
+}
+
 export function lessonFingerprint(lesson: Lesson): string {
+  // Catalog-built skeleton lessons carry a precomputed fingerprint of their FULL
+  // content, so update detection is correct before the content lazy-loads. The
+  // entry stays valid after hydration (content is filled in place with exactly
+  // the data the fingerprint was computed from).
+  const precomputed = registeredFingerprint(lesson);
+  if (precomputed !== undefined) return precomputed;
   const cached = fingerprintCache.get(lesson);
   if (cached !== undefined) return cached;
-  const canonical = canonicalJson(lesson);
-  const fp =
-    fnv1a(canonical).toString(16).padStart(8, '0') +
-    sdbm(canonical).toString(16).padStart(8, '0');
+  const fp = computeLessonFingerprint(lesson);
   fingerprintCache.set(lesson, fp);
   return fp;
 }

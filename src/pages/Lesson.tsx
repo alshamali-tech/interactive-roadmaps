@@ -36,10 +36,14 @@ import { FloatingAITutor } from '@/components/core/FloatingAITutor';
 import { MarkdownRenderer } from '@/components/core/MarkdownRenderer';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { extractSectionTitles } from '@/engine/prompts';
+import { useLessonContent } from '@/curriculum/useLessonContent';
 
 export function Lesson() {
   const { lessonId } = useParams<{ lessonId: string }>();
   const navigate = useNavigate();
+  // Metadata is synchronous; the lesson body lazy-loads per bundle. Gate the
+  // markdown/widgets on hydration so the page never renders an empty body.
+  const { state: contentState, retry } = useLessonContent(lessonId);
   const { getLessonStatus, getPrereqGap, markComplete, markIncomplete, completedLessons } =
     useProgressStore();
 
@@ -88,9 +92,12 @@ export function Lesson() {
   });
 
   // ── Derive section titles from the lesson markdown (for roadmap prompt) ─
+  // Depend on the markdown VALUE, not the lesson object: hydration fills content
+  // in place (stable object identity), so a [lesson] dep would never recompute.
+  const lessonMarkdown = lesson?.content.markdown ?? '';
   const sectionTitles = useMemo(
-    () => (lesson ? extractSectionTitles(lesson.content.markdown) : []),
-    [lesson]
+    () => (lessonMarkdown ? extractSectionTitles(lessonMarkdown) : []),
+    [lessonMarkdown]
   );
 
   // These callbacks are declared before the not-found return below: hooks must
@@ -321,19 +328,42 @@ export function Lesson() {
             </div>
           )}
           <div className="rounded-lg border border-border bg-muted/10 p-6">
-            <MarkdownRenderer
-              markdown={lesson.content.markdown}
-              widgets={lesson.content.widgets}
-              showAITutor
-              onAskAI={handleAskAI}
-              onExplainThisDiagram={handleExplainDiagram}
-            />
-            {/* IntersectionObserver lives inside this component; it watches
-                rendered [data-section-title] elements and reports the
-                currently visible section title up to Lesson state. */}
-            <SectionObserver
-              onVisibleSection={setCurrentSection}
-            />
+            {contentState === 'ready' ? (
+              <>
+                <MarkdownRenderer
+                  markdown={lesson.content.markdown}
+                  widgets={lesson.content.widgets}
+                  showAITutor
+                  onAskAI={handleAskAI}
+                  onExplainThisDiagram={handleExplainDiagram}
+                />
+                {/* IntersectionObserver lives inside this component; it watches
+                    rendered [data-section-title] elements and reports the
+                    currently visible section title up to Lesson state. */}
+                <SectionObserver
+                  onVisibleSection={setCurrentSection}
+                />
+              </>
+            ) : contentState === 'error' ? (
+              <div className="py-10 text-center space-y-3" role="alert">
+                <AlertTriangle className="size-7 text-destructive mx-auto" />
+                <p className="text-sm text-muted-foreground">
+                  This lesson&apos;s content could not be loaded — usually a flaky
+                  connection while fetching its module.
+                </p>
+                <Button variant="outline" size="sm" onClick={retry} className="gap-1.5">
+                  <RefreshCw className="size-3.5" /> Retry
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-3" aria-busy="true" aria-label="Loading lesson content">
+                <div className="h-4 w-2/3 rounded bg-muted animate-pulse" />
+                <div className="h-4 w-full rounded bg-muted animate-pulse" />
+                <div className="h-4 w-5/6 rounded bg-muted animate-pulse" />
+                <div className="h-32 w-full rounded-lg bg-muted animate-pulse" />
+                <div className="h-4 w-1/2 rounded bg-muted animate-pulse" />
+              </div>
+            )}
           </div>
 
           {lesson.prerequisites.length > 0 && (
@@ -561,7 +591,7 @@ export function Lesson() {
           lessonId={lesson.id}
           lessonTitle={lesson.title}
           lessonDescription={lesson.description}
-          lessonContent={lesson.content.markdown}
+          lessonContent={contentState === 'ready' ? lesson.content.markdown : ''}
           moduleName={moduleName}
           tags={lesson.metadata.tags}
           currentSection={currentSection}

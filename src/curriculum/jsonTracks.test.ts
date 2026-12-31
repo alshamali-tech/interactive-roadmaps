@@ -211,8 +211,8 @@ describe('parseContentFiles (raw text in, entries + problems out)', () => {
 });
 
 describe('loadJsonTracks (shipped content)', () => {
-  it('loads without throwing and keeps the Lesson contract', () => {
-    const tracks = loadJsonTracks();
+  it('loads without throwing and keeps the Lesson contract', async () => {
+    const tracks = await loadJsonTracks();
     expect(Array.isArray(tracks)).toBe(true);
     const lessons = tracks.flatMap((t) => t.modules).flatMap((m) => m.lessons);
     for (const l of lessons) {

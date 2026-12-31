@@ -262,12 +262,71 @@ export function parseContentFiles(files: Record<string, unknown>): {
   return { entries, problems };
 }
 
-export function loadJsonTracks(): Track[] {
-  const files = import.meta.glob(['../content/**/*.json', '!../content/_drafts/**'], {
-    eager: true,
-    query: '?raw',
-    import: 'default',
-  }) as Record<string, string>;
+/**
+ * Lazy bundle loaders. The glob is NON-eager: each matched file becomes its own
+ * chunk fetched only when its thunk is awaited. This is what takes the ~1.2 MB
+ * gzip content corpus off the entry's critical path — graph.ts builds a tiny
+ * metadata skeleton synchronously and calls loadBundleLessons() for the one
+ * bundle a lesson needs. `?raw` keeps a malformed file inside our own try/catch
+ * (a JSON-module glob would abort the build on one bad file). `_drafts` excluded.
+ *
+ * Module-scope is safe: a non-eager glob only creates thunks, it fetches nothing
+ * until awaited, so importing this module (as the validation tests do) never
+ * loads content.
+ */
+const bundleLoaders = import.meta.glob(['../content/**/*.json', '!../content/_drafts/**'], {
+  query: '?raw',
+  import: 'default',
+}) as Record<string, () => Promise<string>>;
+
+/** Every live bundle key (for ensureAllContent / tests). */
+export function bundleKeys(): string[] {
+  return Object.keys(bundleLoaders);
+}
+
+function reportProblems(problems: string[]): void {
+  if (problems.length === 0) return;
+  console.error(
+    [
+      `[curriculum] ${problems.length} problem(s) in JSON content — the affected module(s) were skipped; the rest of the curriculum loaded:`,
+      ...problems.map((problem) => `  - ${problem}`),
+      'Fix the file(s) above. The same rules are checked by `npx vitest run src/engine/contentValidation.test.ts`.',
+    ].join('\n')
+  );
+}
+
+/**
+ * Load ONE bundle's lessons (Zod-parsed, defaults filled) by its glob key.
+ * Used by graph.ts to hydrate a skeleton lesson's markdown/widgets on demand.
+ * A bad bundle reports and yields [] rather than throwing, so one malformed file
+ * cannot blank a lesson page that the catalog already lists.
+ */
+export async function loadBundleLessons(bundle: string): Promise<Lesson[]> {
+  const loader = bundleLoaders[bundle];
+  if (!loader) throw new Error(`[curriculum] unknown bundle key "${bundle}"`);
+  const text = await loader();
+  const { entries, problems } = parseContentFiles({ [bundle]: text });
+  const { tracks, errors } = buildJsonTracks(entries);
+  reportProblems([...problems, ...errors]);
+  if (errors.length > 0) return [];
+  return tracks.flatMap((t) => t.modules.flatMap((m) => m.lessons));
+}
+
+/**
+ * Load and merge EVERY live bundle. Async now (the glob is lazy). Used by the
+ * loader smoke test and by graph.ensureAllContent() in tests that need full
+ * content. The app itself never calls this at boot — that was the slow path.
+ *
+ * Forgiving at runtime: a file that cannot be parsed or validated is dropped
+ * with a loud per-file report; the rest of the curriculum still loads.
+ */
+export async function loadJsonTracks(): Promise<Track[]> {
+  const files: Record<string, string> = {};
+  await Promise.all(
+    Object.entries(bundleLoaders).map(async ([key, load]) => {
+      files[key] = await load();
+    })
+  );
 
   const { entries, problems } = parseContentFiles(files);
 
@@ -286,15 +345,6 @@ export function loadJsonTracks(): Track[] {
     if (errors.length > 0) problems.push(...errors);
   }
 
-  if (problems.length > 0) {
-    console.error(
-      [
-        `[curriculum] ${problems.length} problem(s) in JSON content — the affected module(s) were skipped; the rest of the curriculum loaded:`,
-        ...problems.map((problem) => `  - ${problem}`),
-        'Fix the file(s) above. The same rules are checked by `npx vitest run src/engine/contentValidation.test.ts`.',
-      ].join('\n')
-    );
-  }
-
+  reportProblems(problems);
   return tracks;
 }

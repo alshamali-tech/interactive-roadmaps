@@ -33,11 +33,13 @@ export default defineConfig({
         // graph that reaches it, so adding a lazy-only dependency (xyflow, the
         // markdown pipeline, monaco) would drag it back into first paint.
         manualChunks(id) {
-          // Split the JSON lesson corpus per module file. It is ~2 MB of the
-          // entry chunk; one chunk per module keeps every chunk well under the
+          // Split the JSON lesson corpus per module file. It is ~2 MB of raw
+          // content; one chunk per module keeps every chunk well under the
           // 500 kB warning and lets a content edit invalidate only that module's
-          // chunk for returning visitors. The glob is eager, so all chunks still
-          // load at startup — this is a caching/size win, not a lazy-load change.
+          // chunk for returning visitors. The glob is now LAZY (jsonTracks.ts),
+          // so these chunks load on demand when a lesson opens — graph.ts ships
+          // only a tiny metadata catalog at boot. This is both a caching/size
+          // win and the first-paint fix.
           const posix = id.replace(/\\/g, '/')
           // Strip any Vite query (`?raw`, `?url`, …) before testing the extension:
           // the curriculum loader reads content as `?raw`, so a plain

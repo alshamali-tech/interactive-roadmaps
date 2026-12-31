@@ -9,7 +9,7 @@ import {
   CardContent,
   CardFooter,
 } from '@/components/ui/card';
-import { tracks } from '@/curriculum/graph';
+import { tracks, totalWidgetCount } from '@/curriculum/graph';
 import { getTrackFoundations } from '@/curriculum/trackMap';
 import { useProgressStore } from '@/engine/progress';
 import {
@@ -47,7 +47,9 @@ export function Home() {
   // what this is and can begin within seconds (no signup, no AI key required).
   const allLessons = tracks.flatMap((t) => t.modules.flatMap((m) => m.lessons));
   const totalLessonsAll = allLessons.length;
-  const totalWidgetsAll = allLessons.reduce((s, l) => s + l.content.widgets.length, 0);
+  // Widget total comes from catalog metadata — lesson bodies are lazy-loaded, so
+  // counting content.widgets here would read 0 before hydration.
+  const totalWidgetsAll = totalWidgetCount;
   const startFirstTrack = () => {
     const t = tracks[0];
     if (!t) return;
@@ -291,7 +293,7 @@ export function Home() {
                   )}
                 </div>
               </CardContent>
-              <CardFooter className="flex gap-2">
+              <CardFooter className="flex flex-wrap gap-2">
                 <Button
                   onClick={() => {
                     // Navigate to the FIRST UNCOMPLETED available lesson,
@@ -354,12 +356,12 @@ export function Home() {
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="flex gap-3">
-              <Button onClick={() => navigate('/generate')} className="flex-1">
+            <CardContent className="flex flex-col sm:flex-row gap-3">
+              <Button onClick={() => navigate('/generate')} className="w-full sm:flex-1">
                 <Sparkles className="size-4 mr-2" />
                 Generate New Course
               </Button>
-              <Button onClick={() => navigate('/my-courses')} variant="outline" className="flex-1">
+              <Button onClick={() => navigate('/my-courses')} variant="outline" className="w-full sm:flex-1">
                 <FolderOpen className="size-4 mr-2" />
                 My Courses
               </Button>
