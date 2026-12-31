@@ -40,6 +40,9 @@ export function LearningStatsPanel() {
   const studySessions = useStudyStore((state) => state.sessions);
 
   const { counts, totals } = useMemo(() => {
+    // `tick` is the invalidation signal: clearing the journal bumps it so this
+    // memo re-reads getEvents(). Referencing it here keeps it a real dependency.
+    void tick;
     const events = getEvents();
     const totalLessons = tracks
       .flatMap((track) => track.modules)
@@ -56,7 +59,6 @@ export function LearningStatsPanel() {
         chunks: studySessions.reduce((sum, session) => sum + session.chunkCount, 0),
       },
     };
-    // tick forces a re-read after clearing.
   }, [completedLessons, studySessions, tick]);
 
   const rows = EVENT_ORDER.filter((key) => counts[key]).map((key) => ({

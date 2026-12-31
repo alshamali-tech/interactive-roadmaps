@@ -186,7 +186,7 @@ export function MarkdownRenderer({
         </code>
       );
     },
-  }), [handleCopyCode, widgets, onExplainThisDiagram]);
+  }), [handleCopyCode]);
 
   // Split markdown into segments (text, widgets, AI prompts)
   const segments = useMemo(() => {

@@ -25,6 +25,14 @@ export default defineConfig([
       // is safe, and stops a fourth one appearing by accident. It is not part of
       // eslint:recommended in this ESLint version, hence the explicit entry.
       'no-new-func': 'error',
+      // shadcn/ui primitives export their cva variant helpers alongside the
+      // component (badgeVariants / buttonVariants). That is the library's intended
+      // API, not a Fast-Refresh hazard worth splitting every import site for, so
+      // allow those two named exports explicitly.
+      'react-refresh/only-export-components': [
+        'error',
+        { allowConstantExport: true, allowExportNames: ['badgeVariants', 'buttonVariants'] },
+      ],
       // The codebase discards unwanted props/params with a leading underscore
       // (e.g. `node: _node` in the react-markdown component overrides, where the
       // node must be removed before spreading onto a DOM element). Without these

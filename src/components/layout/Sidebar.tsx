@@ -286,7 +286,7 @@ export function Sidebar() {
               )}
               {newCount > 0 && updatedCount > 0 && ' · '}
               {updatedCount > 0 && (
-                <span className="font-semibold text-amber-700 dark:text-amber-400">
+                <span className="font-semibold text-amber-800 dark:text-amber-400">
                   {updatedCount} updated
                 </span>
               )}
@@ -513,7 +513,7 @@ function UpdateBadge({ status }: { status?: LessonUpdateStatus }) {
   if (status === 'updated') {
     return (
       <span
-        className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[0.55rem] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-400"
+        className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[0.55rem] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-400"
         title="Updated since you last opened it"
       >
         Updated

@@ -135,7 +135,6 @@ describe('widget audit — census', () => {
     expect(widgets.length).toBeGreaterThan(0);
     const census: Record<string, number> = {};
     for (const { widget } of widgets) census[widget.type] = (census[widget.type] ?? 0) + 1;
-    // eslint-disable-next-line no-console
     console.info('[widget audit] census:', JSON.stringify(census), 'total', widgets.length);
     // Factual offline-coverage census. The old label called ALL socratic widgets
     // "provider-gated", which overstated it: interview/challenge widgets with an
@@ -150,7 +149,6 @@ describe('widget audit — census', () => {
       modeCensus[mode] = (modeCensus[mode] ?? 0) + 1;
       if (Array.isArray(p.challengeQuestions) && p.challengeQuestions.length > 0) withBank++;
     }
-    // eslint-disable-next-line no-console
     console.info('[widget audit] socratic-chat:', socratic.length, 'by mode:', JSON.stringify(modeCensus), '| with offline question bank:', withBank);
   });
 });
@@ -244,14 +242,11 @@ describe('widget audit — trade-off shape', () => {
 describe('widget audit — findings report (report-only)', () => {
   it('logs tolerance and dead-key findings for key=value labs', () => {
     if (toleranceFindings.length) {
-      // eslint-disable-next-line no-console
       console.warn('[widget audit] tolerance findings:\n' + toleranceFindings.join('\n'));
     }
     if (deadKeyFindings.length) {
-      // eslint-disable-next-line no-console
       console.warn('[widget audit] dead-key findings:\n' + deadKeyFindings.join('\n'));
     }
-    // eslint-disable-next-line no-console
     console.info(`[widget audit] tolerance findings: ${toleranceFindings.length}, dead-key findings: ${deadKeyFindings.length}`);
     expect(true).toBe(true);
   });

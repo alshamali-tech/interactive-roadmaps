@@ -30,10 +30,15 @@ export function useFocusTrap(
 
     // Move focus in immediately: a dialog that opens without focus leaves the
     // keyboard user exactly where they were, with no visible change.
+    // preventScroll is essential: the mobile drawer is mid-slide (still partly
+    // off-screen) when this runs, and a plain focus() makes the browser scroll the
+    // window to reveal the focused element — which jumped the page to the top every
+    // time the navigation drawer opened. The dialog is fixed-position; focusing it
+    // must never move the page behind it.
     const initial =
       container.querySelector<HTMLElement>('[data-autofocus]') ??
       container.querySelector<HTMLElement>(FOCUSABLE);
-    initial?.focus();
+    initial?.focus({ preventScroll: true });
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Tab') return;
@@ -55,11 +60,11 @@ export function useFocusTrap(
       if (event.shiftKey) {
         if (!inside || activeElement === first) {
           event.preventDefault();
-          last.focus();
+          last.focus({ preventScroll: true });
         }
       } else if (!inside || activeElement === last) {
         event.preventDefault();
-        first.focus();
+        first.focus({ preventScroll: true });
       }
     };
 
@@ -68,7 +73,7 @@ export function useFocusTrap(
     const handleFocusIn = (event: FocusEvent) => {
       if (!container.contains(event.target as Node)) {
         const first = container.querySelector<HTMLElement>(FOCUSABLE);
-        first?.focus();
+        first?.focus({ preventScroll: true });
       }
     };
 
@@ -78,7 +83,9 @@ export function useFocusTrap(
     return () => {
       document.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('focusin', handleFocusIn);
-      previouslyFocused?.focus?.();
+      // Restore focus without scrolling: returning to the trigger (e.g. the header
+      // menu button) must not yank the page to the top when the dialog closes.
+      previouslyFocused?.focus?.({ preventScroll: true });
     };
   }, [active, containerRef]);
 }
