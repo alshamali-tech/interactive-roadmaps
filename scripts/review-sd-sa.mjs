@@ -145,16 +145,23 @@ const phaseBandOf = (id) => { const m = /(\d+)/.exec(id); return m ? Math.floor(
 
 const ERROR = [], WARN = [], INFO = [];
 const census = {};
+const crossTrackByTrack = {};
+let socraticTotal = 0, socraticOffline = 0;
 const seenLesson = new Map(), seenWidget = new Map();
 const MARKER = /\{\{widget:([A-Za-z0-9_-]+)\}\}/g;
 const STALE = [
   [/\bsd07\b/g, 'stale "sd07" reference (module renamed to sd11)'],
   [/@@[A-Z0-9_]+@@/g, 'placeholder marker @@...@@'],
   [/\bTODO\b/g, 'TODO left in prose'],
-  [/\bPLACEHOLDER\b/gi, 'PLACEHOLDER left in prose'],
+  [/\bFIXME\b/g, 'FIXME left in prose'],
   [/coming soon/gi, '"coming soon" stub'],
   [/lorem ipsum/gi, 'lorem ipsum filler'],
 ];
+// The bare English word "placeholder" is legitimate teaching vocabulary (e.g. an
+// interview prompt about replacing a placeholder estimate). It is NOT an authoring
+// sentinel — only @@...@@ / TODO / FIXME are. Report bare occurrences WITH context
+// as INFO so they can be eyeballed, never as a warning that implies unfinished work.
+const BARE_PLACEHOLDER = /placeholder/gi;
 
 for (const { file, data } of bundles) {
   const tid = data.track.id;
@@ -184,10 +191,12 @@ for (const { file, data } of bundles) {
     if (!l.metadata?.version) WARN.push(`${where}: no metadata.version`);
     const mins = l.metadata?.estimatedMinutes ?? 0;
     if (mins < 1 || mins > 60) ERROR.push(`${where}: estimatedMinutes ${mins} outside schema 1..60`);
-    // reading-time sanity: ~200 wpm prose + ~2 min per widget; flag big drift
+    // reading-time sanity: estimates include exercise time, so they should be AT
+    // LEAST the reading-time floor (~200 wpm prose + ~2 min/widget). Only flag an
+    // UNDERestimate (a real problem); overestimates are expected and not noise.
     const expectedMin = Math.round(pw / 200 + widgets.length * 2);
-    if (expectedMin > 0 && Math.abs(mins - expectedMin) / expectedMin > 0.5) {
-      INFO.push(`${where}: estimatedMinutes ${mins} vs ~${expectedMin} measured (prose ${pw}/200wpm + ${widgets.length} widgets)`);
+    if (expectedMin > 0 && mins < expectedMin) {
+      INFO.push(`${where}: estimatedMinutes ${mins} below reading-time floor ~${expectedMin} (prose ${pw}/200wpm + ${widgets.length} widgets)`);
     }
 
     // marker parity
@@ -200,13 +209,18 @@ for (const { file, data } of bundles) {
     // prereqs resolve + cross-track honesty
     for (const p of l.prerequisites ?? []) {
       if (!lessonIds.has(p)) ERROR.push(`${where}: prerequisite "${p}" not in corpus`);
-      else if (focus && lessonTrack.get(p) !== tid) INFO.push(`${where}: cross-track prereq "${p}" (${lessonTrack.get(p)}) — recommended, not locked`);
+      else if (focus && lessonTrack.get(p) !== tid) crossTrackByTrack[tid] = (crossTrackByTrack[tid] || 0) + 1;
     }
 
     // stale references in prose
     for (const [re, label] of STALE) {
       const hits = md.match(re);
       if (hits) (focus ? WARN : INFO).push(`${where}: ${label} (${hits.length}x)`);
+    }
+    // bare "placeholder" with context (informational, not a stub warning)
+    for (const m of md.matchAll(BARE_PLACEHOLDER)) {
+      const ctx = md.slice(Math.max(0, m.index - 45), m.index + 55).replace(/\s+/g, ' ');
+      INFO.push(`${where}: word "placeholder" in prose — …${ctx}…`);
     }
 
     // internal links resolve
@@ -233,7 +247,8 @@ for (const { file, data } of bundles) {
       } else if (w.type === 'socratic-chat') {
         const mode = w.props.mode ?? 'tutor';
         const bank = Array.isArray(w.props.challengeQuestions) && w.props.challengeQuestions.length > 0;
-        if (focus) INFO.push(`${where}/${w.id}: socratic mode=${mode}${bank ? ' + offline bank (' + w.props.challengeQuestions.length + 'q)' : ' (no bank — tutor is provider-enhanced)'}`);
+        socraticTotal++;
+        if (bank) socraticOffline++;
         if (mode === 'interview' && !w.props.topic) WARN.push(`${where}/${w.id}: interview mode without topic`);
       }
     }
@@ -253,6 +268,8 @@ const dump = (label, arr) => { console.log(`${label} (${arr.length}):`); if (!ar
 dump('ERROR', ERROR);
 dump('WARN', WARN);
 dump('INFO', INFO);
+console.log('cross-track prerequisites (recommended, not locked): ' + (Object.entries(crossTrackByTrack).map(([t, n]) => `${t}=${n}`).join(', ') || 'none'));
+console.log(`socratic-chat: ${socraticTotal} total, ${socraticOffline} with an offline question bank (provider-free)`);
 console.log(`summary: ${ERROR.length} error(s), ${WARN.length} warning(s), ${INFO.length} info`);
 console.log('Widget behaviour (sandbox default-run, mutator broken-fails, tolerance) is covered by widgetAudit.test.ts, not re-checked here.');
 process.exit(0);

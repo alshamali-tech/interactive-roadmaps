@@ -14,6 +14,7 @@
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { buildCatalog, catalogFileText } from './gen-catalog.mjs';
 
 const ROOT = process.cwd();
 const CONTENT_DIR = join(ROOT, 'src', 'content');
@@ -188,6 +189,18 @@ for (const [id, lesson] of allLessons) {
   for (const p of prereqs) {
     if (!allLessons.has(p)) warn(lessonOwner.get(id), `lesson "${id}" prerequisite "${p}" does not exist in the corpus`);
   }
+}
+
+// 5. Catalog freshness — the synchronous metadata spine (catalog.gen.ts) must
+// match the corpus, or the app would show stale titles/prereqs/fingerprints.
+// dev/build regenerate it first; this catches a standalone validate after an edit.
+const catalogPath = join(ROOT, 'src', 'curriculum', 'catalog.gen.ts');
+try {
+  const expected = catalogFileText(buildCatalog());
+  const actual = readFileSync(catalogPath, 'utf8');
+  if (actual !== expected) fail(catalogPath, 'catalog.gen.ts is stale - run `npm run gen:catalog`');
+} catch {
+  fail(catalogPath, 'catalog.gen.ts missing - run `npm run gen:catalog`');
 }
 
 const rel = files.map((f) => relative(ROOT, f));
