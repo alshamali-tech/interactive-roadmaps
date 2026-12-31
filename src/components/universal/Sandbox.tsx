@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import Editor from '@monaco-editor/react';
 import { countTokens } from '@/lib/tokenCounter';
+import { runSandboxIsolated } from '@/engine/learnerRuntime';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -165,30 +166,17 @@ export function Sandbox({
   const [isDarkMode, setIsDarkMode] = useState(false);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const runSeq = useRef(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // ─── Compute output ───────────────────────────────────────────────────────
 
   const computeOutput = useCallback(
-    (inputVal: string): { out: string; err: string | null } => {
-      if (!processFunction) return { out: inputVal, err: null };
-      try {
-        // The widget exists to run a snippet, so this is the feature, not a hole:
-        // `processFunction` is authored lesson content and the body is whatever the
-        // learner at this keyboard typed. Strict mode keeps it out of sloppy-mode
-        // globals; running in this origin is the accepted trade-off (a sandbox that
-        // could not reach globals would not teach JavaScript).
-        // eslint-disable-next-line no-new-func
-        const executor = new Function(
-          'input',
-          `"use strict";\n${processFunction}\nif (typeof process !== "function") { throw new Error("Your code must define a function called process(input)"); }\nreturn process(input);`
-        );
-        const result = executor(inputVal);
-        return { out: result == null ? '' : String(result), err: null };
-      } catch (e) {
-        return { out: '', err: e instanceof Error ? e.message : String(e) };
-      }
-    },
+    (inputVal: string): Promise<{ out: string; err: string | null }> =>
+      // Learner code runs in an isolated Worker (no localStorage / DOM access), so
+      // it cannot read the API keys held in this origin; see engine/learnerRuntime.ts.
+      // In jsdom (no Worker) the same runLearner runs directly for the tests.
+      runSandboxIsolated(processFunction, inputVal),
     [processFunction]
   );
 
@@ -228,9 +216,12 @@ export function Sandbox({
   useEffect(() => {
     if (debounceRef.current !== null) clearTimeout(debounceRef.current);
 
-    debounceRef.current = setTimeout(() => {
+    debounceRef.current = setTimeout(async () => {
+      const my = ++runSeq.current;
       setIsProcessing(true);
-      const result = computeOutput(input);
+      const result = await computeOutput(input);
+      // A newer keystroke may have superseded this run while the Worker worked.
+      if (my !== runSeq.current) return;
       setOutput(result.out);
       setError(result.err);
       setIsProcessing(false);

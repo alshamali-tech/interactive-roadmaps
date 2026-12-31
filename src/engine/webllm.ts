@@ -1,25 +1,24 @@
 /**
  * P5 — WebLLM: a model that runs entirely in the browser (WebGPU).
  *
- * Deliberately NOT an npm dependency. `@mlc-ai/web-llm` is a heavy runtime, and bundling
- * it would contradict this project's "no build complexity, works offline, static host"
- * premise for a feature only some browsers can use. Instead it is loaded from a CDN at
- * runtime, and only when the user picks the provider and the browser reports WebGPU —
- * so nobody else pays a byte of it.
+ * SECURITY (supply-chain): the runtime is now a pinned npm dependency bundled by
+ * Vite, NOT a runtime CDN import. The old `import('https://cdn.jsdelivr.net/...')`
+ * executed third-party code in this origin — the same origin that holds API keys
+ * in localStorage — so a CDN compromise was a key-theft vector. Bundling removes
+ * that fetch entirely; the code that runs is the code that was audited at install
+ * time and hashed into the lockfile. It is still lazy-loaded (dynamic import) and
+ * only when the user picks the provider AND the browser reports WebGPU, so nobody
+ * else pays a byte of it.
  *
  * Two things to know before using this:
- * - The model weights (1-6 GB) download into the browser cache on first use.
- * - The actual download path cannot be exercised from unit tests or CI: it needs a real
- *   WebGPU browser. Everything below the boundary (`parseModelId`, `toSSEResponse`,
- *   support detection, error mapping) is tested; `loadModel` is not.
+ * - The model WEIGHTS (0.9-4.9 GB) still download from huggingface.co into the
+ *   browser cache on first use. That is data, not executable runtime code, and is
+ *   inherent to running a model locally; it cannot be bundled.
+ * - The actual download path cannot be exercised from unit tests or CI: it needs a
+ *   real WebGPU browser. Everything below the boundary (`parseModelId`,
+ *   `toSSEResponse`, support detection, error mapping) is tested; `loadModel` is not.
  */
 import type { ChatMessage } from './aiService';
-
-/**
- * Pinned so a upstream release cannot silently change the API under the app.
- * Bump deliberately and re-test in a WebGPU browser.
- */
-export const WEBLLM_MODULE_URL = 'https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.84/+esm';
 
 export interface WebLLMModelOption {
   id: string;
@@ -132,7 +131,7 @@ export function describeFailure(error: unknown): WebLLMError {
   let advice: string;
   if (/failed to fetch|networkerror|load dynamically|dynamically import/i.test(message)) {
     advice =
-      'Could not download the WebLLM runtime. It loads from a CDN, so first use needs internet — an ad blocker, strict tracker blocking or a blocked huggingface.co request produces the same failure.';
+      'Could not download the model weights. The runtime is bundled with the app, but first use still fetches weights from huggingface.co, so it needs internet — an ad blocker, strict tracker blocking or a blocked huggingface.co request produces the same failure.';
   } else if (/no webgpu|gpu is not available|requestadapter|not supported/i.test(message)) {
     advice =
       'This browser reported WebGPU but the adapter could not be created — enable hardware acceleration and reload.';
@@ -158,8 +157,12 @@ async function loadEngine(modelId: string, onProgress?: (text: string) => void):
   enginePromise = (async () => {
     let module: { CreateMLCEngine: (id: string, options?: unknown) => Promise<WebLLMEngine> };
     try {
-      // `/* @vite-ignore */` keeps Vite from trying to bundle a remote URL at build time.
-      module = await import(/* @vite-ignore */ WEBLLM_MODULE_URL);
+      // Bundled npm dependency (lazy chunk), not a runtime CDN fetch. The cast keeps
+      // our narrow structural boundary instead of coupling to the package's full type
+      // surface; resolveChatApi still guards the actual chat.completions.create path.
+      module = (await import('@mlc-ai/web-llm')) as unknown as {
+        CreateMLCEngine: (id: string, options?: unknown) => Promise<WebLLMEngine>;
+      };
     } catch (error) {
       throw describeFailure(error);
     }

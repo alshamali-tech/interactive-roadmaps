@@ -3,6 +3,7 @@ import Editor, { type OnMount } from '@monaco-editor/react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { track } from '@/engine/analytics';
+import { runMutatorIsolated, type TestCaseResult } from '@/engine/learnerRuntime';
 import type { MutatorProps } from '@/curriculum/schema';
 import {
   Bug,
@@ -23,112 +24,7 @@ import {
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
-interface TestCaseResult {
-  /** The raw test case string */
-  testCase: string;
-  /** The parsed function call expression */
-  call: string;
-  /** The expected output */
-  expected: string;
-  /** The actual output produced by the user's code */
-  actual: string;
-  /** Whether the test passed */
-  passed: boolean;
-  /** Error message if the test threw */
-  error: string | null;
-}
-
 type RunState = 'idle' | 'running' | 'done';
-
-// ─── Test Case Parser ───────────────────────────────────────────────────────
-
-/**
- * Parses a test case string of the form:
- *   "functionCall(arg1, arg2) => expected"
- * or:
- *   "functionCall(arg1, arg2) => { key: value }"
- */
-function parseTestCase(raw: string): { call: string; expected: string } | null {
-  const arrowIndex = raw.lastIndexOf('=>');
-  if (arrowIndex === -1) return null;
-  const call = raw.slice(0, arrowIndex).trim();
-  const expected = raw.slice(arrowIndex + 2).trim();
-  if (!call || !expected) return null;
-  return { call, expected };
-}
-
-/**
- * Normalizes an expected value string for comparison.
- * Handles numbers, strings, booleans, null, undefined, arrays, and objects.
- */
-function parseExpected(raw: string): unknown {
-  const trimmed = raw.trim();
-
-  // null / undefined / boolean
-  if (trimmed === 'null') return null;
-  if (trimmed === 'undefined') return undefined;
-  if (trimmed === 'true') return true;
-  if (trimmed === 'false') return false;
-
-  // Numbers
-  if (/^-?\d+(\.\d+)?$/.test(trimmed)) return Number(trimmed);
-
-  // Quoted strings
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1);
-  }
-
-  // Arrays or objects — use Function to parse JSON-like
-  try {
-    // Authored `expected` literals are JS, not JSON (unquoted keys, trailing
-    // commas), so JSON.parse cannot read them. Input comes from the lesson file.
-    // eslint-disable-next-line no-new-func
-    return new Function(`return (${trimmed})`)();
-  } catch {
-    return trimmed;
-  }
-}
-
-/**
- * Deep equality check for test comparison.
- */
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (a == null || b == null) return false;
-  if (typeof a !== typeof b) return false;
-  if (typeof a !== 'object') return false;
-
-  if (Array.isArray(a) && Array.isArray(b)) {
-    if (a.length !== b.length) return false;
-    return a.every((val, i) => deepEqual(val, b[i]));
-  }
-
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-
-  const keysA = Object.keys(a as Record<string, unknown>);
-  const keysB = Object.keys(b as Record<string, unknown>);
-  if (keysA.length !== keysB.length) return false;
-  return keysA.every((key) =>
-    deepEqual(
-      (a as Record<string, unknown>)[key],
-      (b as Record<string, unknown>)[key]
-    )
-  );
-}
-
-/**
- * Formats a value for display in the test results.
- */
-function formatValue(val: unknown): string {
-  if (val === undefined) return 'undefined';
-  if (val === null) return 'null';
-  if (typeof val === 'string') return `"${val}"`;
-  if (typeof val === 'object') return JSON.stringify(val);
-  return String(val);
-}
 
 // ─── Mutator Component ──────────────────────────────────────────────────────
 
@@ -221,65 +117,19 @@ export function Mutator({
     }
 
     // Simulate a brief delay to show the loading state
-    testTimeoutRef.current = setTimeout(() => {
+    testTimeoutRef.current = setTimeout(async () => {
       const currentCode = editorRef.current?.getValue() ?? code;
-      const testResults: TestCaseResult[] = [];
+      // Execution runs in an isolated Worker (no localStorage access); see
+      // engine/learnerRuntime.ts. In jsdom (no Worker) the same runLearner runs
+      // directly, so these tests exercise identical semantics.
+      const testResults = await runMutatorIsolated(currentCode, testCases);
 
-      for (const rawTC of testCases) {
-        const parsed = parseTestCase(rawTC);
-        if (!parsed) {
-          testResults.push({
-            testCase: rawTC,
-            call: rawTC,
-            expected: '(unparseable)',
-            actual: '',
-            passed: false,
-            error: 'Invalid test case format',
-          });
-          continue;
-        }
-
-        const { call, expected } = parsed;
-        let actual: unknown = undefined;
-        let error: string | null = null;
-
-        try {
-          // Build a function that defines the user's code, then evaluates the test call
-          const wrappedCode = `
-            "use strict";
-            ${currentCode}
-            return (${call});
-          `;
-          // Runs the learner's own broken code against an authored test call, which
-          // is the whole exercise. Strict mode; the call string comes from the lesson,
-          // never from the editor buffer.
-          // eslint-disable-next-line no-new-func
-          const fn = new Function(wrappedCode);
-          actual = fn();
-        } catch (e: unknown) {
-          error = e instanceof Error ? e.message : String(e);
-        }
-
-        const expectedVal = parseExpected(expected);
-        const passed = error === null && deepEqual(actual, expectedVal);
-
-        testResults.push({
-          testCase: rawTC,
-          call,
-          expected,
-          actual: error ?? formatValue(actual),
-          passed,
-          error,
-        });
-      }
-
-      const allPass = testResults.every(r => r.passed);
+      const allPass = testResults.length > 0 && testResults.every(r => r.passed);
       if (!allPass) {
         setFailedAttempts(prev => prev + 1);
       } else if (!allPassed) {
-        // The learning-stats panel counts "widgets finished", which until now was a
-        // label no code path could ever produce. Re-running an already-solved drill
-        // stays silent so the number means what it says.
+        // The learning-stats panel counts "widgets finished". Re-running an
+        // already-solved drill stays silent so the number means what it says.
         track('widget_completed', { widget: 'mutator' });
       }
 
