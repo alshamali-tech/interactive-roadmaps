@@ -30,6 +30,7 @@ import {
   parseChallengeEvaluation,
   type ChallengeEvaluation,
 } from '@/engine/challengePrompts';
+import { parseMetadataFromContent } from '@/engine/chatMetadata';
 
 
 interface ChatMessage {
@@ -39,6 +40,17 @@ interface ChatMessage {
   timestamp: Date;
   isStreaming?: boolean;
   metadata?: MessageMetadata;
+}
+
+/** Hydrate a persisted message into the in-memory shape (timestamp -> Date). */
+function storedToChat(m: StoredMessage): ChatMessage {
+  return {
+    id: m.id,
+    role: m.role,
+    content: m.content,
+    timestamp: new Date(m.timestamp),
+    metadata: m.metadata,
+  };
 }
 
 export interface ChallengeQuestion {
@@ -108,60 +120,6 @@ interface SocraticChatProps {
   challengeQuestions?: ChallengeQuestion[];
 }
 
-/**
- * Parse metadata from AI response content
- * Extracts JSON from markdown code blocks and validates structure based on mode
- */
-export const parseMetadataFromContent = (
-  content: string,
-  mode: ChatMode
-): MessageMetadata | undefined => {
-  if (mode === 'tutor') return undefined;
-
-  // Try to extract JSON from markdown code blocks
-  const jsonMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (jsonMatch) {
-    try {
-      const parsed = JSON.parse(jsonMatch[1].trim());
-      
-      // Check for final evaluation (interview mode)
-      if (mode === 'interview' && typeof parsed.overallScore === 'number' && parsed.hiringRecommendation) {
-        return {
-          isFinalEvaluation: true,
-          overallScore: parsed.overallScore,
-          strongestAreas: parsed.strongestAreas || [],
-          areasForImprovement: parsed.areasForImprovement || [],
-          recommendedTopics: parsed.recommendedTopics || [],
-          hiringRecommendation: parsed.hiringRecommendation,
-          justification: parsed.justification || '',
-        };
-      }
-      
-      // Validate structure based on mode
-      if (mode === 'interview' && typeof parsed.score === 'number') {
-        return {
-          score: parsed.score,
-          feedback: {
-            strengths: parsed.strengths?.join?.('. ') || parsed.feedback?.strengths,
-            improvements: parsed.gaps?.join?.('. ') || parsed.feedback?.improvements,
-            correct: parsed.feedback?.correct,
-            followUp: parsed.followUp,
-          },
-        };
-      }
-      if (mode === 'challenge' && typeof parsed.correct === 'boolean' && parsed.explanation) {
-        return {
-          correct: parsed.correct,
-          explanation: parsed.explanation,
-        };
-      }
-    } catch {
-      // JSON parsing failed, no metadata
-    }
-  }
-  return undefined;
-};
-
 export function SocraticChat({
   context = 'global',
   lessonId,
@@ -182,11 +140,28 @@ export function SocraticChat({
   maxQuestions = 5,
   challengeQuestions,
 }: SocraticChatProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [input, setInput] = useState('');
-  // Track whether we've loaded persisted conversation for this lesson
-  /** Set when lessonId changes, so the persist effect skips that one commit. */
-  const skipPersistRef = useRef(true);
+  const [messages, setMessages] = useState<ChatMessage[]>(() =>
+    (lessonId ? loadConversation(lessonId) : []).map(storedToChat)
+  );
+  const [input, setInput] = useState(prefilledMessage ?? '');
+  // Render-phase adjustment (React's sanctioned "adjust state when a prop changes"
+  // pattern, same as SettingsModal): when the lesson changes, load its transcript
+  // during render so messages and lessonId commit together. The persist effect
+  // therefore never sees a mismatched pair and needs no skip-ref. Navigating between
+  // lessons keeps this component mounted, so an empty store must CLEAR the previous
+  // transcript rather than leave it under the new title — the assignment does that.
+  const [loadedLessonId, setLoadedLessonId] = useState(lessonId);
+  if (loadedLessonId !== lessonId) {
+    setLoadedLessonId(lessonId);
+    setMessages((lessonId ? loadConversation(lessonId) : []).map(storedToChat));
+  }
+  // Pre-fill from the parent (contextual "Ask AI") is likewise a render-phase
+  // adjustment; the effect below only focuses the DOM, it does not set state.
+  const [prevPrefill, setPrevPrefill] = useState(prefilledMessage);
+  if (prefilledMessage !== prevPrefill) {
+    setPrevPrefill(prefilledMessage);
+    if (prefilledMessage) setInput(prefilledMessage);
+  }
 
   // ── Challenge Mode State ──────────────────────────────────────────────
   const [challengeIndex, setChallengeIndex] = useState(0);
@@ -243,7 +218,7 @@ export function SocraticChat({
 
   const aiConnected = useSettingsStore((s) => s.isAIConnected);
   const aiSettings = useSettingsStore((s) => s.aiSettings);
-  const { streamingText, isLoading, error, startStream, abortStream } = useAIStream();
+  const { streamingText, isLoading, startStream, abortStream } = useAIStream();
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -287,36 +262,11 @@ export function SocraticChat({
     return getPromptsByContext(context);
   }, [lessonTitle, currentSection, sectionTitles, context]);
 
-  // ── Load persisted conversation on mount / lesson change ───────────────
-  useEffect(() => {
-    // Navigating between lessons keeps this component mounted (same route shape),
-    // so an empty store has to *clear* the previous lesson's transcript rather than
-    // leave it on screen under the new title.
-    const stored = lessonId ? loadConversation(lessonId) : [];
-    setMessages(
-      stored.map((m) => ({
-        id: m.id,
-        role: m.role,
-        content: m.content,
-        timestamp: new Date(m.timestamp),
-        metadata: m.metadata,
-      }))
-    );
-    // Both effects fire on this commit, load first, and `messages` in state still
-    // belongs to the outgoing lesson. Tell the persist effect to sit this one out.
-    skipPersistRef.current = true;
-  }, [lessonId]);
-
   // ── Persist messages whenever they change ──────────────────────────────
+  // messages and lessonId are adjusted together during render (above), so this
+  // effect always sees a consistent pair; writing the loaded transcript back under
+  // its own key is a harmless no-op. No skip-ref gymnastics required.
   useEffect(() => {
-    // Skipping the commit where lessonId changed is what stops the outgoing lesson's
-    // transcript being written under the incoming lesson's key. Comparing a ref that
-    // the load effect just set does NOT work — it already holds the new id by the time
-    // this runs. The next pass, with the loaded messages in state, does the write.
-    if (skipPersistRef.current) {
-      skipPersistRef.current = false;
-      return;
-    }
     if (!lessonId) return;
     const toStore: StoredMessage[] = messages
       .filter((m) => m.role !== 'system' && !m.isStreaming)
@@ -330,27 +280,40 @@ export function SocraticChat({
     saveConversation(lessonId, toStore);
   }, [messages, lessonId]);
 
-  // ── Handle prefilled message from parent ──────────────────────────────
+  // ── Focus the composer when the parent pre-fills a question ────────────
+  // The input value is set during render above; this effect only touches the DOM.
   useEffect(() => {
-    if (prefilledMessage) {
-      setInput(prefilledMessage);
-      setTimeout(() => {
-        textareaRef.current?.focus();
-        textareaRef.current?.select?.();
-      }, 200);
-    }
+    if (!prefilledMessage) return;
+    const t = setTimeout(() => {
+      textareaRef.current?.focus();
+      textareaRef.current?.select?.();
+    }, 200);
+    return () => clearTimeout(t);
   }, [prefilledMessage]);
+
+  // ── Streaming display is DERIVED, not synced into state ────────────────
+  // While a reply streams, the last (placeholder) message renders the live token
+  // text. Finalization happens in sendMessage's async continuation, so there is no
+  // setState-in-effect mirroring the stream into the transcript.
+  const displayMessages = useMemo(() => {
+    if (!isLoading || !streamingText) return messages;
+    const last = messages[messages.length - 1];
+    if (last?.isStreaming) {
+      return [...messages.slice(0, -1), { ...last, content: streamingText }];
+    }
+    return messages;
+  }, [messages, isLoading, streamingText]);
 
   // ── Auto-scroll when new messages arrive ──────────────────────────────
   const lastCountRef = useRef(0);
   useEffect(() => {
-    if (messages.length > lastCountRef.current) {
+    if (displayMessages.length > lastCountRef.current) {
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      lastCountRef.current = messages.length;
-    } else if (messages.length > 0) {
+      lastCountRef.current = displayMessages.length;
+    } else if (displayMessages.length > 0) {
       chatEndRef.current?.scrollIntoView({ behavior: 'auto' });
     }
-  }, [messages]);
+  }, [displayMessages]);
 
   // ── Auto-resize textarea ──────────────────────────────────────────────
   useEffect(() => {
@@ -360,83 +323,6 @@ export function SocraticChat({
       textarea.style.height = Math.min(textarea.scrollHeight, 120) + 'px';
     }
   }, [input]);
-
-  // ── Update streaming message content as it arrives ────────────────────
-  useEffect(() => {
-    if (isLoading && streamingText) {
-      setMessages((prev) => {
-        const lastMsg = prev[prev.length - 1];
-        if (lastMsg?.isStreaming) {
-          return [
-            ...prev.slice(0, -1),
-            { ...lastMsg, content: streamingText },
-          ];
-        }
-        return prev;
-      });
-    }
-  }, [streamingText, isLoading]);
-
-  // ── Finalize streaming message when done ──────────────────────────────
-  useEffect(() => {
-    if (!isLoading) {
-      setMessages((prev) => {
-        const lastMsg = prev[prev.length - 1];
-        if (lastMsg?.isStreaming) {
-          // Parse metadata from the completed message
-          const metadata = parseMetadataFromContent(lastMsg.content, mode);
-          
-          // Update interview state based on metadata
-          if (mode === 'interview' && metadata) {
-            // Track score for regular question responses
-            if (metadata.score !== undefined && !metadata.isFinalEvaluation) {
-              setInterviewState((prevState) => ({
-                ...prevState,
-                scores: [...prevState.scores, metadata.score!],
-                currentQuestion: prevState.currentQuestion + 1,
-              }));
-            }
-            // Track final evaluation when interview is complete
-            if (metadata.isFinalEvaluation) {
-              track('interview_finished', { topic: topic ?? lessonTitle ?? 'unknown' });
-              setInterviewState((prevState) => ({
-                ...prevState,
-                isComplete: true,
-                finalEvaluation: {
-                  overallScore: metadata.overallScore || 0,
-                  strongestAreas: metadata.strongestAreas || [],
-                  areasForImprovement: metadata.areasForImprovement || [],
-                  recommendedTopics: metadata.recommendedTopics || [],
-                  hiringRecommendation: metadata.hiringRecommendation || '',
-                  justification: metadata.justification || '',
-                },
-              }));
-            }
-          }
-          
-          return [
-            ...prev.slice(0, -1),
-            { ...lastMsg, isStreaming: false, metadata },
-          ];
-        }
-        return prev;
-      });
-
-      // If there was an error, add it as a system message
-      if (error) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: crypto.randomUUID(),
-            role: 'system',
-            content: `⚠️ ${error}`,
-            timestamp: new Date(),
-            metadata: { notice: true },
-          },
-        ]);
-      }
-    }
-  }, [isLoading, error, mode]);
 
   const doClear = () => {
     abortStream();
@@ -455,8 +341,8 @@ export function SocraticChat({
     }
   };
 
-  const sendMessage = async () => {
-    const trimmed = input.trim();
+  const sendMessage = async (overrideText?: string) => {
+    const trimmed = (overrideText ?? input).trim();
     if (!trimmed || isLoading) return;
 
     const userMessage: ChatMessage = {
@@ -548,8 +434,69 @@ export function SocraticChat({
         .map((m) => ({ role: m.role, content: m.content })),
     ];
 
-    // Start streaming
-    await startStream(aiMessages, lessonContext);
+    // Start streaming, then finalize in this async continuation (an event callback,
+    // not a setState-in-effect sync). startStream resolves with the full text + error.
+    // Guarded: the hook contract always resolves a StreamResult, but a thrown error
+    // (or a misconfigured test double resolving undefined) must surface as a visible
+    // notice, never an unhandled rejection that crashes the widget.
+    let finalText = '';
+    let streamError: string | null = null;
+    try {
+      const result = await startStream(aiMessages, lessonContext);
+      finalText = result?.text ?? '';
+      streamError = result?.error ?? null;
+    } catch (err) {
+      streamError = err instanceof Error ? err.message : 'The model stream failed unexpectedly.';
+    }
+
+    const metadata = parseMetadataFromContent(finalText, mode);
+    if (mode === 'interview' && metadata) {
+      if (metadata.score !== undefined && !metadata.isFinalEvaluation) {
+        setInterviewState((prevState) => ({
+          ...prevState,
+          scores: [...prevState.scores, metadata.score!],
+          currentQuestion: prevState.currentQuestion + 1,
+        }));
+      }
+      if (metadata.isFinalEvaluation) {
+        track('interview_finished', { topic: topic ?? lessonTitle ?? 'unknown' });
+        setInterviewState((prevState) => ({
+          ...prevState,
+          isComplete: true,
+          finalEvaluation: {
+            overallScore: metadata.overallScore || 0,
+            strongestAreas: metadata.strongestAreas || [],
+            areasForImprovement: metadata.areasForImprovement || [],
+            recommendedTopics: metadata.recommendedTopics || [],
+            hiringRecommendation: metadata.hiringRecommendation || '',
+            justification: metadata.justification || '',
+          },
+        }));
+      }
+    }
+
+    // Commit the finished reply (guarded by id so a clear/navigation mid-stream is a
+    // no-op rather than resurrecting a placeholder).
+    setMessages((prev) => {
+      const last = prev[prev.length - 1];
+      if (last?.isStreaming && last.id === assistantId) {
+        return [...prev.slice(0, -1), { ...last, content: finalText, isStreaming: false, metadata }];
+      }
+      return prev;
+    });
+
+    if (streamError) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          role: 'system',
+          content: `⚠️ ${streamError}`,
+          timestamp: new Date(),
+          metadata: { notice: true },
+        },
+      ]);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -576,15 +523,15 @@ export function SocraticChat({
     textareaRef.current?.focus();
   };
 
-  const handleEndInterviewEarly = async () => {
+  const handleEndInterviewEarly = () => {
     // Trigger final evaluation with current scores
     setInterviewState((prev) => ({
       ...prev,
       isComplete: true,
     }));
-    // Send a message requesting final evaluation
-    setInput('Please provide the final evaluation based on the questions answered so far.');
-    setTimeout(() => sendMessage(), 100);
+    // Pass the text explicitly: the old setInput + setTimeout(sendMessage) closed
+    // over the STALE input value, so "End Early" could send an empty message.
+    void sendMessage('Please provide the final evaluation based on the questions answered so far.');
   };
 
   const handleToggleTimer = () => {
@@ -667,7 +614,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
    */
   // The persona prompt is an instruction to the model, never a turn in the conversation.
   // Notices stay visible: they share the system role but carry `metadata.notice`.
-  const visibleMessages = messages.filter(
+  const visibleMessages = displayMessages.filter(
     (msg) => msg.role !== 'system' || msg.metadata?.notice
   );
 
@@ -1849,7 +1796,7 @@ ${eval_.recommendedTopics.map((topic) => `- ${topic}`).join('\n')}
           />
           <button
             type="button"
-            onClick={isLoading ? abortStream : sendMessage}
+            onClick={isLoading ? abortStream : () => sendMessage()}
             aria-label={isLoading ? 'Stop generation' : 'Send message'}
             disabled={!isLoading && (!input.trim() || !aiConnected)}
             className={cn(

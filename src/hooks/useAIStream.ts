@@ -2,11 +2,18 @@ import { useState, useRef, useCallback } from 'react';
 import { streamChatCompletion, type ChatMessage, type LessonContext } from '../engine/aiService';
 import { useSettingsStore } from '../engine/settings';
 
+export interface StreamResult {
+  /** The full accumulated assistant text (partial if aborted). */
+  text: string;
+  /** A friendly error message, or null on success / user abort. */
+  error: string | null;
+}
+
 export interface UseAIStreamReturn {
   streamingText: string;
   isLoading: boolean;
   error: string | null;
-  startStream: (messages: ChatMessage[], lessonContext?: LessonContext) => Promise<void>;
+  startStream: (messages: ChatMessage[], lessonContext?: LessonContext) => Promise<StreamResult>;
   abortStream: () => void;
 }
 
@@ -47,6 +54,11 @@ export function useAIStream(): UseAIStreamReturn {
     // Create new abort controller
     abortControllerRef.current = new AbortController();
 
+    // Accumulate the full text and any error so the caller can finalize in its own
+    // async continuation (an event callback) instead of a setState-in-effect sync.
+    let fullText = '';
+    let streamError: string | null = null;
+
     try {
       // Get current settings from store
       const settings = useSettingsStore.getState().aiSettings;
@@ -81,15 +93,16 @@ export function useAIStream(): UseAIStreamReturn {
         for (const line of lines) {
           if (line.startsWith('data: ')) {
             const data = line.slice(6);
-            if (data === '[DONE]') return;
+            if (data === '[DONE]') return { text: fullText, error: null };
 
             try {
               const parsed = JSON.parse(data);
               const token = parsed.choices?.[0]?.delta?.content || '';
               if (token) {
+                fullText += token;
                 setStreamingText(prev => prev + token);
               }
-            } catch (e) {
+            } catch {
               // Ignore JSON parse errors on partial chunks
             }
           }
@@ -99,7 +112,7 @@ export function useAIStream(): UseAIStreamReturn {
       // Handle abort errors silently
       if (err instanceof Error && err.name === 'AbortError') {
         // User cancelled, no error to show
-        return;
+        return { text: fullText, error: null };
       }
 
       // Handle network errors with friendly message
@@ -110,18 +123,20 @@ export function useAIStream(): UseAIStreamReturn {
           message.includes('Network error') ||
           message.includes('CORS')
         ) {
-          setError(
-            'Cannot connect to AI. Check your settings or ensure Ollama is running with CORS enabled (OLLAMA_ORIGINS=* ollama serve).'
-          );
+          streamError =
+            'Cannot connect to AI. Check your settings or ensure Ollama is running with CORS enabled (OLLAMA_ORIGINS=* ollama serve).';
         } else {
-          setError(message);
+          streamError = message;
         }
       } else {
-        setError('An unexpected error occurred');
+        streamError = 'An unexpected error occurred';
       }
+      setError(streamError);
     } finally {
       setIsLoading(false);
     }
+
+    return { text: fullText, error: streamError };
   }, [abortStream]);
 
   return {

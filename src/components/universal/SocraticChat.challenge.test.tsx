@@ -10,7 +10,7 @@ vi.mock('@/hooks/useAIStream', () => ({
     streamingText: '',
     isLoading: false,
     error: null,
-    startStream: vi.fn(),
+    startStream: vi.fn(async () => ({ text: '', error: null as string | null })),
     abortStream: vi.fn(),
   }),
 }));

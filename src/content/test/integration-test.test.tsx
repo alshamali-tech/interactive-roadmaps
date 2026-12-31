@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import type { ReactNode, HTMLAttributes } from 'react';
 import { integrationTestLesson } from './integration-test';
 import { MarkdownRenderer } from '@/components/core/MarkdownRenderer';
 import type { Diagram } from '@/engine/generatorSchema';
 
 // Mock Monaco Editor (doesn't work in jsdom)
 vi.mock('@monaco-editor/react', () => ({
-  default: ({ value, onChange, theme }: any) => (
+  default: ({ value, onChange, theme }: { value?: string; onChange?: (v: string) => void; theme?: string }) => (
     <div data-testid="monaco-editor" data-theme={theme}>
       <textarea
         data-testid="monaco-textarea"
@@ -19,11 +20,21 @@ vi.mock('@monaco-editor/react', () => ({
 
 // Mock @xyflow/react (React Flow doesn't work well in jsdom)
 // We need to render nodes with their click handlers so tests can interact with them
+interface MockFlowNode {
+  id: string;
+  type: string;
+  data?: { onClick?: () => void; label?: string };
+}
+type MockNodeComponent = (props: { data: MockFlowNode['data']; type: string; id: string }) => ReactNode;
 vi.mock('@xyflow/react', () => {
   return {
-    ReactFlow: ({ nodes, nodeTypes, children }: any) => (
+    ReactFlow: ({ nodes, nodeTypes, children }: {
+      nodes?: MockFlowNode[];
+      nodeTypes?: Record<string, MockNodeComponent>;
+      children?: ReactNode;
+    }) => (
       <div data-testid="react-flow">
-        {nodes?.map((node: any) => {
+        {nodes?.map((node: MockFlowNode) => {
           const NodeComponent = nodeTypes?.[node.type];
           if (NodeComponent && node.data?.onClick) {
             return (
@@ -56,16 +67,16 @@ vi.mock('@xyflow/react', () => {
 // Mock framer-motion to disable animations in tests
 vi.mock('framer-motion', () => ({
   motion: {
-    div: ({ children, ...props }: any) => <div {...props}>{children}</div>,
+    div: ({ children, ...props }: HTMLAttributes<HTMLDivElement>) => <div {...props}>{children}</div>,
   },
-  AnimatePresence: ({ children }: any) => <>{children}</>,
+  AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }));
 
 // Mock AI service to avoid real API calls
 const mockGenerateChatCompletion = vi.fn().mockResolvedValue('Mock AI response for testing');
 
 vi.mock('@/engine/aiService', () => ({
-  generateChatCompletion: (...args: any[]) => mockGenerateChatCompletion(...args),
+  generateChatCompletion: (...args: unknown[]) => mockGenerateChatCompletion(...args),
   isAIConnected: vi.fn().mockReturnValue(false),
 }));
 
@@ -115,9 +126,9 @@ describe('Cross-Widget Integration Testing', () => {
     localStorageMock.getItem.mockReturnValue(null);
     localStorageMock.setItem.mockClear();
     consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    (globalThis as any).ResizeObserver = MockResizeObserver;
+    (globalThis as { ResizeObserver?: unknown }).ResizeObserver = MockResizeObserver;
     // Reset matchMedia to desktop by default (Mobile Rendering overrides this)
-    (window.matchMedia as any).mockImplementation((query: string) => ({
+    vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
       matches: false,
       media: query,
       onchange: null,
@@ -131,7 +142,7 @@ describe('Cross-Widget Integration Testing', () => {
 
   afterEach(() => {
     consoleErrorSpy.mockRestore();
-    delete (globalThis as any).ResizeObserver;
+    delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver;
   });
 
   describe('Basic Integration - All 5 Widgets Render', () => {
@@ -189,8 +200,8 @@ describe('Cross-Widget Integration Testing', () => {
       }, { timeout: 3000 });
 
       // Filter out expected warnings (e.g., React Flow hydration warnings)
-      const unexpectedErrors = consoleErrorSpy.mock.calls.filter((call: any[]) => {
-        const message = call[0]?.toString() || '';
+      const unexpectedErrors = consoleErrorSpy.mock.calls.filter((call: unknown[]) => {
+        const message = String(call[0] ?? '');
         return !message.includes('Warning:') && !message.includes('hydration');
       });
 
@@ -432,7 +443,7 @@ describe('Cross-Widget Integration Testing', () => {
       });
       window.dispatchEvent(new Event('resize'));
       // Update matchMedia to return true for mobile queries
-      (window.matchMedia as any).mockImplementation((query: string) => ({
+      vi.mocked(window.matchMedia).mockImplementation((query: string) => ({
         matches: query.includes('max-width: 768px') || query.includes('max-width: 375px'),
         media: query,
         onchange: null,

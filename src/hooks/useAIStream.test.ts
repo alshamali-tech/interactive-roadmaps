@@ -8,10 +8,12 @@ vi.mock('../engine/aiService', () => ({
   streamChatCompletion: vi.fn(),
 }));
 
-// Helper to create a mock Response with all required properties
-function createMockResponse(body: ReadableStream<Uint8Array> | null): Response {
+// Helper to create a mock Response with all required properties. The body only
+// needs getReader for these tests, so accept that partial shape and cast once here
+// rather than `as any` at every call site.
+function createMockResponse(body: { getReader: () => unknown } | null): Response {
   return {
-    body,
+    body: body as unknown as ReadableStream<Uint8Array> | null,
     ok: true,
     status: 200,
     statusText: 'OK',
@@ -77,7 +79,7 @@ describe('useAIStream', () => {
     };
 
     vi.mocked(aiService.streamChatCompletion).mockResolvedValue(
-      createMockResponse({ getReader: () => mockReader } as any)
+      createMockResponse({ getReader: () => mockReader })
     );
 
     const { result } = renderHook(() => useAIStream());
@@ -104,12 +106,12 @@ describe('useAIStream', () => {
     };
 
     vi.mocked(aiService.streamChatCompletion).mockResolvedValue(
-      createMockResponse({ getReader: () => mockReader } as any)
+      createMockResponse({ getReader: () => mockReader })
     );
 
     const { result } = renderHook(() => useAIStream());
 
-    let streamPromise: Promise<void>;
+    let streamPromise: Promise<unknown>;
     act(() => {
       streamPromise = result.current.startStream([{ role: 'user', content: 'Hi' }]);
     });
@@ -226,14 +228,14 @@ describe('useAIStream', () => {
           });
         }
         return Promise.resolve(
-          createMockResponse({ getReader: () => mockReader } as any)
+          createMockResponse({ getReader: () => mockReader })
         );
       }
     );
 
     const { result } = renderHook(() => useAIStream());
 
-    let streamPromise: Promise<void>;
+    let streamPromise: Promise<unknown>;
     act(() => {
       streamPromise = result.current.startStream([{ role: 'user', content: 'Hi' }]);
     });
@@ -273,7 +275,7 @@ describe('useAIStream', () => {
     };
 
     vi.mocked(aiService.streamChatCompletion).mockResolvedValueOnce(
-      createMockResponse({ getReader: () => mockReader } as any)
+      createMockResponse({ getReader: () => mockReader })
     );
 
     await act(async () => {
@@ -316,7 +318,7 @@ describe('useAIStream', () => {
     };
 
     vi.mocked(aiService.streamChatCompletion).mockResolvedValue(
-      createMockResponse({ getReader: () => mockReader } as any)
+      createMockResponse({ getReader: () => mockReader })
     );
 
     const { result } = renderHook(() => useAIStream());
@@ -347,7 +349,7 @@ describe('useAIStream', () => {
     };
 
     vi.mocked(aiService.streamChatCompletion).mockResolvedValue(
-      createMockResponse({ getReader: () => mockReader } as any)
+      createMockResponse({ getReader: () => mockReader })
     );
 
     const { result } = renderHook(() => useAIStream());

@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { SocraticChat, parseMetadataFromContent } from './SocraticChat';
-import { useSettingsStore } from '@/engine/settings';
+import { SocraticChat } from './SocraticChat';
+import { parseMetadataFromContent } from '@/engine/chatMetadata';
+import { useSettingsStore, type AISettings } from '@/engine/settings';
 
 // Mock crypto.randomUUID for tests
 vi.stubGlobal('crypto', {
@@ -13,8 +14,8 @@ vi.stubGlobal('crypto', {
 const mockAIStream = vi.hoisted(() => ({
   streamingText: '',
   isLoading: false,
-  error: null,
-  startStream: vi.fn(),
+  error: null as string | null,
+  startStream: vi.fn(async () => ({ text: '', error: null as string | null })),
   abortStream: vi.fn(),
 }));
 
@@ -23,16 +24,23 @@ vi.mock('@/hooks/useAIStream', () => ({
 }));
 
 // Mock useSettingsStore with proper selector support
+interface MockSettingsState {
+  aiSettings: AISettings;
+  isAIConnected: boolean;
+  updateSettings: (settings: Partial<AISettings>) => void;
+}
 const createMockStore = (isConnected: boolean) => {
-  return vi.fn((selector: any) => {
-    const state = {
+  return vi.fn((selector?: (state: MockSettingsState) => unknown) => {
+    const state: MockSettingsState = {
       aiSettings: {
         provider: isConnected ? 'openai' : 'none',
         apiKey: isConnected ? 'test-key' : '',
         baseUrl: isConnected ? 'http://localhost:11434/v1' : '',
         model: isConnected ? 'gpt-4o-mini' : '',
+        generationMode: 'focused',
       },
       isAIConnected: isConnected,
+      updateSettings: vi.fn(),
     };
     return selector ? selector(state) : state;
   });

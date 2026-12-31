@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SocraticChat } from './SocraticChat';
-import { useSettingsStore } from '@/engine/settings';
+import { useSettingsStore, type AISettings } from '@/engine/settings';
 
 // Mock crypto.randomUUID for tests
 vi.stubGlobal('crypto', {
@@ -14,7 +14,7 @@ const mockAIStream = vi.hoisted(() => ({
   streamingText: '',
   isLoading: false,
   error: null as string | null,
-  startStream: vi.fn(),
+  startStream: vi.fn(async () => ({ text: '', error: null as string | null })),
   abortStream: vi.fn(),
 }));
 
@@ -23,16 +23,23 @@ vi.mock('@/hooks/useAIStream', () => ({
 }));
 
 // Mock useSettingsStore with proper selector support
+interface MockSettingsState {
+  aiSettings: AISettings;
+  isAIConnected: boolean;
+  updateSettings: (settings: Partial<AISettings>) => void;
+}
 const createMockStore = (isConnected: boolean) => {
-  return vi.fn((selector: any) => {
-    const state = {
+  return vi.fn((selector?: (state: MockSettingsState) => unknown) => {
+    const state: MockSettingsState = {
       aiSettings: {
         provider: isConnected ? 'openai' : 'none',
         apiKey: isConnected ? 'test-key' : '',
         baseUrl: isConnected ? 'http://localhost:11434/v1' : '',
         model: isConnected ? 'gpt-4o-mini' : '',
+        generationMode: 'focused',
       },
       isAIConnected: isConnected,
+      updateSettings: vi.fn(),
     };
     return selector ? selector(state) : state;
   });
@@ -121,9 +128,10 @@ describe('SocraticChat', () => {
   it('still shows a failed request, which shares the system role with the prompt', async () => {
     const user = userEvent.setup();
     mockAIStream.error = null;
-    mockAIStream.startStream.mockImplementationOnce(async () => {
-      mockAIStream.error = 'The browser model finished without producing any text.';
-    });
+    mockAIStream.startStream.mockImplementationOnce(async () => ({
+      text: '',
+      error: 'The browser model finished without producing any text.',
+    }));
 
     render(<SocraticChat />);
     await user.type(screen.getByLabelText('Chat message input'), 'Hello!');

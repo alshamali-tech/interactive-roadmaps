@@ -22,7 +22,13 @@ const mockAIStream = vi.hoisted(() => ({
   streamingText: '',
   isLoading: false,
   error: null,
-  startStream: vi.fn(),
+  // Resolves the StreamResult contract (text + error). Plain text with no JSON
+  // metadata block, so interview progress stays on Question 1 (the assertions
+  // check the progress bar appears, not a scored advance).
+  startStream: vi.fn(async () => ({
+    text: 'Let us begin. Question 1: explain closures in JavaScript.',
+    error: null as string | null,
+  })),
   abortStream: vi.fn(),
 }));
 
