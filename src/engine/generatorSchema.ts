@@ -526,7 +526,37 @@ export function fixCommonDiagramErrors(
  */
 export const TRADEOFF_SCALABILITY_DEFAULT = 5;
 
+/**
+ * Live HTML/CSS/JS preview (the sixth widget type).
+ *
+ * Renders the learner's markup in a sandboxed iframe with an opaque origin and a
+ * network-blocking CSP — see engine/previewDoc.ts. This is deliberately NOT a
+ * "load any HTML into the page" widget: lesson markup is authored/model-produced,
+ * and script running in this origin could read the API keys in localStorage.
+ *
+ * Every field is authored content; there are no defaults, so adding this variant
+ * cannot change any existing lesson's parsed shape or content fingerprint.
+ */
+export const HtmlPreviewPropsSchema = z.object({
+  /** Markup the learner starts from and edits. */
+  html: z.string().min(1).max(20000),
+  /** Optional stylesheet, applied after a minimal reset. */
+  css: z.string().max(20000).optional(),
+  /** Optional script, executed inside the sandboxed frame only. */
+  js: z.string().max(20000).optional(),
+  title: z.string().max(120).optional(),
+  /** The task: what to change and what to look for. */
+  brief: z.string().max(600).optional(),
+  /** Frame height in px, clamped to 120..900 by the component. */
+  height: z.number().int().min(120).max(900).optional(),
+});
+
 export const WidgetConfigSchema = z.discriminatedUnion('type', [
+  z.object({
+    id: z.string(),
+    type: z.literal('html-preview'),
+    props: HtmlPreviewPropsSchema,
+  }),
   z.object({
     id: z.string(),
     type: z.literal('sandbox'),
@@ -543,7 +573,11 @@ export const WidgetConfigSchema = z.discriminatedUnion('type', [
       // content fingerprints (and returning learners' update badges) are stable.
       // 'sql' runs the input through sql.js (SQLite wasm); seedSql sets up the
       // schema + data before the learner's query. See engine/sqlRuntime.ts.
-      language: z.enum(['javascript', 'sql']).optional(),
+      // 'python' runs the input through Pyodide (CPython wasm) in an isolated
+      // Worker; the code itself is the program (no processFunction). See
+      // engine/pythonRuntime.ts. Adding an enum value is inert for existing
+      // 'javascript'/'sql'/absent values, so no fingerprint changes.
+      language: z.enum(['javascript', 'sql', 'python']).optional(),
       seedSql: z.string().optional(),
     }),
   }),
@@ -636,7 +670,7 @@ export const LessonPlanSchema = z.object({
   suggestedDifficulty: z.enum(['beginner', 'intermediate', 'advanced']).default('beginner'),
   keyPoints: z.array(z.string()).min(1).max(5),
   widgetSuggestions: z.array(z.object({
-    type: z.enum(['sandbox', 'mutator', 'trade-off', 'context-diagram', 'socratic-chat']),
+    type: z.enum(['sandbox', 'mutator', 'trade-off', 'context-diagram', 'socratic-chat', 'html-preview']),
     purpose: z.string(),
   })).default([]),
 });
@@ -649,6 +683,63 @@ export const CoursePlanSchema = z.object({
 
 export type CoursePlan = z.infer<typeof CoursePlanSchema>;
 export type LessonPlan = z.infer<typeof LessonPlanSchema>;
+
+// ───────────────────────────────────────────────────────────────
+// Capstone / project rubric (optional, lesson-level)
+// ───────────────────────────────────────────────────────────────
+
+/**
+ * How a rubric criterion earns its points.
+ *
+ * - `gates`: the learner records how many of the brief's runnable acceptance
+ *   gates pass; the criterion earns `round(weight × passed / total)`. This is
+ *   exactly the guided-project briefs' "Correctness 40 = round(40 × gates/12)".
+ * - `manual`: a deliverable this static site cannot observe (a repo, a deploy,
+ *   a DRILLLOG). The learner self-attests it; the UI labels it honestly.
+ *
+ * No `.default()` anywhere in the rubric: an absent rubric parses to absent, so
+ * every existing lesson's content fingerprint is unchanged (no UPDATED-badge
+ * storm), and gen-catalog's withDefaults reproduces the parsed shape by stripping
+ * unknown keys alone. catalogFreshness.test.ts pins that equivalence.
+ */
+export const RubricEvidenceSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('gates'),
+    total: z.number().int().min(1).max(100),
+  }),
+  z.object({ kind: z.literal('manual') }),
+]);
+
+export const RubricCriterionSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().min(1).max(120),
+  detail: z.string().max(400).optional(),
+  weight: z.number().positive().max(100),
+  evidence: RubricEvidenceSchema,
+});
+
+export const RubricSchema = z
+  .object({
+    /** Percent (0-100) needed to pass. Guided projects use 60 ("<60 redo"). */
+    passScore: z.number().min(1).max(100),
+    criteria: z.array(RubricCriterionSchema).min(2).max(12),
+  })
+  .superRefine((rubric, ctx) => {
+    const seen = new Set<string>();
+    rubric.criteria.forEach((c, i) => {
+      if (seen.has(c.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['criteria', i, 'id'],
+          message: `Duplicate rubric criterion id: ${c.id}`,
+        });
+      }
+      seen.add(c.id);
+    });
+  });
+
+export type Rubric = z.infer<typeof RubricSchema>;
+export type RubricCriterion = z.infer<typeof RubricCriterionSchema>;
 
 // ───────────────────────────────────────────────────────────────
 // Stage 2: Lesson schema (one lesson at a time)
@@ -670,6 +761,8 @@ export const GeneratedLessonSchema = z.object({
     version: z.string().default('1.0.0'),
   }),
   prerequisites: z.array(z.string()).default([]),
+  /** Optional grading rubric (capstones / guided projects). Absent on concept lessons. */
+  rubric: RubricSchema.optional(),
   content: z.object({
     markdown: z.string(),
     widgets: z.array(WidgetConfigSchema).default([]),
@@ -861,6 +954,7 @@ Widget suggestion guidelines:
 - "mutator": Best for debugging practice and code comprehension — provide broken code that users must fix. Use for: common mistakes, anti-patterns, "spot the bug" exercises.
 - "trade-off": Best for architectural or design decisions — present competing approaches with measurable trade-offs. Use for: choosing between technologies, patterns, or strategies.
 - "context-diagram": Best for visualizing processes, flows, architectures, or relationships. Use for: system diagrams, flowcharts, sequences, component relationships.
+- "html-preview": Best when the lesson's point is something the learner must SEE rendered — markup structure, CSS layout, a small DOM interaction. It runs a tiny live HTML/CSS/JS page in a sandboxed frame with no network. Use for: HTML/CSS/visual frontend topics, not for algorithms or abstract theory.
 - "socratic-chat": An AI-powered chat widget with three modes:
   - "tutor" (default): General help during lessons — guides the learner with Socratic questioning.
   - "interview": Mock technical interviews — place at the end of a module to test comprehensive knowledge. Specify topic, difficulty (junior/mid/senior), and optional timeLimit.
@@ -1032,12 +1126,13 @@ CONTENT DEPTH REQUIREMENTS:
 STRUCTURE RULES:
 - Use {{widget:widget-id}} syntax in the markdown to embed widgets inline
 - Widget IDs MUST be prefixed with the lesson id (e.g., "${targetLesson.id}-widget-1")
-- Allowed widget types: "sandbox", "mutator", "trade-off", "context-diagram", "socratic-chat"
+- Allowed widget types: "sandbox", "mutator", "trade-off", "context-diagram", "socratic-chat", "html-preview"
 - Sandbox props: inputType ("text"|"code"), outputType ("text"|"html"), initialState (string), processFunction (optional JS string with a process(input) function)
 - Mutator props: language, brokenCode, hint, testCases (array of strings)
 - Trade-off props: scenario, options array (each: id, name, description, pros[], cons[], metrics{cost,performance,complexity,scalability})
 - Context-diagram props: diagram object (type, title, nodes[], edges[] — see DiagramSchema)
 - Socratic-chat props: mode ("tutor"|"interview"|"challenge"), topic (string, required for interview), difficulty ("junior"|"mid"|"senior"), timeLimit (minutes, optional), maxQuestions (number, for interview), challengeQuestions (array of {question, modelAnswer} for challenge mode)
+- Html-preview props: html (string, REQUIRED, the starting markup), css (optional string), js (optional string), title (optional), brief (optional: what to change and what to look for), height (optional int 120-900). The page runs in a sandboxed iframe with NO network access — keep it self-contained (no external scripts, fonts or images). Prefer it over a sandbox when the concept is visual markup/layout.
 `;
 };
 
@@ -1161,6 +1256,19 @@ explanation: [why one might be better than the other]
 diagram: [a valid JSON object with type, title, nodes[], edges[] — see example below]
 :::
 
+:::widget html-preview
+title: [short title]
+brief: [what to change and what to look for]
+height: 320
+html: [the starting markup]
+css: [optional stylesheet — INDENT every continuation line two spaces]
+js: [optional script — INDENT every continuation line two spaces]
+:::
+
+IMPORTANT for html-preview (and any multiline value): a line that starts at column 0 with
+"word:" is read as a NEW key. Indent continuation lines (CSS rules like "color: red", JS
+object lines) by two spaces so they stay part of the value.
+
 :::widget socratic-chat
 mode: tutor
 :::
@@ -1187,6 +1295,7 @@ Widget types and when to use them:
 - mutator: For debugging practice (broken code the user must fix)
 - trade-off: For comparing approaches (choosing technologies, patterns, strategies)
 - context-diagram: For visualizing processes, flows, architectures, or relationships. Use when a concept is best understood visually — e.g., request flows, component architectures, data pipelines, decision trees.
+- html-preview: A tiny live HTML/CSS/JS page the learner edits and runs in a sandboxed frame (no network). Use when the lesson's point is something rendered — semantic structure, box model, flex/grid, a small DOM interaction. Keep markup under ~40 lines; no external resources.
 - socratic-chat: AI-powered chat with three modes. Use "tutor" for general lesson help. Use "interview" at the end of a module to test comprehensive knowledge. Use "challenge" for quick knowledge checks between lessons.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1248,6 +1357,25 @@ Here's how a typical web request flows through the system:
 
 :::widget context-diagram
 diagram: {"type":"flow","title":"Web Request Flow","nodes":[{"id":"client","label":"Client","type":"input"},{"id":"dns","label":"DNS Lookup","type":"process"},{"id":"server","label":"Web Server","type":"service"},{"id":"db","label":"Database","type":"storage"},{"id":"response","label":"Response","type":"output"}],"edges":[{"from":"client","to":"dns"},{"from":"dns","to":"server"},{"from":"server","to":"db"},{"from":"server","to":"response"}]}
+:::
+
+Example of good html-preview placement:
+
+A button that does nothing is just a rectangle. Behavior is what makes it a control.
+Add the click handler yourself, then press Run:
+
+:::widget html-preview
+title: Wire up the button
+brief: Add a click listener that increments the count, then press Run.
+height: 240
+html: <button id="counter">Clicked 0 times</button>
+css:   button { padding: 8px 14px; font: inherit; cursor: pointer; }
+js:   var count = 0;
+  var btn = document.getElementById("counter");
+  btn.addEventListener("click", function () {
+    count = count + 1;
+    btn.textContent = "Clicked " + count + " times";
+  });
 :::
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

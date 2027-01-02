@@ -15,7 +15,8 @@
  *   :::
  *
  * Supported types: sandbox, mutator, trade-off (also accepts trade_off),
- *                  context-diagram (also accepts context_diagram)
+ *                  context-diagram (also accepts context_diagram), socratic-chat,
+ *                  html-preview (also accepts html_preview)
  * Invalid widgets are silently skipped rather than failing the whole lesson.
  */
 
@@ -23,7 +24,7 @@ import { WidgetConfigSchema, DiagramSchema, type WidgetConfig, type Diagram } fr
 
 // Matches :::widget <type> ... ::: blocks (non-greedy)
 // \n? before closing ::: allows matching empty-body widgets like :::widget sandbox\n:::
-const WIDGET_BLOCK_RE = /:::widget\s+(sandbox|mutator|trade-off|trade_off|context-diagram|context_diagram|socratic-chat|socratic_chat)[ \t]*\n([\s\S]*?)\n?:::/gi;
+const WIDGET_BLOCK_RE = /:::widget\s+(sandbox|mutator|trade-off|trade_off|context-diagram|context_diagram|socratic-chat|socratic_chat|html-preview|html_preview)[ \t]*\n([\s\S]*?)\n?:::/gi;
 
 /**
  * Parse key: value pairs from a widget block body.
@@ -58,10 +59,18 @@ function parseWidgetBody(body: string): Record<string, string | string[]> {
 
   for (const line of lines) {
     const trimmed = line.trim();
-    if (!trimmed) continue;
+    // Blank lines inside a multiline value are content (code formatting), not
+    // separators — keep them once a key is open.
+    if (!trimmed) {
+      if (currentKey) currentLines.push('');
+      continue;
+    }
 
-    // Try to match a new key: value pair
-    const kv = trimmed.match(/^([a-zA-Z_]\w*):\s*(.*)$/);
+    // A new key: value pair only when the line starts at column 0. An INDENTED
+    // "word:" line is a continuation — this is what lets css/js values contain
+    // lines like "color: red" or "foo: 1" without being torn into fake keys.
+    const indented = /^[ \t]/.test(line);
+    const kv = indented ? null : trimmed.match(/^([a-zA-Z_]\w*):\s*(.*)$/);
     if (kv) {
       flush();
       currentKey = kv[1];
@@ -280,6 +289,33 @@ function normalizeContextDiagram(body: string, props: Record<string, string | st
   return validation.success ? validation.data : null;
 }
 
+/**
+ * html-preview: a tiny live page rendered in a sandboxed iframe (see previewDoc).
+ * `html` is required and non-empty; css/js/title/brief/height are optional. The
+ * multiline css/js values survive because parseWidgetBody treats indented lines
+ * as continuations.
+ */
+function normalizeHtmlPreview(props: Record<string, string | string[]>): WidgetConfig | null {
+  const html = asString(props.html).trim();
+  if (!html) return null;
+
+  const widget: WidgetConfig = {
+    id: '',
+    type: 'html-preview',
+    props: {
+      html,
+      css: asString(props.css) || undefined,
+      js: asString(props.js) || undefined,
+      title: asString(props.title) || undefined,
+      brief: asString(props.brief) || undefined,
+      height: props.height ? Math.round(clampNumber(props.height, 120, 900, 320)) : undefined,
+    },
+  };
+
+  const validation = WidgetConfigSchema.safeParse(widget);
+  return validation.success ? validation.data : null;
+}
+
 function normalizeSocraticChat(props: Record<string, string | string[]>): WidgetConfig | null {
   const modeStr = asString(props.mode, 'tutor').toLowerCase();
   const mode = ['tutor', 'interview', 'challenge'].includes(modeStr)
@@ -325,7 +361,8 @@ function normalizeWidget(type: string, body: string, props: Record<string, strin
   const normalizedType = type.toLowerCase()
     .replace('trade_off', 'trade-off')
     .replace('context_diagram', 'context-diagram')
-    .replace('socratic_chat', 'socratic-chat');
+    .replace('socratic_chat', 'socratic-chat')
+    .replace('html_preview', 'html-preview');
 
   switch (normalizedType) {
     case 'sandbox':
@@ -338,6 +375,8 @@ function normalizeWidget(type: string, body: string, props: Record<string, strin
       return normalizeContextDiagram(body, props);
     case 'socratic-chat':
       return normalizeSocraticChat(props);
+    case 'html-preview':
+      return normalizeHtmlPreview(props);
     default:
       return null;
   }

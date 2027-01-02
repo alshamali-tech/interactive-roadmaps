@@ -32,7 +32,8 @@ import { loadBundleLessons } from './jsonTracks';
  * (the interview/retrieval companion that reuses backend complexity and indexes),
  * then the product arc frontend -> fullstack (fullstack cites fe-* prerequisites),
  * then ai-productivity (cross-cutting; its deep modules reuse the backend AI modules,
- * and its everyday lessons are cherry-pickable any time under the open curriculum).
+ * and its everyday lessons are cherry-pickable any time under the open curriculum),
+ * then devops (the platform continuation that reuses backend m17/m18/m24/m26).
  * The loader sorts tracks by id, which would otherwise interleave
  * them alphabetically; this explicit list is the display policy only. Unknown/new
  * track ids sort after the listed ones (by id), so shipping a new track still
@@ -52,6 +53,7 @@ const TRACK_ORDER = [
   'fullstack',
   'spring-boot',
   'ai-productivity',
+  'devops',
 ];
 const trackRank = (id: string): number => {
   const i = TRACK_ORDER.indexOf(id);
@@ -144,6 +146,10 @@ export function ensureBundle(bundle: string): Promise<void> {
         // the fingerprint registry and progress all key off it).
         entry.lesson.content = parsed.content;
         if (parsed.description !== undefined) entry.lesson.description = parsed.description;
+        // Rubric is content-side (not in the metadata catalog); hydrate it so the
+        // lesson page can render the grading panel. The registered fingerprint
+        // already covers it (computed from the full parsed lesson at gen time).
+        if (parsed.rubric !== undefined) entry.lesson.rubric = parsed.rubric;
       }
       hydratedBundles.add(bundle);
       pendingBundles.delete(bundle);

@@ -95,7 +95,7 @@ export function fingerprintOf(lesson) {
  * so strip + defaults fully reproduces the parsed shape.
  * catalogFreshness.test.ts pins this equal to the runtime over every lesson.
  */
-const LESSON_KEYS = ['id', 'title', 'description', 'metadata', 'prerequisites', 'content'];
+const LESSON_KEYS = ['id', 'title', 'description', 'metadata', 'prerequisites', 'rubric', 'content'];
 const META_KEYS = ['difficulty', 'estimatedMinutes', 'tags', 'version'];
 const CONTENT_KEYS = ['markdown', 'widgets'];
 const WIDGET_KEYS = ['id', 'type', 'props'];
@@ -105,6 +105,11 @@ const PROPS_KEYS = {
   'trade-off': ['scenario', 'options', 'explanation', 'requireJustification'],
   'context-diagram': ['diagram'],
   'socratic-chat': ['mode', 'topic', 'difficulty', 'timeLimit', 'maxQuestions', 'challengeQuestions'],
+  // No defaults on this variant, so the strip list is the whole story. Without
+  // this entry `allowed` would be [] and the catalog would hash EMPTY props while
+  // the runtime hashes the real ones — catalogFreshness.test.ts would (correctly)
+  // fail for every lesson carrying a preview.
+  'html-preview': ['html', 'css', 'js', 'title', 'brief', 'height'],
 };
 const OPTION_KEYS = ['id', 'name', 'description', 'pros', 'cons', 'metrics'];
 const METRIC_KEYS = ['cost', 'performance', 'complexity', 'scalability'];
@@ -113,6 +118,11 @@ const NODE_KEYS = ['id', 'label', 'type', 'description', 'color', 'icon'];
 const EDGE_KEYS = ['from', 'to', 'label', 'animated', 'style'];
 const EDGE_STYLE_KEYS = ['stroke', 'strokeWidth', 'dashed', 'opacity'];
 const CHALLENGE_KEYS = ['question', 'modelAnswer'];
+// Rubric (optional, lesson-level). No defaults — Zod only strips unknown keys here,
+// so an absent rubric stays absent and existing fingerprints are unchanged.
+const RUBRIC_KEYS = ['passScore', 'criteria'];
+const CRITERION_KEYS = ['id', 'title', 'detail', 'weight', 'evidence'];
+const EVIDENCE_KEYS = { gates: ['kind', 'total'], manual: ['kind'] };
 
 function pick(obj, keys) {
   const out = {};
@@ -165,6 +175,19 @@ export function withDefaults(raw) {
     widget.props = p;
     return widget;
   });
+  if (lesson.rubric !== undefined) {
+    const r = pick(lesson.rubric, RUBRIC_KEYS);
+    if (Array.isArray(r.criteria)) {
+      r.criteria = r.criteria.map((c) => {
+        const cr = pick(c, CRITERION_KEYS);
+        if (cr.evidence && typeof cr.evidence === 'object') {
+          cr.evidence = pick(cr.evidence, EVIDENCE_KEYS[cr.evidence.kind] ?? ['kind']);
+        }
+        return cr;
+      });
+    }
+    lesson.rubric = r;
+  }
   return lesson;
 }
 

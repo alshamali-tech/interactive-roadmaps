@@ -53,6 +53,9 @@ export interface MutatorProps extends WidgetProps, SchemaProps<'mutator'> {
   maxHints?: number;
   /** Callback invoked when the user clicks "Proceed to Next Lesson" after success */
   onNextLesson?: () => void;
+  /** Injected by MarkdownRenderer (not authored): scopes widget-activity signals. */
+  lessonId?: string;
+  widgetId?: string;
 }
 
 /**
@@ -107,7 +110,11 @@ export type ContextDiagramProps = WidgetProps & SchemaProps<'context-diagram'>;
  * }
  * ```
  */
-export type SandboxProps = WidgetProps & SchemaProps<'sandbox'>;
+export type SandboxProps = WidgetProps &
+  SchemaProps<'sandbox'> & {
+    /** Injected by MarkdownRenderer (not authored): scopes widget-activity signals. */
+    lessonId?: string;
+  };
 
 /**
  * A single option within a TradeOff decision matrix.
@@ -146,6 +153,9 @@ export interface TradeOffProps extends WidgetProps, SchemaProps<'trade-off'> {
    * Default: false.
    */
   requireJustification?: boolean;
+  /** Injected by MarkdownRenderer (not authored): scopes widget-activity signals. */
+  lessonId?: string;
+  widgetId?: string;
 }
 
 /**
@@ -175,6 +185,25 @@ export type ChallengeQuestionConfig = NonNullable<
  */
 export type SocraticChatProps = WidgetProps & SchemaProps<'socratic-chat'>;
 
+/**
+ * Props for an html-preview widget — a bounded live HTML/CSS/JS preview.
+ *
+ * The markup renders inside a sandboxed iframe (opaque origin, network-blocking
+ * CSP), never in this page. See engine/previewDoc.ts for the threat model.
+ *
+ * @example
+ * ```ts
+ * {
+ *   title: 'Landmarks and headings',
+ *   brief: 'Change the div soup into landmarks and watch the outline change.',
+ *   html: '<div class="page">...</div>',
+ *   css: '.page { display: grid; }',
+ *   height: 320,
+ * }
+ * ```
+ */
+export type HtmlPreviewProps = WidgetProps & SchemaProps<'html-preview'>;
+
 // ─── Widget Discriminated Union ─────────────────────────────────────────────
 
 /**
@@ -200,6 +229,7 @@ export type SocraticChatWidget = Extract<
   WidgetConfigInput,
   { type: 'socratic-chat' }
 >;
+export type HtmlPreviewWidget = Extract<WidgetConfigInput, { type: 'html-preview' }>;
 
 // ─── Lesson ─────────────────────────────────────────────────────────────────
 

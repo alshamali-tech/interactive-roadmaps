@@ -128,7 +128,43 @@ for (const file of files) {
     for (const id of markers) {
       if (!ids.has(id)) fail(file, `${at} (${lesson.id}): marker {{widget:${id}}} has no widget`);
     }
+
+    // 4. Rubric shape. The full Zod schema requires >=2 criteria; a single-criterion
+    // rubric passed this pre-flight once and only surfaced in vitest, taking the
+    // whole bundle down with it (an invalid bundle is not schema-parsed, so every
+    // lesson in it also drifted from the catalog fingerprint). Cheap to catch here.
+    if (lesson.rubric !== undefined) checkRubric(file, `${at} (${lesson.id})`, lesson.rubric);
   }
+}
+
+function checkRubric(file, at, r) {
+  if (!r || typeof r !== 'object') return fail(file, `${at}: rubric is not an object`);
+  if (!(typeof r.passScore === 'number' && r.passScore >= 1 && r.passScore <= 100)) {
+    fail(file, `${at}: rubric.passScore must be 1-100 (got ${JSON.stringify(r.passScore)})`);
+  }
+  const criteria = Array.isArray(r.criteria) ? r.criteria : [];
+  if (criteria.length < 2 || criteria.length > 12) {
+    fail(file, `${at}: rubric has ${criteria.length} criteria (allowed 2-12)`);
+  }
+  const seen = new Set();
+  let sum = 0;
+  for (const [k, c] of criteria.entries()) {
+    const cat = `${at}.rubric.criteria.${k}`;
+    if (!c || typeof c.id !== 'string' || !c.id) { fail(file, `${cat}: id missing`); continue; }
+    if (seen.has(c.id)) fail(file, `${cat}: duplicate criterion id "${c.id}"`);
+    seen.add(c.id);
+    if (typeof c.title !== 'string' || !c.title || c.title.length > 120) fail(file, `${cat}: title must be 1-120 chars`);
+    if (typeof c.detail === 'string' && c.detail.length > 400) fail(file, `${cat}: detail is ${c.detail.length} chars (max 400)`);
+    if (!(typeof c.weight === 'number' && c.weight > 0 && c.weight <= 100)) fail(file, `${cat}: weight must be >0 and <=100`);
+    else sum += c.weight;
+    const ev = c.evidence || {};
+    if (ev.kind === 'gates') {
+      if (!Number.isInteger(ev.total) || ev.total < 1 || ev.total > 100) fail(file, `${cat}: gates.total must be an integer 1-100`);
+    } else if (ev.kind !== 'manual') {
+      fail(file, `${cat}: evidence.kind must be "gates" or "manual" (got ${JSON.stringify(ev.kind)})`);
+    }
+  }
+  if (criteria.length >= 2 && sum !== 100) warn(file, `${at}: rubric weights sum ${sum} (the shipped rubrics all sum to 100)`);
 }
 
 function checkWidget(file, at, w) {
@@ -171,7 +207,25 @@ function checkWidget(file, at, w) {
     }
   }
   if (w.type === 'sandbox') {
-    if (typeof props.processFunction !== 'string' || !props.processFunction.trim()) fail(file, `${at}: sandbox has no processFunction`);
+    // SQL/Python labs ARE the program (no processFunction); JS labs need one.
+    const lang = props.language ?? 'javascript';
+    if (lang === 'javascript' && (typeof props.processFunction !== 'string' || !props.processFunction.trim())) {
+      fail(file, `${at}: javascript sandbox has no processFunction`);
+    }
+    if (!['javascript', 'sql', 'python'].includes(lang)) fail(file, `${at}: unknown sandbox language ${JSON.stringify(lang)}`);
+    if (typeof props.initialState !== 'string') fail(file, `${at}: sandbox has no initialState`);
+  }
+  if (w.type === 'html-preview') {
+    if (typeof props.html !== 'string' || !props.html.trim()) fail(file, `${at}: html-preview has no html`);
+    for (const key of ['html', 'css', 'js']) {
+      const v = props[key];
+      if (v !== undefined && (typeof v !== 'string' || v.length > 20000)) {
+        fail(file, `${at}: html-preview ${key} must be a string of at most 20000 chars`);
+      }
+    }
+    if (props.height !== undefined && (!Number.isInteger(props.height) || props.height < 120 || props.height > 900)) {
+      fail(file, `${at}: html-preview height must be an integer 120-900`);
+    }
   }
   if (w.type === 'mutator') {
     const cases = Array.isArray(props.testCases) ? props.testCases : [];

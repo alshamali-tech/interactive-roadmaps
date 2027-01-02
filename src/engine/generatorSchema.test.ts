@@ -608,3 +608,56 @@ describe('context-diagram widget integration (W1.2)', () => {
     if (!bad.valid) expect(bad.errors.length).toBeGreaterThan(0);
   });
 });
+
+// ───────────────────────────────────────────────────────────────
+// html-preview is offered to the AI (plan enum + all three prompts)
+// ───────────────────────────────────────────────────────────────
+
+describe('html-preview generation wiring', () => {
+  const plan: CoursePlan = {
+    title: 'Visual Course',
+    description: 'A course about markup',
+    lessons: [
+      {
+        id: 'lesson-1',
+        title: 'See the box model',
+        suggestedDifficulty: 'beginner',
+        keyPoints: ['padding', 'border'],
+        widgetSuggestions: [{ type: 'html-preview', purpose: 'Resize the box live' }],
+      },
+    ],
+  };
+
+  it('accepts an html-preview widget suggestion in the plan schema', () => {
+    const result = parsePlanResponse(JSON.stringify(plan));
+    expect(result.lessons[0].widgetSuggestions[0].type).toBe('html-preview');
+  });
+
+  it('still rejects an unknown widget type', () => {
+    const bad = {
+      ...plan,
+      lessons: [{ ...plan.lessons[0], widgetSuggestions: [{ type: 'node_graph', purpose: 'x' }] }],
+    };
+    expect(() => parsePlanResponse(JSON.stringify(bad))).toThrow();
+  });
+
+  it('teaches the plan prompt when to suggest html-preview', () => {
+    const prompt = buildPlanUserPrompt('content', 3);
+    expect(prompt).toContain('html-preview');
+    expect(prompt).toContain('must SEE rendered');
+  });
+
+  it('lists html-preview in the structured lesson prompt with its props', () => {
+    const prompt = buildLessonUserPrompt('content', plan, plan.lessons[0], []);
+    expect(prompt).toContain('"html-preview"');
+    expect(prompt).toContain('Html-preview props');
+    expect(prompt).toContain('NO network access');
+  });
+
+  it('shows the html-preview marker format and an example in focused mode', () => {
+    const prompt = buildFocusedUserPrompt('content', plan, plan.lessons[0], []);
+    expect(prompt).toContain(':::widget html-preview');
+    expect(prompt).toContain('INDENT every continuation line');
+    expect(prompt).toContain('Example of good html-preview placement');
+  });
+});

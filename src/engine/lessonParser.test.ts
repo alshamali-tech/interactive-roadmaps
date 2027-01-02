@@ -492,3 +492,85 @@ processFunction: input.includes("POST") ? "200 OK: Like recorded for post" : "40
     expect(result.markdown).toContain('## Key Takeaways');
   });
 });
+
+describe('parseFocusedLesson — html-preview', () => {
+  it('parses html/css/js with indented multiline values (css "color:" is not a new key)', () => {
+    const raw = `Intro.
+
+:::widget html-preview
+title: Wire the button
+brief: Add the click handler, then Run.
+height: 240
+html: <button id="b">Clicked 0 times</button>
+css:   button { padding: 8px; }
+  #b { color: red; }
+js:   var n = 0;
+  var b = document.getElementById("b");
+  b.addEventListener("click", function () {
+    n = n + 1;
+    b.textContent = "Clicked " + n + " times";
+  });
+:::
+
+Outro.`;
+
+    const result = parseFocusedLesson(raw, 'lesson-1');
+    expect(result.widgets).toHaveLength(1);
+    const w = result.widgets[0];
+    expect(w.type).toBe('html-preview');
+    expect(w.id).toBe('lesson-1-widget-1');
+    if (w.type === 'html-preview') {
+      expect(w.props.title).toBe('Wire the button');
+      expect(w.props.brief).toBe('Add the click handler, then Run.');
+      expect(w.props.height).toBe(240);
+      expect(w.props.html).toBe('<button id="b">Clicked 0 times</button>');
+      // The indented "#b { color: red; }" line must stay inside css, not become a key.
+      expect(w.props.css).toContain('color: red');
+      expect(w.props.css).toContain('padding: 8px');
+      expect(w.props.js).toContain('addEventListener');
+      expect(w.props.js).toContain('n = n + 1');
+    }
+    expect(result.markdown).toContain('<widget id="lesson-1-widget-1" />');
+    expect(result.markdown).not.toContain(':::widget');
+  });
+
+  it('preserves blank lines inside a multiline js value', () => {
+    const raw = `Text.
+
+:::widget html-preview
+html: <p>hi</p>
+js:   var a = 1;
+
+  var b = 2;
+:::
+
+End.`;
+    const result = parseFocusedLesson(raw, 'l');
+    const w = result.widgets[0];
+    if (w.type === 'html-preview') {
+      expect(w.props.js).toBe('var a = 1;\n\nvar b = 2;');
+    }
+  });
+
+  it('clamps height into 120..900 and rounds it', () => {
+    const raw = `:::widget html-preview\nhtml: <p>x</p>\nheight: 5000\n:::`;
+    const w = parseFocusedLesson(raw, 'l').widgets[0];
+    if (w.type === 'html-preview') expect(w.props.height).toBe(900);
+  });
+
+  it('skips an html-preview with no html', () => {
+    const raw = `Before.\n\n:::widget html-preview\ntitle: No markup\ncss: p { color: red; }\n:::\n\nAfter.`;
+    const result = parseFocusedLesson(raw, 'l');
+    expect(result.widgets).toHaveLength(0);
+    expect(result.markdown).toContain('Before.');
+    expect(result.markdown).toContain('After.');
+    expect(result.markdown).not.toContain(':::widget');
+  });
+
+  it('accepts the html_preview underscore alias', () => {
+    const raw = `:::widget html_preview\nhtml: <p>x</p>\n:::`;
+    const result = parseFocusedLesson(raw, 'l');
+    expect(result.widgets).toHaveLength(1);
+    expect(result.widgets[0].type).toBe('html-preview');
+  });
+});
