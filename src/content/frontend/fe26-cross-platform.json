@@ -1,0 +1,346 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe26-cross-platform",
+    "title": "Mobile & Desktop from the Web",
+    "description": "Take web skills past the browser tab: the cross-platform mobile spectrum from fully native through React Native's native-rendered widgets and Flutter's self-rendering engine to Ionic's webview shell, one tap traced across the bridge-to-JSI boundary, and store rules as product constraints - then desktop with Electron and Tauri, the main/renderer process model as the security model, a declared runtime-economics lab, and the signing and update pipeline that is the real cost of desktop.",
+    "order": 26
+  },
+  "lessons": [
+    {
+      "id": "fe-mobile",
+      "title": "Cross-Platform Mobile: RN, Flutter, Ionic",
+      "description": "The four positions on the mobile spectrum - fully native, native-rendered React Native, self-rendered Flutter, and webview-wrapped Ionic - what actually gets shared versus the platform edge, one tap traced across the old bridge and the newer JSI path, navigation and gesture feel as the real stress test, and store rules that shape the product no matter which runtime you pick.",
+      "prerequisites": [
+        "fe-service-workers",
+        "fe-react-components",
+        "fe-pwa"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "mobile",
+          "react-native",
+          "flutter",
+          "ionic",
+          "webview",
+          "app-stores"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Cross-platform mobile means writing one codebase that ships to both the iPhone and Android app stores, instead of paying for two native teams. It matters because most products do not need two of everything: they need one good app in front of users quickly, and the phone is where users actually are. The catch is that a phone is not a browser. The operating system owns the screen, the gestures, the camera, and the store rules, so every cross-platform tool is really a strategy for crossing the boundary between your code and the platform. This lesson maps the three dominant strategies, walks one tap across that boundary in React Native, and gives you a way to choose that survives contact with a real team and a real deadline.\n\n## The spectrum: four ways to reach a phone\n\nThere are four honest positions on the spectrum, and naming them removes most of the confusion. Fully native means Kotlin on Android and Swift on iOS, two codebases, full platform access, the best possible feel, and roughly double the cost. Native-rendered cross-platform, which is React Native, runs your logic in JavaScript but renders real platform widgets, so a button is an actual UIButton or Android View. Self-rendered cross-platform, which is Flutter, brings its own drawing engine and paints every pixel itself, so the app looks identical everywhere because it is not using platform widgets at all. Webview-wrapped, which is Ionic with Capacitor, runs your existing web app inside a native shell that exposes device APIs through plugins. Each step away from native buys code reuse and pays in some mix of feel, capability, or ceiling. None of them is a trick; they are different answers to the same boundary question.\n\n## React Native and the boundary\n\nReact Native lets a React team keep their mental model: components, props, state, and effects, with the same reconciliation ideas you already learned, but the host is a phone instead of a DOM. Historically the JS side and the native side talked over an asynchronous bridge: messages were serialized to JSON, queued, and decoded on the other side, which was fine for steady UI but could stutter under heavy interaction like fast scrolling or gesture-driven animation. The newer architecture replaces that queue with JSI, a C++ layer that lets JavaScript hold direct references to native objects and call them without serialization, and moves rendering work so it can stay in step with gestures. You do not need to memorize the internals; you need the shape of the trade. Old bridge means simpler mental model and occasional jank under load; direct calls mean smoother interaction at the cost of a more complex native layer that someone must own. Tooling like Expo packages the build, signing, and device workflow so a web team can ship without becoming mobile platform engineers on day one, and it is the default starting point for most new React Native apps.\n\n{{widget:fe-mobile-widget-1}}\n\n## Choosing with a team, not a benchmark\n\nThe trade-off above is deliberately about a team and a quarter, not about frame rates. If you already employ React developers, React Native converts existing skill into mobile output, and that conversion rate is usually the deciding factor. Flutter is the strong choice when you want a distinctive, identical visual identity on both platforms and you are willing to hire or learn Dart; its self-rendering removes a whole class of per-platform visual bugs. Ionic is the honest choice when the product is mostly forms and content, the team is web-first, and time-to-store matters more than gesture polish; it is also the cheapest way to reuse an existing PWA. Fully native remains right when the app is the product and platform depth is the moat: heavy camera work, widgets, watch companions, or background execution that wrappers reach only through plugins. A useful discipline is to write down the three hardest screens in your app and check each candidate against them before committing, because the average screen is easy in every framework and the hard screens are where the ceiling shows.\n\n{{widget:fe-mobile-widget-2}}\n\n## Reading one tap across the boundary\n\nThe diagram above follows a single tap from the screen to a native view update, and the decision node is the whole lesson in miniature. The tap arrives, your JavaScript handler runs and updates state, and then the update must cross into native territory. On the older architecture it is serialized and queued over the bridge; on the newer one it is a direct JSI call. Both paths end at a native module that updates real platform widgets, which is why a React Native button inherits platform accessibility and feel for free, and why a gesture that floods the old bridge with messages can drop frames while the direct path stays smooth. When you evaluate any cross-platform tool, ask this same question: what exactly crosses the boundary, how often, and who pays when it gets busy.\n\n## Flutter draws its own pixels\n\nFlutter takes the opposite bet from React Native. Instead of translating to platform widgets, it ships a rendering engine, historically Skia and now Impeller, and draws the entire interface itself, with Dart as the language. The payoff is consistency: a Flutter app looks and animates identically on both platforms because nothing is delegated to platform widgets, and the hot-reload development loop is genuinely fast. The price is that platform integration becomes explicit work. Platform views, accessibility semantics, and the newest OS niceties arrive through Flutter's own layers rather than for free, and the app carries the engine's weight in its binary. Flutter is at its best for branded, animation-rich products where the design is the identity; it is a harder sell when the app should feel like a first-party citizen of each OS.\n\n## Ionic and the webview ceiling\n\nIonic with Capacitor is the most direct reuse of what you already know: your HTML, CSS, and JavaScript run in a system webview, and Capacitor plugins expose camera, storage, push, and the rest through a small bridge. For content-and-forms products this is often enough, and the team never leaves the web toolchain. The ceiling is real, though. You inherit webview performance and rendering quirks, gestures and animations are web-grade rather than platform-grade, and anything beyond the plugin surface means writing native code anyway. It is also worth remembering the PWA lesson: if you do not need store presence or device APIs, a plain installable web app may beat a wrapper entirely, because a wrapper adds store review and update discipline without adding capability.\n\n## Store rules are product rules\n\nWhichever runtime you pick, the stores impose the same product constraints, and they surprise web teams more than the code does. Review can reject or delay a release, so a hotfix is not instant the way a web deploy is. Digital goods generally must use the store's payment system with its commission, which shapes pricing. Update cadence is partly out of your hands: users auto-update on their own schedule, so your backend must tolerate old clients for weeks, and over-the-air JS updates are allowed only within policy limits and never for changing native behavior. Plan feature flags and backward-compatible APIs from the first release, because on mobile you cannot force the client to upgrade.\n\n## What actually gets shared\n\nThe phrase one codebase deserves an honest audit, because the sharing is real but partial. What travels cleanly between platforms is the bulk of the work: state management, API clients, validation, business rules, and most component logic. What does not travel for free is the platform edge: navigation patterns that feel right on each OS, permission prompts, deep links, push notification setup, background behavior, and the entire build, signing, and store-submission pipeline, which is two of everything no matter which runtime you pick. Teams that plan for eighty percent shared logic and twenty percent platform edge ship calmly; teams that believe the marketing and budget zero platform work discover the edge in the last two weeks before launch. Write the platform-edge list into the plan explicitly, assign an owner to each item, and the one-codebase promise becomes a realistic engineering estimate instead of a hope.\n\n## Navigation, gestures, and the feel budget\n\nUsers cannot name your architecture, but they can feel it, and feel lives mostly in navigation and gestures. Stack and tab navigation, swipe-back, pull-to-refresh, and keyboard avoidance are table stakes on a phone, and each framework reaches them differently: React Native through community navigation libraries that drive native transitions, Flutter through its own navigator and animation machinery, Ionic through web-based routing that has improved but still lives in a webview. Gesture-heavy screens are the stress test, because they generate a stream of events that must stay in step with rendering; this is exactly where the old React Native bridge could fall behind and where its newer direct-call path, Flutter's self-rendering, and native code all earn their keep. Budget for feel explicitly: prototype the single most gesture-intensive screen in each candidate framework on a mid-range Android device, not just a simulator on a fast laptop, and let that prototype veto the benchmark charts.\n\n## A worked decision\n\nRun the habit tracker from the trade-off through a real constraint set. Five web engineers, one quarter, iOS and Android, offline streak tracking, daily push reminders, and a possible home-screen widget next year. The team's React skill converts directly into React Native output, Expo removes most of the build and signing burden for the first release, offline storage and push are solved problems in that ecosystem, and the widget ambition is a named platform-edge item that can start as a small native module later without rewriting the app. Flutter would also ship it well, but it would spend the quarter teaching five people Dart, and Ionic would fight the offline-plus-gesture feel the product wants. Fully native would double the staffing the team does not have. The decision is not that React Native is best in the abstract; it is that this team, this quarter, and this feature list make it the cheapest path to a good app, and the widget risk is scheduled rather than ignored. That is what a defensible choice looks like: constraints, conversion of existing skill, and a named escape hatch.\n\n## Key takeaways\n\n- Cross-platform is a boundary strategy: native-rendered (React Native), self-rendered (Flutter), or webview-wrapped (Ionic), each trading feel and capability for reuse.\n- React Native keeps React skills and real platform widgets; the bridge-to-JSI shift is about keeping interaction smooth under load.\n- Choose with your team's skills and your three hardest screens, not with a benchmark; Flutter for identical branded UI, Ionic for web-first speed, native when platform depth is the product.\n- Store review, payment rules, and slow client upgrades are product constraints no runtime removes; design backward compatibility in from day one.",
+        "widgets": [
+          {
+            "id": "fe-mobile-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A five-person web team must ship the same habit tracker to iOS and Android in one quarter. The app needs offline streak tracking, daily push reminders, and smooth gesture-driven charts; a home-screen widget is a maybe for next year. Pick the stack.",
+              "options": [
+                {
+                  "id": "native-twice",
+                  "name": "Fully native twice",
+                  "description": "Kotlin on Android and Swift on iOS, two codebases and two platform skill sets.",
+                  "pros": [
+                    "Best possible feel and full platform access on day one",
+                    "Widgets, watch apps, and background work are first-class"
+                  ],
+                  "cons": [
+                    "Roughly double the build and maintenance cost",
+                    "The web team's existing skills convert poorly"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 10,
+                    "complexity": 8,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "react-native",
+                  "name": "React Native + Expo",
+                  "description": "One React codebase rendering real platform widgets; Expo handles builds, signing, and device workflow.",
+                  "pros": [
+                    "Existing React skills convert directly into mobile output",
+                    "Real platform widgets inherit native accessibility and feel"
+                  ],
+                  "cons": [
+                    "The platform edge (permissions, push, signing) still needs owners",
+                    "Gesture-heavy screens need the newer architecture to stay smooth"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "flutter",
+                  "name": "Flutter",
+                  "description": "One Dart codebase with its own rendering engine painting every pixel identically on both platforms.",
+                  "pros": [
+                    "Identical branded UI and animation everywhere",
+                    "Fast hot-reload development loop"
+                  ],
+                  "cons": [
+                    "The team must learn Dart this quarter",
+                    "Platform integrations arrive through Flutter's layers, not for free"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "ionic",
+                  "name": "Ionic + Capacitor",
+                  "description": "The existing web app in a native shell; device APIs through Capacitor plugins.",
+                  "pros": [
+                    "Maximum reuse of web code and toolchain",
+                    "Cheapest path to store presence for content-and-forms apps"
+                  ],
+                  "cons": [
+                    "Webview-grade gestures and animation ceiling",
+                    "Offline-plus-gesture feel is the hardest part of this brief"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 4,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Higher cost and complexity bars mean more expensive and harder to staff; higher performance and scalability bars mean better feel and more headroom. With five React engineers and one quarter, React Native converts existing skill into output and Expo removes most platform toil; the widget ambition becomes a scheduled native module, not a rewrite. Flutter wins when identical branded UI is the product and Dart is acceptable; Ionic wins for web-first content apps; fully native wins when platform depth is the moat and the budget exists.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-mobile-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One tap across the boundary",
+                "nodes": [
+                  {
+                    "id": "tap",
+                    "label": "Tap on screen",
+                    "type": "input",
+                    "description": "A user gesture arrives from the platform. Everything after this point is your code deciding how to cross into native territory."
+                  },
+                  {
+                    "id": "js",
+                    "label": "JS handler",
+                    "type": "process",
+                    "description": "Your React handler runs on the JavaScript thread and updates state. The logic is shared; the rendering target is not a DOM."
+                  },
+                  {
+                    "id": "boundary",
+                    "label": "Crosses how?",
+                    "type": "decision",
+                    "description": "The architecture question in miniature: does the update serialize over the old async bridge, or call native directly through JSI?"
+                  },
+                  {
+                    "id": "bridge",
+                    "label": "Async bridge",
+                    "type": "process",
+                    "description": "Older architecture: messages are serialized to JSON, queued, and decoded on the native side. Fine for steady UI; can stutter under gesture load."
+                  },
+                  {
+                    "id": "jsi",
+                    "label": "JSI call",
+                    "type": "process",
+                    "description": "Newer architecture: JavaScript holds direct C++ references to native objects and calls them without serialization, staying in step with gestures."
+                  },
+                  {
+                    "id": "native",
+                    "label": "Native module",
+                    "type": "service",
+                    "description": "The platform side: view managers and native modules apply the update using real OS APIs on the appropriate thread."
+                  },
+                  {
+                    "id": "ui",
+                    "label": "Native widgets",
+                    "type": "output",
+                    "description": "Real platform views update on screen, inheriting platform accessibility and feel. This is why React Native is native-rendered, not a webview."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "tap",
+                    "to": "js",
+                    "label": "state update"
+                  },
+                  {
+                    "from": "js",
+                    "to": "boundary"
+                  },
+                  {
+                    "from": "boundary",
+                    "to": "bridge",
+                    "label": "old arch"
+                  },
+                  {
+                    "from": "boundary",
+                    "to": "jsi",
+                    "label": "new arch"
+                  },
+                  {
+                    "from": "bridge",
+                    "to": "native",
+                    "label": "queued"
+                  },
+                  {
+                    "from": "jsi",
+                    "to": "native",
+                    "label": "direct"
+                  },
+                  {
+                    "from": "native",
+                    "to": "ui",
+                    "label": "renders"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-desktop",
+      "title": "Desktop: Electron & Tauri",
+      "description": "Two runtimes, one idea: Electron ships Chromium plus Node for identical behavior everywhere while Tauri borrows the OS webview behind a Rust core; the main/renderer split as the security model with a narrow validated bridge, a declared runtime-economics lab pricing installers and update egress, packaging and signing per OS, and the honest PWA escape hatch when no OS capability is required.",
+      "prerequisites": [
+        "fe-mobile",
+        "fe-browser-security"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "desktop",
+          "electron",
+          "tauri",
+          "ipc",
+          "auto-update",
+          "packaging"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A desktop app built from web skills is a native window that runs your HTML, CSS, and JavaScript, with enough operating-system access to feel like real software: files, tray icons, notifications, offline use. It matters because some products outgrow the browser tab. An internal operations console that must read local logs, a tool that lives in the tray all day, or an editor that works on a plane all want a window with a taskbar icon and OS permissions, not a URL. The two dominant runtimes take opposite bets on how to get there: Electron ships its own browser engine so behavior is identical everywhere, and Tauri borrows the operating system's webview so the download stays small. This lesson walks the process model that keeps both safe, prices the distribution difference with a declared model, and tells you when a desktop app is the wrong shape entirely.\n\n## Two runtimes, one idea\n\nElectron bundles Chromium and Node.js into your installer. Your UI runs in Chromium, your system access runs in Node, and because the engine ships with the app, every user on every OS runs the exact same browser you tested. That predictability is the product: no surprises from an old system webview, and the full Chrome feature surface on day one. The cost is weight, because every app carries its own browser. Tauri takes the other bet: the UI runs in the webview the OS already provides, WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux, and the native core is written in Rust. The installer shrinks dramatically, but you now render on three slightly different engines, so testing across platforms becomes real work again. Neither bet is wrong; they are pricing different risks. Electron pays in bytes to remove engine variance. Tauri pays in testing and a Rust boundary to remove the bytes.\n\n## The process model is the security model\n\nBoth runtimes split the app into a privileged main process and unprivileged renderer windows, and understanding that split is the whole security story. The main process owns the OS: windows, menus, tray, filesystem, and native APIs. Renderers draw UI and should assume they are as exposed as a web page, because the moment you load remote content or render untrusted strings, they are. Electron's discipline is to keep nodeIntegration off in renderers, keep contextIsolation on, and expose a narrow, validated API through a preload script, so a compromised renderer cannot reach the filesystem directly. Tauri enforces the same shape by default: the webview has no ambient OS access, and every native capability is an explicit command on an allowlist that the Rust core validates. The rule to carry from the browser-security lesson is unchanged: treat the UI layer as untrusted, validate every crossing, and never let a privileged window load remote content.\n\n{{widget:fe-desktop-widget-1}}\n\n## What the runtime lab measures\n\nThe trade-off above is a shape decision; the lab below prices one slice of it so the bytes stop being abstract. It is a declared model, not a measurement of any real installer: an Electron base of 82000 KB plus your app code, a Tauri base of 6000 KB plus the same code, a download rate of 125 KB per second per Mbps, and a CDN priced in whole cents per GB. With the defaults, 5000 users on 20 Mbps downloading four updates a year, the Electron installer is 86000 KB and takes 35 seconds per install, one update wave moves 410 GB, the year moves 1640 GB, and the declared CDN bill is 131.22 USD. Switch the runtime to Tauri and the same product ships a 10000 KB installer in 4 seconds, with 190 GB of yearly egress and a 15.25 USD bill. The installer ratio is 8.6 to one. Those numbers are why download friction and update egress are real product concerns at scale, and why a small internal tool with a fast network may not care at all. Change users, mbps, updates, appkb, and cdn and watch which verdict moves; the point is the sensitivity, not the exact figures.\n\n{{widget:fe-desktop-widget-2}}\n\n## Native access without ambient power\n\nThe reason to go desktop is OS access, and the way to keep it safe is to make every capability explicit. In Tauri you declare commands and permissions; the webview can call only what the allowlist exposes, and each call is validated in Rust before it touches the system. In Electron you build the same surface by hand: a preload bridge that exposes a handful of functions, each of which validates its arguments in the main process before doing anything. File dialogs, a fixed set of readable paths, a single tray action: that is a complete, auditable capability list for most tools. The failure mode to avoid is the ambient one, where the renderer can reach anything the runtime can do, because then a single injected script in a rendered string owns the machine. Desktop raises the stakes of the same XSS discipline the browser track taught: the sandbox is thinner, so the allowlist matters more.\n\n## Updates, signing, and the long tail\n\nShipping the first installer is the easy half. Real desktop products live or die on the update pipeline. Both runtimes support auto-update, but you must sign your builds, and on macOS notarize them, or the OS will warn or block users; budget for certificates and the first painful release. Stage updates through channels so a bad build reaches a small ring first, and keep the update check itself resilient, because an app that cannot update is a support ticket forever. Tauri adds one more long-tail item: the system webview differs per OS and per version, so a rendering bug may exist only on one platform, and your test matrix must include the oldest webview you support. Electron removes that variance by shipping the engine, and pays for it with a larger download and a responsibility to update the bundled Chromium when security fixes land.\n\n## When desktop is the wrong shape\n\nBefore committing, check the PWA escape hatch honestly. If the product does not need filesystem access, tray presence, or guaranteed offline launch, an installable web app gives you a window, an icon, and offline caching with zero installers, zero signing, and instant updates. Desktop earns its pipeline when the OS access is the product: local files, hardware, deep offline, or background presence. If you cannot name the capability that requires a native window, you probably want the web app, and the cheapest desktop runtime is the one you do not build.\n\n## What the main process actually owns\n\nMake the privileged side concrete, because it is small and learnable. In a typical tool the main process creates the window with its size and menu, enforces a single-instance lock so a second launch focuses the existing window, owns the tray icon and its handful of actions, shows the open and save dialogs, and performs the actual filesystem reads the UI requests. Every one of those is a function the renderer cannot call directly; it asks through the bridge, and the main process decides. A file-read request, for example, should carry an identifier the main process issued from a dialog the user actually saw, not an arbitrary path string from the UI, so a compromised renderer cannot ask for the password store. Write the bridge as a short list of verbs with validated arguments, keep it under a page of code, and review it like an API surface, because it is the entire attack surface between web content and the machine.\n\n## Packaging formats and the install experience\n\nDesktop ships in operating-system formats, and each has its own first-run friction. Windows expects an installer such as MSI or NSIS, and an unsigned or freshly signed binary can meet SmartScreen warnings until reputation builds. macOS expects a DMG or PKG, and Gatekeeper wants both signing and notarization or the user sees a block dialog. Linux expects deb, rpm, or AppImage depending on the distribution, and there is no single store to satisfy. Auto-update mechanics differ per platform too, so test the full loop on each: download, verify signature, apply, relaunch, and recover from a partial failure. This pipeline is most of the real cost of desktop, and it is identical work whether you chose Electron or Tauri, which is why the runtime choice should be made on engine behavior and team skill, not on a hope that one of them makes distribution free.\n\n## A worked decision\n\nWalk the ops console from the trade-off through its constraints. Five hundred staff on a managed fleet of Windows and macOS machines, local log reading, tray presence, guaranteed offline launch, and a team that knows TypeScript but not Rust. The OS access rules out a plain PWA. Both runtimes can do the job; the deciding factors are that the fleet is managed, so installer size and download friction barely matter on a corporate network, the team's TypeScript skill maps directly onto Electron's Node main process, and the identical bundled engine removes per-machine webview variance across a fleet the team cannot fully control. Electron's weight is cheap here and its predictability is valuable, so Electron is the defensible pick. Flip one constraint, a consumer audience on metered connections, and the same analysis starts favoring Tauri's small installer, with the Rust boundary becoming a hiring or learning line item. The runtime is not the decision; the constraint set is.\n\n## Key takeaways\n\n- Electron ships Chromium plus Node for identical behavior everywhere at the cost of weight; Tauri borrows the OS webview with a Rust core for small installers at the cost of per-platform testing.\n- The main/renderer split is the security model: keep renderers unprivileged, expose a narrow validated bridge, and never load remote content into a privileged window.\n- Distribution economics are real: in the declared model the Electron installer is 8.6 times larger and the yearly egress bill is roughly 8.6 times higher; sensitivity to users and update cadence is the lesson.\n- Signing, notarization, staged auto-update, and old-client tolerance are the long tail that makes desktop expensive; if no OS capability is required, a PWA is the cheaper honest answer.",
+        "widgets": [
+          {
+            "id": "fe-desktop-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An internal ops console for 500 staff on managed Windows and macOS machines must read local log files, live in the tray, and launch offline. The team knows TypeScript but not Rust. Pick the desktop runtime.",
+              "options": [
+                {
+                  "id": "electron",
+                  "name": "Electron",
+                  "description": "Bundled Chromium plus Node: identical engine everywhere, system access through a validated main-process bridge.",
+                  "pros": [
+                    "Identical behavior across the whole fleet, no webview variance",
+                    "TypeScript skills map directly onto the Node main process"
+                  ],
+                  "cons": [
+                    "Large installer and update egress",
+                    "You own updating the bundled Chromium for security fixes"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "tauri",
+                  "name": "Tauri",
+                  "description": "System webview plus a Rust core: tiny installers, capabilities as an explicit validated command allowlist.",
+                  "pros": [
+                    "Small downloads and cheap update waves",
+                    "Capability allowlist is enforced by default"
+                  ],
+                  "cons": [
+                    "Three OS webviews to test, including old fleet versions",
+                    "The Rust core is a new skill for this team"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "pwa",
+                  "name": "Installable PWA",
+                  "description": "No installer: a window, an icon, and offline caching from the web platform.",
+                  "pros": [
+                    "Zero signing, zero installers, instant updates",
+                    "Cheapest to build and maintain"
+                  ],
+                  "cons": [
+                    "No tray presence and no arbitrary local file reads",
+                    "Cannot meet this brief's OS-access requirements"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "native-per-os",
+                  "name": "Native per OS",
+                  "description": "Separate native apps for Windows and macOS with full platform depth.",
+                  "pros": [
+                    "Maximum OS integration and smallest runtime overhead",
+                    "No web layer to secure"
+                  ],
+                  "cons": [
+                    "Two codebases and two skill sets for an internal tool",
+                    "Slowest iteration for a team that knows web, not native"
+                  ],
+                  "metrics": {
+                    "cost": 10,
+                    "performance": 10,
+                    "complexity": 9,
+                    "scalability": 5
+                  }
+                }
+              ],
+              "explanation": "The brief's local-file, tray, and offline requirements rule out the PWA. On a managed fleet with a fast network, Electron's weight is cheap and its identical bundled engine removes per-machine webview variance the team cannot control, while TypeScript maps onto the Node main process. Tauri becomes the stronger pick for a consumer audience on metered connections, where installer size dominates and the Rust boundary is worth staffing. Native per OS is overkill for an internal console.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-desktop-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Desktop runtime economics lab",
+              "initialState": "runtime=electron users=5000 mbps=20 updates=4 appkb=4000 cdn=8",
+              "processFunction": "function process(input) {\n  var NL = String.fromCharCode(10);\n  var defaults = { runtime: 'electron', users: 5000, mbps: 20, updates: 4, appkb: 4000, cdn: 8 };\n  var ranges = { users: [1, 10000000], mbps: [1, 10000], updates: [1, 365], appkb: [0, 1000000], cdn: [0, 1000] };\n  var cfg = { runtime: defaults.runtime, users: defaults.users, mbps: defaults.mbps, updates: defaults.updates, appkb: defaults.appkb, cdn: defaults.cdn };\n  var notes = [];\n  var text = String(input == null ? '' : input);\n  var tokens = [];\n  var cur = '';\n  for (var i = 0; i < text.length; i++) {\n    var c = text.charCodeAt(i);\n    if (c === 44 || c === 59 || c === 32 || c === 9 || c === 10 || c === 13) {\n      if (cur.length > 0) { tokens.push(cur); cur = ''; }\n    } else { cur += text.charAt(i); }\n  }\n  if (cur.length > 0) tokens.push(cur);\n  for (var t = 0; t < tokens.length; t++) {\n    var tok = tokens[t];\n    var eq = tok.indexOf('=');\n    if (eq < 1) { notes.push('ignored token: ' + tok); continue; }\n    var key = tok.slice(0, eq).toLowerCase();\n    var val = tok.slice(eq + 1).toLowerCase();\n    if (key === 'runtime') {\n      if (val === 'electron' || val === 'tauri') { cfg.runtime = val; }\n      else { notes.push('runtime must be electron or tauri (got ' + val + '); using ' + cfg.runtime); }\n    } else if (key === 'users' || key === 'mbps' || key === 'updates' || key === 'appkb' || key === 'cdn') {\n      var n = Number(val);\n      if (val.length === 0 || !isFinite(n) || Math.floor(n) !== n) { notes.push(key + ' must be a whole number (got ' + val + '); using ' + cfg[key]); continue; }\n      var lo = ranges[key][0]; var hi = ranges[key][1];\n      if (n < lo || n > hi) { notes.push(key + ' must be ' + lo + '..' + hi + ' (got ' + n + '); using ' + cfg[key]); continue; }\n      cfg[key] = n;\n    } else { notes.push('ignored unknown key: ' + key); }\n  }\n  var base = cfg.runtime === 'electron' ? 82000 : 6000;\n  var total = base + cfg.appkb;\n  var kbps = cfg.mbps * 125;\n  var dl = Math.ceil(total / kbps);\n  var waveKB = cfg.users * total;\n  var waveGB = Math.floor(waveKB / 1048576);\n  var yearKB = waveKB * cfg.updates;\n  var yearGB = Math.floor(yearKB / 1048576);\n  var cents = Math.floor(yearKB * cfg.cdn / 1048576);\n  var dollars = Math.floor(cents / 100);\n  var rem = cents - dollars * 100;\n  var money = String(dollars) + '.' + (rem < 10 ? '0' + rem : String(rem));\n  var verdict;\n  if (dl >= 30) { verdict = 'SLOW INSTALL'; }\n  else if (yearGB >= 500) { verdict = 'EGRESS HEAVY'; }\n  else if (cfg.runtime === 'tauri') { verdict = 'LEAN SHIP'; }\n  else { verdict = 'BUNDLED BROWSER'; }\n  var name = cfg.runtime === 'electron' ? 'Electron (bundled Chromium + Node)' : 'Tauri (system webview + Rust core)';\n  var lines = [];\n  lines.push('runtime: ' + name);\n  lines.push('installer: ' + total + ' KB (' + base + ' base + ' + cfg.appkb + ' app)');\n  lines.push('download at ' + cfg.mbps + ' Mbps: ' + dl + ' s per install');\n  lines.push('one update wave: ' + waveGB + ' GB to ' + cfg.users + ' users');\n  lines.push('yearly egress: ' + yearGB + ' GB across ' + cfg.updates + ' updates');\n  lines.push('yearly CDN cost: ' + money + ' USD at ' + cfg.cdn + ' cents per GB');\n  lines.push('verdict: ' + verdict);\n  for (var nn = 0; nn < notes.length; nn++) { lines.push(notes[nn]); }\n  return lines.join(NL);\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
