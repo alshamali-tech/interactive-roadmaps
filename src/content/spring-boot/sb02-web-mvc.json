@@ -1,0 +1,368 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "spring-boot",
+    "title": "Spring Boot",
+    "description": "Enterprise Java with Spring: the IoC/DI container and AOP, Boot autoconfiguration and actuators, Spring MVC, Hibernate/JPA and Spring Data, Spring Security with OAuth2/JWT, Spring Cloud microservices, and testing - reusing the backend engineering fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "sb02-web-mvc",
+    "title": "Spring MVC & the Servlet Layer",
+    "order": 20,
+    "description": "The request-handling machine under every Boot endpoint: the DispatcherServlet pipeline from mapping to message converters, validation at the boundary and the 404/405/415 triage - then the servlet contract underneath, JSP as a compiled servlet, and the honest choice between server-rendered pages and a REST API plus SPA."
+  },
+  "lessons": [
+    {
+      "id": "sb-mvc",
+      "title": "Spring MVC: Controllers & the Request Pipeline",
+      "description": "The DispatcherServlet pipeline stage by stage, the annotation surface and argument resolvers, validation at the edge, the 400/415/406/405 triage, and a handler-mapping drill with two isolated bugs.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "spring-mvc",
+          "dispatcher-servlet",
+          "controllers",
+          "validation",
+          "content-negotiation"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-actuators",
+        "be-http-methods",
+        "be-rest-design"
+      ],
+      "content": {
+        "markdown": "Every endpoint you have written in this track - the JSON APIs, the actuator routes, the error pages - runs on one request-handling machine: Spring MVC. It is the web layer of the container you already know, and it decides, for every request, which of your methods runs, what arguments it receives, and how its return value becomes bytes on the wire. When a request comes back 404, 405, 400 or 415, the answer is always that some stage of this pipeline rejected it. Learn the stages and the status codes stop being mysteries: each one names the stage that said no.\n\n## One Servlet Receives Everything\n\nThe entry point is a single servlet, the DispatcherServlet, mapped to / so it receives every request the container routes to your app. This is the front-controller pattern: instead of one servlet per URL, one dispatcher owns the door and delegates. Servlet filters - the security chain in a later module, request logging, CORS - run before it, outside MVC, on the raw request. Inside, the dispatcher never does business work itself; it orchestrates a small set of collaborators, each with one job. That separation is why Spring MVC feels the same whether you return JSON, render a template, or stream a file: only the last stage changes.\n\n## The Pipeline, Stage by Stage\n\nAt startup, Spring scans your controllers and builds a registry of mapping infos: each handler method paired with its conditions - path pattern, HTTP method, required params or headers, and the consumes and produces media types. At request time the HandlerMapping consults that registry and picks the best match, or reports none. The HandlerAdapter then invokes the chosen method, but not before argument resolvers build every parameter: path variables, query params, the deserialized body, the principal, even the raw request. Your method runs. Its return value goes to a return-value handler: a @ResponseBody (implied by @RestController) is written by an HttpMessageConverter - Jackson for JSON - while a view name goes to a ViewResolver that renders a template. The diagram is one pass through exactly these stages, including the no-match exit.\n\n{{widget:sb-mvc-widget-1}}\n\n## The Annotation Surface\n\nThe controller below is the whole API surface for a small book resource. The class carries a @RequestMapping for the base path /books, so the method mappings inherit it; @RestController means every return value is a body, not a view name.\n\n    @RestController\n    class BookController {\n        private final BookService books;\n\n        BookController(BookService books) {\n            this.books = books;\n        }\n\n        @GetMapping\n        List<BookView> list() {\n            return books.findAll();\n        }\n\n        @PostMapping\n        ResponseEntity<BookView> create(@Valid @RequestBody NewBook body) {\n            BookView saved = books.create(body);\n            return ResponseEntity.status(201).body(saved);\n        }\n    }\n\n@GetMapping, @PostMapping, @PutMapping, @DeleteMapping and @PatchMapping are @RequestMapping with the method condition preset - the HTTP vocabulary from the backend methods lesson, expressed as annotations. A path like /books/{id} declares a variable segment, and a parameter annotated @PathVariable binds it; @RequestParam binds a query parameter, with defaults and required flags. Notice what is absent: no parsing code, no response writing, no routing table. Every one of those jobs belongs to a pipeline stage, and your method is the only stage you write.\n\n## Argument Resolvers and Message Converters\n\nThe bind step is where most request-level failures are born, so know its rules. @PathVariable and @RequestParam convert text to the declared type; a non-numeric id for a long parameter fails conversion and the pipeline answers 400 before your code runs. @RequestBody hands the bytes to an HttpMessageConverter chosen by the Content-Type header: application/json goes to Jackson, which deserializes into your record or class. Send XML with no XML converter registered and the answer is 415 Unsupported Media Type - the request never reached your method. The Accept header drives the outbound choice: if the client demands a type no converter can produce, the answer is 406. These three codes - 400, 415, 406 - are the bind stage speaking, and they are why a handler that logs nothing can still be the wrong place to look.\n\n## Validation at the Boundary\n\nDeserialization proves the shape; validation proves the rules. Put constraint annotations on the incoming type and @Valid on the parameter:\n\n    record NewBook(\n        @NotBlank String title,\n        @Positive int pages\n    ) {}\n\nWith @Valid present, a violated constraint raises MethodArgumentNotValidException before the method body runs, and the default handling answers 400. The discipline from the backend clean-code module applies unchanged: validate once at the edge, then trust the value inside. A service that re-checks every field is paying twice; a service that trusts an unvalidated DTO is trusting the client. If you need the errors in-hand rather than as an exception, declare a BindingResult parameter immediately after the validated one and inspect it yourself - but pick one style per codebase, because mixed styles hide which path a request took.\n\n## Worked Example: One POST, End to End\n\nTrace POST /books with a JSON body and Content-Type application/json. Filters run first and pass it through. The HandlerMapping finds create: path matches the class base, method matches POST, consumes matches the content type. Argument resolvers hand the body to Jackson, which builds a NewBook; @Valid checks the constraints. Your method calls the service, gets the saved view, and returns a ResponseEntity with status 201. The return-value handler sees the body intent, Jackson serializes the view, the response commits with Content-Type application/json. Now perturb it: drop the Content-Type header and the converter selection fails - 415. Send pages as zero and validation fails - 400. Send GET to the same path with no GET mapping on the collection and the registry reports a method mismatch - 405. Same pipeline, three different stages saying no.\n\n## Failure Mode: The 404 Triage\n\nThe recurring incident is an endpoint that answers 404 although the code exists. Walk the causes in order of likelihood. The controller sits outside the component-scan package, so no mapping was ever registered - the class exists but the registry never heard of it. The path differs by a slash, a case, or a prefix from the servlet mapping or a reverse proxy. The method condition differs - that is a 405, not a 404, and the distinction is your fastest clue. A consumes condition excludes the caller's content type - that is a 415. The diagnosis tool is built in: the actuator mappings endpoint from the previous lesson prints the entire registry, every pattern with every condition. Read the registry before reading your code; most 404s are a disagreement between what you registered and what you request, and the registry settles it in one call.\n\n## The Mapping Drill\n\nThe drill below models the registry's two load-bearing rules in plain JavaScript, because the site runs no JVM. First, a mapping wins only when its method condition matches: a path hit with the wrong method is a 405, not a handler. Second, when several patterns match, the more specific pattern wins - a literal segment outranks a variable one, so /books/new must beat /books/{id}. The broken resolver ignores the method and returns the first pattern hit. Six tests pin the contract; the broken version fails three. Fix both rules and watch a PUT to /books/new find the update handler instead of the form.\n\n{{widget:sb-mvc-widget-2}}\n\n## Filters, Interceptors, Advice: Three Seams\n\nCross-cutting work has three homes, and choosing the right one is an architecture decision. A servlet Filter runs outside MVC on the raw request and response - the place for security, CORS, and request logging, because it sees everything including requests no handler will claim. A HandlerInterceptor runs inside the dispatcher and knows the chosen handler - the place for per-handler concerns like timing or tenant checks, with preHandle and postHandle hooks around your method. A @ControllerAdvice with @ExceptionHandler methods shapes failures across all controllers: map your domain exceptions to status codes once, and return a ProblemDetail body so clients get a structured error instead of a stack trace. The order is filter, then interceptor, then handler, then advice on the way out - put a concern in the wrong seam and it either misses requests or runs too late.\n\n## ResponseEntity and the Status You Mean\n\nReturn types are a dial, not a switch. Returning the object itself is the terse form: status 200, negotiated content type, Jackson body. ResponseEntity buys explicit control - status, headers, body - and is the right tool whenever 200 is not the truth: 201 with a Location header on create, 204 with no body on delete, 404 from a lookup that found nothing. Build it with the static factories: ResponseEntity.status(201).location(uri).body(view), or ResponseEntity.noContent().build(). Two habits keep it honest. Do not return 200 with an error field in the body - the status line is the contract every cache, proxy and client reads, and lying to it breaks all three. And do not hand-roll a Location URI from string concatenation; use ServletUriComponentsBuilder to expand the current request's base with the new id, so the header survives proxies and context paths. The created resource's URL is part of the API, and the framework will compute it correctly if you let it.\n\n## Honest Scope\n\nThe drill is a declared model of Spring's selection rules, not the framework: the real pattern comparator weighs more than literal counts, and the real pipeline has more stages - async dispatch, caching, interceptors - than the diagram's eight nodes. Version-specific details (the default error body, the exact exception names) drift between Boot releases; the stages and their order are the stable part. Reactive WebFlux is a different pipeline and is not taught here.\n\n## Check Yourself\n\nWithout scrolling: name the stage that answers 415 and the stage that answers 405; state why /books/new must beat /books/{id}; and say which seam - filter, interceptor, or advice - should own a cross-controller error shape.\n\n## Key Takeaways\n\n- One DispatcherServlet owns the door; HandlerMapping picks, HandlerAdapter binds and invokes, return-value handlers write - your method is one stage among many.\n- @RestController is @Controller plus @ResponseBody; the mapping annotations preset the method condition from the HTTP vocabulary.\n- 400 is binding or validation, 415 is an unreadable content type, 406 is an unproducible accept, 405 is a method mismatch - each code names its stage.\n- Validate at the edge with @Valid, trust inside, and shape errors once in a @ControllerAdvice.\n- Debug 404s against the actuator mappings registry before suspecting your code; specificity and method conditions decide most disputes.\n",
+        "widgets": [
+          {
+            "id": "sb-mvc-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One Request Through DispatcherServlet",
+                "nodes": [
+                  {
+                    "id": "client",
+                    "label": "Request in",
+                    "type": "input",
+                    "description": "The container routes the request to the DispatcherServlet after servlet filters run; one front controller owns the door."
+                  },
+                  {
+                    "id": "mapping",
+                    "label": "HandlerMapping",
+                    "type": "process",
+                    "description": "Consults the registry built at startup: path pattern, method, params, headers, consumes and produces conditions pick the best handler or none."
+                  },
+                  {
+                    "id": "found",
+                    "label": "Handler found?",
+                    "type": "decision",
+                    "description": "A matching mapping exists, or the registry reports no match - the fork between running your code and answering 404."
+                  },
+                  {
+                    "id": "adapter",
+                    "label": "HandlerAdapter",
+                    "type": "process",
+                    "description": "Argument resolvers bind path variables, query params and the body via message converters; validation runs before your method body."
+                  },
+                  {
+                    "id": "handler",
+                    "label": "Controller method",
+                    "type": "process",
+                    "description": "Your code runs with bound, validated arguments and returns a value or throws; this is the only stage you write."
+                  },
+                  {
+                    "id": "write",
+                    "label": "Return handling",
+                    "type": "process",
+                    "description": "A response body is serialized by an HttpMessageConverter such as Jackson; a view name goes to a ViewResolver that renders a template."
+                  },
+                  {
+                    "id": "resp",
+                    "label": "Response out",
+                    "type": "output",
+                    "description": "Status, headers and body commit to the wire; the content type was negotiated from the Accept header and the available converters."
+                  },
+                  {
+                    "id": "notfound",
+                    "label": "404 response",
+                    "type": "output",
+                    "description": "No mapping matched the path, so the dispatcher answers 404; a method-only mismatch would instead surface as 405."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "client",
+                    "to": "mapping",
+                    "label": "lookup"
+                  },
+                  {
+                    "from": "mapping",
+                    "to": "found"
+                  },
+                  {
+                    "from": "found",
+                    "to": "adapter",
+                    "label": "match"
+                  },
+                  {
+                    "from": "found",
+                    "to": "notfound",
+                    "label": "no match"
+                  },
+                  {
+                    "from": "adapter",
+                    "to": "handler",
+                    "label": "bound args"
+                  },
+                  {
+                    "from": "handler",
+                    "to": "write",
+                    "label": "return value"
+                  },
+                  {
+                    "from": "write",
+                    "to": "resp",
+                    "label": "committed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sb-mvc-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "const M = [\n  { name: 'show', method: 'GET', pattern: '/books/{id}' },\n  { name: 'newForm', method: 'GET', pattern: '/books/new' },\n  { name: 'create', method: 'POST', pattern: '/books' },\n  { name: 'update', method: 'PUT', pattern: '/books/{id}' }\n];\nconst matches = (pattern, path) => {\n  const p = pattern.split('/');\n  const q = path.split('/');\n  if (p.length !== q.length) return false;\n  return p.every((seg, i) => seg.startsWith('{') ? q[i].length > 0 : seg === q[i]);\n};\nconst pickHandler = (method, path) => {\n  for (const m of M) {\n    if (matches(m.pattern, path)) return m.name;\n  }\n  return '404';\n};",
+              "hint": "A mapping wins only when the method matches too, and a literal segment outranks a variable one. The loop checks neither rule - what should it collect before choosing?",
+              "testCases": [
+                "pickHandler('GET', '/books/new') => 'newForm'",
+                "pickHandler('DELETE', '/books/7') => '405'",
+                "pickHandler('GET', '/books/7') => 'show'",
+                "pickHandler('POST', '/books') => 'create'",
+                "pickHandler('GET', '/nope') => '404'",
+                "pickHandler('PUT', '/books/new') => 'update'"
+              ],
+              "title": "Fix the Handler Mapping"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sb-jsp",
+      "title": "Servlets & JSP Views",
+      "description": "The servlet lifecycle and its one-instance-many-threads trap, JSP as a compiled servlet with Boot's packaging constraint, POST/Redirect/GET, and the server-rendered versus REST-plus-SPA decision priced for a small team.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "servlet",
+          "jsp",
+          "thymeleaf",
+          "server-rendered",
+          "spa"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-mvc",
+        "be-client-server",
+        "be-sessions-jwt"
+      ],
+      "content": {
+        "markdown": "Before Spring existed, Java web apps were servlets: small classes the container calls when a matching request arrives. Everything you have built in this track still runs on that contract - the DispatcherServlet is itself a servlet - and a large share of the world's enterprise Java is older code where servlets and JSP pages are the whole architecture. This lesson gives you the contract itself, the lifecycle interviewers ask about, the concurrency trap that makes servlets dangerous, and an honest decision procedure for when server-rendered pages beat a REST API plus a single-page app. The thread-pool arithmetic from the Boot module applies here unchanged: every request occupies a worker for its duration.\n\n## The Servlet Contract\n\nA servlet is a class with a lifecycle the container owns. init runs once when the servlet is first loaded - expensive setup belongs here. service runs for every request, dispatching to doGet, doPost, doPut and friends by method. destroy runs once at shutdown. The container, not your code, decides when each happens, and Boot registers the dispatcher for you so you never write the wiring. The historical wiring was a web.xml deployment descriptor mapping URL patterns to servlet classes; annotation registration and Boot's autoconfiguration replaced it, but the contract underneath never changed.\n\nThe consequence that bites: one instance serves every request. The container creates a single servlet object and calls service on it from many worker threads at once - the same 200-thread pool from the autoconfig lesson. Instance fields are therefore shared mutable state, and the container offers no synchronization. Local variables inside service are per-request and safe; fields are cross-request and dangerous. Hold that rule and the classic servlet bug becomes obvious before you write it.\n\n## From doGet to DispatcherServlet\n\nSpring MVC plugs into this contract as a hierarchy: HttpServletBean holds init parameters, FrameworkServlet bridges to the Spring context, and DispatcherServlet implements the orchestration you learned last lesson. When the container calls its service, the dispatcher runs the mapping, adapter and return-value stages. This is why Spring MVC can coexist with plain servlets in one app - they are all just servlets to the container - and why filters sit outside all of them. It also explains the lifecycle interview answer in one sentence: the dispatcher is initialized once by the container, serves every request through its pipeline on container threads, and is destroyed at shutdown.\n\n## JSP Is a Servlet in Disguise\n\nA JSP page is a template that the container translates into a servlet. On first request - or at build time with precompilation - the .jsp file becomes Java source, compiles to a class, and runs like any servlet: its HTML becomes write calls, its dynamic parts become code. That first-hit translation is why the first load of a JSP page in a fresh deployment is noticeably slower than later ones. The page receives the same request and response objects a servlet does, and writes HTML directly to the response.\n\nThe dynamic parts have two dialects. Scriptlets - raw Java between angle-percent markers - were the original style and are the reason JSP has a bad reputation: business logic in the view, untestable, and an XSS factory because printing a user value raw writes unescaped HTML. The modern dialect is expression language and tag libraries: ${book.title} reads a model attribute, and JSTL tags loop and branch without Java. Even EL needs deliberate escaping for user-supplied values - the XSS lesson's rule that every sink needs its own escaping applies to HTML bodies, attributes, and scripts differently. The house rule for any codebase you touch: no scriptlets, ever; logic in the controller, escaping at the sink.\n\n## The Server-Rendered Round Trip\n\nThe flow is a loop, not a line. A GET arrives, the servlet or MVC controller builds a model - plain objects placed as request attributes - and forwards to a template, which renders HTML and returns the whole page. The browser displays it with no client router and no JSON. A form on that page POSTs urlencoded fields back to a path; the server re-validates, because client-side checks are a convenience and never a boundary. On success, answer with a 303 redirect to a GET page - the POST/Redirect/GET pattern - so a refresh re-reads instead of re-submitting the form. On failure, re-render the form with the errors and the submitted values. Spring MVC supports the pattern directly: a redirect: view name plus flash attributes that survive exactly one redirect, which is how a success message reaches the next page without living in the URL.\n\n{{widget:sb-jsp-widget-1}}\n\n## JSP Versus Modern Templates\n\nFor new server-rendered work in Boot, Thymeleaf is the default recommendation, and the reasons are concrete. Thymeleaf templates are natural HTML - they open in a browser without a server, which JSP cannot - and the engine escapes by default. JSP has a documented Boot limitation: executable jars do not serve JSPs with embedded Tomcat in the default setup; the supported paths are war packaging or an external container, which trades away the single-jar deployment the Boot module celebrated. That is not a style opinion; it is a packaging constraint you should know before choosing. JSP remains worth reading because legacy estates are full of it, and the servlet contract underneath is identical.\n\n## When Server-Rendered Wins\n\nName the workload, not the fashion. Server-rendered wins when the app is forms, tables, and content: admin consoles, internal tools, CRUD back offices, content sites. One codebase, one language, one deployment; session authentication with a server-side store and a CSRF token is the default security posture and the framework wires both; no client build pipeline, no second state model, no token plumbing. SEO and first-load speed come free because the HTML arrives complete. For a small team - the six-person ops scenario in the trade-off below - the maintenance bill of one codebase is the deciding axis, and it is a real cost, not a preference.\n\n## When REST Plus SPA Wins\n\nThe single-page architecture earns its cost when interaction is the product: editors, dashboards with live state, offline-capable tools, or one API serving web and mobile clients. The client owns view state and updates without full page loads; the API is a contract multiple teams can build against. The costs are equally concrete: a second codebase and build, a second validation layer because the client cannot be trusted, token or cookie-session plumbing with CORS if origins differ, and a client router that must reproduce the server's URL discipline. The frontend track's rendering-modes lesson prices the hydration side of this same decision from the browser's perspective; this track prices it from the server's.\n\n## The Hybrid Middle\n\nThe choice is not binary. A server-rendered shell with fetch-powered islands - one live status panel, one typeahead - keeps the single-codebase economics while buying interactivity where it pays. Server-sent events from the realtime module push live updates into a page without a client framework. This middle path is often the honest answer for an internal tool that is mostly forms but has one screen that wants to feel alive, and it migrates cleanly in either direction later.\n\n{{widget:sb-jsp-widget-2}}\n\n## Sessions, Flash Scope and the CSRF Token\n\nServer-rendered apps lean on the session, and knowing its three scopes is what makes the form flow work. Request attributes live for one render - the model you hand the template. Session attributes live for the user's conversation - the logged-in principal, a multi-step wizard's draft - and are shared across every tab and request, so keep them small and serializable. Flash attributes live for exactly one redirect, which is the scope POST/Redirect/GET needs for a success message. Because the session cookie rides automatically on every request, a forged cross-site form would ride it too; the framework's CSRF protection answers with a per-session token that the template must embed in each state-changing form, and the server rejects a POST without it. This is the concrete reason the server-rendered security posture is simpler than the SPA's: the token is rendered into the page by the same server that validates it, no separate token endpoint or storage decision required. The backend vulnerabilities lesson covers the attack; here you see where the defense physically lives in the page.\n\n## Failure Mode: The Shared-Field Race\n\nThe classic servlet bug, in a few lines:\n\n    class CounterServlet extends HttpServlet {\n        private int count = 0;\n\n        @Override\n        protected void doGet(HttpServletRequest req, HttpServletResponse resp)\n                throws IOException {\n            count = count + 1;\n            resp.getWriter().println(count);\n        }\n    }\n\ncount is an instance field, so every worker thread shares it. The increment is read-modify-write: two threads can both read 7, both write 8, and one increment vanishes - the lost-update race from the backend concurrency lesson, now wearing a servlet costume. A legal interleaving of two threads each incrementing 1000 times ends at 1000, not 2000: every pair collides. The fix is not a bigger thread pool or a volatile keyword - volatile does not make read-modify-write atomic. The fix is to stop sharing: keep per-request state in locals, and put cross-request state in a proper store - a database, or an atomic counter if a counter is truly all you need.\n\n## Honest Scope\n\nThe site runs no JVM, so the servlet and JSP mechanics here are described, not executed; the diagram models the round trip and the trade-off prices the architectures with declared, directional metrics rather than measurements. Container specifics - exact translation timing, JSP compiler flags, war-versus-jar behavior per embedded server - vary by product and version; the contract and the concurrency rule are the stable parts.\n\n## Check Yourself\n\nWithout scrolling: state the three lifecycle methods and how often each runs; explain why an instance field in a servlet is a race and a local is not; and name the packaging constraint that makes JSP a poor fit for Boot's executable jar.\n\n## Key Takeaways\n\n- One servlet instance serves all requests on container threads: init once, service per request, destroy at shutdown; fields are shared state, locals are safe.\n- DispatcherServlet is a servlet; filters run outside it, and the MVC pipeline runs inside it.\n- JSP compiles to a servlet; scriptlets are banned practice, EL/JSTL plus deliberate escaping is the modern dialect, and Boot's executable jar does not serve JSPs by default.\n- Server-rendered wins for forms-and-tables apps with one team; REST plus SPA wins when interaction is the product or clients are many; the hybrid shell buys islands of interactivity cheaply.\n- POST/Redirect/GET with flash attributes makes refresh safe; re-validate on the server always.\n",
+        "widgets": [
+          {
+            "id": "sb-jsp-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One Server-Rendered Page",
+                "nodes": [
+                  {
+                    "id": "browser",
+                    "label": "Browser GET",
+                    "type": "input",
+                    "description": "A request hits the container; filters run, then the servlet mapped to the path is called on a worker thread from the pool."
+                  },
+                  {
+                    "id": "servlet",
+                    "label": "Servlet doGet",
+                    "type": "process",
+                    "description": "One instance serves every request; init ran once at load, service runs per request, destroy runs at shutdown. Locals are safe, fields are shared."
+                  },
+                  {
+                    "id": "model",
+                    "label": "Build model",
+                    "type": "process",
+                    "description": "The controller calls services and places plain objects as request attributes, then picks a view name to render."
+                  },
+                  {
+                    "id": "jsp",
+                    "label": "JSP renders",
+                    "type": "process",
+                    "description": "The template was translated to a servlet and compiled; it writes HTML from the model, escaping user values at the sink."
+                  },
+                  {
+                    "id": "html",
+                    "label": "HTML response",
+                    "type": "output",
+                    "description": "A complete page returns to the browser, which renders it with no client router and no JSON hydration step."
+                  },
+                  {
+                    "id": "form",
+                    "label": "Form POST",
+                    "type": "input",
+                    "description": "A page form submits urlencoded fields to a servlet path; the server re-validates because client checks are never a boundary."
+                  },
+                  {
+                    "id": "valid",
+                    "label": "Form valid?",
+                    "type": "decision",
+                    "description": "Server-side validation decides the fork: success redirects so refresh is safe, failure re-renders the form with errors."
+                  },
+                  {
+                    "id": "redirect",
+                    "label": "303 redirect",
+                    "type": "output",
+                    "description": "POST/Redirect/GET: on success answer 303 to a GET page so a refresh re-reads instead of re-submitting the form."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "browser",
+                    "to": "servlet",
+                    "label": "dispatch"
+                  },
+                  {
+                    "from": "servlet",
+                    "to": "model",
+                    "label": "attributes"
+                  },
+                  {
+                    "from": "model",
+                    "to": "jsp",
+                    "label": "view name"
+                  },
+                  {
+                    "from": "jsp",
+                    "to": "html",
+                    "label": "writes"
+                  },
+                  {
+                    "from": "form",
+                    "to": "valid",
+                    "label": "doPost"
+                  },
+                  {
+                    "from": "valid",
+                    "to": "redirect",
+                    "label": "yes: 303"
+                  },
+                  {
+                    "from": "valid",
+                    "to": "jsp",
+                    "label": "no: errors"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sb-jsp-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An internal orders admin for a six-person ops team: tables, forms, approvals, and one live status screen. One Spring team, no dedicated frontend engineers, session auth already in place. Pick the view layer. Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better).",
+              "options": [
+                {
+                  "id": "mvc-thymeleaf",
+                  "name": "MVC + Thymeleaf pages",
+                  "description": "Server-rendered controllers and natural-HTML templates in the same Boot jar; session auth and CSRF wired by the framework.",
+                  "pros": [
+                    "One codebase, one deployment, one language",
+                    "Session plus CSRF is the default security posture"
+                  ],
+                  "cons": [
+                    "Full page loads on every navigation",
+                    "Rich client interactivity needs extra work"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "jsp",
+                  "name": "JSP on an external container",
+                  "description": "The legacy dialect: JSP pages served from a war deployment or external Tomcat, since the executable jar does not serve them by default.",
+                  "pros": [
+                    "Matches existing legacy estates and team familiarity",
+                    "Same servlet contract underneath"
+                  ],
+                  "cons": [
+                    "Loses the single-jar deployment story",
+                    "Scriptlet-era code invites logic-in-view and XSS"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 5,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "spa",
+                  "name": "REST API + SPA",
+                  "description": "A JSON API plus a separate client app with its own build, router and state; the client owns the view.",
+                  "pros": [
+                    "Interaction-heavy screens feel instant",
+                    "One API can serve web and mobile later"
+                  ],
+                  "cons": [
+                    "Second codebase, build and validation layer",
+                    "Token or CORS plumbing on top of session auth"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 8,
+                    "complexity": 8,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "hybrid",
+                  "name": "MVC shell + fetch islands",
+                  "description": "Server-rendered pages with a few fetch-powered panels and server-sent events for the live status screen.",
+                  "pros": [
+                    "Keeps one codebase for most screens",
+                    "Buys interactivity exactly where it pays"
+                  ],
+                  "cons": [
+                    "Two rendering styles to keep consistent",
+                    "Islands need their own small state discipline"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "For a forms-and-tables admin with one Spring team, the maintenance bill binds: plain MVC pages are the defensible default, and the hybrid buys the one live screen without a second codebase. The SPA scores highest on interaction and reuse - it wins when interaction is the product or clients multiply, which this workload is not. JSP is the honest anti-option here: it works, but it trades away the executable-jar deployment and invites the scriptlet-era failure modes, so choose it only to match an estate you already run. Name the axis that binds your choice before picking.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
