@@ -1,0 +1,405 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe20-testing",
+    "title": "Testing Frontend",
+    "description": "Prove the UI works without paying for it twice: the pyramid as a CI budget, component tests that query by role and wait honestly, and a thin end-to-end cap run as a real pipeline with artifacts, sharding, and a flake budget.",
+    "order": 20
+  },
+  "lessons": [
+    {
+      "id": "fe-testing-strategy",
+      "title": "The Frontend Testing Pyramid",
+      "description": "Treat the test suite as a budget: many millisecond unit tests, a strong component middle, a thin end-to-end cap - with the cost math, the ice-cream cone anti-pattern, doubles at the network seam, and a quarantine rule for flakiness.",
+      "prerequisites": [
+        "fe-meta-landscape",
+        "be-testing-pyramid",
+        "be-test-doubles"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "testing",
+          "pyramid",
+          "ci",
+          "strategy",
+          "flake"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A frontend test suite is a budget decision before it is a quality decision. Every test you write costs time twice: once when a human writes and maintains it, and again every time CI runs it. The testing pyramid is the shape that buys the most confidence per minute of that budget - many fast unit tests at the base, a solid middle of component tests, and a thin cap of slow end-to-end journeys. Teams that invert the shape do not get more confidence; they get slower pipelines, flakier builds, and a team that learns to ignore red.\n\n## The three layers and their price tags\n\nA unit test exercises one function or module in isolation: a price formatter, a date helper, a reducer. It runs in milliseconds because nothing real is attached - no browser, no network, no database. A component test renders one component (or a small tree) into an emulated DOM and drives it the way a user would: find the field by its label, type, click the button, assert what appears. It costs tens to hundreds of milliseconds because a DOM exists, but still no real server. An end-to-end test drives a real browser against a running app: it boots the build, navigates, waits for network, and clicks through a whole journey. It costs seconds per test and can fail for reasons that have nothing to do with your code - a slow CI runner, a font that loaded late, a test server that was not ready.\n\nThe backend track's testing-pyramid lesson made this argument for services; the frontend version has one extra twist. Your unit under test is a thing a human touches, so the middle layer - component tests - carries more weight than it does on the server. A button that renders but is unreachable by keyboard is a bug no pure-function test can see, and a full browser journey is an expensive way to find it.\n\n## The cost math, computed\n\nPut honest numbers on the shape. Say the suite holds 200 unit tests at 1 second each (including setup), 40 integration tests at 8 seconds, and 10 end-to-end tests at 45 seconds. That is 200 + 320 + 450 = 970 seconds, about 16.2 minutes, inside a 20-minute CI budget. Now look at where the time went: units are 20.6 percent of the wall clock, integration 33.0 percent, end-to-end 46.4 percent. Ten tests - five percent of the count - eat nearly half the time. That is the pyramid's whole argument in one line: the top layer is small in count because it is enormous in cost.\n\n{{widget:fe-testing-strategy-widget-2}}\n\nInvert the shape and the math turns hostile. Keep the same per-test costs but swap the counts - 10 unit, 40 integration, 200 end-to-end - and you get 10 + 320 + 9000 = 9330 seconds, about 155.5 minutes, with end-to-end at 96.5 percent of the time. That inverted shape has a name: the ice-cream cone. It is what happens when a team writes only the tests that feel most realistic, and it ends with engineers merging on red because waiting two and a half hours per push is not a workflow, it is a punishment.\n\n## What to test at each layer\n\nThe split that works: push every decision you can express as data down to the unit layer - pricing rules, validation, sorting, permission checks, URL parsing. Test everything a user can see and do to one component at the component layer - rendering, states (loading, empty, error), events, accessibility roles. Reserve end-to-end for a handful of journeys where the value is precisely that all the layers are wired together: sign in, check out, publish. If a bug can be caught by a cheaper layer, catching it at a more expensive layer is not thoroughness; it is waste with extra steps.\n\nA useful filter before writing any test: what breaks if this is wrong, and which is the cheapest layer that would notice? A rounding error in a cart total is a unit test. A disabled submit button that never re-enables is a component test. A checkout that charges the card but loses the order is an end-to-end test - and also a bug you want exactly one expensive test for, not twelve.\n\n## Doubles, and where the seams go\n\nThe test-doubles lesson from the backend track names the tools: stubs return canned answers, spies record calls, mocks assert interactions, fakes are working lightweight implementations. Frontend tests lean on one seam above all: the network. A component test should not hit a real API - it should stub the fetch boundary (a handler that returns a fixed payload) so the test is deterministic and fast. The rule of thumb: mock at the boundary you own, never at the implementation detail you are testing. Mocking your own component's internals produces tests that pass while the feature is broken, because the test and the mock agree with each other instead of with reality.\n\n{{widget:fe-testing-strategy-widget-1}}\n\n## Flakiness is a tax with compound interest\n\nA flaky test fails sometimes without a code change. One flaky spec that fails 2 percent of runs sounds harmless until you have 50 of them: the chance a run is fully green is 0.98 to the 50th power, about 36.4 percent. Two-thirds of your pushes go red for no reason. Retries hide the symptom - with one retry the green rate climbs to about 98.0 percent, with two retries to 99.96 percent - but every retry also doubles the worst-case runtime of the flaky spec and teaches the team that red does not mean broken. The honest fix is quarantine: move the flaky spec out of the gating suite, file it, fix the wait condition or the shared state, and only then let it gate again.\n\n## Coverage is a map, not a score\n\nLine coverage tells you which statements executed during the suite, and it is useful exactly once: as a map of the dark corners nobody tests. It is not a quality score. A test that calls a function and asserts nothing executes every line and proves nothing; 100 percent line coverage with weak assertions is a well-lit room with no furniture. The stronger cousin is mutation testing - the tool flips a comparison or deletes a line and checks whether any test fails. If the mutant survives, your suite executed that code without depending on its behavior. You do not need mutation testing everywhere, but running it once on your pricing or permission logic is a humbling and cheap education in what your coverage number actually means.\n\n## A worked split for one feature\n\nTake a checkout form: three fields, a discount code box, a submit button, and a payment call. The unit layer gets the pure decisions - the discount rule (does code X apply to cart Y), the total arithmetic including rounding, the field validators. Eight or ten tiny tests, milliseconds each. The component layer gets the visible behavior - the submit button stays disabled until the fields validate, a rejected discount shows its message, a failed payment call renders the error state and re-enables the button, the loading spinner appears while the promise is pending. Five or six tests against a stubbed network. The end-to-end layer gets exactly one journey: seed a user and a cart through the API, sign in, apply a real discount, pay against the payment provider's sandbox, assert the confirmation screen and the order row in the database. One test, forty seconds, and it is the only one that would catch a misconfigured environment variable pointing at the wrong API.\n\n## Where the pyramid bends\n\nThe pyramid is a default, not a law. The testing trophy model, popular in frontend circles, argues that with static types checking the base and a strong integration (component-with-real-children) middle, you can carry even fewer unit tests and a slightly wider e2e cap. The honest reading: types are a free test layer you already own if the project uses TypeScript, and component tests that render real child components instead of mocked ones catch more wiring bugs per test. What never changes is the economics - the per-test cost gradient up the stack, and the rule that each assertion belongs at the cheapest layer that can catch it. Argue about the exact ratios all you like; do not argue about the ice-cream cone.\n\n## Making the suite a gate, not a report\n\nA suite that runs but does not block merges is a dashboard, not a safety net. Wire the fast layers (unit plus component) as a required check on every pull request, with a runtime budget - the lab's 20 minutes is generous; many teams hold the fast suite under five. Run the e2e cap on merge to main and nightly, sharded, with artifacts. When the gate is slow, fix the gate (parallelize, prune, move assertions down a layer) rather than removing it; teams that delete the gate to ship faster are borrowing against the next incident.\n\n## The maintenance cost nobody budgets\n\nWriting a test is the small half of its price; keeping it true is the large half. Every test is a claim about behavior, and when the behavior legitimately changes, every test that pinned the old behavior must change with it - that is not flakiness, it is the suite doing its job, and it is why brittle selectors and internal-state assertions are so expensive: they force edits on refactors that changed nothing a user can see. Budget for this explicitly. A healthy team spends a visible slice of each sprint on suite upkeep - deleting tests that assert nothing, merging duplicates, moving assertions down a layer - and treats a test nobody can explain as a deletion candidate, not an heirloom.\n\n## Key takeaways\n\n- The pyramid is a budget shape: many cheap unit tests, a strong component middle, a thin end-to-end cap - because per-test cost grows by orders of magnitude up the stack.\n- Push each assertion to the cheapest layer that can catch it; reserve end-to-end for journeys whose value is the wiring itself.\n- Mock the network boundary, never your own internals; a test that agrees with its mock instead of reality is worse than no test.\n- Flakiness compounds across the suite; quarantine and fix rather than retry-and-ignore.",
+        "widgets": [
+          {
+            "id": "fe-testing-strategy-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Checkout broke in production twice this month. You have budget for exactly one new test layer before the next release. Where does it go?",
+              "options": [
+                {
+                  "id": "unit",
+                  "name": "Unit tests on the pricing rules",
+                  "description": "Pin the discount rule, the total arithmetic and the validators as pure-function tests.",
+                  "pros": [
+                    "Milliseconds per test - hundreds fit in the CI budget",
+                    "Pinpoints the exact function that broke"
+                  ],
+                  "cons": [
+                    "Cannot see rendering or wiring bugs",
+                    "A green unit suite can coexist with a broken screen"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 2,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "component",
+                  "name": "Component tests on the checkout form",
+                  "description": "Render the form against a stubbed network and assert the states a user hits.",
+                  "pros": [
+                    "Catches the visible failures: disabled submit, error state, loading",
+                    "Fast enough to gate every pull request"
+                  ],
+                  "cons": [
+                    "Still stubs the network - real API wiring stays unproven",
+                    "Needs query and waiting discipline to stay stable"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "e2e",
+                  "name": "One end-to-end purchase journey",
+                  "description": "A real browser walks sign-in to confirmation against the running app.",
+                  "pros": [
+                    "Proves the whole wiring: build, server, API, payment sandbox",
+                    "Closest to what a real user does"
+                  ],
+                  "cons": [
+                    "Seconds per run and flake-prone without discipline",
+                    "A failure points at the journey, not the broken line"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 3,
+                    "complexity": 6,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "manual",
+                  "name": "A scripted manual QA pass",
+                  "description": "A human follows a written checklist through the checkout before each release.",
+                  "pros": [
+                    "No code to maintain",
+                    "Humans notice oddities automation misses"
+                  ],
+                  "cons": [
+                    "Does not scale with release frequency",
+                    "Not repeatable - every release pays the full cost again"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 2,
+                    "complexity": 3,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "Metric semantics: cost = authoring plus maintenance plus CI time (higher is more expensive); performance = feedback speed (higher is faster); complexity = tooling and discipline required; scalability = how well it holds up as the suite and team grow. With two production breaks in visible behavior, the component layer usually buys the most confidence per minute; the single e2e journey is the right pick when the breaks were environmental wiring.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-testing-strategy-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Pyramid budget lab",
+              "initialState": "unit=200 int=40 e2e=10 unitsec=1 intsec=8 e2esec=45 budget=20",
+              "processFunction": "function process(input) {\n  var text = String(input == null ? '' : input);\n  var cfg = { unit: 200, int: 40, e2e: 10, unitsec: 1, intsec: 8, e2esec: 45, budget: 20 };\n  var limits = { unit: [0, 100000], int: [0, 100000], e2e: [0, 100000], unitsec: [1, 600], intsec: [1, 600], e2esec: [1, 600], budget: [1, 240] };\n  var notes = [];\n  var toks = [];\n  var cur = '';\n  for (var i = 0; i < text.length; i++) {\n    var ch = text.charAt(i);\n    var code = ch.charCodeAt(0);\n    var isSep = ch === ' ' || ch === ',' || ch === ';' || code === 10 || code === 13 || code === 9;\n    if (isSep) { if (cur.length > 0) { toks.push(cur); cur = ''; } } else { cur += ch; }\n  }\n  if (cur.length > 0) toks.push(cur);\n  var seen = 0;\n  for (var t = 0; t < toks.length; t++) {\n    var tok = toks[t];\n    var eq = -1;\n    for (var j = 0; j < tok.length; j++) { var c = tok.charAt(j); if (c === '=' || c === ':') { eq = j; break; } }\n    if (eq <= 0) continue;\n    var key = tok.slice(0, eq).toLowerCase();\n    var val = tok.slice(eq + 1);\n    if (!/^[a-z][a-z0-9]*$/.test(key)) continue;\n    if (!Object.prototype.hasOwnProperty.call(cfg, key)) { notes.push('ignored unknown key ' + key); continue; }\n    if (!/^[0-9]+$/.test(val)) { notes.push('rejected ' + key + ': whole numbers only'); continue; }\n    var n = Number(val);\n    var lo = limits[key][0];\n    var hi = limits[key][1];\n    if (n < lo || n > hi) { notes.push('rejected ' + key + ': allowed ' + lo + ' to ' + hi); continue; }\n    cfg[key] = n;\n    seen++;\n  }\n  if (seen === 0) notes.push('no valid pairs found - running the default pyramid');\n  var u = cfg.unit * cfg.unitsec;\n  var g = cfg.int * cfg.intsec;\n  var e = cfg.e2e * cfg.e2esec;\n  var total = u + g + e;\n  var minutes = (Math.round(total / 6) / 10).toFixed(1);\n  var budgetSec = cfg.budget * 60;\n  var up = (total > 0 ? Math.round(1000 * u / total) / 10 : 0).toFixed(1);\n  var gp = (total > 0 ? Math.round(1000 * g / total) / 10 : 0).toFixed(1);\n  var ep = (total > 0 ? Math.round(1000 * e / total) / 10 : 0).toFixed(1);\n  var verdict;\n  if (total > budgetSec) verdict = 'OVER BUDGET';\n  else if (total > 0 && parseFloat(ep) > 50) verdict = 'E2E HEAVY';\n  else if (total > 0 && parseFloat(gp) > 50) verdict = 'INTEGRATION HEAVY';\n  else verdict = 'BALANCED PYRAMID';\n  var lines = [];\n  lines.push('unit layer: ' + cfg.unit + ' tests x ' + cfg.unitsec + ' s = ' + u + ' s (' + up + '% of time)');\n  lines.push('integration layer: ' + cfg.int + ' tests x ' + cfg.intsec + ' s = ' + g + ' s (' + gp + '% of time)');\n  lines.push('e2e layer: ' + cfg.e2e + ' tests x ' + cfg.e2esec + ' s = ' + e + ' s (' + ep + '% of time)');\n  lines.push('total: ' + total + ' s = ' + minutes + ' min against a ' + cfg.budget + ' min budget');\n  lines.push('verdict: ' + verdict);\n  for (var k = 0; k < notes.length; k++) lines.push('note: ' + notes[k]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-component-testing",
+      "title": "Component Testing: Vitest, Jest & Testing Library",
+      "description": "Render real components and drive them like a user: the runner versus the query layer, the get/query/find contract, role-and-name queries as a free accessibility audit, user-event, honest waiting, and mocks at the network boundary.",
+      "prerequisites": [
+        "fe-testing-strategy",
+        "fe-react-components"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "testing",
+          "vitest",
+          "jest",
+          "testing-library",
+          "queries"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A component test renders a real component into an emulated DOM and then behaves like a user: it finds the email field by its label, types into it, clicks the button named Submit, and asserts what the screen now says. That sentence is the whole philosophy of Testing Library, the query layer that sits on top of Vitest or Jest. The runner (Vitest or Jest) schedules tests, provides assertions and mocks, and reports; Testing Library decides how you find and drive elements. The deliberate constraint is that you may only reach for elements the way a user or an assistive technology can - by role, label, text - never by class name, test id, or component internals. Tests written that way survive refactors, because a refactor that keeps the screen identical keeps the test green.\n\n## The runner and the query layer are different tools\n\nVitest and Jest are test runners: they discover test files, run each case in isolation, expose expect, fake timers, and module mocks, and print the report. Vitest shares Vite's transform pipeline, so a project already built with Vite gets the same aliases and plugins in tests with almost no configuration; Jest is the older default with a huge ecosystem. Testing Library is not a runner at all - it renders your component into a DOM (usually jsdom, a JavaScript implementation of the browser's document) and hands you queries. You can use Testing Library with either runner, and the queries are identical. Choosing between Vitest and Jest is a tooling decision; choosing to query by role is a testing-philosophy decision, and it matters more.\n\n## The query contract: variant times expectation\n\nEvery Testing Library query is a combination of two choices. The variant says how to behave when the element is missing: getBy throws immediately, queryBy returns null, findBy returns a promise and waits (by default up to a second) for the element to appear. The expectation says what you are asserting: presence, absence, or eventual presence. The contract falls out of the combination. Asserting an element exists right now: getBy. Asserting something is absent: queryBy, because getBy would throw before your assertion runs. Asserting something appears after async work: await findBy, because the element genuinely is not there yet.\n\n{{widget:fe-component-testing-widget-2}}\n\nThe classic beginner failure is reaching for getBy on an element that arrives after a fetch resolves. The query runs before the promise settles, throws, and the test fails even though the component is correct. The mirror failure is using findBy to assert absence - it waits the full timeout for something you expect never to come, then fails slowly. The lab above is a decision table for exactly this contract: flip present and async and watch which variant is the right tool. It simulates the query semantics in plain JavaScript; it does not run Testing Library itself, and the table is the point.\n\n## Roles and names: the accessible way to find things\n\ngetByRole('button', { name: 'Submit' }) is the strongest query because it matches what the accessibility tree exposes: an element whose role is button and whose accessible name is exactly Submit. Two details bite people. The name match is exact by default - a button labeled Submit order does not match the name Submit, and that is usually what you want, because a user asked for Submit, not for something that merely starts with it. And a disabled button is still in the tree but is not actionable; a helper that returns the first name-ish match without checking disabled will happily hand you a button the user cannot press.\n\n{{widget:fe-component-testing-widget-1}}\n\nThe drill above is a miniature of that matcher: find the index of the enabled button whose accessible name is exactly Submit, or -1. As shipped it has two independent bugs - it matches by substring instead of exact name, and it ignores the disabled flag. Three of the six tests pass; each failing test isolates one of the bugs. Fix both and all six pass. The real getByRole does more (it computes names from content, aria-label, and labels), but the two rules you are fixing are the two that produce the most wrong-element bugs in practice.\n\n## Driving events, and waiting honestly\n\nfireEvent dispatches a single DOM event; user-event (the companion package) simulates the whole interaction - focus, keydown, input, keyup, click - the way a browser would sequence it. Prefer user-event for anything a user types or clicks, because components that listen for focus or keydown behave correctly under it and incorrectly under a bare fireEvent.click. When an interaction triggers async work, do not sleep a fixed number of milliseconds; await the screen: await findByText('Saved'), or waitFor around an assertion. Fixed sleeps are the seed of every flaky component suite - they are either too short on a slow runner or wasted time on a fast one.\n\n## Mocks at the boundary, not the internals\n\nA component that fetches should be tested against a stubbed network, not a stubbed version of itself. The modern pattern is a request handler that intercepts the fetch and returns a fixed payload (this is what Mock Service Worker does at the network level), so the component runs its real code path - real state, real effects, real rendering - against a deterministic server. Mocking the component's own hooks or child components instead tests your mock arrangement, not your feature; those tests stay green through real regressions. The test-doubles lesson names the ladder: stub for canned answers, fake for a working lightweight server, spy to observe, mock to assert the call itself. Most component tests want the first two.\n\n## What a good component test asserts\n\nAssert what the user can observe: the heading text, the enabled state of the button, the error message after a bad submit, the row count after a filter. Do not assert state variables, class names, or how many times an internal function ran - those are implementation details, and every refactor breaks them without any user-visible change. A suite built on observable behavior is a suite you can refactor under, which is the entire economic argument for writing it.\n\n## The render helper, screen, and cleanup\n\nThe render call mounts your component into a fresh document body and returns queries bound to that container. In practice you import screen - queries bound to the whole body - because it reads better and survives portals (a modal rendered outside the component's own subtree is invisible to container-bound queries but visible to screen). After each test, cleanup unmounts the tree and resets the document; the runner integrations do this automatically, and when you wire Testing Library by hand you must call it yourself, or test two finds test one's leftovers and passes for the wrong reason.\n\n## A worked test, start to finish\n\nNarrate one real test so the shape is concrete. The component is a login form. Step one: render it with a stubbed network handler that accepts one known email and password. Step two: find the email field by its label text and the password field by its label - not by placeholder, which disappears on input, and not by test id. Step three: type the credentials with user-event, which focuses, keys, and blurs in browser order. Step four: click the button found by role and exact name Sign in. Step five: await the outcome - findByText('Welcome back') - because the fetch resolves asynchronously and the assertion must wait for the screen, not for a stopwatch. Step six: a second test reuses the same render but the handler returns 401, and the assertion is the error message plus the button being enabled again. Two tests, one seam, no internals touched: that is the whole pattern, and it scales to every form you will ever build.\n\n## Fake timers and the async traps\n\nDebounced inputs, polling, and countdowns make real-time tests slow and jittery. The runner's fake timers let you advance the clock deterministically - install them, type into the debounced search, advance 300 milliseconds, assert one request fired. Two traps: user-event needs to be configured to advance fake timers itself, or its internal delays never resolve and the test hangs; and anything genuinely asynchronous (a promise resolution) still needs a microtask flush, so pair timer advancement with awaiting the assertion. The act warning means an update happened outside the test's awaited flow - the fix is almost always to await the thing that triggers the update, not to wrap everything in act until the warning disappears.\n\n## Snapshot tests: the cheap trap\n\nA snapshot serializes the rendered output and diffs it next run. It is genuinely useful for one thing: catching unintended change in a large, stable, serializable structure. It is actively harmful as a primary component strategy, because the diff is so noisy that engineers update snapshots reflexively - and a reflexively updated snapshot asserts nothing. If a snapshot failure does not tell you which user-visible behavior changed, replace it with an explicit assertion that does.\n\n## Accessibility queries are a free audit\n\nQuerying by role is not just refactor-proofing; it is a continuous accessibility audit. A div with a click handler has no button role, so getByRole('button') cannot find it - the test fails, and the failure is telling you a screen-reader user cannot find it either. A field without an associated label fails getByLabelText for the same honest reason. Teams that adopt role-first queries report the same side effect: the suite starts catching missing labels, wrong heading levels, and unreachable controls before any manual audit runs. The queries cannot prove the whole page is accessible - contrast, focus order, and reading order need their own checks - but they make the most common structural failures impossible to ship quietly.\n\n## Key takeaways\n\n- The runner (Vitest/Jest) and the query layer (Testing Library) are separate tools; the philosophy lives in the queries.\n- Variant times expectation: getBy for present-now, queryBy for absence, await findBy for eventual presence.\n- Match by role and exact accessible name; check disabled before treating an element as actionable.\n- Drive with user-event, wait by awaiting the screen, and mock the network boundary - never your own internals.",
+        "widgets": [
+          {
+            "id": "fe-component-testing-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the accessible-name matcher",
+              "brokenCode": "function findSubmitIndex(nodes) {\n  for (var i = 0; i < nodes.length; i++) {\n    var n = nodes[i];\n    if (n.role === 'button' && n.name.indexOf('Submit') !== -1) {\n      return i;\n    }\n  }\n  return -1;\n}",
+              "hint": "Two rules of the accessible-name matcher are missing: the name must match exactly, and a disabled button is not actionable. Tests 2 and 5 isolate one rule; test 3 isolates the other.",
+              "testCases": [
+                "findSubmitIndex([{ role: 'button', name: 'Submit', disabled: false }]) => 0",
+                "findSubmitIndex([{ role: 'button', name: 'Submit', disabled: true }, { role: 'button', name: 'Submit', disabled: false }]) => 1",
+                "findSubmitIndex([{ role: 'button', name: 'Submit order', disabled: false }, { role: 'button', name: 'Submit', disabled: false }]) => 1",
+                "findSubmitIndex([{ role: 'button', name: 'Save', disabled: false }]) => -1",
+                "findSubmitIndex([{ role: 'button', name: 'Submit', disabled: true }]) => -1",
+                "findSubmitIndex([{ role: 'button', name: 'submit', disabled: false }]) => -1"
+              ]
+            }
+          },
+          {
+            "id": "fe-component-testing-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Query variant lab",
+              "initialState": "present=yes async=no variant=get",
+              "processFunction": "function process(input) {\n  var text = String(input == null ? '' : input);\n  var cfg = { present: 'yes', async: 'no', variant: 'get' };\n  var notes = [];\n  var toks = [];\n  var cur = '';\n  for (var i = 0; i < text.length; i++) {\n    var ch = text.charAt(i);\n    var code = ch.charCodeAt(0);\n    var isSep = ch === ' ' || ch === ',' || ch === ';' || code === 10 || code === 13 || code === 9;\n    if (isSep) { if (cur.length > 0) { toks.push(cur); cur = ''; } } else { cur += ch; }\n  }\n  if (cur.length > 0) toks.push(cur);\n  var seen = 0;\n  for (var t = 0; t < toks.length; t++) {\n    var tok = toks[t];\n    var eq = -1;\n    for (var j = 0; j < tok.length; j++) { var c = tok.charAt(j); if (c === '=' || c === ':') { eq = j; break; } }\n    if (eq <= 0) continue;\n    var key = tok.slice(0, eq).toLowerCase();\n    var val = tok.slice(eq + 1).toLowerCase();\n    if (!/^[a-z][a-z0-9]*$/.test(key)) continue;\n    if (!Object.prototype.hasOwnProperty.call(cfg, key)) { notes.push('ignored unknown key ' + key); continue; }\n    if (key === 'variant') {\n      if (val !== 'get' && val !== 'query' && val !== 'find') { notes.push('rejected variant: use get, query or find'); continue; }\n    } else {\n      if (val !== 'yes' && val !== 'no') { notes.push('rejected ' + key + ': use yes or no'); continue; }\n    }\n    cfg[key] = val;\n    seen++;\n  }\n  if (seen === 0) notes.push('no valid pairs found - running the default query');\n  var present = cfg.present === 'yes';\n  var later = cfg.async === 'yes';\n  var v = cfg.variant;\n  var names = { get: 'getBy', query: 'queryBy', find: 'findBy' };\n  var outcome, verdict, advice;\n  if (present) {\n    if (v === 'find') { outcome = 'findBy resolves on its first poll - the element is already there'; verdict = 'READY NOW'; advice = 'getBy is the simpler tool when the element is present at query time'; }\n    else { outcome = names[v] + ' returns the element immediately'; verdict = 'READY NOW'; advice = 'a synchronous query is the right tool for a present element'; }\n  } else if (later) {\n    if (v === 'find') { outcome = 'findBy waits and resolves when the element appears'; verdict = 'ASYNC OK'; advice = 'await findBy is the right tool for an element that arrives later'; }\n    else if (v === 'get') { outcome = 'getBy throws before the element arrives'; verdict = 'WRONG QUERY'; advice = 'the element is async - await findBy instead'; }\n    else { outcome = 'queryBy returns null now - the element has not arrived'; verdict = 'WRONG QUERY'; advice = 'null here means not yet, not absent - await findBy'; }\n  } else {\n    if (v === 'query') { outcome = 'queryBy returns null and your absence assertion passes'; verdict = 'ABSENCE OK'; advice = 'queryBy is the only variant that can assert absence'; }\n    else if (v === 'get') { outcome = 'getBy throws on the missing element'; verdict = 'THROWS ON ABSENT'; advice = 'to assert absence use queryBy and expect null'; }\n    else { outcome = 'findBy polls until the timeout, then rejects'; verdict = 'SLOW FAIL'; advice = 'findBy waits for something you expect never to come - use queryBy'; }\n  }\n  var lines = [];\n  lines.push('element present now: ' + cfg.present);\n  lines.push('arrives after async work: ' + cfg.async);\n  lines.push('variant: ' + names[v]);\n  lines.push('outcome: ' + outcome);\n  lines.push('verdict: ' + verdict);\n  lines.push('advice: ' + advice);\n  for (var k = 0; k < notes.length; k++) lines.push('note: ' + notes[k]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-e2e",
+      "title": "End-to-End: Cypress & Playwright",
+      "description": "The thin cap of real-browser journeys: the two architectures, selectors and auto-waiting, API-seeded fixtures and isolation, the CI pipeline with health checks and artifacts, sharding math, and a measured flake budget.",
+      "prerequisites": [
+        "fe-component-testing",
+        "be-cicd"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "testing",
+          "e2e",
+          "cypress",
+          "playwright",
+          "ci"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "An end-to-end test opens a real browser, loads your built app from a real server, and walks a whole user journey - sign in, add to cart, pay - asserting what the screen shows at each step. It is the only test that proves the layers are actually wired together, and it is the most expensive, slowest, and flakiest test you own. Cypress and Playwright are the two dominant tools for writing these journeys, and the difference between them is architectural: Cypress runs its test code inside the browser tab alongside your app, while Playwright drives the browser from outside over a debugging protocol. That one difference explains most of their strengths, limits, and the choice between them.\n\n## Two architectures, two personalities\n\nCypress executes your test in the same event loop as the application under test. That gives it a superb interactive runner - time-travel debugging, automatic waiting on assertions, a live view of every command - and it makes same-origin testing feel effortless. The cost of living inside the tab: multi-tab and multi-origin flows are awkward, and the model is historically Chromium-and-WebKit-family focused. Playwright runs your test in Node and controls the browser remotely, which means it can drive Chromium, Firefox, and WebKit from one API, open multiple tabs and contexts, intercept any request, and run traces after the fact. Its auto-waiting is built into every action: click waits for the element to be visible, enabled, and stable before it clicks, which removes most of the sleep-driven flakiness teams hand-roll.\n\n{{widget:fe-e2e-widget-1}}\n\nNeither tool makes the journeys cheap. A 45-second spec is normal; a suite of them is minutes. The trade-off above is the real decision: for a small team shipping weekly with real CI, which runner and which scope give you the most confidence per minute? Justify your pick against the metrics - the point is not that one tool wins, it is that the constraints decide.\n\n## Selectors that survive, waits that do not lie\n\nThe selector discipline from component tests carries over with one addition: a data-testid is acceptable here when no user-facing handle exists, because e2e tests cross pages where roles repeat. Prefer role and text first, test id second, CSS structure never. The waiting rule is stricter than anywhere else in testing: never sleep. Both tools auto-wait on assertions, so the correct pattern is to assert the outcome you expect - await expect(locator).toBeVisible() - and let the tool poll until it is true or the timeout fires. A fixed sleep is a bet that the runner is always slower than your number; on a fast night it wastes time, on a slow night it fails, and either way it hides the real condition you should have asserted.\n\n## Fixtures, isolation, and the network seam\n\nEvery spec must start from a known state. The cheap way is to seed state through the API (create the user, log in by requesting a session token) rather than clicking through the login UI in all forty specs - the login journey gets one dedicated test, and the other thirty-nine start already signed in. Playwright's storageState and Cypress's session caching exist for exactly this. For the network, stub the third parties you do not own (payment provider, analytics) and let your own backend run real; stubbing your own API in an e2e test defeats the purpose of the layer, which is proving the wiring. Isolation also means no shared mutable state between specs: each gets its own user, its own cart, its own data, so parallel workers cannot collide.\n\n## The CI pipeline, end to end\n\nA production e2e stage is a pipeline, not a command. A push triggers CI; dependencies install from a cache keyed by the lockfile; the app builds once; a preview server boots and CI waits for it to answer a health check before any spec runs; the specs execute in parallel shards; and every failure uploads its artifacts - trace, screenshots, video - before the run reports. The wait-for-health step is the one teams skip and then spend weeks debugging: specs that start against a booting server fail in ways that look exactly like application bugs.\n\n{{widget:fe-e2e-widget-2}}\n\nSharding is the budget lever. Forty specs at twenty seconds each is 800 seconds serial - over thirteen minutes. Split across four parallel workers and the wall clock is about 200 seconds, roughly 3.3 minutes, plus a fixed boot cost you pay once per worker. The diagram above is that pipeline as a flow: click the Any failures? decision to follow the artifact path versus the clean path.\n\n## Flake budget and the quarantine rule\n\nThe pyramid lesson computed the compound flake tax; here is the operational response. Give the suite a flake budget - say, no more than one run in fifty may fail for non-code reasons - and measure it. When a spec exceeds it, quarantine: mark it non-gating, keep it running nightly, file the fix. Retries are a reporting tool, not a fix: a spec that passes on retry is a spec that told you it is flaky, and the retry count belongs on a dashboard, not buried in green. The teams that keep e2e suites healthy are the ones that treat a flaky spec as a bug with an owner, not as weather.\n\n## Traces, video, and the postmortem\n\nWhen an e2e spec fails in CI you were not there, so the artifacts are the crime scene. Playwright's trace is the strongest: a timeline with DOM snapshots before and after every action, network requests, console logs, and source lines, inspectable in a viewer after the fact - you can literally scrub to the click and see what the page looked like. Cypress offers time-travel in its interactive runner and screenshots plus video in CI. Upload artifacts on failure only (they are heavy), keep them for a week, and make the failure comment link straight to them. A red build whose artifacts nobody can find is a red build everybody learns to rerun.\n\n## Cross-browser and device matrices\n\nPlaywright's projects let one suite run against Chromium, Firefox, and WebKit with per-project settings; Cypress's browser support is narrower and its mobile story is viewport emulation, not real devices. The honest matrix for most products: run the full cap on Chromium every merge, the same cap on WebKit and Firefox nightly, and emulate one phone viewport for the journeys where layout actually differs. Testing every spec on every browser on every push multiplies cost by the matrix size and mostly re-finds the same bugs; the matrix is a nightly and pre-release tool, not a per-push tax.\n\n## Network stubbing in practice\n\nBoth tools intercept requests: Playwright's route handler can fulfill, modify, or abort any request; Cypress's intercept does the same inside its proxy model. The discipline is selective. Stub the third parties - payment, analytics, maps - so a vendor outage cannot redden your build and a sandbox charge cannot cost money. Let your own API run real, because it is half of what the layer exists to prove. For hard-to-reproduce states (a 500 from your own service, a slow response), stub that one response in a dedicated resilience spec rather than trying to make the real backend misbehave on cue.\n\n## A worked journey: checkout\n\nOne spec, narrated. Before the test, seed via the API: create a user, create a cart with two items, request a session token and store it so the browser starts signed in. The test navigates straight to the cart - the login journey has its own spec elsewhere. It asserts the two rows and the total, applies a discount code and awaits the updated total (an assertion, not a sleep), clicks Pay, and lets the payment provider's sandbox do its redirect dance. It awaits the confirmation heading, then asserts the order exists through the API - the screen alone could lie. On any failure the runner uploads the trace and a screenshot; the spec never shares its user or cart with another spec, so it runs safely in any shard, in any order, next to any other spec.\n\n## When not to write the e2e test\n\nThe cheapest e2e test is the one you never write. Before adding a journey, ask whether a component test with a stubbed network already proves the behavior, and whether the wiring it would exercise is already covered by another journey. Two specs that differ only in their data belong in one parameterized component test, not two forty-second browser runs. Visual regression - pixel diffs of screenshots - is a separate tool for a separate question (did the layout change), and mixing it into functional journeys makes both noisier. And when two services keep breaking each other's assumptions, a contract test at the API boundary catches the drift in milliseconds; the e2e journey then only needs to prove the happy path still wires together. The cap stays thin because every other layer is doing its job.\n\n## Reproducing the failure locally\n\nThe fastest e2e debugger is a faithful local reproduction. Run the same build the pipeline built, seed the same fixture data, and run the single failed spec in headed mode with the debugger attached - both tools support stepping through actions while watching the real browser. If it passes locally and fails in CI, the difference is environmental, and the usual suspects are ordered: the CI runner is slower (a wait condition was implicit, not asserted), the viewport differs (an element is below the fold or behind a sticky header), or the specs ran in a different order and shared state leaked. Fix the cause, not the symptom: assert the condition, set the viewport explicitly, isolate the data. A spec that only passes when run alone is not green; it is a time bomb with a passing report.\n\n## Key takeaways\n\n- Cypress lives inside the tab (great DX, same-origin limits); Playwright drives from outside (cross-browser, multi-context, traces). The architecture is the choice.\n- Assert outcomes and let auto-wait poll; never sleep. Seed state via the API and isolate every spec so parallel workers cannot collide.\n- The CI stage is a pipeline: cache, build, boot-and-health-check, shard, upload artifacts on failure.\n- Quarantine flaky specs against a measured budget; retries report flakiness, they do not cure it.",
+        "widgets": [
+          {
+            "id": "fe-e2e-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A four-person team ships weekly and needs cross-browser confidence in CI. Which end-to-end setup do you commit to?",
+              "options": [
+                {
+                  "id": "playwright",
+                  "name": "Playwright, sharded in CI",
+                  "description": "One API drives Chromium, Firefox and WebKit; specs run in parallel workers with traces on failure.",
+                  "pros": [
+                    "Cross-browser and multi-context from one API",
+                    "Auto-waiting actions and after-the-fact traces cut flake debugging"
+                  ],
+                  "cons": [
+                    "Team learns a new tool and its fixture model",
+                    "Browsers and traces add CI install time and storage"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "cypress",
+                  "name": "Cypress with its interactive runner",
+                  "description": "Author journeys in the time-travel runner; run them headless in CI.",
+                  "pros": [
+                    "Time-travel debugging is excellent for authoring",
+                    "Gentle learning curve for a JavaScript team"
+                  ],
+                  "cons": [
+                    "Cross-browser and multi-tab coverage is narrower",
+                    "The in-tab architecture constrains some flows"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 4,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "smoke",
+                  "name": "A tiny smoke suite plus strong component tests",
+                  "description": "Two or three browser journeys; everything else pushed down to the component layer.",
+                  "pros": [
+                    "Cheapest pipeline; most bugs caught below the browser",
+                    "Least flake surface to maintain"
+                  ],
+                  "cons": [
+                    "Wiring and browser-specific bugs can reach production",
+                    "Requires real discipline in the lower layers"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "manual",
+                  "name": "Scripted manual regression before each release",
+                  "description": "A checklist pass in two browsers before the weekly ship.",
+                  "pros": [
+                    "No infrastructure at all",
+                    "Exploratory humans catch surprises"
+                  ],
+                  "cons": [
+                    "Cost grows linearly with releases",
+                    "Slow, unrepeatable, and easy to skip under deadline"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 2,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "Metric semantics: cost = authoring plus maintenance plus CI time (higher is more expensive); performance = feedback speed; complexity = tooling and discipline required; scalability = how well it holds up as journeys and browsers multiply. For a small weekly-shipping team, sharded Playwright is the common answer; smoke-plus-components is legitimate when the lower layers are genuinely strong.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-e2e-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One e2e run in CI",
+                "nodes": [
+                  {
+                    "id": "push",
+                    "label": "Push to main",
+                    "type": "input",
+                    "description": "A merge lands; CI starts the e2e stage for this commit."
+                  },
+                  {
+                    "id": "install",
+                    "label": "Install deps",
+                    "type": "process",
+                    "description": "Dependencies restore from a cache keyed by the lockfile hash."
+                  },
+                  {
+                    "id": "build",
+                    "label": "Build app",
+                    "type": "process",
+                    "description": "The production build is created once and reused by every shard."
+                  },
+                  {
+                    "id": "boot",
+                    "label": "Boot + health",
+                    "type": "service",
+                    "description": "Preview server starts; CI polls a health endpoint before any spec runs."
+                  },
+                  {
+                    "id": "run",
+                    "label": "Run specs",
+                    "type": "process",
+                    "description": "Specs execute in parallel shards; each spec owns its seeded data."
+                  },
+                  {
+                    "id": "fail",
+                    "label": "Any failures?",
+                    "type": "decision",
+                    "description": "Did any spec fail or time out in this run?"
+                  },
+                  {
+                    "id": "art",
+                    "label": "Upload artifacts",
+                    "type": "process",
+                    "description": "Traces, screenshots and video upload for every failed spec."
+                  },
+                  {
+                    "id": "rep",
+                    "label": "Report",
+                    "type": "output",
+                    "description": "Pass/fail summary plus artifact links posts back to the commit."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "push",
+                    "to": "install"
+                  },
+                  {
+                    "from": "install",
+                    "to": "build"
+                  },
+                  {
+                    "from": "build",
+                    "to": "boot"
+                  },
+                  {
+                    "from": "boot",
+                    "to": "run"
+                  },
+                  {
+                    "from": "run",
+                    "to": "fail"
+                  },
+                  {
+                    "from": "fail",
+                    "to": "art",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "fail",
+                    "to": "rep",
+                    "label": "no"
+                  },
+                  {
+                    "from": "art",
+                    "to": "rep"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
