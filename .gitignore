@@ -15,6 +15,10 @@ dist-ssr
 # Generated share image (scripts/og-image.mjs writes it before `vite build`).
 public/og-image.png
 
+# Vendored Pyodide runtime assets (scripts/gen-pyodide.mjs copies them from
+# node_modules before dev/build). Regenerated from the pinned package, ~13.5 MB.
+public/pyodide/
+
 # Output of the live A/B harness (docs/EVALUATION.md). Contains generated lessons for a
 # human to read; regenerated on demand, so it is never worth committing.
 ab-results/

@@ -21,6 +21,14 @@ export default defineConfig({
       '@': path.resolve(import.meta.dirname, './src'),
     },
   },
+  // Pyodide is a large, already-ESM wasm package whose loader guards Node-only
+  // dynamic imports behind an IN_NODE check. Prebundling it with esbuild trips
+  // over those node: specifiers, so serve it as-is and let Vite externalize the
+  // (never-executed-in-browser) Node builtins. Its runtime assets are vendored
+  // into public/pyodide/ by scripts/gen-pyodide.mjs.
+  optimizeDeps: {
+    exclude: ['pyodide'],
+  },
   build: {
     rollupOptions: {
       output: {

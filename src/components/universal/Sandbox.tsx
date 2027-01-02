@@ -10,6 +10,8 @@ import Editor from '@monaco-editor/react';
 import { countTokens } from '@/lib/tokenCounter';
 import { runSandboxIsolated } from '@/engine/learnerRuntime';
 import { runSqlIsolated } from '@/engine/sqlRuntime';
+import { runPythonIsolated } from '@/engine/pythonRuntime';
+import { recordSignal } from '@/engine/signals';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -142,8 +144,10 @@ export function Sandbox({
   widgetId,
   language,
   seedSql,
+  lessonId,
 }: SandboxProps) {
-  // 'sql' labs run real SQLite (sql.js wasm); everything else is the JS sandbox.
+  // 'sql' labs run real SQLite (sql.js wasm); 'python' labs run real CPython
+  // (Pyodide wasm); everything else is the JS sandbox.
   const lang = language ?? 'javascript';
   // ─── State ────────────────────────────────────────────────────────────────
   const storageKey = widgetId ? `sandbox-state-${widgetId}` : null;
@@ -183,13 +187,15 @@ export function Sandbox({
   const computeOutput = useCallback(
     (inputVal: string): Promise<{ out: string; err: string | null }> =>
       // SQL labs execute against a seeded in-memory SQLite database (sql.js).
-      // JS labs run learner code in an isolated Worker (no localStorage / DOM
-      // access), so it cannot read the API keys held in this origin; see
-      // engine/learnerRuntime.ts. In jsdom (no Worker) both fall back to a
-      // direct run for the tests.
+      // Python labs run real CPython (Pyodide). JS labs run learner code in an
+      // isolated Worker (no localStorage / DOM access), so it cannot read the
+      // API keys held in this origin; see engine/learnerRuntime.ts. In jsdom
+      // (no Worker) all three fall back to a direct run for the tests.
       lang === 'sql'
         ? runSqlIsolated(inputVal, seedSql)
-        : runSandboxIsolated(processFunction, inputVal),
+        : lang === 'python'
+          ? runPythonIsolated(inputVal)
+          : runSandboxIsolated(processFunction, inputVal),
     [processFunction, lang, seedSql]
   );
 
@@ -237,12 +243,18 @@ export function Sandbox({
       setOutput(result.out);
       setError(result.err);
       setIsProcessing(false);
+      // Rubric evidence: the learner actually experimented (input differs from the
+      // authored starting state) and a run completed. The mount-time compute of the
+      // untouched initialState does not count. Scoped to authored lessons only.
+      if (lessonId && widgetId && input !== initialState) {
+        recordSignal(lessonId, widgetId, 'run');
+      }
     }, 300);
 
     return () => {
       if (debounceRef.current !== null) clearTimeout(debounceRef.current);
     };
-  }, [input, computeOutput]);
+  }, [input, computeOutput, lessonId, widgetId, initialState]);
 
   // Auto-grow textarea
   useEffect(() => {
@@ -376,9 +388,9 @@ export function Sandbox({
       <div className="flex items-center gap-2 bg-muted/50 px-4 py-2 border-b border-border">
         <Zap className="size-4 text-primary" />
         <span className="text-sm font-semibold text-foreground">{label}</span>
-        {lang === 'sql' && (
+        {lang !== 'javascript' && (
           <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[0.6rem] font-bold uppercase tracking-wide text-primary">
-            SQL
+            {lang === 'sql' ? 'SQL' : 'PY'}
           </span>
         )}
         <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
@@ -485,7 +497,7 @@ export function Sandbox({
             {inputType === 'code' && !isMobile ? (
               <Editor
                 height="220px"
-                language={lang === 'sql' ? 'sql' : 'javascript'}
+                language={lang === 'sql' ? 'sql' : lang === 'python' ? 'python' : 'javascript'}
                 theme={isDarkMode ? 'vs-dark' : 'light'}
                 value={input}
                 onChange={(val) => setInput(val ?? '')}
