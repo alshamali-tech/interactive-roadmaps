@@ -43,9 +43,12 @@ import {
   Handle,
   Position,
   MarkerType,
+  BaseEdge,
+  EdgeLabelRenderer,
   type Node,
   type Edge,
   type NodeProps,
+  type EdgeProps,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -89,6 +92,7 @@ import {
   calculateDiagramLayout,
   decisionSourceHandle,
   nodeVisualWidth,
+  annotationRailIds,
 } from '@/lib/diagramLayout';
 
 // ─── Props ───────────────────────────────────────────────────────────────────
@@ -399,6 +403,18 @@ function DiagramNodeComponent({ data, type }: NodeProps<CustomNode>) {
         </motion.div>
 
         <Handle type="target" position={Position.Top} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+        {/* Side ports (tl/tr) exist only where the side vertex is FREE. React Flow
+            puts Position.Left/Right at the vertical midpoint, which on a diamond
+            IS the left/right vertex — already spent on the branch sources below.
+            Adding tl/tr there stacked duplicate anchors on one point instead of
+            creating a port. The hexagon has no side sources, so its side vertices
+            are available and the annotation rail can enter from the left. */}
+        {isService && (
+          <>
+            <Handle id="tl" type="target" position={Position.Left} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+            <Handle id="tr" type="target" position={Position.Right} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+          </>
+        )}
         {isDecision ? (
           <>
             <Handle id="b" type="source" position={Position.Bottom} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
@@ -407,6 +423,9 @@ function DiagramNodeComponent({ data, type }: NodeProps<CustomNode>) {
           </>
         ) : (
           <Handle type="source" position={Position.Bottom} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+        )}
+        {isService && (
+          <Handle id="sr" type="source" position={Position.Right} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
         )}
       </div>
     );
@@ -442,6 +461,8 @@ function DiagramNodeComponent({ data, type }: NodeProps<CustomNode>) {
       onKeyDown={handleKeyDown}
     >
       <Handle type="target" position={Position.Top} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+      <Handle id="tl" type="target" position={Position.Left} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+      <Handle id="tr" type="target" position={Position.Right} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
 
       <motion.div
         initial={{ opacity: 0, y: 10 }}
@@ -454,6 +475,7 @@ function DiagramNodeComponent({ data, type }: NodeProps<CustomNode>) {
       </motion.div>
 
       <Handle type="source" position={Position.Bottom} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
+      <Handle id="sr" type="source" position={Position.Right} {...READ_ONLY_HANDLE} className={HANDLE_CLASS} />
     </div>
   );
 }
@@ -466,6 +488,75 @@ const nodeTypes = {
   storage: DiagramNodeComponent,
   service: DiagramNodeComponent,
 };
+
+// ─── Annotation-rail edge ────────────────────────────────────────────────────
+
+/**
+ * Orthogonal path from a rail node's RIGHT handle into a target's LEFT handle,
+ * bending in a dedicated vertical CHANNEL that sits between the rail and the
+ * left-most flow node. React Flow's built-in smoothstep bends at the midpoint
+ * between the two handles, which for a rail fanning out to three different
+ * ranks put the vertical segment straight through an unrelated node. Owning
+ * the channel x makes "no wire crosses a node body" a property of the geometry
+ * rather than a happy accident of the layout.
+ */
+function railPath(sx: number, sy: number, channelX: number, tx: number, ty: number): string {
+  if (Math.abs(sy - ty) < 1) return `M ${sx},${sy} L ${tx},${ty}`;
+  const dir = ty > sy ? 1 : -1;
+  const r = Math.max(
+    0,
+    Math.min(8, Math.abs(ty - sy) / 2, Math.abs(channelX - sx), Math.abs(tx - channelX))
+  );
+  return [
+    `M ${sx},${sy}`,
+    `L ${channelX - r},${sy}`,
+    `Q ${channelX},${sy} ${channelX},${sy + dir * r}`,
+    `L ${channelX},${ty - dir * r}`,
+    `Q ${channelX},${ty} ${channelX + r},${ty}`,
+    `L ${tx},${ty}`,
+  ].join(' ');
+}
+
+function RailEdge({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  style,
+  markerEnd,
+  label,
+  data,
+}: EdgeProps) {
+  const channelX = (data?.channelX as number | undefined) ?? (sourceX + targetX) / 2;
+  const path = railPath(sourceX, sourceY, channelX, targetX, targetY);
+  return (
+    <>
+      <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />
+      {label && (
+        <EdgeLabelRenderer>
+          <div
+            style={{
+              position: 'absolute',
+              transform: `translate(-50%, -50%) translate(${channelX}px, ${(sourceY + targetY) / 2}px)`,
+              background: 'var(--background)',
+              color: 'var(--muted-foreground)',
+              fontSize: 11,
+              fontWeight: 600,
+              padding: '3px 6px',
+              borderRadius: 6,
+              pointerEvents: 'none',
+            }}
+          >
+            {String(label)}
+          </div>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  );
+}
+
+const edgeTypes = { rail: RailEdge };
 
 const diagramTypeLabels: Record<Diagram['type'], string> = {
   flow: 'Flow Diagram',
@@ -636,20 +727,62 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
       layout.nodes.map((n) => [n.id, n.position.x + nodeVisualWidth(n.type) / 2])
     );
     const typeOf = new Map(diagram.nodes.map((n) => [n.id, n.type]));
+
+    // Annotation rails (all-dashed pure sources) get their own channel so their
+    // wires never bend through a flow node. See RailEdge.
+    const rails = annotationRailIds(diagram.nodes, diagram.edges);
+    const flowXs = layout.nodes.filter((n) => !rails.has(n.id)).map((n) => n.position.x);
+    const flowLeft = flowXs.length ? Math.min(...flowXs) : 0;
+    const channelOf = new Map<string, number>();
+    [...rails].sort().forEach((rid, i) => {
+      const n = layout.nodes.find((x) => x.id === rid);
+      if (!n) return;
+      const right = n.position.x + nodeVisualWidth(n.type);
+      channelOf.set(rid, (right + flowLeft) / 2 - i * 12);
+    });
+
+    // Merge separation: when several BUILD edges enter one node, the first keeps
+    // the top port and the rest take the left/right port on their own side, so
+    // two distinct inputs never share one arrowhead stem.
+    const inbound = new Map<string, number>();
+    for (const e of diagram.edges) {
+      if (rails.has(e.from)) continue;
+      inbound.set(e.to, (inbound.get(e.to) ?? 0) + 1);
+    }
+    const taken = new Map<string, number>();
+
     return diagram.edges.map((e, i) => {
       const sc = centerOf.get(e.from) ?? 0;
       const tc = centerOf.get(e.to) ?? 0;
-      const sourceHandle =
-        typeOf.get(e.from) === 'decision' ? decisionSourceHandle(sc, tc) : undefined;
+      const isRail = rails.has(e.from);
+      // A decision diamond publishes exactly four vertex handles (top target +
+      // bottom/left/right sources) and NO side ports — see DiagramNodeComponent.
+      // Never name a handle a node does not have: React Flow drops an edge whose
+      // handle id is missing, which would silently delete a wire from the canvas.
+      const decSource = typeOf.get(e.from) === 'decision';
+      const decTarget = typeOf.get(e.to) === 'decision';
+      const sourceHandle = isRail
+        ? (decSource ? 'r' : 'sr')
+        : decSource
+          ? decisionSourceHandle(sc, tc)
+          : undefined;
+      let targetHandle: string | undefined = isRail && !decTarget ? 'tl' : undefined;
+      if (!isRail && (inbound.get(e.to) ?? 1) > 1) {
+        const k = taken.get(e.to) ?? 0;
+        taken.set(e.to, k + 1);
+        if (k > 0 && !decTarget) targetHandle = sc <= tc ? 'tl' : 'tr';
+      }
       const isSideExit = sourceHandle === 'l' || sourceHandle === 'r';
-      const aligned = sc === tc && !isSideExit;
+      const aligned = sc === tc && !isSideExit && !targetHandle;
       return {
         id: `e-${i}`,
         source: e.from,
         target: e.to,
         sourceHandle,
+        targetHandle,
         label: e.label,
-        type: aligned ? 'straight' : 'smoothstep',
+        type: isRail ? 'rail' : aligned ? 'straight' : 'smoothstep',
+        data: isRail ? { channelX: channelOf.get(e.from) } : undefined,
         animated: e.animated ?? false,
         style: {
           stroke: e.style?.stroke ?? 'var(--primary)',
@@ -912,6 +1045,7 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
           nodes={layoutNodes}
           edges={edgesVisible ? flowEdges : []}
           nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
           fitView
           fitViewOptions={{ padding: 0.08, minZoom: 0.5, maxZoom: 1 }}
           minZoom={0.4}
@@ -936,6 +1070,24 @@ function ContextDiagramInner({ diagram, onExplainThisDiagram }: ContextDiagramPr
           />
         </ReactFlow>
       </div>
+
+      {/* Two-line-style diagrams need a key, or the reader has to guess what the
+          dashes mean. Rendered only when a dashed edge actually exists. */}
+      {diagram.edges.some((e) => e.style?.dashed) && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border bg-muted/30 px-4 py-2 text-[0.7rem] text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="inline-block h-0 w-6 border-t-2 border-primary" />
+            build / data flow
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span
+              aria-hidden
+              className="inline-block h-0 w-6 border-t-2 border-dashed border-primary"
+            />
+            governs (constrains, does not build)
+          </span>
+        </div>
+      )}
 
       {detailPopover}
     </div>

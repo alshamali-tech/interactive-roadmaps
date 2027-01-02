@@ -97,6 +97,10 @@ const RELATIONSHIP_MIN_RADIUS = 220;
 const RELATIONSHIP_CHORD_PADDING = 40;
 /** Two-node diagrams: explicit gap required by the spec. */
 const TWO_NODE_GAP = 200;
+/** Annotation rail: clear horizontal space between the rail and the flow. */
+const RAIL_GAP = 96;
+/** Annotation rail: vertical gap when more than one rail node is present. */
+const RAIL_STACK_GAP = 40;
 /** Dense diagrams (>8 nodes): compress gaps slightly, keep readability. */
 const DENSE_SCALE = 0.85;
 
@@ -132,6 +136,34 @@ export function decisionSourceHandle(sourceCenterX: number, targetCenterX: numbe
   if (dx < -2) return 'l';
   if (dx > 2) return 'r';
   return 'b';
+}
+
+// ─── Annotation rails ───────────────────────────────────────────────────────
+
+/**
+ * A node whose every incident edge is DASHED and which has no incoming edge is
+ * an annotation, not a step: governance, policy, a legend. Ranking it with the
+ * build flow drags every consumer's barycenter toward it and drops wires straight
+ * through unrelated nodes — the exact tangle a "Docs & Governance" peer produced
+ * in the design-systems diagram.
+ *
+ * The rule is deliberately narrow so it cannot fire by accident:
+ *   - at least one incident edge,
+ *   - EVERY incident edge dashed (`style.dashed === true`),
+ *   - no incoming edge at all (a pure source).
+ * A diagram with no dashed edges returns an empty set, so every existing layout
+ * is byte-identical to before.
+ */
+export function annotationRailIds(nodes: DiagramNode[], edges: DiagramEdge[]): Set<string> {
+  const rails = new Set<string>();
+  for (const node of nodes) {
+    const incident = edges.filter((e) => e.from === node.id || e.to === node.id);
+    if (incident.length === 0) continue;
+    if (incident.some((e) => e.to === node.id)) continue;
+    if (!incident.every((e) => e.style?.dashed === true)) continue;
+    rails.add(node.id);
+  }
+  return rails;
 }
 
 // ─── Public helpers ──────────────────────────────────────────────────────────
@@ -341,6 +373,50 @@ export function calculateDiagramLayout(
 // deterministic and single-parent alignment is exact (no rounding at all).
 
 function layoutFlow(nodes: DiagramNode[], edges: DiagramEdge[]): LayoutResult {
+  const rails = annotationRailIds(nodes, edges);
+  if (rails.size === 0) return layoutFlowRanks(nodes, edges);
+
+  const flowNodes = nodes.filter((n) => !rails.has(n.id));
+  // Degenerate guards: never let the rail path produce a worse layout than the
+  // plain one (e.g. a two-node diagram where one node is dashed-only).
+  if (flowNodes.length < 2) return layoutFlowRanks(nodes, edges);
+
+  const flowIds = new Set(flowNodes.map((n) => n.id));
+  const base = layoutFlowRanks(
+    flowNodes,
+    edges.filter((e) => flowIds.has(e.from) && flowIds.has(e.to))
+  );
+
+  const byId = new Map(base.nodes.map((n) => [n.id, n]));
+  const railNodes = nodes
+    .filter((n) => rails.has(n.id))
+    .sort((a, b) => compareIds(a.id, b.id));
+
+  // Rails sit in their own column to the LEFT of the whole flow, vertically
+  // centred on the span of the nodes they annotate. Their edges then run
+  // right-ward into the targets' LEFT handles and never cross a node body.
+  const placed: LayoutNode[] = [...base.nodes];
+  let railY = 0;
+  for (const rail of railNodes) {
+    const width = nodeVisualWidth(rail.type);
+    const height = nodeVisualHeight(rail.type);
+    const targets = edges
+      .filter((e) => e.from === rail.id)
+      .map((e) => byId.get(e.to))
+      .filter((n): n is LayoutNode => n !== undefined);
+    const meanCenterY = targets.length
+      ? targets.reduce((s, n) => s + n.position.y + nodeVisualHeight(n.type) / 2, 0) /
+        targets.length
+      : railY + height / 2;
+    const y = Math.max(railY, Math.round(meanCenterY - height / 2));
+    placed.push(toLayoutNode(rail, -RAIL_GAP - width, y));
+    railY = y + height + RAIL_STACK_GAP;
+  }
+
+  return normalizePositions(placed);
+}
+
+function layoutFlowRanks(nodes: DiagramNode[], edges: DiagramEdge[]): LayoutResult {
   const scale = nodes.length > 8 ? DENSE_SCALE : 1;
   const siblingGap = Math.round(FLOW_NODE_GAP * scale);
   const rankGap = Math.round(FLOW_RANK_GAP * scale);

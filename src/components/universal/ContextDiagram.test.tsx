@@ -208,6 +208,61 @@ describe('ContextDiagram', () => {
     }
   });
 
+  it('gives side ports to the hexagon but never to the diamond', () => {
+    // The rail/merge ports (tl/tr/sr) may only exist where a side vertex is free.
+    // Position.Left/Right sit at the vertical midpoint, so on a diamond they
+    // would stack on top of the branch sources rather than add a port — and an
+    // edge naming a handle the node does not publish is silently dropped.
+    const shaped: Diagram = {
+      type: 'relationship',
+      title: 'Shaped Ports',
+      nodes: [
+        { id: 'gov', label: 'Governance', type: 'service' },
+        { id: 'pick', label: 'Cached?', type: 'decision' },
+        { id: 'done', label: 'Shipped', type: 'output' },
+      ],
+      edges: [
+        { from: 'gov', to: 'pick' },
+        { from: 'pick', to: 'done', label: 'yes' },
+        { from: 'pick', to: 'gov', label: 'no' },
+      ],
+    };
+    const { container } = render(<ContextDiagram diagram={shaped} />);
+    const ports = (t: string) =>
+      Array.from(
+        container.querySelectorAll(`[data-node-type="${t}"] .react-flow__handle`)
+      ).map((h) => ({
+        id: h.getAttribute('data-id') ?? '',
+        pos: h.getAttribute('data-handlepos') ?? '',
+        kind: h.classList.contains('source') ? 'source' : 'target',
+      }));
+    const positions = (t: string, kind: string) =>
+      ports(t).filter((p) => p.kind === kind).map((p) => p.pos).sort();
+    // React Flow publishes data-id as `${nodeId}-${handleId}-${type}`, so the
+    // authored id is a SEGMENT of it, never the tail. The first version of this
+    // test used endsWith('-tl') and failed against a correct component; match
+    // the segment and tolerate either form.
+    const hasPort = (t: string, segment: string) =>
+      ports(t).some((p) => p.id.includes(`-${segment}-`) || p.id.endsWith(`-${segment}`));
+
+    // The census IS the invariant and depends on no id format: the hexagon has
+    // five anchors (top target + tl/tr side targets + bottom source + sr side
+    // source), the diamond exactly its four vertices.
+    expect(ports('service')).toHaveLength(5);
+    expect(ports('decision')).toHaveLength(4);
+    expect(positions('service', 'target')).toEqual(['left', 'right', 'top']);
+    expect(positions('service', 'source')).toEqual(['bottom', 'right']);
+    expect(positions('decision', 'target')).toEqual(['top']);
+    expect(positions('decision', 'source')).toEqual(['bottom', 'left', 'right']);
+
+    // Addressability: the rail/merge edges name these ids, and React Flow drops
+    // an edge whose handle is missing — so they must actually be published.
+    for (const segment of ['tl', 'tr', 'sr']) {
+      expect(hasPort('service', segment), `service publishes ${segment}`).toBe(true);
+      expect(hasPort('decision', segment), `decision must not publish ${segment}`).toBe(false);
+    }
+  });
+
   it('renders rectangular nodes at a fixed width without hover scaling', () => {
     // Regression: content-driven min-widths offset node centers by ~12px and
     // smoothstep corners overshoot on offsets that small (visible zig-zag);
