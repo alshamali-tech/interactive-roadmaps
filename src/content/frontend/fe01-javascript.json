@@ -1,0 +1,323 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe01-javascript",
+    "title": "JavaScript for the Browser",
+    "description": "JavaScript for the browser: the language core, the DOM and events, and asynchronous code with the event loop - the programming layer that makes pages interactive.",
+    "order": 1
+  },
+  "lessons": [
+    {
+      "id": "fe-js-language",
+      "title": "JavaScript Language Core",
+      "description": "The core of the language: types and coercion, strict versus loose equality, functions, scope and closures, and reference behavior.",
+      "prerequisites": [
+        "fe-responsive"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 25,
+        "tags": [
+          "javascript",
+          "types",
+          "coercion",
+          "equality",
+          "closures"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "JavaScript is the programming language that makes web pages do things. HTML gives a page its structure and CSS gives it its looks, but JavaScript gives it behavior: it runs when you click a button, validates a form before it is sent, fetches new data without reloading, and updates what you see. Every interactive site you use is running JavaScript in your browser right now. This lesson teaches the core of the language itself, the parts you will use in every single script: the kinds of values it has, how it converts between them, how functions remember things, and how to compare values without surprising yourself. You do not need any prior programming experience; we start from what a value is.\n\n## Values and types\n\nA value is a single piece of data, like the number 42 or the text hello. JavaScript sorts values into types. The primitive types are number (both whole numbers and decimals are one type), string (text in quotes), boolean (true or false), undefined (a variable that has been declared but not given a value), null (a deliberate empty value), bigint (very large integers), and symbol (a unique marker you will rarely need at first). Everything else is an object, and that includes arrays and functions. You can ask a value its type with the typeof operator, which returns a string like number or string. There is one famous oddity: typeof null returns object, a bug from the first version of the language that was kept for compatibility. Knowing the types matters because the language behaves differently depending on them, especially when you mix them.\n\n## Coercion: when JavaScript converts types for you\n\nCoercion means JavaScript silently converts a value from one type to another to make an operation work. Sometimes this is helpful, and sometimes it is a trap. The classic trap is the plus operator. When both operands are numbers, plus adds them: 2 + 3 is 5. But if either operand is a string, plus concatenates instead: 2 + '3' is the string '23', not 5. This bites beginners constantly, because form inputs and data from the network arrive as strings, so a price read from an input is '10', and '10' + 5 is '105'. Other operators coerce the other way: minus, times, and divide always convert to numbers, so '10' - 5 is 5. The rule to remember is that plus is overloaded for strings while the other arithmetic operators are not. When you want numeric addition, convert explicitly with Number(value) first. The lab below lets you set two values and whether the second is a string, and shows exactly what plus, loose equality, and strict equality do with them.\n\n{{widget:fe-js-language-widget-2}}\n\n## Equality: == versus ===\n\nJavaScript has two equality operators, and the difference between them is the source of many bugs. The strict operator, ===, checks that two values have the same type and the same value, with no conversion. The loose operator, ==, converts the operands to a common type first, which leads to surprises: 0 == '' is true, 0 == '0' is true, but '' == '0' is false, so loose equality is not even transitive. The single most useful habit in the language is to always use === and !== unless you have a specific, documented reason to coerce. There is one idiomatic exception: value == null is true for both null and undefined, which some code uses deliberately to mean absent. But that same looseness means == null cannot tell null and undefined apart, which is exactly the kind of distinction a type-reporting function needs to make. The drill below is a small function that reports what a value is, and it has two bugs rooted in loose equality and in forgetting that arrays are objects. Fix both so every test passes.\n\n{{widget:fe-js-language-widget-1}}\n\n## Functions, scope, and closures\n\nA function is a reusable block of code that can take inputs, called parameters, and return a result. You declare one with the function keyword or as an arrow function, and you call it by name with parentheses. Scope is the region where a variable is visible. Variables declared with let or const inside a block, between curly braces, exist only in that block; var is the older form that leaks out of blocks, which is why modern code prefers let and const. A closure is what happens when a function remembers the variables from the place it was created, even after that place has finished running. If you write a function that returns another function, the inner one keeps access to the outer one's variables. Closures are how callbacks, event handlers, and private state work in JavaScript, and they are the reason a counter function can keep its count between calls without any global variable.\n\n## Arrays and objects: reference versus value\n\nArrays are ordered lists, written with square brackets, and objects are collections of named properties, written with curly braces. Both are objects, which means they are handled by reference, not by value. When you assign an object to a new variable or pass it to a function, you copy the reference, not the contents, so both names point at the same underlying data and a change through one is visible through the other. Primitives behave the opposite way: assigning a number copies the value. This is why mutating an array inside a function changes the caller's array, and why comparing two separate arrays with === is false even if they hold the same items, because they are different references. To copy an array you spread it into a new one, and to compare contents you compare element by element. The describeValue drill treats arrays specially for exactly this reason: typeof alone calls them object, so you must check Array.isArray to tell them apart.\n\n## A worked example\n\nSuppose you read a quantity from a form and want the total for three items. The input gives you the string '4'. Writing '4' * 3 gives 12, because times coerces to a number, but writing '4' + '4' + '4' gives '444', because plus concatenates strings. The fix is to convert once, const q = Number(input), and then q + q + q is 12. If you also need to check the quantity is present, q === 0 is a safe strict test, while q == '' would wrongly treat an empty input as zero. This tiny example contains the whole lesson: know the type, convert explicitly when you mean arithmetic, and compare strictly.\n\n## Failure mode: the total that grows instead of adding\n\nSymptom: a shopping cart shows a total like 01020 instead of 30, and the number gets longer as you add items. Diagnosis: the prices arrive as strings and the code uses total += price, so plus concatenates onto the running total instead of adding. The accumulator started as the number 0, and 0 + '10' became the string '010', then '010' + '20' became '01020'. Fix: convert each price with Number(price) before adding, or start from a numeric parse of the whole list. Re-test and the total is a real sum. This is the single most common coercion bug in beginner code, and it is invisible until you look at the type of the accumulator.\n\n## Check yourself\n\nAnswer before reading on. First, what does 2 + '2' evaluate to, and what does 2 - '2' evaluate to, and why are they different? Second, why is === preferred over ==, and what is the one idiomatic use of == null? Third, if you pass an array to a function and the function pushes an item, does the caller's array change, and why?\n\n## What this lesson does not cover\n\nPrototypes and the class syntax, the this keyword, and the full set of array methods are deeper topics for later; here you have the types, coercion, equality, scope, closures, and reference behavior that every script relies on. Asynchronous JavaScript and the event loop are the next lesson but one, and the DOM is next.\n\n## Key takeaways\n\n- JavaScript has primitive types and objects; typeof reveals a value's type, with the historic quirk that typeof null is object.\n- Plus concatenates when either operand is a string, while minus and times coerce to numbers; convert explicitly with Number when you mean arithmetic.\n- Prefer === over ==; loose equality coerces and surprises, and == null deliberately matches both null and undefined.\n- Functions close over the variables where they were created, and objects and arrays are shared by reference, so mutating them is visible everywhere they are referenced.\n",
+        "widgets": [
+          {
+            "id": "fe-js-language-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "function describeValue(v) {\n  if (v == null) { return 'null'; }\n  return typeof v;\n}",
+              "hint": "Loose == treats undefined and null as equal, and typeof calls arrays object. Use === null and check Array.isArray before falling back to typeof.",
+              "testCases": [
+                "describeValue(null) => 'null'",
+                "describeValue(undefined) => 'undefined'",
+                "describeValue([1,2]) => 'array'",
+                "describeValue(42) => 'number'",
+                "describeValue('hi') => 'string'",
+                "describeValue([]) => 'array'"
+              ],
+              "title": "Report the value's true type"
+            }
+          },
+          {
+            "id": "fe-js-language-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "a=1 b=1 btype=1",
+              "processFunction": "function process(input) {\n  var keys = ['a','b','btype'];\n  var defaults = { a: 1, b: 1, btype: 1 };\n  var vals = {};\n  var text = String(input == null ? '' : input).toLowerCase();\n  var i = 0;\n  var n = text.length;\n  function sep(c) { return c === 32 || c === 9 || c === 10 || c === 13 || c === 44 || c === 58; }\n  while (i < n) {\n    var start = i;\n    while (i < n) { var c = text.charCodeAt(i); if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95) { i++; } else { break; } }\n    var key = text.slice(start, i);\n    while (i < n && sep(text.charCodeAt(i))) { i++; }\n    if (i < n && text[i] === '=') {\n      i++;\n      while (i < n && sep(text.charCodeAt(i))) { i++; }\n      var vs = i;\n      if (i < n && text[i] === '-') { i++; }\n      while (i < n && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) { i++; }\n      var num = text.slice(vs, i);\n      if (keys.indexOf(key) >= 0 && num !== '' && num !== '-') { vals[key] = parseInt(num, 10); }\n    } else if (i === start) { i++; }\n  }\n  var v = {};\n  var missing = [];\n  for (var k = 0; k < keys.length; k++) { var kk = keys[k]; if (vals[kk] === undefined) { v[kk] = defaults[kk]; missing.push(kk); } else { v[kk] = vals[kk]; } }\n  if (v.a < 0) { return 'REJECTED: a must be >= 0'; }\n  if (v.b < 0) { return 'REJECTED: b must be >= 0'; }\n  if (v.btype !== 0 && v.btype !== 1) { return 'REJECTED: btype must be 0 (number) or 1 (string)'; }\n  var bval = v.btype === 1 ? String(v.b) : v.b;\n  var sum = v.a + bval;\n  var loose = (v.a == bval);\n  var strict = (v.a === bval);\n  var q = String.fromCharCode(39);\n  var out = [];\n  out.push('a + b = ' + (typeof sum === 'string' ? q + sum + q + ' (concatenation)' : sum + ' (addition)'));\n  out.push('a == b : ' + loose);\n  out.push('a === b: ' + strict);\n  out.push('Boolean(a): ' + Boolean(v.a) + ', Boolean(b): ' + Boolean(bval));\n  var verdict = v.btype === 0 ? 'NUMBER MODE: + adds, == and === agree' : (loose && !strict ? 'COERCION TRAP: == equals, === differs' : 'STRING MODE: values differ even loosely');\n  out.push('verdict: ' + verdict);\n  if (missing.length > 0) { out.push('Using defaults for: ' + missing.join(', ')); }\n  return out.join(String.fromCharCode(10));\n}",
+              "label": "Coercion and equality lab",
+              "widgetId": "fe-js-language-widget-2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-js-dom",
+      "title": "The DOM & Events",
+      "description": "Find and change elements safely, understand capture/target/bubble, delegate events to one ancestor listener, and read forms.",
+      "prerequisites": [
+        "fe-js-language"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 25,
+        "tags": [
+          "javascript",
+          "dom",
+          "events",
+          "delegation",
+          "forms"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The DOM, or Document Object Model, is the live, in-memory tree of objects that the browser builds from your HTML. It is what JavaScript actually talks to when it changes a page: every element becomes a node you can find, read, modify, add, or remove, and the browser repaints to match. When a page updates without reloading, like a new message appearing in a chat or a menu opening, that is JavaScript editing the DOM. This lesson teaches how to find elements, change them safely, and respond to what the user does through events, including the bubbling behavior that makes delegation possible. You will also see how forms fit in, because reading and validating input is one of the most common DOM tasks.\n\n## Finding and changing elements\n\nYou locate elements with query methods. document.querySelector takes a CSS selector and returns the first matching element, and document.querySelectorAll returns all matches as a list. The selector syntax is the same one you use in CSS, so an id is written with a hash, a class with a dot, and a tag by name. Once you have an element you can read or write its text with textContent, change its classes with classList.add and classList.remove, set attributes, or adjust styles. To create something new you call document.createElement, set its content, and attach it with appendChild or append. To remove it you call remove on the node. The important safety rule is to prefer textContent over innerHTML when you are inserting text that came from a user or the network: innerHTML parses the string as HTML, so a malicious value could inject markup or scripts, while textContent treats it as plain text and cannot. This one habit prevents a whole class of cross-site scripting bugs.\n\n## Events and the three phases\n\nAn event is a signal that something happened: a click, a keypress, a submit, a load. You respond by attaching a listener with addEventListener, passing the event name and a function to run. When an event fires on a nested element, it does not just run handlers on that element. It travels through the tree in three phases. First is capture, where the event moves from the root down toward the target. Second is the target phase, where handlers on the clicked element itself run. Third is bubble, where the event moves back up from the target through each ancestor to the root. Most listeners you write run in the bubble phase, which is the default. The diagram below shows this journey, including the decision point where stopPropagation can halt the bubble before it reaches the ancestors.\n\n{{widget:fe-js-dom-widget-2}}\n\n## Bubbling and delegation\n\nBecause events bubble up, a listener on a parent can hear events that originated on any of its children. The event object carries a target property pointing at the element actually clicked, which is different from currentTarget, the element whose handler is running. Delegation is the pattern of putting one listener on a container and using event.target to decide what to do, instead of attaching a separate listener to every child. This is powerful for lists: a single listener on the list handles clicks on any item, including items added later, because the events bubble up to the listener that already exists. It is also cheaper, since one listener replaces hundreds. The key detail is that you want the closest relevant ancestor, checking the target first and then walking up, not the farthest. The drill below implements exactly that walk and has two bugs: it skips the clicked target, and it keeps the farthest match instead of the closest. Fix both.\n\n{{widget:fe-js-dom-widget-1}}\n\n## preventDefault and stopPropagation\n\nTwo event methods control what happens next, and they do different things. preventDefault cancels the browser's default action for the event, like following a link or submitting a form, but it does not stop the event from bubbling. stopPropagation stops the event from traveling further up or down the tree, but it does not cancel the default action. You often want preventDefault on a form submit so you can validate and send the data yourself without a page reload. Confusing the two is a common bug: calling stopPropagation when you meant preventDefault leaves the form submitting and reloading the page, while calling preventDefault when you meant stopPropagation lets ancestor handlers run anyway.\n\n## Forms: reading and validating input\n\nForm fields expose their current value through the value property, and a form fires a submit event you can intercept. The accessible pattern from the HTML lesson pays off here: a label attached to an input means clicking the label focuses the field, and the input type brings the right keyboard and basic validation on phones. Read values on submit, validate them, show a message next to the field if something is wrong, and only send when everything passes. Use preventDefault to stop the native submit while you do this. For checkboxes use checked, for selects use value, and remember that every value arrives as a string, so convert numbers explicitly before doing arithmetic, exactly as the language lesson taught.\n\n## Doing many changes at once\n\nEvery time you change the DOM the browser may need to recalculate layout and repaint, and doing that hundreds of times in a loop is slow. Two habits keep it fast. First, build a group of nodes in a document fragment, which is a lightweight container that is not part of the page, and append the whole fragment once, so the browser lays out a single time instead of once per node. Second, separate reads from writes: reading a layout property like offsetHeight forces the browser to flush pending changes, so interleaving reads and writes in a loop causes repeated forced layouts, known as layout thrashing. Read what you need first, then make all your writes. For a list of a thousand items, building a fragment and appending once is the difference between a smooth update and a visible freeze.\n\n## A worked example: a delegated todo list\n\nImagine a list where each item has a delete button. Instead of a listener per button, you add one click listener to the list. Inside it you check whether event.target, or its closest button ancestor, matches the delete button, and if so you remove that item from the DOM. New items added later work automatically because their clicks bubble to the same listener. You call preventDefault only if the button is inside a form; for a plain button you do not need it. This single pattern, one listener plus a target check plus a DOM removal, is the backbone of most interactive lists on the web.\n\n## Failure mode: the handler that fires for the wrong item\n\nSymptom: clicking anywhere in a row triggers the row's action, even when you clicked a nested link, and sometimes the action runs twice. Diagnosis: the listener reads currentTarget instead of target, so it always acts on the container rather than the thing actually clicked, and a second listener on a child also fires because the event bubbles through both. Fix: read event.target to identify the real source, use closest to find the relevant ancestor, and remove the duplicate listener or call stopPropagation deliberately when a child has handled the event. Re-test and each click does exactly one intended thing.\n\n## Check yourself\n\nAnswer before reading on. First, what is the difference between event.target and event.currentTarget? Second, why does one listener on a list handle items that are added after the listener was attached? Third, what is the difference between preventDefault and stopPropagation, and which one stops a form from reloading the page?\n\n## What this lesson does not cover\n\nThe full set of event types, custom events, and the details of focus and keyboard handling are beyond this pass; you have querying, safe modification, the three phases, delegation, and form reading, which cover most everyday work. Asynchronous work and fetching data come next.\n\n## Key takeaways\n\n- The DOM is the live tree JavaScript edits; query it with CSS selectors and prefer textContent over innerHTML for untrusted text.\n- Events travel capture, target, then bubble; delegation uses one ancestor listener plus event.target to handle many children, including future ones.\n- Check the closest relevant ancestor, starting at the target, not the farthest match.\n- preventDefault cancels the default action; stopPropagation stops the travel; they are not interchangeable.\n",
+        "widgets": [
+          {
+            "id": "fe-js-dom-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "function delegate(path, handled) {\n  var found = null;\n  for (var i = 1; i < path.length; i++) {\n    if (handled.indexOf(path[i]) >= 0) { found = path[i]; }\n  }\n  return found;\n}",
+              "hint": "Delegation should check the clicked target first and stop at the closest matching ancestor, not skip the target or keep the farthest match.",
+              "testCases": [
+                "delegate(['button','div'], ['button']) => 'button'",
+                "delegate(['span','button'], ['button']) => 'button'",
+                "delegate(['a','b','c'], ['a','c']) => 'a'",
+                "delegate(['x'], ['x']) => 'x'",
+                "delegate(['span','button','div'], ['div']) => 'div'",
+                "delegate(['p','q'], ['r']) => null"
+              ],
+              "title": "Find the closest delegated handler"
+            }
+          },
+          {
+            "id": "fe-js-dom-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Event capture, target, bubble",
+                "nodes": [
+                  {
+                    "id": "click",
+                    "label": "Click on button",
+                    "type": "input",
+                    "description": "A user clicks a nested element; the browser dispatches an event."
+                  },
+                  {
+                    "id": "capture",
+                    "label": "Capture down",
+                    "type": "process",
+                    "description": "The event travels from the root down toward the target (capture phase)."
+                  },
+                  {
+                    "id": "target",
+                    "label": "Target handlers",
+                    "type": "process",
+                    "description": "Listeners on the clicked element itself run (target phase)."
+                  },
+                  {
+                    "id": "propagate",
+                    "label": "Keep bubbling?",
+                    "type": "decision",
+                    "description": "Unless stopPropagation was called, the event bubbles back up."
+                  },
+                  {
+                    "id": "bubble",
+                    "label": "Bubble up",
+                    "type": "process",
+                    "description": "The event travels from the target back up through ancestors."
+                  },
+                  {
+                    "id": "delegate",
+                    "label": "Parent handler",
+                    "type": "process",
+                    "description": "A delegated listener on an ancestor inspects event.target and acts."
+                  },
+                  {
+                    "id": "done",
+                    "label": "Event finished",
+                    "type": "output",
+                    "description": "Propagation ends; default action may follow unless prevented."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "click",
+                    "to": "capture"
+                  },
+                  {
+                    "from": "capture",
+                    "to": "target"
+                  },
+                  {
+                    "from": "target",
+                    "to": "propagate"
+                  },
+                  {
+                    "from": "propagate",
+                    "to": "bubble",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "propagate",
+                    "to": "done",
+                    "label": "no"
+                  },
+                  {
+                    "from": "bubble",
+                    "to": "delegate"
+                  },
+                  {
+                    "from": "delegate",
+                    "to": "done"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-js-async",
+      "title": "Async JavaScript & the Event Loop",
+      "description": "Promises, async/await and fetch, plus the event loop's microtask-before-macrotask ordering and honest error handling.",
+      "prerequisites": [
+        "fe-js-dom"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "javascript",
+          "async",
+          "promises",
+          "event-loop",
+          "fetch"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "JavaScript in the browser runs on a single thread, meaning it does one thing at a time, yet pages still fetch data, animate, and respond to clicks without freezing. The trick is that slow work is handed off to the browser, and your code continues; when the slow work finishes, a callback is scheduled to run later. Asynchronous JavaScript is the set of tools for writing that later code cleanly: promises, async and await, and fetch. This lesson teaches how the scheduling actually works, because the order in which your code runs is governed by the event loop, and misunderstanding that order is the source of some of the most confusing bugs in the language. You already know functions and closures from the language lesson; here we add time.\n\n## Why asynchronous at all\n\nIf JavaScript waited synchronously for a network request, the whole page would freeze until the response arrived, because there is only one thread and it would be blocked. Instead, you start the request and register what to do when it finishes, and the thread moves on to handle clicks and rendering in the meantime. The browser does the waiting in its own machinery and tells JavaScript when the result is ready. This is why a slow API call does not stop a button from working. The cost is that your code is no longer a straight top-to-bottom story; the continuation runs later, and you need tools to express that without nesting callbacks five levels deep, the old problem nicknamed callback hell.\n\n## Promises: a value that arrives later\n\nA promise is an object representing a result that is not ready yet. It is in one of three states: pending, fulfilled with a value, or rejected with a reason. You attach continuations with then for the fulfilled case and catch for the rejected case, and each then returns a new promise, which lets you chain steps without nesting. A promise settles exactly once; after it is fulfilled or rejected it never changes, and every then attached afterward receives the same settled result. You create one with new Promise when you need to wrap a callback-based API, passing a function that calls resolve on success or reject on failure. The crucial mental model is that a promise is a container for a future value, and then is how you say what to do with that value when it arrives.\n\n## async and await: promises that read like sync code\n\nThe async keyword marks a function as asynchronous, and inside it you can use await before a promise to pause that function until the promise settles, then continue with the resolved value. An async function always returns a promise itself, so callers can await it in turn. The code reads top to bottom like synchronous code, but it does not block the thread: await suspends only the async function, and the rest of the program keeps running. Error handling uses ordinary try and catch around await, which is far cleaner than chaining catch. The one subtlety to internalize is that await does not pause the whole program, only the function it is in, so two async functions can be in flight at once and their continuations interleave based on when their promises settle.\n\n## fetch: the built-in HTTP client\n\nfetch is the browser's function for making network requests, and it returns a promise that fulfills with a Response object. Reading the body is a second asynchronous step: response.json() returns a promise for the parsed JSON, so you await it too. A critical gotcha is that fetch only rejects on a network failure, not on an HTTP error status: a 404 or 500 still fulfills the promise, so you must check response.ok yourself and throw if it is false, otherwise your code treats an error page as success. A typical pattern is to await fetch, check ok, await the json, and wrap the whole thing in try and catch. To run several independent requests at once, Promise.all takes an array of promises and fulfills when all of them do, which is much faster than awaiting them one after another.\n\n## The event loop: microtasks and macrotasks\n\nThe event loop is the scheduler that decides what runs next. Synchronous code runs on the call stack until the stack is empty. Then the loop drains the microtask queue completely: every promise callback queued by then, catch, finally, and await continuations is a microtask, and they all run before anything else. Only after the microtask queue is empty does the loop take one macrotask, such as a setTimeout callback or an I/O completion, run it, and then drain microtasks again before the next macrotask. This is why a resolved promise's then runs before a setTimeout of zero: the promise callback is a microtask and the timeout is a macrotask, and microtasks always win. The lab below lets you schedule counts of synchronous logs, microtasks, and macrotasks and prints the exact order they execute, so you can see the rule rather than memorize it.\n\n{{widget:fe-js-async-widget-1}}\n\n## A worked ordering example\n\nConsider this sequence: log A synchronously, schedule a setTimeout that logs B, and attach a then to a resolved promise that logs C, then log D synchronously. The output is A, D, C, B. A and D are synchronous and run first in source order. When the stack empties, the microtask C runs before the macrotask B, even though the timeout was scheduled earlier in the code. If the promise callback itself scheduled another microtask, that new microtask would also run before B, because the queue is drained fully. The diagram below shows one turn of the loop: stack, then drain microtasks, then one macrotask, then render, and the cycle repeats.\n\n{{widget:fe-js-async-widget-2}}\n\n## Parallel versus sequential: do not await in a loop by accident\n\nA common performance mistake is awaiting independent requests one after another. If three requests each take 200 milliseconds and you await them in sequence, the total is 600 milliseconds, because each waits for the previous to finish. If they are independent, start them all first and await Promise.all, and the total is about 200 milliseconds, the slowest one, a threefold speedup. The rule is to await in a loop only when each step genuinely depends on the previous result; otherwise create the promises first and combine them. The same idea applies to mixing work: you can start a fetch and do synchronous setup while it is in flight, then await it when you actually need the data.\n\n## The microtask starvation trap\n\nBecause the loop drains every microtask before moving on, code that keeps queueing new microtasks can starve macrotasks and rendering. A promise callback that schedules another promise callback in an endless chain never yields to the event loop's next turn, so a setTimeout never fires and the page never repaints, even though no single function is an infinite loop. This is subtle because each individual callback is short. The fix is to break long chains with a macrotask, such as awaiting a setTimeout of zero between batches, which yields control so rendering and timers can run. Knowing that microtasks have priority is exactly what lets you predict and avoid this freeze.\n\n## Error handling and the unhandled rejection\n\nA rejected promise that nothing catches becomes an unhandled rejection, which the browser reports and which can crash a Node process. With async and await, wrap await calls in try and catch so a rejection becomes a caught error you can show to the user. With raw chains, end with catch. When you run Promise.all, one rejection rejects the whole thing, so decide whether you want all-or-nothing or Promise.allSettled, which waits for every promise and reports each outcome. Also remember that fetch does not throw on HTTP errors, so an explicit ok check belongs inside the try block. The discipline is simple: every asynchronous path has a place where its failure is handled, and no rejection is left silent.\n\n## Failure mode: the update that renders stale data\n\nSymptom: a search box shows results for an older query after a newer one has already been typed, and the order seems random. Diagnosis: two fetches are in flight and their responses arrive out of order; the slower older request resolves last and overwrites the newer result, because nothing ties a response to the request that started it. Fix: track the latest request with an incrementing id or an AbortController, and ignore or abort responses that are not the current one; alternatively cancel the previous fetch when a new one starts. Re-test by typing quickly and the displayed result always matches the latest query. This race is invisible in slow manual testing and obvious under real typing speed.\n\n## Check yourself\n\nAnswer before reading on. First, in the sequence log A, setTimeout log B, resolved promise then log C, log D, what is the output order and why? Second, does fetch reject on a 404, and what must you check instead? Third, what is the difference between Promise.all and Promise.allSettled when one request fails?\n\n## What this lesson does not cover\n\nStreams, the full AbortController API, and advanced concurrency patterns like queues and throttling are beyond this pass; you have promises, async and await, fetch, the microtask and macrotask ordering, and error handling, which are the core of everyday asynchronous work. Frameworks build their data fetching on exactly these primitives.\n\n## Key takeaways\n\n- Asynchronous code hands slow work to the browser and continues, so the single thread never blocks on a network call.\n- A promise is a future value; async and await let you write it like synchronous code while only suspending the function, not the program.\n- The event loop drains all microtasks before each macrotask, so promise callbacks beat setTimeout even at zero delay.\n- fetch fulfills on HTTP errors, so check response.ok; give every rejection a handler, and guard against out-of-order responses overwriting newer data.\n",
+        "widgets": [
+          {
+            "id": "fe-js-async-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "sync=2 micro=2 macro=1",
+              "processFunction": "function process(input) {\n  var keys = ['sync','micro','macro'];\n  var defaults = { sync: 2, micro: 2, macro: 1 };\n  var vals = {};\n  var text = String(input == null ? '' : input).toLowerCase();\n  var i = 0;\n  var n = text.length;\n  function sep(c) { return c === 32 || c === 9 || c === 10 || c === 13 || c === 44 || c === 58; }\n  while (i < n) {\n    var start = i;\n    while (i < n) { var c = text.charCodeAt(i); if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95) { i++; } else { break; } }\n    var key = text.slice(start, i);\n    while (i < n && sep(text.charCodeAt(i))) { i++; }\n    if (i < n && text[i] === '=') {\n      i++;\n      while (i < n && sep(text.charCodeAt(i))) { i++; }\n      var vs = i;\n      if (i < n && text[i] === '-') { i++; }\n      while (i < n && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) { i++; }\n      var num = text.slice(vs, i);\n      if (keys.indexOf(key) >= 0 && num !== '' && num !== '-') { vals[key] = parseInt(num, 10); }\n    } else if (i === start) { i++; }\n  }\n  var v = {};\n  var missing = [];\n  for (var k = 0; k < keys.length; k++) { var kk = keys[k]; if (vals[kk] === undefined) { v[kk] = defaults[kk]; missing.push(kk); } else { v[kk] = vals[kk]; } }\n  if (v.sync < 0) { return 'REJECTED: sync must be >= 0'; }\n  if (v.micro < 0) { return 'REJECTED: micro must be >= 0'; }\n  if (v.macro < 0) { return 'REJECTED: macro must be >= 0'; }\n  if (v.sync > 12) { return 'REJECTED: sync must be <= 12'; }\n  if (v.micro > 12) { return 'REJECTED: micro must be <= 12'; }\n  if (v.macro > 12) { return 'REJECTED: macro must be <= 12'; }\n  if (v.sync + v.micro + v.macro === 0) { return 'REJECTED: nothing scheduled'; }\n  var order = [];\n  for (var s = 0; s < v.sync; s++) { order.push('sync'); }\n  for (var m = 0; m < v.micro; m++) { order.push('micro'); }\n  for (var t = 0; t < v.macro; t++) { order.push('macro'); }\n  var out = [];\n  for (var j = 0; j < order.length; j++) { out.push((j + 1) + ': ' + order[j]); }\n  var verdict;\n  if (v.micro > 0 && v.macro > 0) { verdict = 'MICRO BEFORE MACRO'; }\n  else if (v.micro > 0) { verdict = 'MICRO ONLY'; }\n  else if (v.macro > 0) { verdict = 'MACRO ONLY'; }\n  else { verdict = 'SYNC ONLY'; }\n  out.push('verdict: ' + verdict);\n  out.push('rule: stack empties, then ALL microtasks, then macrotasks one per turn');\n  if (missing.length > 0) { out.push('Using defaults for: ' + missing.join(', ')); }\n  return out.join(String.fromCharCode(10));\n}",
+              "label": "Event-loop ordering lab",
+              "widgetId": "fe-js-async-widget-1"
+            }
+          },
+          {
+            "id": "fe-js-async-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "The event loop, one turn",
+                "nodes": [
+                  {
+                    "id": "script",
+                    "label": "Script",
+                    "type": "input",
+                    "description": "A script or callback starts executing on the call stack."
+                  },
+                  {
+                    "id": "sync",
+                    "label": "Sync on stack",
+                    "type": "process",
+                    "description": "Synchronous code runs to completion; the stack must empty first."
+                  },
+                  {
+                    "id": "microq",
+                    "label": "Drain microtasks",
+                    "type": "process",
+                    "description": "All queued promise callbacks run before anything else."
+                  },
+                  {
+                    "id": "macroq",
+                    "label": "Macrotask ready?",
+                    "type": "decision",
+                    "description": "After microtasks, the loop checks the macrotask queue."
+                  },
+                  {
+                    "id": "macro",
+                    "label": "Run one macrotask",
+                    "type": "process",
+                    "description": "One timeout or I/O callback runs, then microtasks drain again."
+                  },
+                  {
+                    "id": "render",
+                    "label": "Render / idle",
+                    "type": "process",
+                    "description": "The browser may render or idle before the next turn."
+                  },
+                  {
+                    "id": "done",
+                    "label": "Turn complete",
+                    "type": "output",
+                    "description": "One loop turn finishes; the cycle repeats for the next task."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "script",
+                    "to": "sync"
+                  },
+                  {
+                    "from": "sync",
+                    "to": "microq"
+                  },
+                  {
+                    "from": "microq",
+                    "to": "macroq"
+                  },
+                  {
+                    "from": "macroq",
+                    "to": "macro",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "macroq",
+                    "to": "render",
+                    "label": "no"
+                  },
+                  {
+                    "from": "macro",
+                    "to": "render"
+                  },
+                  {
+                    "from": "render",
+                    "to": "done"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
