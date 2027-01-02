@@ -1,0 +1,409 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe00-web-foundations",
+    "title": "Web Foundations: HTML & CSS",
+    "description": "Semantic HTML, the box model and cascade, flexbox and grid, and responsive mobile-first design - the markup and layout foundation every browser interface is built on.",
+    "order": 0
+  },
+  "lessons": [
+    {
+      "id": "fe-html-semantics",
+      "title": "Semantic HTML & Document Structure",
+      "description": "Choose tags that carry meaning: landmarks, a real heading outline, and labeled forms, so the accessibility tree works for everyone.",
+      "prerequisites": [
+        "be-browsers"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 25,
+        "tags": [
+          "html",
+          "semantics",
+          "accessibility",
+          "landmarks",
+          "forms"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Every web page you have ever read arrived as a text file full of angle brackets, and your browser turned that text into something you can see, click, and hear through a screen reader. HTML is the language of that text file. Semantic HTML means choosing tags that describe what a piece of content IS, not just how it should look. A navigation menu is a nav, the main story is a main, a top bar is a header. This matters because browsers, search engines, and assistive tools all read those meanings. Write div soup and the page still paints, but the meaning is gone, and every tool that depends on meaning quietly fails.\n\n## What semantic actually means\n\nThe word semantic just means carrying meaning. A div is a generic box with no meaning at all; it says only put some stuff here. A header says this is introductory content for its section. A nav says this is a block of navigation links. An article says this is a self-contained piece that could stand on its own, like a blog post or a comment. When you pick the tag that matches the job, you are writing meaning into the document, not just layout. The visual result can be identical either way, which is exactly why beginners reach for div for everything: it looks the same. The difference shows up everywhere except the pixels.\n\nThink of it like labeling boxes when you move house. A box marked kitchen tells the movers where it goes and tells you what is inside without opening it. A box marked stuff tells nobody anything. Semantic tags are the labels; div is the word stuff. You can still stack the boxes either way, but only the labeled ones can be sorted, searched, and handled by someone who cannot see inside.\n\n## The accessibility tree\n\nWhen the browser parses your HTML it builds two things: the DOM, which is the tree of elements, and the accessibility tree, which is a parallel summary of the meaningful, interactive parts. Screen readers do not read your pixels; they read the accessibility tree. A button element appears there as a button the user can activate. A div with a click handler appears as nothing useful unless you manually add roles and keyboard handling. A heading element appears as a heading of a given level, and screen reader users jump between headings the way you scan a page with your eyes. If your headings are divs styled to look big, that navigation simply does not exist for them.\n\nThis is the concrete payoff of semantics: you get accessibility for free by choosing the right tag, instead of rebuilding it by hand with ARIA attributes. The first rule of ARIA, the set of attributes that add meaning to elements, is do not use ARIA if a native element already does the job. A native button is focusable, keyboard-activatable, and announced correctly out of the box. A div pretending to be a button needs tabindex, a role, and key handlers to catch up, and people usually forget one of them.\n\n## Landmarks: the map of the page\n\nA handful of semantic elements become landmarks, which are named regions a screen reader user can jump straight to. The header element at the top level becomes a banner landmark. The nav element becomes navigation. The main element becomes main, and there should be exactly one per page. The footer element at the top level becomes contentinfo. The aside element becomes complementary. Together these form a map: a user can press a key and land directly in the main content, skipping the fifty links in the header. With div soup there is no map, so the user must tab through every link from the top on every single page. That is not a minor inconvenience; it is the difference between a usable site and an exhausting one.\n\n## Headings are an outline, not a font size\n\nHeadings h1 through h6 describe the outline of the document, like the table of contents of a book. The h1 is the page title, h2 marks major sections, h3 marks subsections, and so on. The number is a level in a hierarchy, not a size you pick because it looks right. Do not skip levels: jumping from h1 to h3 leaves a gap in the outline that confuses assistive navigation. Do not use a heading just to make text big; use CSS for size and a heading only when the text genuinely starts a new section. A well-formed outline lets a screen reader user understand the shape of the page in seconds. The drill below is exactly this audit: given a sequence of heading levels, report the structural problems.\n\n{{widget:fe-html-semantics-widget-1}}\n\n## Forms: labels are not optional\n\nA form input needs a label that is programmatically attached, not just text sitting nearby. The label element with a for attribute matching the input id tells the browser and assistive tech which caption belongs to which field. Clicking the label focuses the input, which is a small usability win everyone gets. Without that attachment, a screen reader announces an unlabeled edit box and the user has no idea what to type. Use the right input type too: type email, type number, and type date bring up the correct keyboard on phones and give free validation. The button element submits; a div does not. These are not stylistic choices, they are the difference between a form that works for everyone and one that works only for people who can see and use a mouse.\n\n## A worked example: soup versus structure\n\nHere is the same card written two ways. The soup version uses div for everything and a span styled to look like a title. The semantic version uses article, h2, and a real link. Both render the same with CSS, but only the second one exposes an article with a heading and a navigable link to the accessibility tree.\n\n```html\n<!-- div soup: looks right, means nothing -->\n<div class='card'>\n  <span class='title'>Understanding packets</span>\n  <div class='body'>A short summary of the lesson.</div>\n  <div class='more' onclick='open()'>Read more</div>\n</div>\n\n<!-- semantic: same pixels, real meaning -->\n<article class='card'>\n  <h2>Understanding packets</h2>\n  <p>A short summary of the lesson.</p>\n  <a href='/lessons/packets'>Read more</a>\n</article>\n```\n\nNotice the clickable div became a real anchor. The anchor is focusable, works with the keyboard, shows a URL on hover, and can be opened in a new tab. The div had none of that. This single swap is the most common accessibility fix on the web.\n\nNow try the landmark and alt-text audit below. Change the counts and watch the verdict change; every input matters.\n\n{{widget:fe-html-semantics-widget-2}}\n\n## Failure mode: the page looks fine but is unusable\n\nSymptom: a screen reader user reports that your dashboard has no headings to jump between and no way to reach the main content, even though it looks perfectly structured visually. Diagnosis: the titles are styled divs and the regions are generic divs, so the accessibility tree is nearly empty. The pixels were never the problem; the missing meaning was. Fix: replace the styled title divs with real h1 through h3 in a sensible outline, wrap the primary region in main, the menu in nav, and the top bar in header. Re-test with a screen reader or the browser accessibility inspector and confirm the landmarks and heading list now appear. The visual design does not change at all; only the meaning is restored.\n\n## Check yourself\n\nAnswer before reading on. First, why does a native button beat a div with a click handler even when they look identical? Second, what is the difference between a heading level and a font size, and why must you not skip levels? Third, name the four top-level landmarks and say which one must appear exactly once per page.\n\n## What this lesson does not cover\n\nFull ARIA roles, states, and properties are a deep topic for custom widgets; here you only need the rule that native elements come first. CSS styling of these elements is the next lesson. The browser request journey that delivers this HTML is covered by the recommended backend foundation, and this lesson taught its own minimum inline so you can start here.\n\n## Key takeaways\n\n- Semantic tags describe what content is; div describes nothing, and the difference is invisible in pixels but decisive for assistive tools.\n- The accessibility tree is built from your markup; native elements give you keyboard behavior and announcements for free.\n- Landmarks form a navigable map, headings form an outline, and labels attach captions to inputs; all three come from choosing the right tag.\n\n## Try it live: make the invisible structure visible\n\nThe page below looks like a normal article and is built entirely from divs. The panel under it prints what a screen reader actually gets: the landmark list, the heading outline and the count of images with no alternative text. Replace the wrapper divs with header, nav, main and footer, promote the title to a single h1, and give the image an alt. The pixels barely move. Run it again and read the panel: that is the part your users on assistive technology were missing.\n\n{{widget:fe-html-semantics-preview}}\n",
+        "widgets": [
+          {
+            "id": "fe-html-semantics-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "function headingAudit(levels) {\n  var problems = [];\n  if (levels.length === 0) return problems;\n  for (var i = 1; i < levels.length; i++) {\n    if (levels[i] > levels[i - 1] + 2) {\n      problems.push('skip h' + (levels[i - 1] + 1) + ' at index ' + i);\n    }\n  }\n  return problems;\n}",
+              "hint": "A jump from h1 to h3 skips a level. Check the first heading is h1, and flag any increase of more than one level.",
+              "testCases": [
+                "headingAudit([1,2,3]) => []",
+                "headingAudit([1,2,2,3,2]) => []",
+                "headingAudit([1,3]) => ['skip h2 at index 1']",
+                "headingAudit([2,3]) => ['first heading is h2, expected h1']",
+                "headingAudit([1,2,4]) => ['skip h3 at index 2']",
+                "headingAudit([1,2,1,2]) => []"
+              ],
+              "title": "Audit the heading outline"
+            }
+          },
+          {
+            "id": "fe-html-semantics-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "header=1 nav=1 main=1 footer=1 h1=1 img=4 alt=3",
+              "processFunction": "function process(input) {\n  var keys = ['header','nav','main','footer','h1','img','alt'];\n  var defaults = { header: 1, nav: 1, main: 1, footer: 1, h1: 1, img: 4, alt: 3 };\n  var vals = {};\n  var text = String(input == null ? '' : input).toLowerCase();\n  var i = 0;\n  var n = text.length;\n  function sep(c) { return c === 32 || c === 9 || c === 10 || c === 13 || c === 44 || c === 58; }\n  while (i < n) {\n    var start = i;\n    while (i < n) { var c = text.charCodeAt(i); if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95) { i++; } else { break; } }\n    var key = text.slice(start, i);\n    while (i < n && sep(text.charCodeAt(i))) { i++; }\n    if (i < n && text[i] === '=') {\n      i++;\n      while (i < n && sep(text.charCodeAt(i))) { i++; }\n      var vs = i;\n      if (i < n && text[i] === '-') { i++; }\n      while (i < n && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) { i++; }\n      var num = text.slice(vs, i);\n      if (keys.indexOf(key) >= 0 && num !== '' && num !== '-') { vals[key] = parseInt(num, 10); }\n    } else if (i === start) { i++; }\n  }\n  var v = {};\n  var missing = [];\n  for (var k = 0; k < keys.length; k++) { var kk = keys[k]; if (vals[kk] === undefined) { v[kk] = defaults[kk]; missing.push(kk); } else { v[kk] = vals[kk]; } }\n  for (var g = 0; g < keys.length; g++) { if (v[keys[g]] < 0) { return 'REJECTED: ' + keys[g] + ' must be >= 0'; } }\n  if (v.alt > v.img) { return 'REJECTED: alt cannot exceed img'; }\n  var lm = ['header','nav','main','footer'];\n  var L = 0; var parts = [];\n  for (var j = 0; j < lm.length; j++) { if (v[lm[j]] > 0) { L++; } parts.push(lm[j] + ' ' + v[lm[j]]); }\n  var h1s = v.h1 === 1 ? 'ok' : (v.h1 === 0 ? 'missing' : 'multiple');\n  var altPct = v.img > 0 ? Math.round(v.alt / v.img * 100) : 100;\n  var verdict = L < 4 ? 'NEEDS LANDMARKS' : (v.h1 !== 1 ? 'FIX HEADINGS' : (altPct < 100 ? 'FIX ALT' : 'SEMANTIC'));\n  var out = [];\n  out.push('landmarks: ' + L + '/4 (' + parts.join(', ') + ')');\n  out.push('h1: ' + v.h1 + ' (' + h1s + ')');\n  out.push('alt coverage: ' + altPct + '% (' + v.alt + '/' + v.img + ')');\n  out.push('verdict: ' + verdict);\n  if (missing.length > 0) { out.push('Using defaults for: ' + missing.join(', ')); }\n  return out.join(String.fromCharCode(10));\n}",
+              "label": "Landmark & alt-text audit",
+              "widgetId": "fe-html-semantics-widget-2"
+            }
+          },
+          {
+            "id": "fe-html-semantics-preview",
+            "type": "html-preview",
+            "props": {
+              "title": "Landmarks and the heading outline",
+              "brief": "Swap the div soup for real landmarks and one h1, then press Run and compare the printed outline.",
+              "height": 420,
+              "html": "<div class=\"page\">\n  <div class=\"top\">\n    <div class=\"brand\">Field Notes</div>\n    <div class=\"links\"><a href=\"#\">Guides</a> <a href=\"#\">About</a></div>\n  </div>\n  <div class=\"body\">\n    <div class=\"title\">Why semantic HTML pays rent</div>\n    <div class=\"subtitle\">Structure you get for free</div>\n    <p>Elements carry meaning. A div carries none.</p>\n    <img src=\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='40'><rect width='120' height='40' fill='%23cbd5e1'/></svg>\">\n  </div>\n  <div class=\"bottom\">Written for the web, not for the screenshot.</div>\n</div>",
+              "css": ".page { max-width: 40rem; }\n.top { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid #e2e8f0; padding-bottom: 8px; }\n.brand { font-weight: 700; }\n.links a { margin-left: 8px; }\n.title { font-size: 1.5rem; font-weight: 700; margin-top: 12px; }\n.subtitle { font-size: 1.1rem; font-weight: 600; color: #475569; }\n.bottom { margin-top: 16px; border-top: 1px solid #e2e8f0; padding-top: 8px; font-size: 0.85rem; color: #64748b; }",
+              "js": "var out = [];\nvar marks = document.querySelectorAll(\"header,nav,main,aside,footer,[role]\");\nout.push(\"Landmarks: \" + (marks.length ? Array.from(marks).map(function (n) {\n  return n.tagName.toLowerCase() + (n.getAttribute(\"role\") ? \"[\" + n.getAttribute(\"role\") + \"]\" : \"\");\n}).join(\", \") : \"none\");\nvar hs = document.querySelectorAll(\"h1,h2,h3,h4,h5,h6\");\nout.push(\"Headings: \" + (hs.length ? Array.from(hs).map(function (h) {\n  return h.tagName.toLowerCase() + \" \" + h.textContent.trim();\n}).join(\" | \") : \"none\"));\nvar imgs = document.querySelectorAll(\"img\");\nvar missing = Array.from(imgs).filter(function (i) { return !i.hasAttribute(\"alt\"); }).length;\nout.push(\"Images without alt: \" + missing);\nvar pre = document.createElement(\"pre\");\npre.style.cssText = \"margin-top:12px;padding:8px;background:#f1f5f9;border-radius:6px;font-size:12px;white-space:pre-wrap\";\npre.textContent = out.join(\"\\n\");\ndocument.body.appendChild(pre);"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-css-box-model",
+      "title": "CSS: Selectors, Box Model & Cascade",
+      "description": "Why a rule wins (specificity and the cascade) and how big a box really is (content-box vs border-box).",
+      "prerequisites": [
+        "fe-html-semantics"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 25,
+        "tags": [
+          "css",
+          "selectors",
+          "specificity",
+          "box-model",
+          "cascade"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "CSS is the language that tells the browser how your HTML should look, and three ideas control almost everything it does: which rule wins, how big a box is, and where the box sits. Beginners lose hours to a style that refuses to apply or a width that is mysteriously too wide, and both mysteries come from not knowing the cascade and the box model. This lesson makes those two systems explicit, so a stubborn stylesheet becomes a puzzle with rules instead of a guessing game. You will learn how the browser picks a winner when rules collide, and how padding and border change the real size of an element.\n\n## Selectors: how a rule finds its target\n\nA CSS rule is a selector plus a block of declarations. The selector says which elements the rule applies to. The simplest selectors are a type selector like p, a class selector like .card, and an id selector like #hero. You can combine them: .card p means any p inside a .card, and .card > p means only direct children. Pseudo-classes like :hover and :focus match a state, and pseudo-elements like ::before insert generated content. Attribute selectors like [type='email'] match on an attribute. The selector is a query, and understanding it as a query rather than a magic spell is the first step to predicting what a rule will touch.\n\n## Specificity: the tie-breaker with three columns\n\nWhen two rules target the same element and set the same property, the browser needs a tie-breaker. That tie-breaker is specificity, and it is a triple of counts, not a single number. The first column counts id selectors, the second counts class selectors, attribute selectors, and pseudo-classes, and the third counts type selectors and pseudo-elements. The browser compares the triples left to right: an id beats any number of classes, and a class beats any number of type selectors. This is why eleven element selectors do not outrank one class. The columns do not carry into each other; they are compared in order, like comparing version numbers.\n\nA concrete example: the selector .card p has zero ids, one class, and one type, so its specificity is 0,1,1. The selector p span em has zero ids, zero classes, and three types, so 0,0,3. Compare left to right: the first column ties at zero, the second column is one versus zero, so .card p wins even though the other selector names more elements. The lab below lets you type two selectors as counts and see which wins and why.\n\n{{widget:fe-css-box-model-widget-1}}\n\nInline styles written directly on an element beat all of these, and the !important flag overrides normal rules, but reaching for !important is usually a sign you are fighting specificity instead of understanding it. The healthy habit is to keep specificity low and flat, mostly single classes, so overriding a style later is easy. Deeply nested selectors and ids make a stylesheet brittle because every override needs an even heavier selector.\n\n## The cascade: origin, importance, specificity, order\n\nSpecificity is only one layer of the full cascade, which is the complete algorithm for choosing a winning declaration. In order of priority the browser considers origin and importance first: your author styles, the user's preferences, and the browser defaults, with important declarations flipping the order. Among declarations of the same origin and importance, specificity decides. If specificity also ties, the later rule in source order wins. So the cascade is a ladder: importance, then specificity, then order. Knowing the ladder tells you exactly why a rule applies and what it would take to override it, instead of piling on !important and hoping.\n\nInheritance is a separate, quieter mechanism. Some properties, like color and font-family, flow from a parent to its children by default; others, like border and padding, do not. That is why setting color on the body recolors most text, but setting border on the body does not draw borders around every paragraph. You can force inheritance with the inherit keyword or reset it with initial, but most of the time you just rely on the defaults.\n\n## The box model: every element is a box\n\nEvery element is a rectangular box made of four layers, from inside out: content, padding, border, and margin. The content is the text or image. Padding is transparent space inside the border, around the content. The border wraps the padding. Margin is transparent space outside the border, separating this box from its neighbors. The crucial question is what the width property actually measures, and that is controlled by box-sizing.\n\nWith the default box-sizing of content-box, width sets only the content width, and padding and border are added on top. So an element with width 200, padding 10 on each side, and border 2 on each side renders 200 plus 20 plus 4, which is 224 pixels wide. That surprises everyone once. With box-sizing border-box, width sets the total of content plus padding plus border, so the same element renders exactly 200 pixels wide and the content shrinks to make room. This is why almost every modern stylesheet starts with a universal border-box rule: it makes width mean what you intuitively think it means.\n\nThe drill below is this exact bug: a width function that ignores box-sizing and miscounts the border. Fix it so both box models compute correctly.\n\n{{widget:fe-css-box-model-widget-2}}\n\n## Units: pixels are not the only choice\n\nPixels are absolute and predictable. Relative units scale with something else: em scales with the current font size, rem scales with the root font size, percentages scale with the parent, and viewport units like vw scale with the browser window. For accessibility, rem is often better than pixels for font sizes because it respects the user's browser font-size preference; a user who sets a larger default font gets larger text on your site when you use rem. Choosing units is choosing what a measurement should respond to, and that decision is part of the layout, not an afterthought.\n\n## Failure mode: the width that is always too wide\n\nSymptom: you set a sidebar to width 300 with padding 20, and it overflows its 300-pixel column by 40 pixels, breaking the layout. Diagnosis: the element is using the default content-box, so the real rendered width is 300 plus 40 of padding, which is 340. The width property was never the total. Fix: set box-sizing border-box on the element, or globally, so width includes the padding and the rendered box is exactly 300. Confirm in the browser's computed styles panel that the box now measures 300. This one rule removes a whole category of layout bugs.\n\n## Check yourself\n\nAnswer before reading on. First, why does a single class beat eleven type selectors? Second, an element has width 200, padding 10, and border 2 on each side; what is its rendered width under content-box and under border-box? Third, which properties inherit by default, color or border, and why does that matter when you style the body?\n\n## What this lesson does not cover\n\nLayout systems that position many boxes together, flexbox and grid, are the next lesson. Responsive behavior across screen sizes comes after that. The full cascade including layers and scope is deeper than this pass; you now have the importance-specificity-order ladder to reason about real stylesheets.\n\n## Key takeaways\n\n- Specificity is a three-column triple compared left to right; ids beat classes beat types, and columns never carry.\n- The cascade is importance, then specificity, then source order; inheritance quietly passes some properties to children.\n- Every element is a content-padding-border-margin box; box-sizing decides whether width includes padding and border, and border-box makes width intuitive.\n",
+        "widgets": [
+          {
+            "id": "fe-css-box-model-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "a_ids=0 a_cls=1 a_el=2 b_ids=0 b_cls=0 b_el=11",
+              "processFunction": "function process(input) {\n  var keys = ['a_ids','a_cls','a_el','b_ids','b_cls','b_el'];\n  var defaults = { a_ids: 0, a_cls: 1, a_el: 2, b_ids: 0, b_cls: 0, b_el: 11 };\n  var vals = {};\n  var text = String(input == null ? '' : input).toLowerCase();\n  var i = 0;\n  var n = text.length;\n  function sep(c) { return c === 32 || c === 9 || c === 10 || c === 13 || c === 44 || c === 58; }\n  while (i < n) {\n    var start = i;\n    while (i < n) { var c = text.charCodeAt(i); if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95) { i++; } else { break; } }\n    var key = text.slice(start, i);\n    while (i < n && sep(text.charCodeAt(i))) { i++; }\n    if (i < n && text[i] === '=') {\n      i++;\n      while (i < n && sep(text.charCodeAt(i))) { i++; }\n      var vs = i;\n      if (i < n && text[i] === '-') { i++; }\n      while (i < n && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) { i++; }\n      var num = text.slice(vs, i);\n      if (keys.indexOf(key) >= 0 && num !== '' && num !== '-') { vals[key] = parseInt(num, 10); }\n    } else if (i === start) { i++; }\n  }\n  var v = {};\n  var missing = [];\n  for (var k = 0; k < keys.length; k++) { var kk = keys[k]; if (vals[kk] === undefined) { v[kk] = defaults[kk]; missing.push(kk); } else { v[kk] = vals[kk]; } }\n  for (var g = 0; g < keys.length; g++) { if (v[keys[g]] < 0) { return 'REJECTED: ' + keys[g] + ' must be >= 0'; } }\n  var A = [v.a_ids, v.a_cls, v.a_el];\n  var B = [v.b_ids, v.b_cls, v.b_el];\n  var w = 'TIE';\n  for (var c = 0; c < 3; c++) { if (A[c] > B[c]) { w = 'A'; break; } if (B[c] > A[c]) { w = 'B'; break; } }\n  var out = [];\n  out.push('A: (' + A.join(',') + ')');\n  out.push('B: (' + B.join(',') + ')');\n  out.push('winner: ' + w);\n  out.push('note: columns compare left to right; many elements never beat one class');\n  if (missing.length > 0) { out.push('Using defaults for: ' + missing.join(', ')); }\n  return out.join(String.fromCharCode(10));\n}",
+              "label": "Specificity calculator",
+              "widgetId": "fe-css-box-model-widget-1"
+            }
+          },
+          {
+            "id": "fe-css-box-model-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "function renderedWidth(boxSizing, width, padding, border) {\n  return width + 2 * padding + border;\n}",
+              "hint": "border-box means width already includes padding and border. content-box adds them, and both sides count.",
+              "testCases": [
+                "renderedWidth('content-box',200,10,2) => 224",
+                "renderedWidth('border-box',200,10,2) => 200",
+                "renderedWidth('content-box',100,0,0) => 100",
+                "renderedWidth('border-box',300,20,5) => 300",
+                "renderedWidth('content-box',50,5,1) => 62",
+                "renderedWidth('border-box',120,0,0) => 120"
+              ],
+              "title": "Fix the box width"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-css-layout",
+      "title": "CSS Layout: Flexbox & Grid",
+      "description": "Pick flexbox for one axis and grid for two; distribute space, size tracks, and name template areas.",
+      "prerequisites": [
+        "fe-css-box-model"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": [
+          "css",
+          "flexbox",
+          "grid",
+          "layout",
+          "alignment"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Putting one box on the page is easy; putting twenty boxes in a row that wraps, aligns, and survives a phone screen is the actual job of CSS layout. For years developers faked layout with floats and inline-block hacks, and those hacks still haunt old codebases. Modern CSS gives you two real layout systems, flexbox and grid, and the skill is knowing which one a given job wants. This lesson teaches the decision and the mechanics, so you stop fighting the layout and start describing it. You will learn how flexbox distributes space along one axis and how grid places items on two axes at once.\n\n## One axis or two: the deciding question\n\nThe cleanest way to choose is to ask whether the layout is fundamentally one-dimensional or two-dimensional. Flexbox lays items out along a single axis, a row or a column, and is ideal when the content size should drive the layout: a toolbar, a row of tags, a navigation bar, a centering problem. Grid lays items out on two axes at once, rows and columns together, and is ideal when the layout structure should drive the content: a page skeleton, a card gallery, a dashboard, anything where you want items to line up in both directions. The diagram below is this decision as a flow you can click through.\n\n{{widget:fe-css-layout-widget-2}}\n\nThis is a guideline, not a law. Real interfaces nest the two: a grid page skeleton whose header is a flex row, or a flex column whose cards are grids. Choosing per region, rather than picking one system for the whole app, is the professional habit.\n\n## Flexbox: distribute space along an axis\n\nA flex container is created with display flex. Its children become flex items laid along the main axis, which is horizontal by default and becomes vertical with flex-direction column. The cross axis is perpendicular. justify-content aligns items along the main axis, and align-items aligns them along the cross axis; this pair answers most alignment questions that used to require hacks. The gap property adds consistent space between items without margin tricks.\n\nThe real power is flexibility. Each item can grow to fill free space with flex-grow, shrink when space is tight with flex-shrink, and start from a basis size with flex-basis. The shorthand flex 1 means grow 1, shrink 1, basis 0, which makes items share space equally. If a container is 600 pixels wide and holds three items with basis 100 and grow 1, the free space is 600 minus 300, which is 300, split three ways, so each item ends at 200 pixels. Change the container or the basis and the distribution changes; that cause-and-effect is what the layout lab lets you feel.\n\n## Grid: place items on two axes\n\nA grid container is created with display grid. You define columns with grid-template-columns and rows with grid-template-rows. The fr unit means a fraction of the free space, so grid-template-columns 1fr 2fr makes two columns where the second is twice the first. The repeat function writes repeated tracks compactly, and minmax sets a floor and ceiling so tracks stay readable. gap works here too, and it is subtracted from the space before the fr tracks are sized, which is the arithmetic the lab below computes.\n\nGrid also lets items span tracks and lets you name regions with grid-template-areas, so a page skeleton reads like a map: header across the top, sidebar and main in the middle, footer across the bottom. Named areas make a layout self-documenting and easy to rearrange at different screen sizes by redefining the areas in a media query. That combination, explicit tracks plus named areas, is why grid replaced so many float-based page layouts.\n\n## The track-sizing lab\n\nThe lab below computes the real size of equal grid tracks given a container width, a column count, and a gap. It subtracts the total gap from the width and divides the remainder by the column count, then compares the result to a minimum readable track size you set. Change any input and watch the track size and the verdict change.\n\n{{widget:fe-css-layout-widget-1}}\n\n## Alignment is a vocabulary, not a trick\n\nBoth systems share an alignment vocabulary worth memorizing. start, end, and center place items; space-between pushes the first and last to the edges and spreads the rest; space-around and space-evenly distribute the leftover space with different edge behavior. On the cross axis, stretch is the default and makes items fill the container. Once you know these keywords, centering a thing, the classic beginner struggle, is just justify-content center plus align-items center on a flex container, or place-items center on a grid. No negative margins, no absolute positioning, no guessing.\n\n## Normal flow is the layout you already have\n\nBefore flex or grid, the browser already lays elements out in normal flow: block elements stack vertically and inline elements sit in a line. Much of a page needs nothing more, and reaching for a layout system where flow already works adds complexity for no gain. The skill is recognizing when flow is enough and when you genuinely need distribution or two-axis placement. Position absolute and fixed remove an element from flow for overlays and sticky chrome, but they are not layout systems for content; using them to build a whole page is the old hack modern CSS replaced. Keep flow as the default, flex and grid for the regions that need them, and positioning only for the few things that must escape the flow.\n\n## A worked grid skeleton\n\nHere is a page skeleton in a few lines. The container is a grid with two columns, a 240-pixel sidebar and a flexible main, and three rows for header, body, and footer. Named areas make the map explicit, and the header and footer span both columns. At a narrow width a media query redefines the areas to a single column so the sidebar stacks above the main. The same markup serves both layouts; only the area map changes.\n\n```css\n.page {\n  display: grid;\n  grid-template-columns: 240px 1fr;\n  grid-template-areas:\n    'header header'\n    'side main'\n    'footer footer';\n  gap: 16px;\n}\n```\n\nReading the area map tells you the whole layout at a glance, which is the point of named areas: the structure is documented in the stylesheet instead of hidden in a pile of floats.\n\n## Failure mode: the row that will not wrap\n\nSymptom: a row of cards looks fine on desktop but squishes into unreadable slivers on a phone instead of wrapping to the next line. Diagnosis: a flex row does not wrap by default; flex-wrap is nowrap, so items shrink forever rather than moving to a new line. Fix: add flex-wrap wrap so items drop to the next line when they run out of room, or switch the region to grid with an auto-fit minmax track so the number of columns adapts to the width. Verify by narrowing the browser and watching the cards reflow instead of compressing. The right tool depends on whether you want content-driven wrapping, flex, or track-driven columns, grid.\n\n## Check yourself\n\nAnswer before reading on. First, what single question decides between flexbox and grid for a region? Second, a 600-pixel flex container holds three items with basis 100 and grow 1; what is each item's final width and why? Third, why does gap get subtracted before fr tracks are sized, and what does that mean for a narrow container with many columns?\n\n## What this lesson does not cover\n\nResponsive breakpoints and mobile-first strategy are the next lesson. Subgrid, masonry, and the newest alignment features are beyond this pass; the one-axis-versus-two-axis decision and the core properties here cover the overwhelming majority of real layouts.\n\n## Key takeaways\n\n- Choose flexbox for one-dimensional, content-driven layouts and grid for two-dimensional, structure-driven layouts; nest them per region.\n- Flexbox distributes free space with grow, shrink, and basis; justify-content and align-items handle the two axes.\n- Grid sizes tracks with fr, repeat, and minmax, subtracts gap first, and can name regions with template areas for a self-documenting skeleton.\n\n## Try it live: one markup, two layout engines\n\nSix identical cards, one container. Start with the flex rules, then change display to grid and set grid-template-columns to repeat(auto-fill, minmax(140px, 1fr)). Nothing in the HTML changes. With flex the rows are decided by content and wrapping; with grid the track list is decided by the container, so every column lines up. Try narrowing the browser pane and watch which one keeps a ragged last row.\n\n{{widget:fe-css-layout-preview}}\n",
+        "widgets": [
+          {
+            "id": "fe-css-layout-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "width=900 cols=3 gap=16 min=200",
+              "processFunction": "function process(input) {\n  var keys = ['width','cols','gap','min'];\n  var defaults = { width: 900, cols: 3, gap: 16, min: 200 };\n  var vals = {};\n  var text = String(input == null ? '' : input).toLowerCase();\n  var i = 0;\n  var n = text.length;\n  function sep(c) { return c === 32 || c === 9 || c === 10 || c === 13 || c === 44 || c === 58; }\n  while (i < n) {\n    var start = i;\n    while (i < n) { var c = text.charCodeAt(i); if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95) { i++; } else { break; } }\n    var key = text.slice(start, i);\n    while (i < n && sep(text.charCodeAt(i))) { i++; }\n    if (i < n && text[i] === '=') {\n      i++;\n      while (i < n && sep(text.charCodeAt(i))) { i++; }\n      var vs = i;\n      if (i < n && text[i] === '-') { i++; }\n      while (i < n && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) { i++; }\n      var num = text.slice(vs, i);\n      if (keys.indexOf(key) >= 0 && num !== '' && num !== '-') { vals[key] = parseInt(num, 10); }\n    } else if (i === start) { i++; }\n  }\n  var v = {};\n  var missing = [];\n  for (var k = 0; k < keys.length; k++) { var kk = keys[k]; if (vals[kk] === undefined) { v[kk] = defaults[kk]; missing.push(kk); } else { v[kk] = vals[kk]; } }\n  if (v.width <= 0) { return 'REJECTED: width must be > 0'; }\n  if (v.cols < 1) { return 'REJECTED: cols must be >= 1'; }\n  if (v.gap < 0) { return 'REJECTED: gap must be >= 0'; }\n  if (v.min < 0) { return 'REJECTED: min must be >= 0'; }\n  var totalGap = (v.cols - 1) * v.gap;\n  var track = (v.width - totalGap) / v.cols;\n  var verdict = (track >= v.min && track > 0) ? 'FITS' : 'TOO NARROW';\n  var out = [];\n  out.push('tracks: ' + v.cols + ' x ' + track.toFixed(1) + 'px');\n  out.push('gaps: ' + (v.cols - 1) + ' x ' + v.gap + ' = ' + totalGap + 'px');\n  out.push('verdict: ' + verdict + ' (min ' + v.min + 'px)');\n  if (missing.length > 0) { out.push('Using defaults for: ' + missing.join(', ')); }\n  return out.join(String.fromCharCode(10));\n}",
+              "label": "Grid track sizing",
+              "widgetId": "fe-css-layout-widget-1"
+            }
+          },
+          {
+            "id": "fe-css-layout-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Choosing Flexbox vs Grid",
+                "nodes": [
+                  {
+                    "id": "task",
+                    "label": "Layout task",
+                    "type": "input",
+                    "description": "You need to arrange a set of elements on the page."
+                  },
+                  {
+                    "id": "axis",
+                    "label": "One axis?",
+                    "type": "decision",
+                    "description": "Is the layout fundamentally a single row or column, driven by content size?"
+                  },
+                  {
+                    "id": "flex",
+                    "label": "Use Flexbox",
+                    "type": "process",
+                    "description": "Lay items along one axis; distribute free space with grow/shrink/basis."
+                  },
+                  {
+                    "id": "grid",
+                    "label": "Use Grid",
+                    "type": "process",
+                    "description": "Place items on two axes at once with explicit tracks and named areas."
+                  },
+                  {
+                    "id": "align",
+                    "label": "Align & distribute",
+                    "type": "process",
+                    "description": "justify-content on the main axis, align-items on the cross axis, gap between."
+                  },
+                  {
+                    "id": "areas",
+                    "label": "Name template areas",
+                    "type": "process",
+                    "description": "Define rows/columns and name regions so the skeleton reads like a map."
+                  },
+                  {
+                    "id": "result",
+                    "label": "Responsive layout",
+                    "type": "output",
+                    "description": "A layout that reflows across widths; nest flex and grid per region."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "task",
+                    "to": "axis"
+                  },
+                  {
+                    "from": "axis",
+                    "to": "flex",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "axis",
+                    "to": "grid",
+                    "label": "no"
+                  },
+                  {
+                    "from": "flex",
+                    "to": "align"
+                  },
+                  {
+                    "from": "grid",
+                    "to": "areas"
+                  },
+                  {
+                    "from": "align",
+                    "to": "result"
+                  },
+                  {
+                    "from": "areas",
+                    "to": "result"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "fe-css-layout-preview",
+            "type": "html-preview",
+            "props": {
+              "title": "Flex versus grid on the same six cards",
+              "brief": "Change .layout from display:flex to display:grid with grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)).",
+              "height": 380,
+              "html": "<div class=\"layout\">\n  <div class=\"card\">One</div>\n  <div class=\"card\">Two</div>\n  <div class=\"card\">Three is longer</div>\n  <div class=\"card\">Four</div>\n  <div class=\"card\">Five</div>\n  <div class=\"card\">Six</div>\n</div>",
+              "css": ".layout {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 12px;\n}\n.card {\n  flex: 1 1 140px;\n  padding: 12px;\n  border: 1px solid #cbd5e1;\n  border-radius: 8px;\n  background: #f8fafc;\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-responsive",
+      "title": "Responsive & Mobile-First Design",
+      "description": "The viewport, media queries, mobile-first ordering, content-driven breakpoints, and fluid clamp sizing.",
+      "prerequisites": [
+        "fe-css-layout"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 25,
+        "tags": [
+          "css",
+          "responsive",
+          "mobile-first",
+          "media-queries",
+          "clamp"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "A website is viewed on a phone in one hand, a laptop on a desk, and a monitor across the room, often by the same person in one day. Responsive design is the practice of making one site adapt to all of those screens instead of shipping a separate mobile site. The core tools are media queries that apply styles at chosen widths, fluid sizing that scales smoothly between widths, and a mobile-first ordering that keeps the base styles honest. This lesson teaches those tools and the strategy behind them, so your layout bends instead of breaks. You will learn how to pick breakpoints, how to size type and space fluidly, and why starting small is the disciplined default.\n\n## The viewport: the canvas you are designing for\n\nThe browser reports a viewport, the visible area of the page, and on phones it defaults to a wide virtual viewport unless you tell it otherwise. The meta viewport tag with width=device-width and initial-scale=1 tells the phone to use its real width as the canvas, which is the prerequisite for any responsive work. Without it, a phone pretends to be about 980 pixels wide and shrinks your whole page to fit, and your media queries never fire at the sizes you expect. Every responsive site starts with that one tag. The viewport width is the number your media queries and viewport units respond to.\n\n## Media queries: styles that switch at a width\n\nA media query wraps CSS rules so they apply only when a condition holds, most commonly a minimum viewport width. The pattern min-width 600 means these rules apply at 600 pixels and wider. You can also query max-width, orientation, and user preferences like prefers-color-scheme and prefers-reduced-motion. Media queries are how a single stylesheet describes several layouts: the base rules describe the smallest screen, and each wider query adds or overrides rules for more room. The browser evaluates them continuously, so resizing the window reflows the page live.\n\n## Mobile-first: why the base should be the small screen\n\nMobile-first means writing the base styles for the smallest screen and then adding complexity with min-width queries as space grows, rather than writing a desktop layout and stripping it down with max-width queries. The discipline pays off because the small layout is the constrained one: a single column, stacked content, no room for decoration. Starting there forces you to prioritize content, and the wider layouts become progressive enhancements. It also matches how min-width queries compose: each wider query inherits the smaller rules and adds only what changes, so the CSS stays additive and readable instead of a pile of overrides.\n\n## Choosing breakpoints: content, not devices\n\nA breakpoint is the width where you switch layouts. The tempting approach is to target known device widths, but devices multiply forever and your list is stale the moment you write it. The durable approach is content-driven breakpoints: resize the browser from narrow to wide and add a breakpoint wherever the layout starts to look wrong, a line of text gets too long, a row gets too cramped. The number comes from your content, not from a phone model. In practice a handful of breakpoints covers most sites, and the exact values matter less than the habit of letting the content tell you where they belong.\n\n## Fluid type and space: clamp instead of steps\n\nBreakpoints switch layouts in steps, but type and spacing can scale smoothly with the viewport using fluid sizing. The clamp function takes a minimum, a preferred value, and a maximum, and returns the preferred value bounded by the two. A font-size of clamp(16px, 14px + 2vw, 24px) grows with the viewport but never below 16 or above 24. The preferred part combines a base with a viewport unit so the size responds to width. The lab below computes exactly this: it evaluates the preferred value at a viewport you choose, clamps it, and tells you whether the result is fluid or pinned at a bound.\n\n{{widget:fe-responsive-widget-1}}\n\nFluid sizing reduces the number of breakpoints you need, because type and space adapt continuously while only the layout structure switches at breakpoints. The combination, fluid values plus a few content-driven breakpoints, is the modern responsive baseline.\n\n## Container queries: respond to the component, not the page\n\nMedia queries respond to the viewport, but a component may live in a narrow sidebar on one page and a wide main column on another. Container queries let a component respond to the width of its own container instead of the whole page, so a card can rearrange itself based on where it is placed, not where the page happens to be. This is a newer tool and the right one for reusable components; the trade-off widget below weighs it against the older strategies so you can choose deliberately.\n\n{{widget:fe-responsive-widget-2}}\n\n## Testing at real widths\n\nResponsive work is verified by resizing, not by hoping. The browser devtools device mode lets you drag the viewport through a range of widths and watch the layout reflow, and it can emulate specific devices and pixel ratios. Drag slowly from narrow to wide and note every width where something looks wrong; those are your candidate breakpoints. Check the awkward in-between widths too, not just the famous phone and desktop sizes, because real users land everywhere in between. Also test with the browser zoomed and with a larger default font, since accessibility settings change the effective viewport and your rem-based type should respond gracefully. A layout that only looks right at two exact widths is not responsive; one that holds across the whole range is.\n\n## A worked mobile-first pattern\n\nStart with a single column as the base: the card list is display block and every card is full width. At a content-driven breakpoint, say 640 pixels, switch the list to a grid with two columns; at a wider one, three. Each query only adds the column rule and inherits everything else, so the stylesheet reads as a short ladder of enhancements rather than a tangle of overrides. The cards themselves use fluid padding with clamp so the spacing scales between breakpoints. This is the whole mobile-first method in one pattern: a constrained base, additive min-width steps, and fluid values filling the gaps.\n\n## Failure mode: the horizontal scrollbar on phones\n\nSymptom: on a phone the page scrolls sideways and a scrollbar appears at the bottom, with content cut off on the right. Diagnosis: some element is wider than the viewport, commonly a fixed pixel width, a large image without max-width, or a long unbroken string. The viewport is being overflowed, not the layout adapting. Fix: find the offending element in the browser inspector, replace fixed widths with relative or max-width, add max-width 100 percent to images, and allow long strings to wrap. Re-test at a narrow width and confirm the horizontal scroll is gone. A responsive page should never scroll sideways.\n\n## Check yourself\n\nAnswer before reading on. First, why does mobile-first use min-width queries rather than max-width? Second, what does clamp(16px, 14px + 2vw, 24px) evaluate to at a 375-pixel viewport, and is it fluid or pinned? Third, when is a container query the right tool instead of a media query?\n\n## What this lesson does not cover\n\nFull responsive images with srcset and the picture element, and the detailed mechanics of container query units, are beyond this pass; you have the viewport, media queries, mobile-first ordering, fluid clamp sizing, and the breakpoint strategy that cover most real work. The performance cost of large images is a later module.\n\n## Key takeaways\n\n- The meta viewport tag makes the phone use its real width; without it, responsive rules never fire as expected.\n- Mobile-first writes the small layout as the base and adds min-width enhancements, keeping CSS additive and content-prioritized.\n- Breakpoints should come from where the content breaks, not a device list; clamp gives fluid type and space between a floor and a ceiling.\n\n## Try it live: a container you can actually resize\n\nThe panel below is a real container query context with a drag handle in its bottom-right corner. Drag it narrower and wider: the heading font size follows clamp with container units, and the two-column row collapses at the container breakpoint — not at the viewport breakpoint. That is the whole argument for container queries in one gesture. The browser window never changes size while you do it.\n\n{{widget:fe-responsive-preview}}\n",
+        "widgets": [
+          {
+            "id": "fe-responsive-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "min=16 max=24 base=14 vw=2 viewport=375",
+              "processFunction": "function process(input) {\n  var keys = ['min','max','base','vw','viewport'];\n  var defaults = { min: 16, max: 24, base: 14, vw: 2, viewport: 375 };\n  var vals = {};\n  var text = String(input == null ? '' : input).toLowerCase();\n  var i = 0;\n  var n = text.length;\n  function sep(c) { return c === 32 || c === 9 || c === 10 || c === 13 || c === 44 || c === 58; }\n  while (i < n) {\n    var start = i;\n    while (i < n) { var c = text.charCodeAt(i); if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95) { i++; } else { break; } }\n    var key = text.slice(start, i);\n    while (i < n && sep(text.charCodeAt(i))) { i++; }\n    if (i < n && text[i] === '=') {\n      i++;\n      while (i < n && sep(text.charCodeAt(i))) { i++; }\n      var vs = i;\n      if (i < n && text[i] === '-') { i++; }\n      while (i < n && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) { i++; }\n      var num = text.slice(vs, i);\n      if (keys.indexOf(key) >= 0 && num !== '' && num !== '-') { vals[key] = parseInt(num, 10); }\n    } else if (i === start) { i++; }\n  }\n  var v = {};\n  var missing = [];\n  for (var k = 0; k < keys.length; k++) { var kk = keys[k]; if (vals[kk] === undefined) { v[kk] = defaults[kk]; missing.push(kk); } else { v[kk] = vals[kk]; } }\n  if (v.min < 0) { return 'REJECTED: min must be >= 0'; }\n  if (v.max < 0) { return 'REJECTED: max must be >= 0'; }\n  if (v.min > v.max) { return 'REJECTED: min cannot exceed max'; }\n  if (v.vw < 0) { return 'REJECTED: vw must be >= 0'; }\n  if (v.viewport <= 0) { return 'REJECTED: viewport must be > 0'; }\n  var preferred = v.base + v.vw * v.viewport / 100;\n  var result = Math.max(v.min, Math.min(v.max, preferred));\n  var verdict = preferred < v.min ? 'AT MIN' : (preferred > v.max ? 'AT MAX' : 'FLUID');\n  var out = [];\n  out.push('preferred: ' + v.base + ' + ' + v.vw + '% of ' + v.viewport + ' = ' + preferred.toFixed(1) + 'px');\n  out.push('clamped: ' + result.toFixed(1) + 'px (' + v.min + '..' + v.max + ')');\n  out.push('verdict: ' + verdict);\n  if (missing.length > 0) { out.push('Using defaults for: ' + missing.join(', ')); }\n  return out.join(String.fromCharCode(10));\n}",
+              "label": "Fluid type clamp lab",
+              "widgetId": "fe-responsive-widget-1"
+            }
+          },
+          {
+            "id": "fe-responsive-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You are building a component library used across many pages. Cards appear in a narrow sidebar on one page and a wide main column on another. How should the cards decide when to rearrange?",
+              "options": [
+                {
+                  "id": "device",
+                  "name": "Device-width breakpoints",
+                  "description": "Hard-code media queries at known device widths (375, 768, 1024).",
+                  "pros": [
+                    "Simple to reason about",
+                    "Matches familiar device sizes"
+                  ],
+                  "cons": [
+                    "Stale as new devices ship",
+                    "Ignores the component's actual container",
+                    "Misses in-between widths"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 7,
+                    "complexity": 3,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "content",
+                  "name": "Content-driven breakpoints",
+                  "description": "Add viewport media queries wherever the layout starts to look wrong.",
+                  "pros": [
+                    "Durable across devices",
+                    "Driven by your actual content"
+                  ],
+                  "cons": [
+                    "Still responds to the page, not the component",
+                    "A reused card cannot adapt to its container"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "container",
+                  "name": "Container queries",
+                  "description": "Let each card respond to the width of its own container.",
+                  "pros": [
+                    "Component adapts to where it is placed",
+                    "Reusable across sidebars and main columns",
+                    "No page-width coupling"
+                  ],
+                  "cons": [
+                    "Newer browser support to check",
+                    "Requires declaring a containment context"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "fluid",
+                  "name": "Fluid-only, no breakpoints",
+                  "description": "Scale everything with clamp and viewport units; never switch layout.",
+                  "pros": [
+                    "No breakpoints to maintain",
+                    "Smooth scaling"
+                  ],
+                  "cons": [
+                    "Cannot change structure (column counts)",
+                    "Unreadable at extremes without bounds"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 6,
+                    "complexity": 2,
+                    "scalability": 4
+                  }
+                }
+              ],
+              "explanation": "For a reusable component placed in different-width containers, container queries are the right tool: the card responds to its own space, not the page. Content-driven viewport breakpoints are the durable default for page layout, device-width lists go stale, and fluid-only cannot change structure. Combine fluid values with a few content-driven breakpoints, and container queries for reusable components.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-responsive-preview",
+            "type": "html-preview",
+            "props": {
+              "title": "clamp() and a container query, driven by a drag handle",
+              "brief": "Drag the bottom-right corner of the dashed panel. The heading scales with the container, and the row collapses at 480px of container width.",
+              "height": 380,
+              "html": "<div class=\"panel\">\n  <h2>Fluid inside its own box</h2>\n  <div class=\"row\">\n    <div class=\"cell\">Left</div>\n    <div class=\"cell\">Right</div>\n  </div>\n  <p class=\"hint\">Drag my bottom-right corner.</p>\n</div>",
+              "css": ".panel {\n  container-type: inline-size;\n  resize: horizontal;\n  overflow: auto;\n  width: 100%;\n  min-width: 200px;\n  max-width: 100%;\n  padding: 12px;\n  border: 2px dashed #94a3b8;\n  border-radius: 10px;\n}\nh2 { font-size: clamp(1rem, 6cqw, 2.25rem); margin: 0 0 8px; }\n.row { display: grid; grid-template-columns: 1fr; gap: 8px; }\n.cell { padding: 10px; background: #f1f5f9; border-radius: 6px; }\n@container (min-width: 480px) {\n  .row { grid-template-columns: 1fr 1fr; }\n}\n.hint { font-size: 0.8rem; color: #64748b; }"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
