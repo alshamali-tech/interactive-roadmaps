@@ -57,9 +57,12 @@ import {
   nextLessonInModule,
   getTrackFoundations,
   computeEdgeRoute,
+  assignEdgeLanes,
   orthPath,
   PHASE_CARD_WIDTH,
   PHASE_CARD_HEIGHT,
+  PHASE_BOTTOM_CLEAR,
+  PHASE_TRUNK_MAX,
   type ModuleState,
   type PhaseModule,
 } from '@/curriculum/trackMap';
@@ -101,11 +104,13 @@ const STATE_BAR: Record<ModuleState, string> = {
   'not-started': 'bg-muted-foreground/40',
 };
 
+// Minimap node fills, matched to the canvas state accents so the overview reads the
+// same as the main graph. In-progress uses var(--primary) — the SAME token the card
+// border / progress bar / legend dot use — instead of a hardcoded indigo that showed
+// blue/purple in the minimap while the canvas rendered the dark primary accent.
 const EDGE_COLOR: Record<ModuleState, string> = {
-  // Non-text contrast needs 3:1. green-500 (2.28:1) and slate-400 (2.56:1)
-  // failed; green-600 (3.3:1) and slate-500 (4.76:1) pass on white.
   complete: '#16a34a',
-  'in-progress': '#6366f1',
+  'in-progress': 'var(--primary)',
   'not-started': '#64748b',
 };
 
@@ -367,20 +372,46 @@ const GraphModuleCard = memo(GraphModuleCardInner, (prev, next) => {
 // Custom edge: renders the precomputed obstacle-free route (computeEdgeRoute in
 // trackMap.ts). Waypoints live in edge.data so the routing stays pure/testable and
 // the component is a thin renderer. Edges keep zIndex 0 (below cards at zIndex 1).
+//
+// GAP CASING: a wider background-coloured stroke is painted directly UNDER the
+// coloured wire. SVG paints in document order, so a later edge's casing cuts a
+// visible break in an earlier edge's wire wherever they cross — a crossing reads
+// as a crossing, never as a T-junction/branch (the review's "no visual gap at
+// crossings" finding).
+//
+// The casing is painted at FULL opacity, not the wire's. Inheriting the resting
+// opacity (0.3) was the bug: a 30%-background stroke over a 30% wire barely
+// lightens it, so two faint wires still merged into an X with no break. The
+// casing is the BACKGROUND colour, so at full opacity it is invisible against
+// the canvas and only erases other wires — exactly the intended "hop". Paint
+// order (below) keeps a faint edge from punching a hole in a highlighted one.
 function RouteEdge({ id, data, style, markerEnd }: EdgeProps) {
   const path = (data as { path?: string } | undefined)?.path ?? '';
-  return <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />;
+  return (
+    <>
+      <path
+        d={path}
+        fill="none"
+        stroke="var(--background)"
+        strokeWidth={5}
+        strokeOpacity={1}
+        style={{ pointerEvents: 'none' }}
+      />
+      <BaseEdge id={id} path={path} style={style} markerEnd={markerEnd} />
+    </>
+  );
 }
 const edgeTypes = { route: RouteEdge };
 
 // A real, simple minimap: draw each module as a state-coloured rect, skip the
-// background panels. The default minimap rendered a blank box because the custom
-// cards carry no measurable background; explicit rects from the layout contract
-// give a usable overview that pans/zooms the canvas.
+// background panels. MiniMapNodeProps carries the RESOLVED per-node colour in
+// `color` (from the nodeColor prop) — it does NOT carry `type`/`data`, so the old
+// `node.type !== 'moduleCard'` guard was always true and returned null for EVERY
+// node, which is why the minimap rendered as a blank box. Skip the transparent
+// panels/extent by colour instead.
 function MiniMapNode(props: MiniMapNodeProps) {
-  const node = props as unknown as ModuleNode;
-  if (node.type !== 'moduleCard') return null;
-  const fill = EDGE_COLOR[(node.data as ModuleNodeData).state];
+  const fill = props.color;
+  if (!fill || fill === 'transparent') return null;
   return <rect x={props.x} y={props.y} width={props.width} height={props.height} rx={3} fill={fill} />;
 }
 
@@ -410,7 +441,7 @@ function PhasePanel({ data }: NodeProps<PhasePanelNode>) {
   );
 }
 
-const nodeTypes = { moduleCard: GraphModuleCard, phasePanel: PhasePanel };
+const nodeTypes = { moduleCard: GraphModuleCard, phasePanel: PhasePanel, extent: () => null };
 
 function GraphView({ trackId }: { trackId: string }) {
   // React Flow needs stable node/edge object identity across unrelated re-renders.
@@ -563,7 +594,23 @@ function GraphView({ trackId }: { trackId: string }) {
         },
       };
     });
-    return [...panels, ...cards];
+    return [...panels, ...cards, {
+      // Invisible extent node: cross-phase trunks run BELOW the tallest panel
+      // (PHASE_BOTTOM_CLEAR + trunkStep, max PHASE_TRUNK_MAX). fitView bounds are
+      // computed from nodes, so without this the bottom bus would clip. Renders
+      // null; minimap skips it.
+      id: '__extent__',
+      type: 'extent' as const,
+      position: { x: 0, y: graph.height + PHASE_BOTTOM_CLEAR + PHASE_TRUNK_MAX },
+      width: graph.width,
+      height: 1,
+      draggable: false,
+      selectable: false,
+      focusable: false,
+      zIndex: -2,
+      style: { width: graph.width, height: 1, opacity: 0, pointerEvents: 'none' as const },
+      data: {},
+    }];
   }, [graph, completedLessons, currentId, navigate, longIncoming, longOutgoing, titleOf, onHover, onLeave, onJump]);
 
   // Pure derivation — no ref mutation during render (the old nodeCache wrote a
@@ -578,16 +625,32 @@ function GraphView({ trackId }: { trackId: string }) {
   });
 
   const posOf = useMemo(() => new Map(graph.nodes.map((n) => [n.id, n])), [graph]);
+  // One lane per edge inside its vertical channel. Without this, every edge in a
+  // gutter resolved to the same x and independent prerequisites fused into a
+  // single trunk (green painted over grey, read as one branching wire).
+  const laneOf = useMemo(
+    () => assignEdgeLanes(drawnEdges, graph.nodes, graph.groups),
+    [drawnEdges, graph]
+  );
   const edges: Edge[] = drawnEdges.map((e, i) => {
     const done = stateOf.get(e.from) === 'complete' && stateOf.get(e.to) === 'complete';
     const onPath = related ? related.has(e.from) && related.has(e.to) : false;
     const stroke = done ? '#16a34a' : '#475569';
-    const opacity = related ? (onPath ? 0.95 : 0.07) : done ? 0.9 : 0.65;
+    // Resting wires are deliberately faint: the canvas is for scanning cards, and
+    // the dependency path lights up on hover/focus. At 0.65 every wire competed
+    // with the cards; 0.3 keeps the structure legible without the spaghetti feel.
+    const opacity = related ? (onPath ? 1 : 0.06) : done ? 0.42 : 0.3;
     const s = posOf.get(e.from);
     const t = posOf.get(e.to);
     // Obstacle-free channel routing (computeEdgeRoute): every segment runs in a
     // row gap, sub-column gutter or inter-panel lane — never through a card.
-    const path = s && t ? orthPath(computeEdgeRoute(s, t, graph.groups, i), 6) : '';
+    const path =
+      s && t
+        ? orthPath(
+            computeEdgeRoute(s, t, graph.groups, graph.height, i, laneOf.get(`${e.from}->${e.to}`) ?? 0),
+            6
+          )
+        : '';
     return {
       id: `e-${e.from}-${e.to}`,
       source: e.from,
@@ -597,10 +660,14 @@ function GraphView({ trackId }: { trackId: string }) {
       // zIndex 0 keeps edges BELOW the cards (zIndex 1); with the cards' opaque
       // base layer, a wire can never obscure text even at a crossing.
       zIndex: 0,
-      style: { stroke, strokeWidth: onPath ? 3 : 2, opacity },
+      style: { stroke, strokeWidth: onPath ? 2.5 : 1.5, opacity },
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke, width: 16, height: 16 },
     } as Edge;
-  });
+  })
+    // Paint order within the edge layer follows array order (all edges share
+    // zIndex 0, below the cards). Faint first, bright last, so a highlighted
+    // path's casing cuts the resting wires and never the reverse.
+    .sort((a, b) => Number(a.style?.opacity ?? 1) - Number(b.style?.opacity ?? 1));
 
   const centerOn = (id: string | undefined, zoom = 0.8) => {
     const n = graph.nodes.find((x) => x.id === id);
@@ -685,7 +752,7 @@ function GraphView({ trackId }: { trackId: string }) {
             never blocks panning; the "Fit whole track" button above fits it all. */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background to-transparent"
+          className="pointer-events-none absolute inset-y-0 right-0 w-16 bg-gradient-to-l from-background to-transparent"
         />
       </div>
       <p className="text-xs text-muted-foreground">

@@ -10,7 +10,7 @@ import {
   CardFooter,
 } from '@/components/ui/card';
 import { tracks, totalWidgetCount } from '@/curriculum/graph';
-import { getTrackFoundations } from '@/curriculum/trackMap';
+import { getTrackFoundations, trackHighlights } from '@/curriculum/trackMap';
 import { useProgressStore } from '@/engine/progress';
 import {
   BookOpen,
@@ -143,20 +143,10 @@ export function Home() {
             0
           );
 
-          // Representative topics spread across the WHOLE track, not just module 0.
-          // The old first-5 tags only ever showed the first lesson's tags (internet,
-          // packets, tcp...) even for a 31-module track. Sampling evenly spaced
-          // modules keeps the chips honest and drift-free (derived from metadata).
-          const sampleCount = Math.min(5, track.modules.length);
-          const allTags = Array.from(
-            new Set(
-              Array.from({ length: sampleCount }, (_, i) => {
-                const mod =
-                  track.modules[Math.floor((i * track.modules.length) / sampleCount)];
-                return mod?.lessons[0]?.metadata.tags[0];
-              }).filter((t): t is string => Boolean(t))
-            )
-          );
+          // Representative pillars, not the first lesson's tags. Curated for the
+          // live tracks; a derived frequency ranking (role/meta tags dropped) for
+          // any future track. See trackHighlights in curriculum/trackMap.ts.
+          const allTags = trackHighlights(track);
 
           const difficultyOrder: Record<Difficulty, number> = {
             beginner: 0,

@@ -90,7 +90,7 @@ describe('buildTrackPhases / buildPhaseGraph — live backend', () => {
       'Projects',
       'Mastery',
     ]);
-    expect(phases.map((p) => p.modules.length)).toEqual([7, 10, 9, 3, 1, 1]);
+    expect(phases.map((p) => p.modules.length)).toEqual([7, 10, 9, 4, 1, 1]);
   });
 
   it('phase totals match the track totals', () => {

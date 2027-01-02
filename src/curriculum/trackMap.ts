@@ -341,13 +341,28 @@ export function getTrackFoundations(
 
 export const PHASE_CARD_WIDTH = 210;
 export const PHASE_CARD_HEIGHT = 92;
-export const PHASE_GAP_X = 32;
-export const PHASE_GAP_Y = 18;
-export const PHASE_PAD = 16;
+// 56 (was 32): every vertical edge in a sub-column gutter used to share ONE x, so
+// independent prerequisites fused into a single unreadable trunk (the review's
+// "collinear trunk merging"). A gutter now holds EDGE_LANE_PITCH-separated lanes;
+// 56px fits 6 of them with >=8px of clearance from each card border.
+export const PHASE_GAP_X = 56;
+// 24 (was 18): a 16px arrowhead in an 18px row gap left only 2px of wire between
+// the source card and the arrow; 24 leaves 8px so adjacent-card arrows read cleanly.
+export const PHASE_GAP_Y = 24;
+// 28 (was 16): the outer lane (left of sub-column 0, right of the last one) runs in
+// the panel padding, so it needs room for lanes too — 28px fits 3 at 8px pitch.
+export const PHASE_PAD = 28;
 export const PHASE_HEADER = 40;
 export const PHASE_PAD_BOTTOM = 16;
 export const PHASE_GAP = 90;
 export const PHASE_MAX_PER_COL = 6;
+// Card-free lane BELOW the tallest panel where cross-phase trunks run. The page
+// adds a matching invisible extent node so fitView includes it (no bottom clipping).
+export const PHASE_BOTTOM_CLEAR = 26;
+// Deepest trunk offset computeEdgeRoute can produce (20 + 2*10 + 3*8 = 64) plus a
+// little air. The extent node sits at height + PHASE_BOTTOM_CLEAR + this, so the
+// bottom bus is always inside the fit bounds.
+export const PHASE_TRUNK_MAX = 70;
 
 const PHASE_LABELS: Record<string, Record<number, string>> = {
   'computer-science': {
@@ -376,6 +391,11 @@ const PHASE_LABELS: Record<string, Record<number, string>> = {
     4: 'Projects',
     5: 'Mastery',
   },
+  // re00..re08 all band into decade 0 (the id number, not the display order),
+  // so the whole React track is one phase - same shape as software-architecture.
+  react: {
+    0: 'React Spine',
+  },
   fullstack: {
     0: 'Orientation',
     1: 'Feature Delivery',
@@ -391,6 +411,16 @@ const PHASE_LABELS: Record<string, Record<number, string>> = {
   },
   dsa: {
     0: 'Structures, Algorithms & Techniques',
+  },
+  // sb00..sb06 all band into decade 0 (the id number, not the display order),
+  // so the whole Spring track is one phase - same shape as React and DSA.
+  'spring-boot': {
+    0: 'Spring Stack',
+  },
+  devops: {
+    0: 'Foundations & CI',
+    1: 'Infrastructure & Delivery',
+    2: 'Operate & Platform',
   },
 };
 
@@ -563,16 +593,117 @@ export interface RoutePoint {
   y: number;
 }
 
+// ── Lane assignment: one vertical channel, many independent wires ───────────
+//
+// The review's "collinear trunk merging": six unrelated edges in the same gutter
+// all resolved to the SAME x, so the top-rendered stroke hid the others and the
+// eye read one branching trunk instead of six prerequisites. Each edge now gets
+// its own lane inside its channel, deterministically assigned by assignEdgeLanes.
+
+/** Horizontal distance between neighbouring lanes in one channel. */
+export const EDGE_LANE_PITCH = 8;
+/** Keep a wire at least this far from a card border / panel edge. */
+const LANE_EDGE_CLEAR = 5;
+
+/**
+ * Offset for lane `lane` inside a channel whose half-width is `room`.
+ *
+ * The lane count is derived from the room actually available, so a narrow channel
+ * (panel padding) never packs lanes closer than EDGE_LANE_PITCH — it just holds
+ * fewer of them. Offsets are centred on the channel, so lane 0 is not glued to a
+ * card border.
+ */
+export function laneOffset(room: number, lane: number): number {
+  const usable = Math.max(0, room - LANE_EDGE_CLEAR);
+  const capacity = Math.max(1, Math.floor((2 * usable) / EDGE_LANE_PITCH) + 1);
+  const i = ((lane % capacity) + capacity) % capacity;
+  return (i - (capacity - 1) / 2) * EDGE_LANE_PITCH;
+}
+
+/** How many distinct lanes fit in a channel of this half-width. */
+export function laneCapacity(room: number): number {
+  return Math.max(1, Math.floor((2 * Math.max(0, room - LANE_EDGE_CLEAR)) / EDGE_LANE_PITCH) + 1);
+}
+
+/**
+ * The vertical channel an edge routes through, or null when its route has no
+ * gutter vertical (straight down to the next row, or straight across a row).
+ * Must stay in lock-step with computeEdgeRoute — graphRouting.test.ts asserts the
+ * resulting lanes are distinct, which fails loudly if the two ever drift.
+ */
+export function edgeChannelKey(
+  s: PhaseGraphNode,
+  t: PhaseGraphNode,
+  groups: PhaseGroup[]
+): string | null {
+  const side = (r: boolean) => (r ? 'R' : 'L');
+  if (s.parentId === t.parentId) {
+    if (s.col === t.col) {
+      if (t.row === s.row + 1) return null;
+      return `${s.parentId}|${side(t.row > s.row)}|${s.col}`;
+    }
+    if (t.row === s.row) return null;
+    if (Math.abs(t.col - s.col) === 1) return `${s.parentId}|${side(t.col > s.col)}|${s.col}`;
+    return `${s.parentId}|R|${s.col}`;
+  }
+  const gs = groups.find((g) => g.id === s.parentId);
+  const gt = groups.find((g) => g.id === t.parentId);
+  if (!gs || !gt) return null;
+  const sub = Math.round((gs.width - 2 * PHASE_PAD + PHASE_GAP_X) / (PHASE_CARD_WIDTH + PHASE_GAP_X));
+  // Direct-across from the LAST sub-column: the only vertical is in the inter-panel
+  // gap (already staggered), so this edge does not occupy a gutter lane.
+  if (gt.index === gs.index + 1 && t.col === 0 && s.col === sub - 1) return null;
+  return `${s.parentId}|R|${s.col}`;
+}
+
+/**
+ * Deterministic lane index per edge, grouped by channel. Edges within a channel
+ * are ordered by (from, to) code-point so the assignment does not depend on the
+ * order the caller happens to pass, and re-renders never shuffle the wires.
+ */
+export function assignEdgeLanes(
+  edges: TrackMapEdge[],
+  nodes: PhaseGraphNode[],
+  groups: PhaseGroup[]
+): Map<string, number> {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const buckets = new Map<string, TrackMapEdge[]>();
+  for (const e of edges) {
+    const s = byId.get(e.from);
+    const t = byId.get(e.to);
+    if (!s || !t) continue;
+    const key = edgeChannelKey(s, t, groups);
+    if (!key) continue;
+    buckets.set(key, [...(buckets.get(key) ?? []), e]);
+  }
+  const out = new Map<string, number>();
+  // Iterate the CHANNELS in code-point order too, not in first-seen order. The
+  // lane NUMBERS were already deterministic (each bucket is sorted), but the
+  // Map's ITERATION order followed the caller's edge order — so reversing the
+  // input produced the same assignments in a different sequence, which is what
+  // the order-independence test compares. Sorting the keys makes the whole
+  // result (values AND order) independent of the input order.
+  for (const key of [...buckets.keys()].sort(byCodePoint)) {
+    buckets
+      .get(key)!
+      .sort((a, b) => byCodePoint(a.from, b.from) || byCodePoint(a.to, b.to))
+      .forEach((e, i) => out.set(`${e.from}->${e.to}`, i));
+  }
+  return out;
+}
+
 /**
  * Waypoints for the edge source→target. Endpoints sit on the two cards' borders;
  * every interior segment runs inside a channel. `stagger` separates parallel
- * cross-phase trunks so completed/pending lanes stay distinct.
+ * cross-phase trunks; `lane` separates edges sharing one vertical gutter.
  */
 export function computeEdgeRoute(
   s: PhaseGraphNode,
   t: PhaseGraphNode,
   groups: PhaseGroup[],
-  stagger = 0
+  height: number,
+  stagger = 0,
+  lane = 0
 ): RoutePoint[] {
   const gs = groups.find((g) => g.id === s.parentId)!;
   const gt = groups.find((g) => g.id === t.parentId)!;
@@ -587,13 +718,23 @@ export function computeEdgeRoute(
   const tRight = t.position.x + PHASE_CARD_WIDTH;
   const tLeft = t.position.x;
   const subOf = (g: PhaseGroup) => Math.round((g.width - 2 * PHASE_PAD + PHASE_GAP_X) / (PHASE_CARD_WIDTH + PHASE_GAP_X));
-  const rightLane = (col: number, g: PhaseGroup) =>
-    g.position.x + PHASE_PAD + col * (PHASE_CARD_WIDTH + PHASE_GAP_X) + PHASE_CARD_WIDTH +
-    (col < subOf(g) - 1 ? PHASE_GAP_X / 2 : PHASE_PAD / 2);
-  const leftLane = (col: number, g: PhaseGroup) =>
-    col === 0
-      ? g.position.x + PHASE_PAD / 2
-      : g.position.x + PHASE_PAD + col * (PHASE_CARD_WIDTH + PHASE_GAP_X) - PHASE_GAP_X / 2;
+  // Each lane helper centres on its channel and then applies this edge's lane
+  // offset, clamped by laneOffset to the room that channel actually has.
+  const rightLane = (col: number, g: PhaseGroup) => {
+    const room = col < subOf(g) - 1 ? PHASE_GAP_X / 2 : PHASE_PAD / 2;
+    return (
+      g.position.x + PHASE_PAD + col * (PHASE_CARD_WIDTH + PHASE_GAP_X) + PHASE_CARD_WIDTH +
+      room + laneOffset(room, lane)
+    );
+  };
+  const leftLane = (col: number, g: PhaseGroup) => {
+    const room = col === 0 ? PHASE_PAD / 2 : PHASE_GAP_X / 2;
+    const base =
+      col === 0
+        ? g.position.x + room
+        : g.position.x + PHASE_PAD + col * (PHASE_CARD_WIDTH + PHASE_GAP_X) - room;
+    return base + laneOffset(room, lane);
+  };
   const gapBelow = (row: number) => PHASE_HEADER + row * (PHASE_CARD_HEIGHT + PHASE_GAP_Y) + PHASE_CARD_HEIGHT + PHASE_GAP_Y / 2;
   const gapAbove = (row: number) => PHASE_HEADER + row * (PHASE_CARD_HEIGHT + PHASE_GAP_Y) - PHASE_GAP_Y / 2;
 
@@ -626,15 +767,74 @@ export function computeEdgeRoute(
     return [{ x: scx, y: sBottom }, { x: scx, y: y1 }, { x: lx, y: y1 }, { x: lx, y: y2 }, { x: tcx, y: y2 }, { x: tcx, y: tTop }];
   }
 
-  // Cross-phase: down into the row gap, across the inter-panel lane, into the row
-  // gap above the target, then down onto its top border.
-  const y1 = gapBelow(s.row);
-  const y2 = gapAbove(t.row);
-  const forward = gt.position.x > gs.position.x;
-  const lx = forward
-    ? gs.position.x + gs.width + 30 + (stagger % 3) * 15
-    : gs.position.x - 30 - (stagger % 3) * 15;
-  return [{ x: scx, y: sBottom }, { x: scx, y: y1 }, { x: lx, y: y1 }, { x: lx, y: y2 }, { x: tcx, y: y2 }, { x: tcx, y: tTop }];
+  // Cross-phase routing, two cases.
+  //
+  // 1) DIRECT ACROSS — the target sits in the FIRST sub-column of the NEXT phase.
+  //    Run the trunk straight across the inter-panel gap at card height instead of
+  //    dipping below every panel. This removes the deep U-turns the review flagged
+  //    (Frontend Basics -> HTTP & APIs, System Design Practice -> AI-Assisted,
+  //    MCP & Agents -> Projects) and keeps the wire out of the bottom-right minimap
+  //    zone. The source exits RIGHT when it is the last sub-column (nothing to its
+  //    right but panel padding); otherwise it escapes through the gutter to its
+  //    right, drops to the row gap below it, and crosses the remaining sub-columns
+  //    at that card-free row-gap height before leaving the panel. Every segment
+  //    stays in a card-free channel and below every stage-header band.
+  //
+  // 2) FALLBACK — the target is NOT in the first sub-column (entering from the left
+  //    would cross its left sub-column), so travel BELOW every panel and enter from
+  //    the side. Non-adjacent edges are port badges (not drawn), so in practice this
+  //    is the right-sub-column-target case (e.g. Realtime -> Integration Patterns).
+  const lastS = subOf(gs) - 1;
+  const adjacent = gt.index === gs.index + 1;
+  if (adjacent && t.col === 0) {
+    // A lane inside the 90px inter-panel gap, staggered so parallel trunks stay apart.
+    const app = gs.position.x + gs.width + 24 + (stagger % 3) * 12;
+    if (s.col === lastS) {
+      return [
+        { x: sRight, y: scy },
+        { x: app, y: scy },
+        { x: app, y: tcy },
+        { x: tLeft, y: tcy },
+      ];
+    }
+    const esc = rightLane(s.col, gs);
+    const yGap = gapBelow(s.row);
+    return [
+      { x: sRight, y: scy },
+      { x: esc, y: scy },
+      { x: esc, y: yGap },
+      { x: app, y: yGap },
+      { x: app, y: tcy },
+      { x: tLeft, y: tcy },
+    ];
+  }
+
+  // Trunk depth below every panel. `stagger` (the edge's global index) separates
+  // edges overall; `lane` separates edges that share one gutter channel. The 12
+  // (stagger%3, lane%4) combinations yield 12 DISTINCT depths, so two horizontal
+  // trunks below the panels never fuse into one line either.
+  const trunkStep = 20 + (stagger % 3) * 10 + (lane % 4) * 8;
+  const yBelow = height + PHASE_BOTTOM_CLEAR + trunkStep;
+  const esc = rightLane(s.col, gs);
+  const head: RoutePoint[] =
+    s.col === lastS
+      ? [{ x: sRight, y: scy }, { x: esc, y: scy }, { x: esc, y: yBelow }]
+      : [
+          { x: scx, y: sBottom },
+          { x: scx, y: gapBelow(s.row) },
+          { x: esc, y: gapBelow(s.row) },
+          { x: esc, y: yBelow },
+        ];
+  // Approach lane in the inter-panel gap. It deliberately lives in the RIGHT half
+  // of the 90px gap (offsets 58..84) so it never shares an x with the direct-across
+  // lanes (24/36/48 from the source panel, i.e. 66/54/42 short of the target) that
+  // run in the same gap — the collinear-merge defect, one layer up. The 9
+  // (stagger%3, lane%3) combinations are distinct, and 84 keeps >=6px of clearance
+  // from the next panel's border.
+  const appOffset = 58 + (stagger % 3) * 10 + (lane % 3) * 3;
+  const app = t.col === 0 ? gt.position.x - appOffset : gt.position.x + gt.width + appOffset;
+  const sideX = t.col === 0 ? tLeft : tRight;
+  return [...head, { x: app, y: yBelow }, { x: app, y: tcy }, { x: sideX, y: tcy }];
 }
 
 /** Rounded orthogonal SVG path through waypoints (radius clamped to half the
@@ -657,4 +857,54 @@ export function orthPath(points: RoutePoint[], radius = 6): string {
   const last = points[points.length - 1];
   d += ` L ${last.x} ${last.y}`;
   return d;
+}
+
+// ─── Representative track topics (home-card chips) ──────────────────────────
+//
+// The old chips sampled the first tag of the first lesson of five evenly-spaced
+// modules, which surfaced niche topics (internet, linux, caching, nosql, webhooks)
+// rather than the pillars a visitor scans for. A pure frequency count is not the
+// answer either: executed over the real backend tags it ranks "project", "interview",
+// "capstone" (lesson roles, not skills) and then "idempotency"/"outbox" — important
+// but not the recognizable pillars. So the live tracks use a small CURATED
+// pillar list (editorial, like PHASE_LABELS), and any future track falls back to a
+// derived frequency ranking with the role/meta tags dropped, so it is never empty
+// and never drifts into "show the first lesson's tags".
+
+export const TRACK_HIGHLIGHTS: Record<string, string[]> = {
+  backend: ['REST APIs', 'SQL & databases', 'Auth & security', 'Caching & queues', 'System design', 'CI/CD & containers'],
+  'system-design': ['Estimation', 'Caching & CDNs', 'CAP & consistency', 'Replication & sharding', 'Reliability patterns', 'Case studies'],
+  'software-architecture': ['Design patterns', 'Architectural styles', 'Domain-driven design', 'Clean architecture', 'ADRs & fitness', 'Build vs buy'],
+  frontend: ['HTML & semantics', 'CSS & layout', 'JavaScript & DOM', 'React & frameworks', 'Performance & a11y', 'Testing & deployment'],
+  react: ['Components & JSX', 'Hooks in depth', 'Routing & state', 'Data & forms', 'Types & testing', 'Next.js & server APIs'],
+  dsa: ['Complexity & Big-O', 'Arrays & hash tables', 'Sorting & searching', 'Trees, heaps & graphs', 'DP & backtracking', 'Interview patterns'],
+  'spring-boot': ['IoC & dependency injection', 'Boot autoconfiguration', 'Spring MVC & REST', 'JPA & Spring Data', 'Security & OAuth2', 'Spring Cloud & testing'],
+  'computer-science': ['How a CPU runs code', 'Binary & encodings', 'Math & growth', 'Structures & algorithms', 'Operating systems', 'Networks & data modeling'],
+  'ai-productivity': ['The LLM mental model', 'Prompting & reasoning', 'Context & retrieval', 'Evals & output control', 'Privacy & injection safety', 'Workflows & agents'],
+};
+
+// Tags that describe a lesson's ROLE (a project, an interview, a review) or are too
+// generic to be a scannable topic. Dropped from the derived fallback only.
+const HIGHLIGHT_STOP = new Set([
+  'project', 'capstone', 'interview', 'review', 'mocks', 'mock', 'fundamentals',
+  'awareness', 'career', 'decision-making', 'case-study', 'backend', 'design',
+  'correctness', 'retrieval', 'spaced-repetition', 'study-plan', 'judgement', 'workflow',
+]);
+
+/** Representative topics for a track's home card: curated pillars for the live
+ *  tracks, else the most-covered concrete tags (frequency, tie → code-point). */
+export function trackHighlights(track: Track, limit = 6): string[] {
+  const curated = TRACK_HIGHLIGHTS[track.id];
+  if (curated) return curated.slice(0, limit);
+  const counts = new Map<string, number>();
+  for (const m of track.modules)
+    for (const l of m.lessons)
+      for (const t of l.metadata.tags) {
+        if (HIGHLIGHT_STOP.has(t)) continue;
+        counts.set(t, (counts.get(t) ?? 0) + 1);
+      }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || byCodePoint(a[0], b[0]))
+    .slice(0, limit)
+    .map(([t]) => t);
 }
