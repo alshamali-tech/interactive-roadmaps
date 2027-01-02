@@ -1,0 +1,337 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "ai-productivity",
+    "title": "AI Tools & Prompting",
+    "description": "Use AI well every day: a correct mental model of LLMs, prompting and reasoning techniques, context engineering and RAG, output controls and evaluation, injection safety and data privacy, agents and MCP - then applied workflows for engineers and for professional productivity."
+  },
+  "module": {
+    "id": "ai02-context",
+    "title": "Context Engineering",
+    "order": 2,
+    "description": "The window as one shared budget: budgeting, compaction and context rot; retrieval versus long context priced on the same numbers, with grounding, citations and abstention; then memory scopes, versioned project files and subagents as context isolation with a briefing contract."
+  },
+  "lessons": [
+    {
+      "id": "ai-context-budget",
+      "title": "Context Budgeting & Compaction",
+      "description": "The window as one shared budget for instructions, history, retrieval and the reply; budgeting rules, context rot and its four failure modes, a safe compaction algorithm, isolation, and the prompt-caching reward for a stable prefix.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": ["context-engineering", "context-window", "compaction", "prompt-caching", "context-rot"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-prompt-iteration"],
+      "content": {
+        "markdown": "A prompt is one message. Context is everything the model can see when it answers: the system instructions, the tool definitions, every earlier turn, whatever you retrieved, and the room you left for the reply. Prompt engineering asks what to say. Context engineering asks what to include, what to leave out, and what to throw away when the window fills. The second question decides more outcomes than the first once a conversation runs longer than a few turns.\n\n## The window is one shared budget\n\nThere is no separate allowance for instructions, history and documents. They all draw from the same window, and the output tokens come out of it too. A model advertising a large window is not offering you that much room for documents; it is offering that much room for everything at once.\n\nWrite the budget as four terms. The fixed prefix is the system prompt plus tool schemas plus any output contract. The history is every retained turn. The retrieved material is whatever you injected for this question. The reserve is what the answer needs. Everything else is headroom, and headroom is what lets the conversation continue.\n\n## A worked budget\n\nTake the lab defaults: a window of 32000 tokens, a fixed prefix of 2200, twenty-four retained turns at 700 tokens each, 6000 tokens of retrieved documents and a 2000 token reserve. History is 24 times 700, which is 16800. Used is 2200 plus 16800 plus 6000, which is 25000. Utilisation is 78 percent, and headroom after the reserve is 5000 tokens - about seven more turns before something has to go.\n\nNow turn compaction on. The lab summarises the retained history to thirty percent and adds a 500 token summary header, so history becomes 5540 and used becomes 13740. Utilisation drops to 42 percent and headroom grows to 16260. Same question, same documents, less than half the context.\n\n{{widget:ai-context-budget-widget-1}}\n\n## Context rot is not a cliff\n\nThe failure is usually gradual rather than a hard truncation. As the window fills, the model has more competing material to attend over, and the one sentence that actually answers the question is a smaller fraction of what it reads. The lab models this with a declared curve: full recall up to half the window, then one point lost per percentage point of utilisation, floored at twenty. It is an illustrative model, not a measurement of any specific system, and its shape is the point - a long window is not a free window.\n\nFour failure modes are worth naming separately. Poisoning is a wrong statement that entered the context early and is now treated as established. Distraction is a large volume of plausible but irrelevant material. Confusion is contradictory instructions from different sources. Clash is retrieved text that disagrees with the system prompt. Only the last two are fixed by rewording; the first two are fixed by removing material.\n\n## Budgeting rules that survive contact\n\nReserve the output first. If the answer needs 2000 tokens, that room is not available for documents, and pretending otherwise produces a truncated answer at the worst moment.\n\nKeep the fixed prefix small and stable. Tool schemas are often the largest invisible item in the budget; ten tools with verbose parameter descriptions can cost more than the documents you are arguing about.\n\nPrefer relevance to volume. Six well-chosen slices beat sixty plausible ones, because the sixty dilute attention and cost ten times as much.\n\nSet a turn cap and enforce it by policy, not by hope. A conversation that grows without a rule will eventually hit the window at an arbitrary point, and what gets dropped is decided by the transport rather than by you.\n\n## Compaction: keep, summarise, drop\n\nCompaction is not deleting the oldest messages. It is deciding, per item, which of three things happens.\n\nKeep verbatim anything the answer must quote exactly: identifiers, numbers, code, the literal wording of a requirement, the current output contract. Summarise the narrative - what was tried, what was rejected and why - because the reasoning matters but the wording does not. Drop the rest: superseded drafts, tool output that has already been reduced to a conclusion, pleasantries.\n\nTwo rules make compaction safe. Never summarise away a decision without recording the decision itself, and never compact the most recent turns, because those are the ones the next answer depends on most directly.\n\nA compaction that loses a constraint is worse than no compaction, because the model will now confidently violate a rule it can no longer see. Write the surviving constraints into the summary explicitly rather than trusting the summariser to infer them.\n\n## Isolation beats a bigger window\n\nWhen a task has independent parts, give each part its own context rather than concatenating everything into one. A reviewer that sees only the diff and the standard is more reliable than one that also sees the whole design debate. Isolation is the cheapest defence against distraction and clash, and it is the reason subagents exist.\n\nThe cost of isolation is that shared facts must be passed deliberately. That is a feature: it forces you to write down what the subtask actually needs, which is the same discipline as writing a function signature.\n\n## Prompt caching rewards a stable prefix\n\nProviders can reuse computation for an unchanged prefix, which makes the fixed part of your context dramatically cheaper on repeat calls. The practical consequence is an ordering rule: put stable material first and volatile material last. A timestamp or a random identifier at the top of the system prompt invalidates the cache on every call and quietly multiplies your bill.\n\nCompaction interacts with this. Rewriting the history rewrites the prefix, so compact on a threshold rather than on every turn, and keep the fixed block byte-identical between compactions.\n\n{{widget:ai-context-budget-widget-2}}\n\n## Just-in-time beats pre-loading\n\nPre-loading everything you might need is the simplest design and the most expensive. Just-in-time retrieval means the model asks for what it needs when it needs it, so the window holds the current question and the few slices that answer it rather than the whole corpus. The next lesson prices that choice.\n\n## What to measure\n\nLog four numbers per call: tokens used by term, utilisation, whether the reserve was honoured, and whether the answer cited material that was actually present. The fourth catches poisoning and clash; the first three catch the budget mistakes before a user does.\n\nAdd one qualitative check on a schedule: pick a fact you know was in the context and ask for it. If recall degrades as the conversation grows, you have a rot problem and the fix is compaction or isolation, not a larger window.\n\n## What a context layer actually is\n\nA context layer is the code that assembles the window on every call. It has sources - the system prompt, the tool registry, the conversation store, the retrieval index, the project file - and a policy that decides how much of each source to admit. Writing that policy down is the difference between a system you can reason about and one that behaves differently every time.\n\nGive each source a named allowance and a priority. When the total exceeds the window, the layer should drop by priority in a documented order, not by whatever the transport happens to truncate. A truncation you did not choose is an outage you cannot reproduce.\n\n## The tool-schema tax\n\nThe largest item in the fixed prefix is usually not the system prompt. It is the tool definitions. Ten tools with a paragraph of description and six documented parameters each can easily cost more than the documents you are carefully budgeting.\n\nAudit them the same way you audit dependencies. Remove tools the task never calls, shorten descriptions to one sentence plus the constraints that matter, and drop optional parameters that no caller uses. Then measure the prefix again. Teams routinely find a third of their fixed cost here, and it is the cheapest reduction available because it is paid on every single call.\n\n## A safe compaction algorithm\n\nTrigger on a threshold, not on every turn. Compact when used tokens cross roughly seventy percent of the window, so there is room to run the summariser and still answer.\n\nSplit the history into three zones. The most recent turns stay verbatim. The middle becomes a structured summary with explicit sections for decisions, constraints and open questions. The oldest zone is dropped once its conclusions are in the summary.\n\nWrite the summary as data, not prose: a list of decisions with their reasons, a list of constraints that must still hold, a list of unresolved questions. Structured summaries survive a second compaction; narrative summaries lose their shape after two passes.\n\nFinally, keep the pre-compaction transcript somewhere durable. Compaction is lossy by design, and the only defence against a bad summary is being able to read what it replaced.\n\n## Evaluate the context, not just the prompt\n\nA prompt eval fixes the context and varies the wording. A context eval does the opposite: it fixes the wording and varies what was admitted. Both are needed, and the second is the one teams skip.\n\nBuild cases where the answer is present but buried among distractors, where two sources disagree, where the answer is absent entirely, and where the conversation is long enough that compaction has run. Score each on the same checker. If the buried case fails, you have a retrieval or ordering problem; if the absent case produces a confident answer, you have a grounding contract problem.\n\nRun these cases whenever you change the assembly policy, not only when you change the prompt. A budget change is a behaviour change, and it deserves the same referee.\n\n## Key Takeaways\n\n- The window is one shared budget for instructions, history, retrieval and the reply.\n- Reserve output first, keep the fixed prefix small and stable, and cap retained turns by policy.\n- Compaction keeps quotes verbatim, summarises narrative, and drops superseded material.\n- Isolation is cheaper than a bigger window and defends against distraction and clash.\n- A stable prefix earns prompt caching; a volatile first line throws it away.",
+        "widgets": [
+          {
+            "id": "ai-context-budget-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Context budget and compaction lab (declared model)",
+              "initialState": "window=32000\nfixed=2200\nturns=24\nturn=700\ndocs=6000\nreserve=2000\ncompact=no",
+              "processFunction": "function process(input) {\n  var ALLOW = { window: 1, fixed: 1, turns: 1, turn: 1, docs: 1, reserve: 1, compact: 1 };\n  var DEF = { window: '32000', fixed: '2200', turns: '24', turn: '700', docs: '6000', reserve: '2000', compact: 'no' };\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  var cfg = {};\n  var notes = [];\n  for (var i = 0; i < toks.length; i++) {\n    var t = toks[i];\n    var k = '';\n    var v = '';\n    if (t === '=' || t === ':') {\n      k = i > 0 ? toks[i - 1] : '';\n      v = i + 1 < toks.length ? toks[i + 1] : '';\n      i += 1;\n    } else {\n      var eq = t.indexOf('=');\n      var co = t.indexOf(':');\n      var sep = -1;\n      if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n      else if (co >= 0) sep = co;\n      if (sep >= 0) {\n        k = t.slice(0, sep);\n        v = t.slice(sep + 1);\n        if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n      } else if (i + 1 < toks.length) {\n        var nx = toks[i + 1];\n        if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n        else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n        else { k = t; v = nx; i += 1; }\n      } else { k = t; v = ''; }\n    }\n    k = k.toLowerCase();\n    if (Object.prototype.hasOwnProperty.call(ALLOW, k)) {\n      if (!Object.prototype.hasOwnProperty.call(cfg, k)) cfg[k] = v;\n    } else { notes.push('ignored unknown key: ' + k); }\n  }\n  var keys = ['window', 'fixed', 'turns', 'turn', 'docs', 'reserve', 'compact'];\n  for (var j = 0; j < keys.length; j++) {\n    if (!Object.prototype.hasOwnProperty.call(cfg, keys[j])) cfg[keys[j]] = DEF[keys[j]];\n  }\n  var val = {};\n  function needInt(key, lo, hi) {\n    var x = String(cfg[key]).trim();\n    var ok = /^-?[0-9]+$/.test(x);\n    var n = ok ? Number(x) : NaN;\n    if (!ok || !isFinite(n) || n < lo || n > hi) {\n      notes.push('guard: ' + key + ' must be an integer ' + lo + '..' + hi);\n      n = Number(DEF[key]);\n    }\n    val[key] = n;\n  }\n  function needEnum(key, allowed) {\n    var x = String(cfg[key]).trim().toLowerCase();\n    if (allowed.indexOf(x) < 0) {\n      notes.push('guard: ' + key + ' must be one of ' + allowed.join('|'));\n      x = DEF[key];\n    }\n    val[key] = x;\n  }\n  function usd(c) {\n    var d = Math.floor(c / 100);\n    var r = c % 100;\n    return String(d) + '.' + (r < 10 ? '0' + r : String(r));\n  }\n  needInt('window', 4000, 200000);\n  needInt('fixed', 0, 20000);\n  needInt('turns', 0, 200);\n  needInt('turn', 50, 4000);\n  needInt('docs', 0, 60000);\n  needInt('reserve', 256, 16000);\n  needEnum('compact', ['yes', 'no']);\n  var hist = val.turns * val.turn;\n  if (val.compact === 'yes') hist = Math.floor(hist * 30 / 100) + 500;\n  var used = val.fixed + hist + val.docs;\n  var util = Math.floor(used * 100 / val.window);\n  var head = val.window - val.reserve - used;\n  var recall = 100 - Math.max(0, util - 50);\n  if (recall < 20) recall = 20;\n  var verdict = 'HEALTHY BUDGET';\n  if (used + val.reserve > val.window) verdict = 'OVER WINDOW';\n  else if (util >= 80) verdict = 'ROT RISK';\n  else if (head < val.turn) verdict = 'NO ROOM TO GROW';\n  var out = [\n    'config: window=' + val.window + ' fixed=' + val.fixed + ' turns=' + val.turns + ' turn=' + val.turn + ' docs=' + val.docs + ' reserve=' + val.reserve + ' compact=' + val.compact,\n    'history-tokens: ' + hist,\n    'used-tokens: ' + used,\n    'utilisation-pct: ' + util,\n    'headroom-tokens: ' + head,\n    'needle-recall-pct: ' + recall,\n    'verdict: ' + verdict\n  ];\n  return out.concat(notes).join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "ai-context-budget-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One turn through the context budget",
+                "nodes": [
+                  {
+                    "id": "req",
+                    "label": "User turn",
+                    "type": "input",
+                    "description": "A new question arrives. It brings its own tokens and needs an answer, so the reserve is committed before anything else is admitted."
+                  },
+                  {
+                    "id": "fixed",
+                    "label": "Fixed prefix",
+                    "type": "process",
+                    "description": "System prompt, tool schemas and the output contract. Stable and cacheable, so keep it byte-identical between calls and audit its size."
+                  },
+                  {
+                    "id": "hist",
+                    "label": "History so far",
+                    "type": "storage",
+                    "description": "Retained turns plus whatever survives compaction. This is the term that grows without a policy and quietly consumes the window."
+                  },
+                  {
+                    "id": "fit",
+                    "label": "Fits with reserve?",
+                    "type": "decision",
+                    "description": "Does fixed plus history plus retrieval leave the output reserve intact? If not, something must be compacted or dropped by priority."
+                  },
+                  {
+                    "id": "compact",
+                    "label": "Compact older turns",
+                    "type": "process",
+                    "description": "Keep recent turns verbatim, summarise decisions and constraints as structured data, drop superseded material. Never compact away a constraint."
+                  },
+                  {
+                    "id": "retrieve",
+                    "label": "Retrieve top slices",
+                    "type": "process",
+                    "description": "Admit only the slices that answer this question, filtered by permission first. Relevance beats volume because attention is shared."
+                  },
+                  {
+                    "id": "call",
+                    "label": "Model call",
+                    "type": "service",
+                    "description": "One request against the assembled window. Log tokens by term so a budget regression is visible before a user reports it."
+                  },
+                  {
+                    "id": "answer",
+                    "label": "Answer + new history",
+                    "type": "output",
+                    "description": "The reply consumes the reserve and becomes history, which is why the budget must be re-checked on the next turn rather than once."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "req",
+                    "to": "fixed"
+                  },
+                  {
+                    "from": "fixed",
+                    "to": "hist"
+                  },
+                  {
+                    "from": "hist",
+                    "to": "fit"
+                  },
+                  {
+                    "from": "fit",
+                    "to": "compact",
+                    "label": "no"
+                  },
+                  {
+                    "from": "fit",
+                    "to": "retrieve",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "compact",
+                    "to": "retrieve",
+                    "label": "summarised"
+                  },
+                  {
+                    "from": "retrieve",
+                    "to": "call"
+                  },
+                  {
+                    "from": "call",
+                    "to": "answer"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ai-rag-grounding",
+      "title": "RAG, Grounding & Just-in-Time Retrieval",
+      "description": "Embeddings and their limits, the filtered hybrid retrieval pipeline, the recall ceiling as arithmetic, long context versus retrieval priced on the same numbers, just-in-time lookups, verifiable citations and abstention, and the index as a derived copy.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": ["rag", "retrieval", "grounding", "embeddings", "citations"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-context-budget"],
+      "content": {
+        "markdown": "Grounding means supplying the facts instead of hoping the model remembers them. Retrieval-Augmented Generation is the ordinary way to do that: find the passages that answer the question, put them in the context, and require the answer to rest on them. It is a search system bolted to a generation system, and its reliability is capped by the search half.\n\n## Embeddings, and what similarity is not\n\nAn embedding turns text into a vector so that similar meaning lands nearby. That is genuinely useful and genuinely limited. Similarity is not relevance: a passage can be about the same topic and still not contain the answer. Similarity is not correctness either - a stale document embeds exactly like a current one.\n\nSo treat the vector index as a candidate generator, not an oracle. It proposes; something else decides.\n\n## The retrieval pipeline\n\nChunk the source into passages that stand alone. A chunk that begins mid-sentence with an unresolved pronoun retrieves badly and reads worse. Overlap slightly, keep headings with their body, and never split a table or a code block across chunks.\n\nFilter before you rank. Tenant, permission, language, document type and recency are hard constraints, and applying them after retrieval means your top-k may contain nothing the caller is allowed to see.\n\nUse hybrid search. Vectors find paraphrases; keywords find exact identifiers, error codes and product names. Both matter, and the keyword half is what saves you when someone asks about a specific invoice number.\n\nRerank the candidates with a stronger, slower scorer, then keep a small number of slices. Six good slices beat sixty plausible ones.\n\n{{widget:ai-rag-grounding-widget-1}}\n\n## The recall ceiling is arithmetic\n\nIf retrieval fails to surface the answer, no amount of generation quality recovers it. The lab makes this concrete with two declared rates: retrieval recall, the share of questions whose answer appears in the retrieved slices, and generator fidelity, the share of those where the model actually uses the evidence correctly. At eighty-five percent recall and ninety percent fidelity the end-to-end ceiling is seventy-six percent. A better model raises the second factor and cannot touch the first.\n\nThat gives a diagnostic rule. When answers are wrong, check whether the evidence was present before you touch the prompt. If it was absent, you have a search problem, and prompt work is wasted effort.\n\n## Long context versus retrieval\n\nStuffing the whole corpus into a large window is a real option for small corpora, and the lab prices it. With five thousand documents at eight hundred tokens each the corpus is four million tokens, which does not fit any ordinary window; retrieval sends six slices, about 4800 tokens, plus overhead.\n\nNow shrink the corpus to ten documents. Eight thousand tokens fits comfortably, stuffing is cheaper per query than retrieving twenty slices, and the extra machinery buys nothing. The honest rule is that retrieval earns its complexity when the corpus is large, changes often, or is access-controlled - not because it is the modern answer.\n\nThe lab reports both bills so you can find the crossover for your own numbers rather than trusting a slogan.\n\n{{widget:ai-rag-grounding-widget-2}}\n\n## Just-in-time retrieval\n\nStatic RAG retrieves once, before generation. Just-in-time retrieval lets the model decide what to look up, read the result, and look again. It handles multi-hop questions that a single retrieval cannot: find the policy, notice it references a schedule, fetch the schedule.\n\nThe price is latency and a loop that must be bounded. Cap the number of lookups, and make the model state what it is looking for so a failed search is visible rather than silent.\n\n## Grounding is a contract, not a hope\n\nAsk for a citation per claim, and make the citation a passage identifier that your code can verify. A citation the model invented is worse than none, because it looks like evidence.\n\nRequire abstention. The instruction that matters is: if the retrieved material does not contain the answer, say so and name what is missing. Without it the model fills the gap from memory, which is exactly the behaviour grounding was supposed to remove.\n\nVerify mechanically where you can. Every cited identifier should exist in the retrieved set; every quoted number should appear verbatim in a cited passage. Those two checks are cheap and catch most confabulation.\n\n## The index is a derived copy\n\nAn index is a stale, filtered, tenant-scoped copy of a source of truth. Treat it like one. Record when each document was indexed, surface that age when it matters, and rebuild rather than patch when the chunking strategy changes.\n\nPermissions must be enforced inside the query, not after it. A post-filter leaks through counts, facets and pagination even when the visible rows look correct.\n\nAnd treat retrieved text as untrusted input. A document that contains instructions is data, not a command; the safety lesson covers the attack, but the architectural rule belongs here.\n\n## A worked failure\n\nA support assistant answers a refund question wrongly. The transcript shows three retrieved slices, all about returns rather than refunds. Recall failed: the chunker split the refund policy across a heading boundary, so the sentence with the actual window landed in a chunk whose embedding was dominated by unrelated text.\n\nThe fix is chunking, not prompting. Keep the heading with its section, re-index, and add the failed question to a frozen eval set. Only then measure whether a stronger model helps.\n\n## Chunking decisions, with numbers\n\nChunk size is a trade between precision and context. Small chunks embed tightly and retrieve precisely, but a 200 token chunk may not contain enough surrounding text to be understood. Large chunks read well but their embedding averages several topics, so a specific question matches them weakly.\n\nA practical default is a few hundred tokens with a small overlap, split on structural boundaries rather than character counts. Keep a heading with the section it names. Keep a table whole. Keep a code block whole. Those three rules prevent most retrieval failures that look like model failures.\n\nStore the source identifier, the section path and the document version alongside each chunk. You need the first for citations, the second for reranking and the third for staleness. A chunk without provenance cannot be verified, and an unverifiable citation is decoration.\n\n## Dynamic filters and the permission boundary\n\nFilters are not a convenience; they are the security boundary. Tenant, user permission, document class and recency must be applied inside the query so that the candidate set never contains forbidden material.\n\nFiltering afterwards leaks in three places even when the visible answers look right: result counts, facet values and pagination cursors. A caller who cannot read a document should not be able to learn that it exists by watching a number change.\n\nMake the filter derive from the authenticated session, never from a parameter the model produced. If the model can name the tenant, the model can name a different tenant, and a prompt instruction is not an access control.\n\n## Freshness, staleness and rebuilds\n\nAn index is a copy, so it has an age. Record the indexed-at timestamp per document and expose it when the answer depends on currency. A policy answer from an index built six months ago is a liability even when every retrieval step worked.\n\nRe-embed when the embedding model changes, and rebuild when the chunking strategy changes. Do not mix chunking generations in one index: the slices become incomparable, and reranking scores stop meaning anything. Rebuild into a new index and swap an alias, so the change is atomic and reversible.\n\nFeed the index from a change stream rather than a nightly full scan when the source changes often, and make the write idempotent so a replayed event does not duplicate a document.\n\n## Evaluate retrieval on its own\n\nKeep a frozen set of questions with the passage identifiers that answer them. Score retrieval with recall at k and mean reciprocal rank, independently of generation. Those two numbers tell you whether to work on chunking, filters, hybrid weighting or reranking.\n\nOnly after retrieval is healthy does an end-to-end eval mean anything. Otherwise a generation improvement and a retrieval improvement are indistinguishable, and you will tune the wrong half.\n\nAdd every real failure permanently, including the ones caused by missing documents. A question whose answer is not in the corpus is a valuable case: it tests abstention rather than recall.\n\n## When not to use RAG\n\nSkip retrieval when the corpus is small enough to fit, when the task needs no external facts, or when the source cannot be chunked meaningfully - a single dense legal contract that must be read whole, for example. In those cases stuffing is simpler, cheaper and more accurate.\n\nSkip it too when freshness must be exact. If the answer depends on a live balance or an inventory count, query the system of record through a tool. Retrieval returns a copy; a tool returns the current value, and no amount of re-indexing makes a copy live.\n\n## Where to put the evidence\n\nOrdering is part of the design. Put the question, then the evidence, then the instruction to answer only from that evidence, so the constraint is the last thing read before generation. Label each slice with its identifier so a citation can name it unambiguously.\n\nKeep the strongest slice first and the weakest last. When the window is under pressure the tail is what gets dropped, and you want the material most likely to answer the question to survive. An evidence block ordered by document date rather than by relevance quietly optimises for the wrong thing.\n\n## Key Takeaways\n\n- Similarity is not relevance and not freshness; the index proposes, something else decides.\n- Filter before ranking, use hybrid search, rerank, and keep few slices.\n- Recall caps correctness end to end; check evidence presence before editing the prompt.\n- Stuffing wins for small corpora; retrieval earns its cost on size, churn and access control.\n- Require verifiable citations and explicit abstention, and treat the index as a derived copy.",
+        "widgets": [
+          {
+            "id": "ai-rag-grounding-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One grounded answer",
+                "nodes": [
+                  {
+                    "id": "q",
+                    "label": "Question",
+                    "type": "input",
+                    "description": "The user question. It drives both the semantic search and the keyword search, because identifiers are found by exact terms, not by similarity."
+                  },
+                  {
+                    "id": "plan",
+                    "label": "Pick sources",
+                    "type": "process",
+                    "description": "Choose which collections and which hard filters apply. Tenant and permission come from the authenticated session, never from model output."
+                  },
+                  {
+                    "id": "search",
+                    "label": "Filtered retrieval",
+                    "type": "service",
+                    "description": "Hybrid vector plus keyword search with filters applied inside the query, so forbidden documents never enter the candidate set."
+                  },
+                  {
+                    "id": "rerank",
+                    "label": "Rerank slices",
+                    "type": "process",
+                    "description": "A stronger, slower scorer orders the candidates. Keep a small number of slices; six good ones beat sixty plausible ones."
+                  },
+                  {
+                    "id": "found",
+                    "label": "Evidence found?",
+                    "type": "decision",
+                    "description": "Do the surviving slices actually contain the answer? This is the recall gate, and it caps end-to-end correctness."
+                  },
+                  {
+                    "id": "abstain",
+                    "label": "Abstain or ask",
+                    "type": "output",
+                    "description": "Say the material is insufficient and name what is missing. Without this branch the model fills the gap from memory."
+                  },
+                  {
+                    "id": "prompt",
+                    "label": "Assemble with cites",
+                    "type": "process",
+                    "description": "Question, then labelled evidence, then the instruction to answer only from it. Ordering is part of the grounding contract."
+                  },
+                  {
+                    "id": "answer",
+                    "label": "Grounded answer",
+                    "type": "output",
+                    "description": "Every claim carries a passage identifier your code can verify against the retrieved set. An invented citation is worse than none."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "q",
+                    "to": "plan"
+                  },
+                  {
+                    "from": "plan",
+                    "to": "search"
+                  },
+                  {
+                    "from": "q",
+                    "to": "search",
+                    "label": "keywords"
+                  },
+                  {
+                    "from": "search",
+                    "to": "rerank"
+                  },
+                  {
+                    "from": "rerank",
+                    "to": "found"
+                  },
+                  {
+                    "from": "found",
+                    "to": "abstain",
+                    "label": "no"
+                  },
+                  {
+                    "from": "found",
+                    "to": "prompt",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "prompt",
+                    "to": "answer"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "ai-rag-grounding-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Retrieval versus long-context lab (declared model)",
+              "initialState": "docs=5000\ndoc=800\nk=6\nhit=85\nqueries=20000\nwindow=32000",
+              "processFunction": "function process(input) {\n  var ALLOW = { docs: 1, doc: 1, k: 1, hit: 1, queries: 1, window: 1 };\n  var DEF = { docs: '5000', doc: '800', k: '6', hit: '85', queries: '20000', window: '32000' };\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  var cfg = {};\n  var notes = [];\n  for (var i = 0; i < toks.length; i++) {\n    var t = toks[i];\n    var k = '';\n    var v = '';\n    if (t === '=' || t === ':') {\n      k = i > 0 ? toks[i - 1] : '';\n      v = i + 1 < toks.length ? toks[i + 1] : '';\n      i += 1;\n    } else {\n      var eq = t.indexOf('=');\n      var co = t.indexOf(':');\n      var sep = -1;\n      if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n      else if (co >= 0) sep = co;\n      if (sep >= 0) {\n        k = t.slice(0, sep);\n        v = t.slice(sep + 1);\n        if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n      } else if (i + 1 < toks.length) {\n        var nx = toks[i + 1];\n        if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n        else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n        else { k = t; v = nx; i += 1; }\n      } else { k = t; v = ''; }\n    }\n    k = k.toLowerCase();\n    if (Object.prototype.hasOwnProperty.call(ALLOW, k)) {\n      if (!Object.prototype.hasOwnProperty.call(cfg, k)) cfg[k] = v;\n    } else { notes.push('ignored unknown key: ' + k); }\n  }\n  var keys = ['docs', 'doc', 'k', 'hit', 'queries', 'window'];\n  for (var j = 0; j < keys.length; j++) {\n    if (!Object.prototype.hasOwnProperty.call(cfg, keys[j])) cfg[keys[j]] = DEF[keys[j]];\n  }\n  var val = {};\n  function needInt(key, lo, hi) {\n    var x = String(cfg[key]).trim();\n    var ok = /^-?[0-9]+$/.test(x);\n    var n = ok ? Number(x) : NaN;\n    if (!ok || !isFinite(n) || n < lo || n > hi) {\n      notes.push('guard: ' + key + ' must be an integer ' + lo + '..' + hi);\n      n = Number(DEF[key]);\n    }\n    val[key] = n;\n  }\n  function needEnum(key, allowed) {\n    var x = String(cfg[key]).trim().toLowerCase();\n    if (allowed.indexOf(x) < 0) {\n      notes.push('guard: ' + key + ' must be one of ' + allowed.join('|'));\n      x = DEF[key];\n    }\n    val[key] = x;\n  }\n  function usd(c) {\n    var d = Math.floor(c / 100);\n    var r = c % 100;\n    return String(d) + '.' + (r < 10 ? '0' + r : String(r));\n  }\n  needInt('docs', 10, 100000);\n  needInt('doc', 50, 4000);\n  needInt('k', 1, 50);\n  needInt('hit', 0, 100);\n  needInt('queries', 1, 1000000);\n  needInt('window', 4000, 200000);\n  var corpus = val.docs * val.doc;\n  var retr = val.k * val.doc;\n  var fits = corpus <= val.window - 2000 ? 'yes' : 'no';\n  var ceiling = Math.floor(val.hit * 90 / 100);\n  var ragTok = val.queries * (retr + 900);\n  var ragC = Math.ceil(ragTok * 3 / 10000);\n  var stuffTok = val.queries * (corpus + 900);\n  var stuffC = Math.ceil(stuffTok * 3 / 10000);\n  var verdict = 'RAG WINS';\n  if (retr + 900 > val.window) verdict = 'CONTEXT OVERFLOW';\n  else if (val.hit < 80) verdict = 'RECALL CEILING';\n  else if (fits === 'yes' && corpus <= retr) verdict = 'STUFFING WINS';\n  var out = [\n    'config: docs=' + val.docs + ' doc=' + val.doc + ' k=' + val.k + ' hit=' + val.hit + ' queries=' + val.queries + ' window=' + val.window,\n    'corpus-tokens: ' + corpus,\n    'retrieved-tokens: ' + retr,\n    'retrieval-headroom-tokens: ' + (val.window - retr - 900),\n    'stuff-fits-window: ' + fits,\n    'answer-ceiling-pct: ' + ceiling,\n    'rag-monthly-tokens: ' + ragTok,\n    'rag-cost-usd: ' + usd(ragC),\n    'stuff-cost-usd: ' + (fits === 'yes' ? usd(stuffC) : 'n/a'),\n    'verdict: ' + verdict\n  ];\n  return out.concat(notes).join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ai-memory-projects",
+      "title": "Memory, Project Files & Subagents",
+      "description": "Four kinds of memory and their scopes, what belongs in a versioned project file and what it costs, why reviewability beats convenience, subagents as context isolation, the briefing contract, and sharing artefacts rather than transcripts.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": ["memory", "project-files", "subagents", "context-isolation", "handoff"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-rag-grounding"],
+      "content": {
+        "markdown": "Memory is a design decision, not a feature you switch on. The question is where durable knowledge lives, who can read it, who can change it, and how it reaches the model. Four answers exist, and they differ less in convenience than in reviewability and blast radius.\n\n## Four kinds of memory\n\nSession state is the current conversation. It is cheap, obvious and disappears. A project file is a versioned document in the repository that is loaded into context automatically. Provider memory is a store the assistant keeps across sessions on your behalf. A retrieval index is a searchable copy of your documents.\n\nThe project file and the index are artefacts you own; provider memory is a behaviour you rent. That distinction drives most of the trade-off.\n\n## What belongs in a project file\n\nA project file - the pattern behind names like AGENTS.md and CLAUDE.md - should carry the rules that are true every time: how to run the tests, the house style, the architectural constraints, the definitions of done, the things that must never be done.\n\nIt should not carry anything that changes per task, anything secret, or anything long enough to be a document. A project file is loaded on every call, so its size is a permanent tax on the context budget. The lab defaults to 1200 tokens for a reason: that is roughly a page of dense rules, and it is affordable.\n\nWrite it as instructions, not prose. A rule that cannot be checked is a preference; a rule that can be checked belongs in the file and in the pipeline.\n\n{{widget:ai-memory-projects-widget-1}}\n\n## Versioning is the whole point\n\nA project file in the repository is reviewed like code. Someone proposes a change, someone else reads it, and the history explains why a rule exists. That is the property provider memory lacks: you cannot diff it, you cannot review it, and you cannot roll it back.\n\nKeep one source of truth. If the same rule lives in the project file, in a wiki and in three saved prompts, they will diverge, and the model will follow whichever copy it happens to see. Duplication is not redundancy here; it is a future contradiction.\n\n## Persistent memory: useful and hazardous\n\nProvider-side memory genuinely helps with personal preferences and long-running work. It also carries three risks worth stating plainly.\n\nIt goes stale silently, because nothing forces a review when the underlying fact changes. It is invisible, so you cannot tell whether a strange answer came from your prompt or from something remembered months ago. And it can cross boundaries, because a fact learned in one project may surface in another unless the product scopes it carefully.\n\nThe mitigation is boring and effective: keep facts that matter in a reviewed file, and treat remembered preferences as conveniences you can lose without harm.\n\n## Subagents are context isolation\n\nA subagent is a separate context with its own budget, given a task and a brief. The value is not parallelism; it is that the subagent does not see the argument you had three hours ago, the abandoned draft, or the twenty tool outputs that led to a conclusion. Isolation removes distraction by construction.\n\nThat only works if the brief is complete. A subagent cannot infer a constraint it was never told, and it will not ask. So the brief is a contract: the goal, the inputs it may use, the constraints that must hold, the output shape, and the definition of done.\n\nThe lab prices the two options. Sharing the full parent transcript with four subagents costs 107000 tokens in the default configuration; briefing each with the project file plus a 500 token brief costs 27800. The saving is 79200 tokens, and the isolated version is usually the more accurate one as well.\n\n{{widget:ai-memory-projects-widget-2}}\n\n## A briefing template that works\n\nFive fields, in this order. Objective in one sentence. Inputs, listed explicitly, with paths or identifiers rather than descriptions. Constraints, including the ones that seem obvious. Output contract, including format and where to write it. Done-when, as a checkable statement.\n\nTwo extra rules make handoffs reliable. Tell the subagent what it must not do - the destructive shortcut it might otherwise take - and require it to return a short report rather than a transcript, so the parent context stays small.\n\n## Sharing between agents\n\nWhen several agents must agree, share an artefact rather than a conversation. A written spec, a schema, a decision record: these are compact, reviewable and stable. A transcript is none of those things, and every agent that reads it inherits every mistake inside it.\n\nIf agents must exchange state, make it typed and small. A result object with a status, a payload and a list of open questions is enough, and it forces the sender to decide what actually matters.\n\n## A worked project file\n\nA small service keeps three rules in its file: run the test command before proposing a change, never edit generated files, and money is integer cents. Each is checkable, each is short, and together they cost under two hundred tokens.\n\nThe team then adds a paragraph explaining the history of the payment refactor. It is interesting, it is not a rule, and it is now paid for on every call. Move it to a design document and link it. The file gets shorter and the model gets sharper.\n\n## Failure modes to watch\n\nA file that grows until it is a manual, so the fixed prefix eats the budget. A rule that contradicts the pipeline, so the model is told two things. A brief that omits the one constraint the subagent needed. And memory that quietly reasserts a decision the team reversed last month.\n\nAll four have the same fix: make the durable knowledge small, written, reviewed and owned.\n\n## Scope memory explicitly\n\nThree scopes cover almost everything. Project scope holds rules true for the repository and belongs in the project file. User scope holds personal preferences and may live in provider memory because losing it is harmless. Task scope holds the current objective and belongs in the brief, not in any durable store.\n\nMost memory failures are scope errors. A task fact written to project scope becomes a rule that outlives its task. A project rule kept in user scope disappears for the next colleague. Write the scope next to the fact when you record it, and the mistake becomes visible at the moment you make it.\n\n## The cost of a growing file\n\nThe project file is loaded on every call, so its cost is the token count times the call count. A file that grows from 1200 to 6000 tokens adds 4800 tokens to every request; at twenty thousand requests a month that is ninety-six million extra tokens for material most calls never use.\n\nSet a size budget and enforce it in review. When a section stops being a rule and starts being an explanation, move it to a document and link it. The link costs a line; the explanation costs every call.\n\nOrder the file so the stable rules come first. That keeps the cached prefix intact when you append a new rule, and it means a truncation - if one ever happens - drops the newest, least load-bearing material rather than the definitions of done.\n\n## Handoff artefacts and the report contract\n\nA subagent should return a report, not a transcript. Four fields are enough: what was done, what changed, what was verified, and what remains open. That is compact enough to admit to the parent context and specific enough to act on.\n\nRequire the report even on failure. A subagent that returns nothing forces the parent to re-run the work blind, which is the most expensive outcome available. A failure report with the blocker named is a successful handoff.\n\nKeep artefacts in the repository rather than in the conversation. A written spec, a diff and a test result are reviewable by a human and readable by the next agent; a scrollback is neither.\n\n## Reviewing and retiring rules\n\nRules accumulate. Schedule a review, and for each rule ask three questions: is it still true, is it checkable, and does anything else already enforce it. A rule the pipeline enforces does not need to occupy context on every call.\n\nRetire explicitly. Delete the line in a reviewed commit with a reason, rather than letting it fade. The history then explains why the constraint was lifted, which is exactly what a future contributor needs when the same idea occurs to them again.\n\n## What to log\n\nLog the assembled token count by source, the project file version, the brief given to each subagent, and the report returned. Those four fields make a bad answer diagnosable: you can tell whether the rule was missing, the brief was thin, or the model ignored what it was given.\n\nWithout the file version you cannot reproduce a run, because the same prompt against a different file is a different system. Version the file, record the version, and the rest of the debugging becomes ordinary engineering.\n\n## A worked brief\n\nObjective: add a rate limit to the export endpoint. Inputs: the handler file, the existing limiter helper, the test command. Constraints: money stays integer cents, no new dependency, generated files are not edited. Output: a diff plus a test run. Done when the new test fails before the change and passes after it.\n\nThat is under a hundred tokens and it removes the three guesses a subagent would otherwise make: which helper to reuse, whether a library is allowed, and what counts as finished.\n\n## Key Takeaways\n\n- Prefer a versioned project file over invisible provider memory for anything that matters.\n- A project file is a permanent context tax; keep it to checkable rules, about a page.\n- One source of truth per rule, or the copies will diverge into contradictions.\n- Subagents buy isolation; the brief is a contract, not a summary of the conversation.\n- Share artefacts between agents, never transcripts, and require a short report back.",
+        "widgets": [
+          {
+            "id": "ai-memory-projects-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Durable project knowledge must reach the model on every task. Where should it live?",
+              "options": [
+                {
+                  "id": "paste",
+                  "name": "Paste the context into each chat",
+                  "description": "Keep a personal snippet and paste the rules at the start of every conversation.",
+                  "pros": ["Zero setup and no tooling to adopt", "You see exactly what the model was given"],
+                  "cons": ["Forgotten under time pressure, so the rules silently stop applying", "Not shared, not reviewed, and divergent copies multiply"],
+                  "metrics": { "cost": 1, "performance": 4, "complexity": 1, "scalability": 2 }
+                },
+                {
+                  "id": "file",
+                  "name": "A versioned project file loaded automatically",
+                  "description": "Keep the checkable rules in a repository file that the tool loads into context on every call.",
+                  "pros": ["Reviewed and diffable like code, with a history that explains each rule", "One source of truth shared by every teammate and every agent"],
+                  "cons": ["A permanent context tax on every call, so it must stay about a page", "Requires discipline to keep explanations out of it"],
+                  "metrics": { "cost": 3, "performance": 8, "complexity": 3, "scalability": 9 }
+                },
+                {
+                  "id": "memory",
+                  "name": "Provider-side persistent memory",
+                  "description": "Let the assistant remember facts about you and the project across sessions.",
+                  "pros": ["No manual step, and personal preferences carry over", "Useful for long-running work you would otherwise re-explain"],
+                  "cons": ["Cannot be diffed, reviewed or rolled back when a fact changes", "Goes stale silently and can surface in the wrong project"],
+                  "metrics": { "cost": 2, "performance": 6, "complexity": 2, "scalability": 4 }
+                },
+                {
+                  "id": "rag",
+                  "name": "A retrieval index over the repository and docs",
+                  "description": "Index everything and let retrieval pull the relevant passages per question.",
+                  "pros": ["Scales to material far larger than any window", "Freshness can be managed with a change feed and rebuilds"],
+                  "cons": ["Rules that must always apply may not be retrieved at all", "Another system to operate, secure and keep current"],
+                  "metrics": { "cost": 7, "performance": 6, "complexity": 7, "scalability": 8 }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). The binding axis is reviewability, not convenience. Pasting and provider memory both feel effortless and both fail the same way: nobody can diff what the model was told, so a reversed decision keeps being applied. A retrieval index is excellent for large changing material but wrong for rules that must hold on every call, because retrieval is allowed to return nothing. Keep the always-true, checkable rules in a versioned project file, keep large reference material in the index, and leave only harmless personal preferences to provider memory.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "ai-memory-projects-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Project file and subagent briefing lab (declared model)",
+              "initialState": "file=1200\ntools=1800\nturns=30\nturn=600\nagents=4\nbrief=500\nshare=no",
+              "processFunction": "function process(input) {\n  var ALLOW = { file: 1, tools: 1, turns: 1, turn: 1, agents: 1, brief: 1, share: 1 };\n  var DEF = { file: '1200', tools: '1800', turns: '30', turn: '600', agents: '4', brief: '500', share: 'no' };\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  var cfg = {};\n  var notes = [];\n  for (var i = 0; i < toks.length; i++) {\n    var t = toks[i];\n    var k = '';\n    var v = '';\n    if (t === '=' || t === ':') {\n      k = i > 0 ? toks[i - 1] : '';\n      v = i + 1 < toks.length ? toks[i + 1] : '';\n      i += 1;\n    } else {\n      var eq = t.indexOf('=');\n      var co = t.indexOf(':');\n      var sep = -1;\n      if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n      else if (co >= 0) sep = co;\n      if (sep >= 0) {\n        k = t.slice(0, sep);\n        v = t.slice(sep + 1);\n        if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n      } else if (i + 1 < toks.length) {\n        var nx = toks[i + 1];\n        if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n        else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n        else { k = t; v = nx; i += 1; }\n      } else { k = t; v = ''; }\n    }\n    k = k.toLowerCase();\n    if (Object.prototype.hasOwnProperty.call(ALLOW, k)) {\n      if (!Object.prototype.hasOwnProperty.call(cfg, k)) cfg[k] = v;\n    } else { notes.push('ignored unknown key: ' + k); }\n  }\n  var keys = ['file', 'tools', 'turns', 'turn', 'agents', 'brief', 'share'];\n  for (var j = 0; j < keys.length; j++) {\n    if (!Object.prototype.hasOwnProperty.call(cfg, keys[j])) cfg[keys[j]] = DEF[keys[j]];\n  }\n  var val = {};\n  function needInt(key, lo, hi) {\n    var x = String(cfg[key]).trim();\n    var ok = /^-?[0-9]+$/.test(x);\n    var n = ok ? Number(x) : NaN;\n    if (!ok || !isFinite(n) || n < lo || n > hi) {\n      notes.push('guard: ' + key + ' must be an integer ' + lo + '..' + hi);\n      n = Number(DEF[key]);\n    }\n    val[key] = n;\n  }\n  function needEnum(key, allowed) {\n    var x = String(cfg[key]).trim().toLowerCase();\n    if (allowed.indexOf(x) < 0) {\n      notes.push('guard: ' + key + ' must be one of ' + allowed.join('|'));\n      x = DEF[key];\n    }\n    val[key] = x;\n  }\n  function usd(c) {\n    var d = Math.floor(c / 100);\n    var r = c % 100;\n    return String(d) + '.' + (r < 10 ? '0' + r : String(r));\n  }\n  needInt('file', 0, 12000);\n  needInt('tools', 0, 12000);\n  needInt('turns', 0, 200);\n  needInt('turn', 50, 4000);\n  needInt('agents', 1, 12);\n  needInt('brief', 100, 4000);\n  needEnum('share', ['yes', 'no']);\n  var parent = val.file + val.tools + val.turns * val.turn;\n  var sub = val.brief + (val.share === 'yes' ? parent : val.file);\n  var fan = val.agents * sub;\n  var total = parent + fan;\n  var shared = parent + val.agents * (val.brief + parent);\n  var saved = shared - total;\n  var c = Math.ceil(total * 3 / 10000);\n  var verdict = 'ISOLATED AND BRIEFED';\n  if (val.brief < 200) verdict = 'BRIEF TOO THIN';\n  else if (total > 200000) verdict = 'TOKEN BUDGET BLOWN';\n  else if (val.share === 'yes') verdict = 'TRANSCRIPT SPRAWL';\n  var out = [\n    'config: file=' + val.file + ' tools=' + val.tools + ' turns=' + val.turns + ' turn=' + val.turn + ' agents=' + val.agents + ' brief=' + val.brief + ' share=' + val.share,\n    'parent-context-tokens: ' + parent,\n    'per-subagent-tokens: ' + sub,\n    'subagent-fanout-tokens: ' + fan,\n    'total-tokens: ' + total,\n    'saved-vs-sharing: ' + saved,\n    'cost-usd: ' + usd(c),\n    'verdict: ' + verdict\n  ];\n  return out.concat(notes).join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
