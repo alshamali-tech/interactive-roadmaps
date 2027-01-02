@@ -1,0 +1,487 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "spring-boot",
+    "title": "Spring Boot",
+    "description": "Enterprise Java with Spring: the IoC/DI container and AOP, Boot autoconfiguration and actuators, Spring MVC, Hibernate/JPA and Spring Data, Spring Security with OAuth2/JWT, Spring Cloud microservices, and testing - reusing the backend engineering fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "sb00-spring-core",
+    "title": "Spring Core: IoC, DI & AOP",
+    "order": 0,
+    "description": "The core every Spring module stands on: why the framework exists and what the ecosystem names mean, the IoC container's beans, injection routes, lifecycle and scopes with a fix-the-container drill, and AOP's proxies, advice order and the transaction traps that follow from them."
+  },
+  "lessons": [
+    {
+      "id": "sb-why-spring",
+      "title": "Why Spring: Terminology & Architecture",
+      "description": "The wiring problem Spring removes, the bean/container/IoC/DI vocabulary, a first annotated Java class, the ecosystem without the fog, and a worked 24-versus-6 edit-site example - plus the honest case for not using a framework at all.",
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": [
+          "spring",
+          "ioc",
+          "dependency-injection",
+          "java",
+          "ecosystem"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "be-oop-solid"
+      ],
+      "content": {
+        "markdown": "Spring is a framework that builds and wires the objects of a Java application for you, so your code describes what it needs instead of assembling everything by hand. If you have ever written a Java program where half the code was new this, new that, passing five objects into a constructor just so one method could run, you have felt the problem Spring removes. Every serious Java backend you will meet at work - banking, insurance, logistics, government - is very likely running on Spring, so this is not an optional extra in the Java world. It is the default.\n\n## The Problem Spring Solves\n\nImagine an OrderService that calculates a total. To do its job it needs a PriceCalculator, which needs a TaxTable, which needs a ConfigReader. Without a framework, every place in your code that wants an OrderService must build that whole chain by hand: construct the reader, feed it to the table, feed the table to the calculator, feed the calculator to the service. The object you actually wanted is four constructions deep.\n\nNow count the damage. If six different call sites each build that chain of four classes, you have 24 constructor calls scattered through the codebase, all repeating the same assembly recipe. The day TaxTable needs one more dependency, you edit six places and hope you found them all. The day you want to test OrderService with a fake tax table, you cannot, because the construction is hardcoded at every site. The wiring code is not business logic. It is plumbing, and it multiplies.\n\n## What Spring Actually Is\n\nSpring flips the ownership of construction. Instead of your objects creating their dependencies, you declare the classes and what they need, and a runtime piece called the container creates the objects and hands each one its dependencies. This reversal has a name: inversion of control, or IoC. The container controls construction; your code just declares. The act of handing a dependency to an object is called dependency injection, or DI.\n\nThree terms carry the whole vocabulary. A bean is simply an object that the container owns and manages - your OrderService becomes a bean. The container, in modern Spring called the ApplicationContext, is the registry that builds beans, wires them and keeps them around. Configuration is how you tell the container what exists: annotations on your classes, or small factory methods. You will meet a fourth term, AOP, later in this module; it is the machinery for concerns like logging that cut across many beans at once.\n\n## A First Taste of Java and Annotations\n\nJava syntax is taught here as we go; the object-oriented ideas themselves are covered by the backend track and not repeated. A Java class declares fields and a constructor. Here is the service written plainly, with no framework at all:\n\n    class OrderService {\n        private final PriceCalculator prices;\n        OrderService(PriceCalculator prices) {\n            this.prices = prices;\n        }\n    }\n\nThe constructor says: to build me, hand me a PriceCalculator. The field is final, meaning it cannot be reassigned after construction - a small guarantee that the dependency is always there. Now the Spring version adds one annotation, which is metadata the framework reads at startup:\n\n    @Service\n    class OrderService {\n        private final PriceCalculator prices;\n        OrderService(PriceCalculator prices) {\n            this.prices = prices;\n        }\n    }\n\nThe @Service annotation marks the class as a bean. At startup Spring scans your packages, finds every marked class, reads each constructor, and works out what to inject. Because the constructor asks for a PriceCalculator, Spring finds that bean and passes it in. You never write the assembly code; the constructor signature is the declaration.\n\n{{widget:sb-why-spring-widget-1}}\n\n## The Ecosystem Without the Fog\n\nThe names confuse beginners because they overlap. Spring Framework is the core: the container, injection, and the AOP machinery. Everything else builds on it. Spring Boot is the same core plus defaults: it guesses sensible configuration from the libraries on your classpath and starts an embedded web server, so a web app is a main method, not a deployment ritual.\n\nSpring MVC is the web layer: it maps HTTP requests onto methods of your beans. Spring Data sits on the persistence side and turns database access into small interfaces. Spring Security handles authentication and authorization. Spring Cloud adds the distributed-system pieces - discovery, gateway, circuit breakers - for teams running many services. You do not learn all of these at once. This track walks them in that order, and each one is just beans plus a convention.\n\n## Convention Over Configuration\n\nThe honest historical note: early Spring moved the wiring problem into large XML files. It was still an improvement over scattered construction, but teams drowned in configuration. Boot's answer was convention over configuration: if a database driver is on the classpath, assume a datasource; if the web starter is present, assume an embedded server on port 8080. You override only the defaults you disagree with.\n\nThat is a real trade, not a free lunch. Defaults you did not choose are behavior you did not read, and the debugging skill in Boot is knowing which autoconfiguration produced the bean you got. The next module opens that box. For now the point is narrower: the container plus sensible defaults removes most of the ceremony that used to make Java enterprise work heavy.\n\n{{widget:sb-why-spring-widget-2}}\n\n## A Worked Wiring Example\n\nReturn to the six call sites. In the manual world, adding one dependency to TaxTable means editing six construction chains, and a missed site fails at runtime when that code path finally executes. In the Spring world, TaxTable is one bean definition; you change its constructor, the container re-reads the signature, and all six consumers receive the new wiring with zero edits at the call sites. Six places to change becomes one.\n\nTesting improves the same way. To test OrderService against a fake tax table you do not touch production code at all; you hand the constructor a fake directly in the test, or register a test bean that replaces the real one. The seam that makes production wiring automatic is the same seam that makes substitution trivial. That is the deepest reason DI won: it is not about saving keystrokes, it is about making dependencies visible and replaceable.\n\n## Failure Mode: The Framework Tourist\n\nThe opposite failure also exists: reaching for Spring when the problem does not need it. A fifty-line command-line script, a one-file data migration, a tiny internal tool - these gain nothing from a container and pay for it in startup time, dependency weight and indirection. If there is exactly one implementation of everything and no substitution or lifecycle to manage, plain construction is clearer.\n\nThe test is the same workload sentence you learned for data structures: how many collaborating objects, how many implementations, how much lifecycle. Spring earns its place when the answer is many, several and real. Choose it for the wiring problem you actually have, not because enterprise Java is supposed to look like this.\n\n## Honest Scope\n\nThis lesson is the map, not the machinery. The container's real lifecycle, scopes and injection rules are the next lesson; AOP is the third. Nothing here runs Java in your browser - the site has no JVM - so the drills in this track model Spring's rules in JavaScript and the code snippets are for reading and for your local editor. The 24-versus-6 arithmetic is a declared model of edit sites, not a benchmark.\n\n## Check Yourself\n\nWithout scrolling: define bean, container and dependency injection in one sentence each; explain what inversion of control reverses; and say why a constructor signature is enough for Spring to wire a class.\n\n## Key Takeaways\n\n- Spring's container builds and wires your objects; you declare classes and dependencies instead of assembling chains by hand.\n- A bean is a container-managed object; the ApplicationContext is the container; annotations are the configuration it reads.\n- Constructor injection makes dependencies visible, final and replaceable - the same seam serves production wiring and tests.\n- Boot is Spring plus defaults and an embedded server; the skill it demands is knowing which default produced your bean.\n- Choose Spring for a real wiring problem; a tiny script with one implementation of everything does not need a container.\n",
+        "widgets": [
+          {
+            "id": "sb-why-spring-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "From Classes to a Running App",
+                "nodes": [
+                  {
+                    "id": "classes",
+                    "label": "Your classes",
+                    "type": "input",
+                    "description": "Plain Java classes with constructors that declare what they need. Annotations mark which ones become beans."
+                  },
+                  {
+                    "id": "config",
+                    "label": "Configuration",
+                    "type": "process",
+                    "description": "Component scan reads annotations; @Bean methods declare the rest. Both routes produce bean definitions."
+                  },
+                  {
+                    "id": "boot",
+                    "label": "Boot autoconfig",
+                    "type": "service",
+                    "description": "Spring Boot adds sensible defaults from the libraries on the classpath, so most beans need no explicit configuration."
+                  },
+                  {
+                    "id": "ctx",
+                    "label": "IoC container",
+                    "type": "service",
+                    "description": "The ApplicationContext builds each bean, resolves its dependencies recursively and caches singletons."
+                  },
+                  {
+                    "id": "beans",
+                    "label": "Wired beans",
+                    "type": "process",
+                    "description": "Finished objects with their dependencies injected, ready to serve calls."
+                  },
+                  {
+                    "id": "proxies",
+                    "label": "AOP proxies",
+                    "type": "process",
+                    "description": "Beans matched by a pointcut are wrapped so advice like transactions runs around each call."
+                  },
+                  {
+                    "id": "app",
+                    "label": "Running app",
+                    "type": "output",
+                    "description": "Your business code runs on the assembled graph; construction and wiring happened once at startup."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "classes",
+                    "to": "config",
+                    "label": "annotations"
+                  },
+                  {
+                    "from": "config",
+                    "to": "ctx",
+                    "label": "bean defs"
+                  },
+                  {
+                    "from": "boot",
+                    "to": "ctx",
+                    "label": "defaults"
+                  },
+                  {
+                    "from": "ctx",
+                    "to": "beans",
+                    "label": "creates+wires"
+                  },
+                  {
+                    "from": "beans",
+                    "to": "proxies",
+                    "label": "wrap advice"
+                  },
+                  {
+                    "from": "proxies",
+                    "to": "app",
+                    "label": "serves"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sb-why-spring-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your team of four Java developers must ship an internal JSON API that talks to PostgreSQL and will grow to a dozen endpoints. Pick the stack shape. Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better).",
+              "options": [
+                {
+                  "id": "plainservlet",
+                  "name": "Plain servlets and JDBC",
+                  "description": "No framework: a servlet container, hand-written routing, manual SQL and manual object assembly.",
+                  "pros": [
+                    "Smallest dependency footprint and fastest startup",
+                    "Every line of wiring is visible and yours"
+                  ],
+                  "cons": [
+                    "You rebuild routing, validation, transaction and pooling plumbing yourself",
+                    "The 24-constructor-call wiring problem stays in your codebase"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 8,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "boot",
+                  "name": "Spring Boot",
+                  "description": "Starters, autoconfiguration and an embedded server; the container wires your beans and the ecosystem covers web, data and security.",
+                  "pros": [
+                    "Web, data, security and testing arrive as conventions, not projects",
+                    "The hiring pool and documentation are the largest in the Java world"
+                  ],
+                  "cons": [
+                    "Autoconfiguration is behavior you did not write and must learn to inspect",
+                    "Heavier startup and memory than a bare servlet or a native build"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "classic",
+                  "name": "Classic Spring, external container",
+                  "description": "The same core container with explicit JavaConfig or XML, packaged as a WAR into a separately managed application server.",
+                  "pros": [
+                    "Full control of every definition; nothing is autoconfigured",
+                    "Fits organizations that standardize on a managed app server"
+                  ],
+                  "cons": [
+                    "You maintain the server, the deployment ritual and the configuration yourself",
+                    "Most of Boot's defaults are wins you are choosing to redo"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "native",
+                  "name": "Quarkus or Micronaut",
+                  "description": "Build-time dependency injection and optional native images: milliseconds of startup and small memory, at the price of a smaller ecosystem.",
+                  "pros": [
+                    "Startup and footprint suited to scale-to-zero and dense containers",
+                    "DI errors surface at build time rather than startup"
+                  ],
+                  "cons": [
+                    "Smaller ecosystem; some Spring libraries have no equivalent",
+                    "Native builds constrain reflection and lengthen the build loop"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "There is no universal winner; the axes decide. For a team of four shipping a growing PostgreSQL-backed API, Boot's conventions remove the most work per developer and its ecosystem covers the next three requirements (security, data, testing) without new projects. Plain servlets win only while the app stays tiny; classic Spring is an organizational constraint, not a technical upgrade; the native-image frameworks win when startup and density are the binding budget. State which axis binds your decision before you pick.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sb-ioc-di",
+      "title": "IoC Container, DI, Configuration & Bean Scope",
+      "description": "Beans and the ApplicationContext, component scan versus @Bean methods, why constructor injection beats field injection, the singleton lifecycle and its cache, scope arithmetic, and a two-bug mini-container drill with independently isolated failures.",
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": [
+          "spring",
+          "beans",
+          "constructor-injection",
+          "bean-scope",
+          "configuration"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-why-spring"
+      ],
+      "content": {
+        "markdown": "The IoC container is the piece of Spring that turns your annotated classes into a running object graph: it reads the definitions, builds each object, hands it its dependencies, and keeps it ready for use. Understanding it is the difference between using Spring by superstition and using it on purpose. Almost every strange Spring bug a beginner meets - a dependency that is null, a bean that is unexpectedly shared, a constructor that never ran - is a container rule they did not know existed. This lesson teaches those rules directly.\n\n## Beans and the Container\n\nA bean is an object whose lifecycle the container owns: creation, wiring, initialization and, for some scopes, destruction. You do not new a bean in business code; you ask for it, or better, you declare that your class needs it and let the container hand it over. The ApplicationContext is the container implementation you will use everywhere; it holds a registry of bean definitions and a cache of built instances.\n\nA bean definition is the recipe: which class, which scope, which dependencies, which factory method if any. Definitions come from two places. Component scanning reads annotations like @Component, @Service, @Repository and @Controller on your classes. Explicit configuration reads @Bean methods inside a @Configuration class. Both produce the same kind of definition; the container does not care which route it arrived by.\n\n## Declaring Beans: Two Routes\n\nUse component scanning for classes you own. @Service on OrderService is enough; the scan finds it and registers it. Use a @Bean method when the class comes from a library you cannot annotate, or when construction needs logic:\n\n    @Configuration\n    class AppConfig {\n        @Bean\n        PriceCalculator priceCalculator(TaxTable taxes) {\n            return new PriceCalculator(taxes);\n        }\n    }\n\nRead the method signature like a constructor: the parameter TaxTable is a dependency the container resolves and passes in, and the return value becomes a bean named priceCalculator. This is the whole pattern - parameters are what you need, the return is what you provide. A common beginner mistake is calling priceCalculator(...) yourself from another @Bean method and assuming you built a second instance; with a @Configuration class the container intercepts that call and returns the existing singleton instead.\n\n## Choosing Between the Two Routes\n\nThe decision rule is short. If you own the class, annotate it and let the scan find it. If the class comes from a library - an HTTP client, a mapper, a connection pool - you cannot annotate it, so write a @Bean method that constructs it. The same route applies when construction needs logic: choosing an implementation from a property, or building two beans of the same type for different purposes.\n\nNames matter when two beans share a type. The bean from a @Bean method is named after the method; a scanned class gets its decapitalized class name. When a constructor asks for a type with two candidates, Spring cannot guess: startup fails with a uniqueness error until you mark one @Primary or name the one you want with @Qualifier. Read that failure as the container refusing to make an ambiguous decision for you.\n\n## Constructor Injection Beats Field Injection\n\nSpring can inject three ways: into a constructor, into a setter, or straight into a field annotated with @Autowired. Prefer the constructor, always, for required dependencies. Three concrete reasons. First, the field can be final, so the dependency provably exists for the object's whole life. Second, the class is usable in a plain unit test - new OrderService(fakePrices) - with no Spring at all. Third, the constructor lists every dependency in one place, so a class that needs nine things visibly needs nine things, which is design feedback field injection hides.\n\nField injection has a specific trap: the object exists before its fields are populated. Any logic in the constructor that touches an @Autowired field reads null, because injection happens after construction. The container builds the instance first, then fills annotated fields. Constructor injection cannot have this bug, because the dependencies arrive as arguments before any of your code runs.\n\n{{widget:sb-ioc-di-widget-1}}\n\n## How a Bean Is Born\n\nThe container's sequence for a singleton is fixed: read the definition, instantiate the object, inject its dependencies, run initialization callbacks, and cache the finished instance. Later requests skip straight to the cache. The diagram below is that sequence; the decision is the cache check, and it is why a singleton's constructor runs exactly once per container no matter how many consumers ask for it.\n\nTwo details worth knowing now. Dependencies are resolved recursively: to build OrderService the container first builds PriceCalculator, which first builds TaxTable. And a cycle - A needs B while B needs A - cannot be resolved by constructor injection at all; the container fails at startup with a circular-dependency error. That failure is a feature. It tells you the design has a knot, and the fix is usually a third object holding the shared piece, not a clever annotation.\n\n{{widget:sb-ioc-di-widget-2}}\n\n## Scope: Singleton by Default\n\nEvery bean has a scope, and the default is singleton: one instance per container, shared by every consumer. Note the precision - one per ApplicationContext, not one per JVM; two contexts in one process mean two instances. The alternative you will actually use is prototype: a fresh instance every time the bean is requested. Web scopes (request, session) exist for web apps and tie an instance to one HTTP request or session.\n\nThe arithmetic makes the stakes obvious. A stateless OrderService behind 1000 requests uses one bean instance under singleton scope, and 1000 instances under prototype. Singleton is cheaper and fine - as long as the bean is stateless, meaning its fields are only its dependencies, never per-request data. The moment you put mutable request data in a singleton field, every request shares that field, and correctness is gone.\n\n## What the Container Does at Startup\n\nBy default the container builds every singleton eagerly while the application starts, not on first use. That is a deliberate fail-fast choice: a missing dependency, an ambiguous type or a cycle surfaces as a startup error with a full report, instead of a NullPointerException on some unlucky user's request three days later. A slow startup is the price of knowing at deploy time that the object graph is complete.\n\nYou can opt a bean out with @Lazy, which defers construction to first use, and prototype beans are always built on demand. Reach for laziness only with a reason - a genuinely expensive client that most runs never touch - because every lazy bean moves a class of failures from startup back into production traffic, which is the trade the eager default was designed to win.\n\n## Failure Mode: State in a Singleton\n\nThe classic incident: a developer adds a field like currentOrder to a singleton service to pass data between two methods. Under one user in testing it works. In production two requests interleave - request A writes currentOrder, request B overwrites it, request A reads B's order - and customers see each other's data. No exception, no log line; just wrong answers under concurrency.\n\nThe rule that prevents it: singletons hold dependencies, methods hold state. Pass per-request data as parameters and return values, or use a genuinely request-scoped bean when the data must live across calls. When you review a Spring class, read its fields first: anything mutable that is not a dependency is a bug waiting for traffic.\n\n## The Drill Is a Model, Not a JVM\n\nThe widget above models the container's two load-bearing rules in plain JavaScript: resolve dependency names into actual instances before calling the constructor, and cache singletons after building them. The site cannot run a JVM, so the drill is a faithful miniature, not Spring itself - but the rules it checks are exactly the ones the ApplicationContext enforces, and the same two bugs appear in real hand-rolled containers constantly.\n\n## Check Yourself\n\nWithout scrolling: list the container's five lifecycle steps in order; say why constructor injection makes a null-dependency bug impossible; and state precisely what singleton scope means, including what it does not mean.\n\n## Key Takeaways\n\n- A bean is a container-owned object; definitions arrive by component scan or by @Bean methods, and both routes are equal.\n- Constructor injection gives final fields, plain-Java testability and an honest dependency list; field injection can read null in the constructor.\n- The singleton lifecycle is definition, instantiate, inject, initialize, cache; later lookups hit the cache, so the constructor runs once per container.\n- Singleton means one per container and demands stateless beans; mutable request data belongs in parameters or a request-scoped bean.\n- A constructor-injection cycle fails at startup by design; treat it as a signal to refactor, not to silence.\n",
+        "widgets": [
+          {
+            "id": "sb-ioc-di-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the mini IoC container",
+              "brokenCode": "function makeContainer(defs) {\n  var cache = {};\n  function resolve(name) {\n    var def = defs[name];\n    if (def.scope === 'singleton' && cache[name]) return cache[name];\n    var deps = def.deps.map(function (d) { return d; });\n    var bean = def.create.apply(null, deps);\n    return bean;\n  }\n  return { resolve: resolve };\n}\nfunction fixture() {\n  var defs = {\n    repo: { scope: 'singleton', deps: [], create: function () { return { tag: 'repo' }; } },\n    service: { scope: 'singleton', deps: ['repo'], create: function (repo) { return { repo: repo }; } },\n    counter: { scope: 'prototype', deps: [], create: function () { return { n: 0 }; } }\n  };\n  return makeContainer(defs);\n}",
+              "hint": "Two container rules are broken. What does a dependency name become before it is passed to the constructor - and what must the container remember after building a singleton? Tests 2 and 6 inspect the injected value; tests 3 and 6 inspect identity. The prototype rule is already correct: do not cache counter.",
+              "testCases": [
+                "fixture().resolve('repo').tag => 'repo'",
+                "fixture().resolve('service').repo.tag => 'repo'",
+                "(function () { var c = fixture(); return c.resolve('service') === c.resolve('service'); })() => true",
+                "fixture().resolve('counter').n => 0",
+                "(function () { var c = fixture(); return c.resolve('counter') !== c.resolve('counter'); })() => true",
+                "(function () { var c = fixture(); return c.resolve('service').repo === c.resolve('repo'); })() => true"
+              ]
+            }
+          },
+          {
+            "id": "sb-ioc-di-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Resolving a Singleton Bean",
+                "nodes": [
+                  {
+                    "id": "req",
+                    "label": "getBean(name)",
+                    "type": "input",
+                    "description": "A consumer asks the container for a bean, directly or as a constructor dependency."
+                  },
+                  {
+                    "id": "def",
+                    "label": "Bean definition",
+                    "type": "process",
+                    "description": "The recipe: class, scope, dependencies and any factory method."
+                  },
+                  {
+                    "id": "cached",
+                    "label": "Cached?",
+                    "type": "decision",
+                    "description": "Singletons are cached after first build; a hit skips straight to the finished instance."
+                  },
+                  {
+                    "id": "create",
+                    "label": "Instantiate",
+                    "type": "process",
+                    "description": "The container calls the constructor. With constructor injection the dependencies are resolved first."
+                  },
+                  {
+                    "id": "inject",
+                    "label": "Inject deps",
+                    "type": "process",
+                    "description": "Each dependency is itself resolved through the same sequence, recursively."
+                  },
+                  {
+                    "id": "init",
+                    "label": "Init callbacks",
+                    "type": "process",
+                    "description": "Initialization hooks run after wiring, when every dependency is present."
+                  },
+                  {
+                    "id": "store",
+                    "label": "Cache singleton",
+                    "type": "process",
+                    "description": "The finished instance is stored so every later request shares it."
+                  },
+                  {
+                    "id": "out",
+                    "label": "Ready bean",
+                    "type": "output",
+                    "description": "The caller receives the wired instance; for a singleton it is the same object every time."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "req",
+                    "to": "def"
+                  },
+                  {
+                    "from": "def",
+                    "to": "cached"
+                  },
+                  {
+                    "from": "cached",
+                    "to": "out",
+                    "label": "hit"
+                  },
+                  {
+                    "from": "cached",
+                    "to": "create",
+                    "label": "miss"
+                  },
+                  {
+                    "from": "create",
+                    "to": "inject"
+                  },
+                  {
+                    "from": "inject",
+                    "to": "init"
+                  },
+                  {
+                    "from": "init",
+                    "to": "store"
+                  },
+                  {
+                    "from": "store",
+                    "to": "out"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sb-aop",
+      "title": "Spring AOP: Cross-Cutting Concerns",
+      "description": "Aspects, pointcuts and advice kinds; the proxy boundary and the self-invocation trap; @Transactional as an aspect with its rollback and propagation defaults; advice order priced in wasted transactions; and a six-switch advice-chain lab.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "spring",
+          "aop",
+          "proxies",
+          "transactional",
+          "advice-order"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-ioc-di",
+        "be-transactions"
+      ],
+      "content": {
+        "markdown": "Aspect-oriented programming, or AOP, is Spring's machinery for code that applies to many methods at once - logging, transactions, security checks, metrics - without copying that code into every method. If you have ever pasted the same try-catch-log block into forty service methods, you have written an aspect by hand, badly. AOP lets you declare the concern once, declare where it applies, and let the framework weave it around your business code. The most important aspect in all of Spring, @Transactional, is one you will use daily, and its famous traps are exactly the rules of this lesson.\n\n## The Vocabulary: Aspect, Pointcut, Advice\n\nThree words carry the whole model. An aspect is a module of cross-cutting behavior - the transaction manager, an audit logger. A join point is a place in execution where an aspect could apply; in Spring AOP that is always a method execution on a bean. A pointcut is the predicate that selects which join points an aspect actually applies to, for example every public method of classes annotated @Service. Advice is the code that runs at a selected join point, and its kind says when: @Before runs before the method, @AfterReturning after a normal return, @AfterThrowing after an exception, and @Around wraps the whole invocation and controls whether the method runs at all.\n\nThe mental sentence: an aspect contributes advice, a pointcut decides where, and the container applies it by wrapping the bean. Nothing is edited into your source; your class stays clean, and the behavior arrives from outside.\n\n## Proxies: How the Magic Is Actually Done\n\nSpring AOP does not modify your bytecode. When a bean is matched by a pointcut, the container builds a proxy - a stand-in object with the same interface - and hands consumers the proxy instead of the raw bean. A call on the proxy runs the advice chain, then delegates to your real method. The caller never knows; the target never knows; the behavior lives in the wrapper.\n\nThis single fact explains almost every AOP surprise. The advice runs only when the call goes through the proxy. A call from outside the bean goes through it. A call from the bean to itself - this.otherMethod() - does not, because this is the raw target, not the wrapper. Keep that sentence; it is the most examined trap in Spring interviews.\n\n{{widget:sb-aop-widget-1}}\n\n## Pointcuts in Practice\n\nA pointcut is a predicate, and you will write it in one of two styles. The expression style matches on shape: every method whose name starts with find, in any class under a package, with any arguments. The annotation style matches on intent: every method carrying @Transactional, or carrying your own marker annotation. Prefer the annotation style for behavior you control, because it is explicit at the call site - a reader of the service sees exactly which methods are advised - and it survives renames and package moves that silently break expression pointcuts.\n\nThe @Around contract deserves one careful paragraph, because it is the only advice kind that can change outcomes. It receives a join point object whose proceed method runs the rest of the chain and the target. Return what proceed returns, unchanged, unless changing the result is your actual job. If you never call proceed, the target method simply does not run - that is precisely how a caching aspect answers from the cache and how a security aspect rejects a caller. And if you catch the exception from proceed and return normally, you have told the outer advice, including the transaction interceptor, that everything succeeded.\n\n## Worked Example: @Transactional Is an Aspect\n\nConsider the everyday service:\n\n    @Service\n    class OrderService {\n        @Transactional\n        void placeOrder(Order order) {\n            save(order);\n            charge(order);\n        }\n    }\n\nThe annotation is a pointcut marker; the transaction interceptor is the advice. Through the proxy, the call becomes: begin a transaction, run placeOrder, commit if it returns normally, roll back if it throws. Your method body contains only business steps, yet it runs inside a real database transaction - the begin and commit are the around advice, contributed by Spring's transaction aspect.\n\nNow the trap, written out:\n\n    void placeTwo(Order a, Order b) {\n        placeOrder(a);\n        placeOrder(b);\n    }\n\nIf a caller invokes placeTwo through the proxy, placeTwo itself is not annotated, so no transaction advice matches it. Inside, placeOrder(a) is a self-invocation on the raw target. The proxy is bypassed, the transaction interceptor never runs, and both orders save and charge with no transaction at all. Nothing errors. Under a failure between save and charge you keep half-written state. The lab below lets you flip exactly this switch and watch the rollback count fall to zero.\n\n## Advice Order and the Rollback Rules\n\nWhen several aspects match one method they nest in a declared order, and order changes meaning. Security should run before the transaction opens: a rejected caller should cost a check, not a begun-and-rolled-back transaction. Put the transaction outside security and every rejected call still opens a transaction - at 100 rejected calls that is 100 wasted begins, pure overhead buying nothing.\n\nThe rollback default is the second rule people learn from an incident. Spring's transaction advice rolls back on unchecked exceptions - RuntimeException and Error - and commits on checked exceptions unless you configure rollbackFor. A method that throws a checked BusinessException therefore commits by default, keeping the half-done work you expected to vanish. The third rule: an @Around advice that catches the exception and returns normally has swallowed the failure signal, so the transaction commits too. Three different mistakes, one symptom: a commit where you expected a rollback.\n\n{{widget:sb-aop-widget-2}}\n\n## Propagation: The Other Transaction Default\n\nThe rollback rule decides what happens on failure; propagation decides what happens when transactional methods call each other through proxies. The default, REQUIRED, joins the caller's transaction if one exists and opens one otherwise, so a chain of service methods shares a single unit of work. REQUIRES_NEW suspends the caller's transaction and opens an independent one that commits or rolls back on its own.\n\nThe pattern that makes this concrete is the audit record. You want the audit row to survive even when the business transaction rolls back, so the audit writer runs in REQUIRES_NEW through its own bean. Write it as a private helper called from the same class and the proxy boundary applies again: no new transaction, no independent commit, and the audit vanishes with the rollback. Every propagation rule is enforced at the proxy, never inside the target.\n\n## What AOP Costs\n\nThe proxy is not free, and pretending otherwise is how teams end up with fifteen nested aspects nobody can order. In the lab's declared model each advice adds 2 ms of wrapper work and the transaction commit adds 6 ms, so a security-plus-transaction chain costs 10 ms per call; at 100 calls that is 1000 ms of overhead per batch. The numbers are a model, not a benchmark - real costs are usually smaller - but the shape is true: overhead is per call, multiplied by traffic, and every aspect you add is another term in the sum.\n\nSo the discipline is the same as everywhere in this course: count. An aspect that saves forty copy-pasted blocks and runs on every request is a clear win. An aspect that decorates three methods called twice a day is indirection for its own sake; write the code inline. AOP earns its place when the concern is genuinely cross-cutting and genuinely repeated.\n\n## Driving the Lab\n\nThe lab models one advised call path with six switches. Run the defaults first and read the chain: security, then transaction, then the method, with 100 commits and no failures. Then run the three incidents in order. Set self to yes and watch the proxy line flip to bypassed - the transaction advice is gone even though the annotation is still there. Set fail to yes with checked to yes and watch 100 failures produce 100 commits, the silent-commit incident in one line. Set order to tx-first and read the wasted transaction count climb to 100.\n\nOne more experiment is worth the keystrokes: set fail to yes with checked to no, confirm 100 rollbacks, then add swallow to yes and watch the rollbacks return to zero. Same exception, same annotation - only the around advice's behavior changed. That is the whole lesson compressed: the outcome of a transactional call is decided by the chain around the method, not by the method alone.\n\n## Failure Mode: The Silent Commit\n\nThe incident worth rehearsing: a payment service throws a checked exception after writing the order row but before writing the payment row. Tests with RuntimeException pass; production throws the checked one. The transaction commits the order without its payment, reconciliation flags mismatches days later, and the team spends a week blaming the database. The fix is one line - rollbackFor on the annotation, or make the exception unchecked - but the diagnosis requires knowing the default rule.\n\nThe general lesson: every framework default is a decision someone made for you, and the professional habit is to read the defaults of exactly the machinery you rely on. For Spring transactions that is the rollback rule, the propagation rule and the proxy boundary. Three paragraphs of documentation prevent the whole class of incident.\n\n## Honest Scope\n\nSpring AOP proxies method executions on beans only - not constructors, not static methods, not calls on objects the container does not own. Full AspectJ can weave deeper, at compile or load time, and is a different tool you do not need yet. The lab models the advice chain, the proxy boundary and the rollback rules as plain data; it does not run Spring or a database, and its millisecond figures are declared constants for comparing shapes, not measurements.\n\n## Check Yourself\n\nWithout scrolling: explain why a self-invocation skips @Transactional; state which exception kinds roll back by default; and say why an @Around advice that swallows an exception causes a commit.\n\n## Key Takeaways\n\n- An aspect contributes advice; a pointcut selects the methods; the container applies it by handing callers a proxy.\n- Advice runs only through the proxy: self-invocation bypasses every aspect, including @Transactional.\n- Rollback is default for unchecked exceptions only; checked exceptions commit unless rollbackFor says otherwise, and swallowed exceptions always commit.\n- Order matters: security before transaction, so rejected calls never open a transaction.\n- Overhead is per call times traffic; use AOP for concerns that are truly cross-cutting, and count before adding another layer.\n",
+        "widgets": [
+          {
+            "id": "sb-aop-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One Advised Call",
+                "nodes": [
+                  {
+                    "id": "call",
+                    "label": "Caller",
+                    "type": "input",
+                    "description": "Outside code holds the proxy, not the raw bean, so every call enters the advice chain."
+                  },
+                  {
+                    "id": "proxy",
+                    "label": "AOP proxy",
+                    "type": "service",
+                    "description": "The stand-in with the same interface. Self-invocation on the raw target never reaches it."
+                  },
+                  {
+                    "id": "tx",
+                    "label": "Begin tx",
+                    "type": "process",
+                    "description": "The transaction interceptor opens a unit of work before the method runs."
+                  },
+                  {
+                    "id": "target",
+                    "label": "Target method",
+                    "type": "process",
+                    "description": "Your business code, unaware of the advice around it."
+                  },
+                  {
+                    "id": "throws",
+                    "label": "Throws?",
+                    "type": "decision",
+                    "description": "The interceptor inspects the outcome; the exception kind decides the default action."
+                  },
+                  {
+                    "id": "commit",
+                    "label": "Commit",
+                    "type": "process",
+                    "description": "Normal return, or a checked exception without rollbackFor, or a swallowed failure."
+                  },
+                  {
+                    "id": "roll",
+                    "label": "Rollback",
+                    "type": "process",
+                    "description": "An unchecked exception propagating through the interceptor undoes the unit of work."
+                  },
+                  {
+                    "id": "out",
+                    "label": "Result",
+                    "type": "output",
+                    "description": "The caller sees the return value or the exception; the database sees commit or rollback."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "call",
+                    "to": "proxy"
+                  },
+                  {
+                    "from": "proxy",
+                    "to": "tx",
+                    "label": "around chain"
+                  },
+                  {
+                    "from": "tx",
+                    "to": "target"
+                  },
+                  {
+                    "from": "target",
+                    "to": "throws"
+                  },
+                  {
+                    "from": "throws",
+                    "to": "commit",
+                    "label": "no"
+                  },
+                  {
+                    "from": "throws",
+                    "to": "roll",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "commit",
+                    "to": "out"
+                  },
+                  {
+                    "from": "roll",
+                    "to": "out"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sb-aop-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Advice-chain lab",
+              "initialState": "self=no order=sec-first swallow=no checked=no fail=no calls=100",
+              "processFunction": "function process(input) {\n  var text = String(input == null ? '' : input);\n  var toks = text.split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  var cfg = { self: 'no', order: 'sec-first', swallow: 'no', checked: 'no', fail: 'no', calls: 100 };\n  var KEYS = ['self', 'order', 'swallow', 'checked', 'fail', 'calls'];\n  var NUMS = ['calls'];\n  var RANGE = { calls: [1, 100000] };\n  var YESNO = ['yes', 'no'];\n  var ORDERS = ['sec-first', 'tx-first'];\n  var notes = [];\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    var key = null; var val = null;\n    if (t === '=' || t === ':') { i++; continue; }\n    var eq = t.indexOf('='); var co = t.indexOf(':');\n    var cut = -1;\n    if (eq >= 0 && (co < 0 || eq < co)) cut = eq; else if (co >= 0) cut = co;\n    if (cut === 0) { i++; continue; }\n    if (cut > 0) {\n      key = t.slice(0, cut); val = t.slice(cut + 1); i++;\n      if (val.length === 0 && i < toks.length) { val = toks[i]; i++; }\n    } else if (i + 1 < toks.length) {\n      var nx = toks[i + 1];\n      if (nx === '=' || nx === ':') {\n        if (i + 2 < toks.length) { key = t; val = toks[i + 2]; i += 3; } else { i += 2; continue; }\n      } else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { key = t; val = nx.slice(1); i += 2; }\n      else { key = t; val = nx; i += 2; }\n    } else { i++; continue; }\n    key = key.toLowerCase();\n    if (KEYS.indexOf(key) < 0) { notes.push('unknown key: ' + key); continue; }\n    if (NUMS.indexOf(key) >= 0) {\n      if (!/^[0-9]+$/.test(val)) { notes.push('guard: ' + key + ' must be a whole number'); continue; }\n      var v = parseInt(val, 10);\n      var r = RANGE[key];\n      if (v < r[0] || v > r[1]) { notes.push('guard: ' + key + ' must be ' + r[0] + '..' + r[1]); continue; }\n      cfg[key] = v; continue;\n    }\n    var allowed = key === 'order' ? ORDERS : YESNO;\n    if (allowed.indexOf(val) < 0) { notes.push('guard: ' + key + ' must be ' + allowed.join('|')); continue; }\n    cfg[key] = val;\n  }\n  var proxied = cfg.self === 'no';\n  var txActive = proxied;\n  var chain = cfg.order === 'sec-first' ? 'security > tx > method' : 'tx > security > method';\n  var throws = cfg.fail === 'yes';\n  var kind = cfg.checked === 'yes' ? 'checked' : 'runtime';\n  var exc = throws ? kind : 'none';\n  var swallowed = throws && cfg.swallow === 'yes';\n  var rollback = txActive && throws && !swallowed && cfg.checked === 'no';\n  var commits = txActive && !rollback ? cfg.calls : 0;\n  var rollbacks = rollback ? cfg.calls : 0;\n  var wasted = cfg.order === 'tx-first' ? cfg.calls : 0;\n  var perCall = proxied ? 2 * 2 + 6 : 0;\n  var overhead = cfg.calls * perCall;\n  var verdict;\n  if (!proxied) verdict = 'PROXY BYPASSED';\n  else if (throws && (swallowed || cfg.checked === 'yes')) verdict = 'COMMITTED FAILURE';\n  else if (cfg.order === 'tx-first') verdict = 'WASTED TX';\n  else verdict = 'CLEAN CHAIN';\n  var lines = [];\n  lines.push('self=' + cfg.self + ' order=' + cfg.order + ' swallow=' + cfg.swallow + ' checked=' + cfg.checked + ' fail=' + cfg.fail + ' calls=' + cfg.calls);\n  lines.push('proxy: ' + (proxied ? 'yes' : 'bypassed (self-invocation)'));\n  lines.push('chain: ' + chain);\n  lines.push('around-advice: ' + (cfg.swallow === 'yes' ? 'catches exceptions' : 'rethrows'));\n  lines.push('exception-kind: ' + kind);\n  lines.push('exception: ' + exc);\n  lines.push('swallowed: ' + (swallowed ? 'yes' : 'no'));\n  lines.push('rollback: ' + (rollback ? 'yes' : 'no'));\n  lines.push('commits = ' + commits);\n  lines.push('rollbacks = ' + rollbacks);\n  lines.push('wasted-tx = ' + wasted);\n  lines.push('overhead-ms = ' + overhead);\n  lines.push('verdict: ' + verdict);\n  for (var z = 0; z < notes.length; z++) lines.push(notes[z]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
