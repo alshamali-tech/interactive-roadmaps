@@ -1,0 +1,367 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe25-pwa",
+    "title": "PWAs, Service Workers & Offline",
+    "description": "Earn the app-like capabilities of the web platform: what actually qualifies a site as a PWA, the manifest and installability contract, the offline shell and its storage limits, push and background sync as permission-gated engagement tools - then the service worker lifecycle, the per-resource caching strategy menu, versioned caches, idempotent replay, and the update discipline that keeps a deploy from stranding open tabs.",
+    "order": 25
+  },
+  "lessons": [
+    {
+      "id": "fe-pwa",
+      "title": "Progressive Web Apps",
+      "description": "What a PWA actually is - a capability bar of HTTPS, manifest, and service worker layered onto your existing site - the installability contract with the launcher, the offline shell and its borrowed storage, push and background sync as permission-gated tools, and when a PWA beats native, plain web, or a wrapper - with a capability map and a shape trade-off.",
+      "prerequisites": [
+        "fe-deploy-platforms"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "pwa",
+          "manifest",
+          "installability",
+          "offline",
+          "push"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A progressive web app is a website that has earned a few extra capabilities from the browser: it can be installed to a home screen, it can open with no network at all, and it can re-engage a user with a push notification. It matters because the gap between a website and an app store product is mostly distribution and reliability, not code. A field technician in a basement, a commuter in a tunnel, a student on a flaky connection - these people do not care whether your product came from a store; they care whether it opens. A PWA is the set of web platform features that lets you answer yes without writing a second codebase for a second platform. This lesson covers what actually qualifies a site as a PWA, what the manifest and the service worker each contribute, and when the whole investment is worth it.\n\n## A capability bar, not a framework\n\nThere is no PWA framework and no PWA runtime. The term describes a website that meets a capability bar: served over HTTPS, carrying a web app manifest, and registered with a service worker that can answer requests offline. Different browsers draw the installability line slightly differently, but the shape is stable. The manifest is a JSON file that names the app, declares icons at the sizes the launcher needs, sets a start URL, and chooses a display mode such as standalone so the installed app opens without browser chrome. The service worker is a script the browser runs separately from your pages, with the power to intercept network requests and answer them from a cache. HTTPS is required because both features are powerful enough to be dangerous on an insecure origin. Nothing here replaces your HTML, CSS, or framework - a PWA is your existing site plus these layers, which is why the word progressive is the honest part of the name.\n\n## Installability is a contract with the launcher\n\nWhen a browser decides a site is installable, it offers an install prompt - beforeinstallprompt on Chromium-based browsers - and, once installed, the app gets a launcher icon, its own window, and a place in the app switcher. The manifest fields are the contract: a name and short_name for the launcher, icons including 192 and 512 pixel sizes, a start_url that must load, and a display mode. Browsers also check engagement heuristics and the presence of a working service worker with a fetch handler, so a manifest alone does not buy installation. The payoff is real but bounded: an installed PWA is still the web runtime, with web permissions and web storage rules. It does not get arbitrary native APIs, and on some platforms install support and push support arrive only for installed apps. Treat installability as a distribution channel you earn, not a badge you declare.\n\n## The offline shell\n\nThe most valuable PWA capability is the simplest: the app opens offline. The pattern is the app shell - precache the HTML, the JavaScript, the CSS, and the icons that make the interface render, then serve them from a cache when the network is gone. Price a small shell honestly. Say the shell is 6 KB of HTML, 140 KB of JavaScript, 20 KB of CSS, and 14 KB of icons: 180 KB total. On a 1.6 Mbps connection, roughly 200 KB per second, that is about 0.9 seconds of download on the first visit, paid once and then served from cache. Data is the harder half. A shell without data is an empty frame, so decide per resource what offline means: cached reads with a staleness banner, queued writes that replay later, or an honest offline notice. The next lesson builds the machinery; here the point is that offline is a product decision about which promises you can keep, not a switch you flip.\n\n{{widget:fe-pwa-widget-1}}\n\n## Reading the capability map\n\nThe diagram above separates the two engines of a PWA. The manifest path runs from the web app to the manifest to the install prompt: it is about identity and distribution. The service worker path runs from registration to cache storage to the offline shell, with background sync hanging off the worker and push arriving through a subscription the worker manages. Notice what is not in the map: no framework, no build tool, no store. Every box is a browser feature your existing site can adopt incrementally. That is the practical adoption order too - ship the manifest first because it is cheap, then the offline shell because it is the capability users actually feel, then push and sync only if the product has a real re-engagement or deferred-write need.\n\n## Push and sync are engagement tools, not magic\n\nPush lets a server wake the service worker to show a notification even when no tab is open; background sync lets the worker replay a queued write when connectivity returns. Both are permission-gated and both are easy to abuse. Push requires the user to grant notification permission, and a subscription endpoint tied to the browser's push service; the cost of a bad prompt is a permanent no, so ask in context after the user has seen value. Background sync is a queue with a replay hook, which means every queued write must be safe to run twice - the same idempotency discipline the backend track teaches for webhooks and retries. Platforms differ in what they support and for how long they keep a sync alive, so design the queue to survive the worker being killed and restarted. Used well, these turn a website into something that behaves like a considerate app; used badly, they are the fastest way to get your notifications blocked.\n\n{{widget:fe-pwa-widget-2}}\n\n## Choosing the shape\n\nThe trade-off above compares four homes for the same product: a PWA, a native app, a plain responsive site, and a webview wrapper. The decision factors are distribution, capability, and cost. If you need store presence, deep native APIs, or heavy on-device graphics, native earns its price. If users mostly read and the network is usually fine, a plain site is the cheapest honest answer. If you need offline reads, a launcher icon, and one codebase across platforms - the field-ops case in the scenario - the PWA is the sweet spot, with the caveat that platform support for install and push varies and must be verified for your actual audience. The wrapper buys store presence while keeping web code, but it inherits webview limits and store review rules, so it is a distribution decision rather than a capability upgrade.\n\n## What this site ships\n\nThis course is itself a worked example. It ships a web app manifest with generated icons, a service worker that precaches the shell and serves lessons offline, and an install prompt on supporting browsers. The lessons you have read are cached as you go, so the site keeps working on a plane. It deliberately does not ship push notifications, because a learning site has no honest re-engagement need that would justify the permission ask - a restraint worth copying. The pattern to take is the ordering: manifest, offline shell, then only the engagement features your product can justify.\n\n## Walking one install from prompt to launcher\n\nTrace a single installation end to end so the pieces stop being abstract. A visitor loads the site over HTTPS; the browser fetches the manifest, checks the icon sizes and the start URL, and notices a registered service worker with a fetch handler. After enough engagement, the browser fires beforeinstallprompt; your code stashes the event and shows an install button at a moment that makes sense, such as after the user finishes a lesson. The click calls prompt on the stored event, the browser shows its native dialog, and on acceptance the launcher gains an icon pointing at the start URL. Opening that icon launches the app in standalone mode, the service worker answers the first requests from cache, and the app renders even before the network finishes. Every step is observable in DevTools under Application, which is also where you will debug a manifest that fails the criteria - a missing icon size or a start URL that 404s is the usual culprit.\n\n## Storage is borrowed, not owned\n\nEverything a PWA caches lives in storage the browser can reclaim. Cache storage and IndexedDB share a quota tied to available disk, and under pressure the browser evicts origins it considers least important - an installed app is stickier than a visited tab, but nothing is guaranteed. Two habits follow. First, treat every cache as rebuildable: the shell can be refetched, precache lists are versioned, and a missing entry must degrade to a network fetch or an honest notice, never a crash. Second, if the product truly needs durable offline data, request persistent storage through navigator.storage.persist and design as if the answer might be no, because on many platforms it is. The honest mental model is that the browser is lending you space, and a good tenant keeps nothing it cannot afford to lose.\n\n## Verifying the promise\n\nBefore claiming PWA status, walk the checks a reviewer would. Load the site, open DevTools, and confirm the manifest parses with no warnings and the service worker is activated and controlling the page. Switch the network to offline and reload: the shell must render, and every route you promised offline must answer. Confirm the install prompt appears on a supporting browser and the installed app opens at the start URL in the chosen display mode. If you ship push, send a test notification with the tab closed; if you ship sync, queue a write offline and watch it replay. Lighthouse has a PWA category that automates the installability checks, but the offline walk is the one no tool can fake - it is the promise users actually feel. Run these checks on the platforms your audience uses, because install and push support is exactly where browsers differ.\n\n## Key takeaways\n\n- A PWA is a capability bar - HTTPS, manifest, service worker - layered onto your existing site, not a separate framework.\n- Installability is earned from manifest fields plus a working fetch-handling worker; it is a distribution channel with web-runtime limits.\n- The offline shell is the capability users feel first; decide per resource what offline honestly means.\n- Push and background sync are permission-gated engagement tools; queue writes idempotently and ask for permission in context.",
+        "widgets": [
+          {
+            "id": "fe-pwa-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "architecture",
+                "title": "PWA capability map",
+                "nodes": [
+                  {
+                    "id": "app",
+                    "label": "Web app",
+                    "type": "service",
+                    "description": "Your existing site: HTML, CSS, and framework code. A PWA adds capabilities to this app; it does not replace it."
+                  },
+                  {
+                    "id": "manifest",
+                    "label": "Web manifest",
+                    "type": "storage",
+                    "description": "A JSON file declaring name, icons at 192 and 512 pixels, start_url, and display mode. The identity contract with the launcher."
+                  },
+                  {
+                    "id": "install",
+                    "label": "Install prompt",
+                    "type": "process",
+                    "description": "The browser offer to add the app to the home screen, earned from the manifest plus a working fetch-handling worker and engagement."
+                  },
+                  {
+                    "id": "sw",
+                    "label": "Service worker",
+                    "type": "service",
+                    "description": "A scoped, HTTPS-only script that intercepts requests, answers from cache, queues work, and wakes for push. Outlives pages."
+                  },
+                  {
+                    "id": "cache",
+                    "label": "Cache storage",
+                    "type": "storage",
+                    "description": "Named, versioned stores of request-response pairs the worker reads and writes. Borrowed quota the browser can reclaim."
+                  },
+                  {
+                    "id": "offline",
+                    "label": "Offline shell",
+                    "type": "output",
+                    "description": "The precached HTML, JS, CSS, and icons that let the app render with no network. The capability users feel first."
+                  },
+                  {
+                    "id": "push",
+                    "label": "Push + notify",
+                    "type": "service",
+                    "description": "Server-initiated messages that wake the worker to show a notification. Permission-gated; ask in context."
+                  },
+                  {
+                    "id": "sync",
+                    "label": "Background sync",
+                    "type": "process",
+                    "description": "A persisted queue of deferred writes the worker replays when connectivity returns. Every write must be idempotent."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "app",
+                    "to": "manifest",
+                    "label": "declares"
+                  },
+                  {
+                    "from": "manifest",
+                    "to": "install",
+                    "label": "criteria"
+                  },
+                  {
+                    "from": "app",
+                    "to": "sw",
+                    "label": "registers"
+                  },
+                  {
+                    "from": "sw",
+                    "to": "cache",
+                    "label": "stores"
+                  },
+                  {
+                    "from": "cache",
+                    "to": "offline",
+                    "label": "serves"
+                  },
+                  {
+                    "from": "sw",
+                    "to": "sync",
+                    "label": "replays"
+                  },
+                  {
+                    "from": "push",
+                    "to": "sw",
+                    "label": "subscription"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "fe-pwa-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A field-ops team needs offline reads and a home-screen icon on company tablets, with one codebase across platforms. Ship a PWA, a native app, a plain responsive site, or a webview wrapper?",
+              "options": [
+                {
+                  "id": "pwa",
+                  "name": "Progressive web app",
+                  "description": "The existing site plus a manifest, an offline shell, and a service worker. Installs from the browser, no store.",
+                  "pros": [
+                    "One codebase across platforms",
+                    "Offline reads and a launcher icon",
+                    "No store review or update lag"
+                  ],
+                  "cons": [
+                    "Install and push support varies by platform",
+                    "Web-runtime permission and storage limits",
+                    "Deep native APIs are out of reach"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "native",
+                  "name": "Native app",
+                  "description": "A platform-native build distributed through the app stores, with full device API access.",
+                  "pros": [
+                    "Full native APIs and performance",
+                    "Store presence and trust",
+                    "Richest offline and background capabilities"
+                  ],
+                  "cons": [
+                    "Separate codebase per platform",
+                    "Store review and update lag",
+                    "Highest build and maintenance cost"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 9,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "plain",
+                  "name": "Plain responsive site",
+                  "description": "A well-built responsive website with no install or offline layer. Cheapest to ship and maintain.",
+                  "pros": [
+                    "Lowest cost and complexity",
+                    "Works everywhere a browser does",
+                    "No install or permission friction"
+                  ],
+                  "cons": [
+                    "No offline capability",
+                    "No launcher icon or push",
+                    "Feels like a site, not an app"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 6,
+                    "complexity": 2,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "webview",
+                  "name": "Webview wrapper",
+                  "description": "Web code wrapped in a thin native shell for store distribution, keeping one codebase but inheriting webview limits.",
+                  "pros": [
+                    "Store presence with web code",
+                    "One codebase to maintain",
+                    "Faster than a full native rewrite"
+                  ],
+                  "cons": [
+                    "Webview performance and API limits",
+                    "Still faces store review rules",
+                    "Wrapper bugs and platform quirks"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 6,
+                    "scalability": 5
+                  }
+                }
+              ],
+              "explanation": "For offline reads, a launcher icon, and one codebase, the PWA is the sweet spot - but verify install and push support for the actual audience. Native earns its price only when deep device APIs or store presence are hard requirements; a plain site is the honest answer when the network is usually fine; a wrapper is a distribution decision, not a capability upgrade.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-service-workers",
+      "title": "Service Workers & Caching Strategies",
+      "description": "The service worker as a scoped, HTTPS-only proxy that outlives pages: the install-wait-activate-claim lifecycle and the mixed-version trap, the per-resource strategy menu of cache-first, network-first, and stale-while-revalidate, versioned and atomically precached caches, idempotent background sync, and the update discipline that composes with honest asset 404s and a guarded reload - with a strategy lab and a lifecycle diagram.",
+      "prerequisites": [
+        "fe-pwa",
+        "be-http-caching"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "service-worker",
+          "caching",
+          "offline",
+          "background-sync",
+          "lifecycle"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A service worker is a script the browser installs beside your site and then runs on its own, between your pages and the network, with the power to answer requests from a cache, queue work for later, and wake up for a push even when no tab is open. It matters because it is the single piece of the web platform that turns a website from something that needs the network into something that can keep promises without it. Every offline capability you met in the previous lesson is delivered by this one script, and every nasty bug in this area - the stale page that will not update, the cache that serves last month's bundle - is a service worker doing exactly what it was told. This lesson covers the lifecycle that governs when a worker takes control, the caching strategies you choose per resource, and the update discipline that keeps a worker from stranding your users on an old build.\n\n## A proxy with a lifecycle, not a page\n\nA service worker is not a page and has no DOM. It runs in its own context, cannot touch the document directly, and talks to pages through messages. It is registered from a page with a scope - the URL prefix it controls - and it only intercepts requests inside that scope. It requires HTTPS, because a script that can rewrite every response is exactly the kind of power an attacker would love to inject over an insecure connection. The browser treats it as a shared, long-lived agent: one worker serves every tab in its scope, it can be terminated when idle and restarted on demand, and it survives page reloads. That last property is the source of both its value and its danger - the worker outlives the page that installed it, so a bad update keeps serving bad answers long after you have closed the tab that loaded it.\n\n## The lifecycle: install, wait, activate, claim\n\nRegistration starts a precise sequence. The browser downloads the worker script and fires install, where you precache the shell and any assets the new version needs. If an older worker is still controlling open tabs, the new one enters waiting - it is installed but not in charge. Only when the last controlled tab closes does the new worker activate, where you delete old caches and prepare to serve. Activation alone does not grab existing tabs; clients.claim is the explicit call that makes the active worker control pages that were loaded under the old one. The diagram below traces the whole path, including the waiting branch that most update bugs live on.\n\n{{widget:fe-service-workers-widget-2}}\n\n## Waiting, skipWaiting, and the mixed-version trap\n\nThe waiting state is a safety feature, not an obstacle. If two tabs are open and one activates a new worker that claims them both, a page running old JavaScript can suddenly fetch new assets, or a new page can hit an old cache - a mixed-version state that produces errors no single build ever had. The conservative default is to let the new worker wait until every old tab is gone, which is why a deploy can seem to do nothing until the user closes the tab. skipWaiting forces the new worker to activate immediately, and paired with clients.claim it updates open tabs at once; that is the right choice only when your assets are versioned so old and new cannot collide, or when you accept a reload. The honest pattern most apps land on is: version every cache, precache atomically in install, and either wait for natural turnover or prompt the user to reload when a new version is ready. Never claim open tabs into a worker whose caches do not match the code they are running.\n\n## The fetch event and the strategy menu\n\nOnce active, the worker hears a fetch event for every request in scope and decides how to answer. The menu is small and worth memorizing. Cache-first serves a cached copy if present and only touches the network on a miss - ideal for content-hashed assets that never change. Network-first tries the network and falls back to cache when it fails - right for fresh HTML or API reads where stale data is worse than slow data. Stale-while-revalidate serves the cached copy immediately and refreshes it in the background - the best latency for content that can tolerate being one version behind. Network-only and cache-only are the degenerate ends, for requests that must never be cached or must never hit the network. The skill is not picking one strategy for the whole site; it is routing each URL pattern to the strategy its freshness contract deserves, which is exactly the per-resource decision the previous lesson framed.\n\n{{widget:fe-service-workers-widget-1}}\n\n## Reading the strategy lab\n\nThe lab above runs a declared model of one minute of traffic so the strategies stop being slogans. Sixty requests a minute, seventy percent static assets and thirty percent live API reads, a cached shell that is currently stale, and a 300 millisecond network against a 5 millisecond cache. Under stale-while-revalidate the model serves 42 requests from cache, revalidates 42 in the background, sends the 18 API reads to the network, and averages 93 milliseconds - but every one of those 42 cached answers is stale, so the verdict is STALE HEAVY. Mark the cache fresh and the same traffic becomes BALANCED. Push static to one hundred percent with a fresh cache and it becomes CACHE DOMINANT: sixty cache hits, zero blocking network. Switch to network-first and all sixty requests wait on the network at 300 milliseconds - NETWORK HEAVY. Take the network away with nothing cached and all sixty fail - OFFLINE BREAKAGE. The numbers are a model, not a measurement, but the ordering they teach is real: staleness, latency, and offline coverage are three dials you trade against each other per resource, and no single strategy wins all three.\n\n## Cache storage: named, versioned, cleaned\n\nThe worker stores responses in Cache storage, a keyed store of request-response pairs grouped into named caches. The naming is your versioning scheme: shell-v3, assets-v3, data-v1. On install you open the new names and precache atomically; on activate you delete every cache whose name is not in the current allowlist, so old versions do not accumulate. Two rules keep this honest. First, a precache must be all-or-nothing - if one asset in the list fails to download, fail the install so the old worker keeps serving rather than activating a half-populated cache. Second, never cache what you cannot invalidate: opaque cross-origin responses, POST requests, and anything with an Authorization header need explicit thought, not a blanket cache.put. Storage is a borrowed quota, as the previous lesson covered, so treat every cache as rebuildable and keep the allowlist short.\n\n## Background sync and idempotent replay\n\nBackground sync lets the worker defer a write until connectivity returns. The page hands the worker a request - a queued form submission, a pending analytics batch - the worker stores it in IndexedDB and registers a sync, and when the network is back the browser wakes the worker to replay it. The contract that makes this safe is idempotency: the replay may run more than once, so the write must carry a key the server can deduplicate, exactly like the webhook and retry discipline from the backend track. Design for the worker being killed mid-replay: persist the queue before attempting the send, mark items done only after a confirmed response, and cap retries so a permanently failing write surfaces to the user instead of looping forever. Support varies by platform and the browser may drop a sync that waits too long, so the queue is the source of truth and the sync event is only a hint to drain it.\n\n## Updates and the stale-tab seam\n\nA worker updates when its script changes by even one byte, which is why build tools stamp the worker with a content hash. The new script installs, waits, and eventually activates - but a tab opened before the deploy keeps running old code that may request chunks the new build no longer has. This is the same stale-tab seam the deployment lesson covered, and the defenses compose: honest asset 404s so a missing chunk fails loudly, a guarded one-shot reload on the bundler's preload-error event so the tab recovers once, and immutable caching for hashed assets so the common path never revalidates. The service worker adds one more lever - a message to open tabs when a new version is waiting, so the app can offer a refresh button instead of surprising the user. The principle across all of it: an update is a state transition, and every state transition needs a defined path for the tabs that are mid-flight when it happens.\n\n## Testing and debugging workers\n\nWorkers are debuggable, but only if you know where to look. DevTools Application shows the registered worker, its state, and every cache it owns; the Skip Waiting and Update buttons let you force the lifecycle by hand. The Network panel's offline switch and throttling presets let you walk the offline and slow paths on demand, and the service worker's own console lives in a separate target you can inspect. Test the lifecycle explicitly: install with an old tab open and confirm waiting; close the tab and confirm activation and cache cleanup; deploy a byte change and confirm the new worker installs. Lighthouse checks installability, but the lifecycle and the offline walk are yours to drive. The habit that prevents most production incidents is to treat every deploy as a two-version problem and test the transition, not just the destination.\n\n## Routing requests: a worked table\n\nA real fetch handler is a routing table, not a single strategy. Walk one for this site. Navigation requests - the HTML for a page route - use network-first with a cached shell fallback, because a learner wants the newest content but must still get the app offline. Requests under the hashed assets directory use cache-first, because a content-hashed filename is a promise the bytes never change, so the cache is always correct and the network is a waste. API reads use network-first with a short-lived cached fallback and a staleness marker, because fresh data matters but an offline learner should still see the last known answer honestly labeled. Images use stale-while-revalidate with a size cap, because they are large, change rarely, and tolerate being one version behind. Third-party requests are left alone or network-only, because caching opaque cross-origin responses hides errors and burns quota. Writing the table down before coding is the discipline: every pattern gets a strategy, a freshness contract, and a fallback, and anything you cannot justify goes to the network.\n\n## Navigation requests and the offline fallback\n\nNavigations deserve their own care because they are the requests that must never fail. A single-page app answers every page route with the same shell, so the worker can precache that shell and serve it for any navigation when the network is down - the router then renders the right route from the URL. Two refinements make this robust. Navigation preload lets the browser start the network request in parallel with worker startup, removing the worker-boot latency from the critical path on a cold start. And a dedicated offline fallback page - a small, honest screen that says what is unavailable and what still works - beats serving a broken shell when even the shell is missing. The rule from the deployment lesson still holds: the fallback is for page routes only. A missing JavaScript chunk must fail as a real 404, not be answered with HTML, or the app cannot parse it and cannot recover.\n\n## The worker is ephemeral: state and messaging\n\nThe browser can terminate an idle worker at any moment and restart it on the next event, so a worker must never hold important state in a global variable. Anything that must survive - a sync queue, a cache version marker, a pending upload - belongs in IndexedDB or Cache storage, written before the work is attempted and read fresh on each wake. This is why the idempotent-replay design is not optional: a replay may start, die mid-send, and start again, and only a persisted, deduplicated queue survives that. Communication with pages goes through postMessage, which is how a waiting worker tells an open tab that an update is ready and how a page asks the worker to skip waiting. Keep messages small and structured, version their shape, and treat a missing reply as normal rather than exceptional - the worker may simply have been restarted. Designing for ephemerality is the difference between a worker that works in your demo and one that works on a real device under memory pressure.\n\n## Key takeaways\n\n- A service worker is a scoped, HTTPS-only proxy that outlives pages; its power is answering requests without the network.\n- The lifecycle is install, wait, activate, claim; waiting protects open tabs from mixed-version states, and skipWaiting plus claim is a deliberate trade.\n- Route each URL pattern to a strategy - cache-first for hashed assets, network-first for fresh reads, stale-while-revalidate for tolerable staleness.\n- Version and clean caches, precache atomically, queue writes idempotently, and test every deploy as a transition between two versions.",
+        "widgets": [
+          {
+            "id": "fe-service-workers-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "strategy=swr cached=yes fresh=no online=yes reqs=60 static=70 netms=300",
+              "processFunction": "function process(input) {\n  var NL = String.fromCharCode(10);\n  var cfg = { strategy: 'swr', cached: 'yes', fresh: 'no', online: 'yes', reqs: 60, static: 70, netms: 300 };\n  var notes = [];\n  var text = String(input == null ? '' : input);\n  var tokens = [];\n  var cur = '';\n  var seps = { ' ': 1, ',': 1, ';': 1 };\n  seps[String.fromCharCode(10)] = 1;\n  seps[String.fromCharCode(9)] = 1;\n  seps[String.fromCharCode(13)] = 1;\n  for (var i = 0; i < text.length; i++) {\n    var ch = text.charAt(i);\n    if (seps[ch]) { if (cur.length > 0) { tokens.push(cur); cur = ''; } }\n    else { cur += ch; }\n  }\n  if (cur.length > 0) tokens.push(cur);\n  var allowed = { strategy: 1, cached: 1, fresh: 1, online: 1, reqs: 1, static: 1, netms: 1 };\n  var nums = { reqs: 1, static: 1, netms: 1 };\n  var enums = { strategy: ['cache-first', 'network-first', 'swr', 'network-only'], cached: ['yes', 'no'], fresh: ['yes', 'no'], online: ['yes', 'no'] };\n  for (var t = 0; t < tokens.length; t++) {\n    var tok = tokens[t];\n    var sep = -1;\n    for (var j = 0; j < tok.length; j++) {\n      var c = tok.charAt(j);\n      if (c === '=' || c === ':') { sep = j; break; }\n    }\n    if (sep <= 0) { notes.push('ignored token ' + tok); continue; }\n    var key = tok.slice(0, sep).toLowerCase();\n    var val = tok.slice(sep + 1);\n    if (!Object.prototype.hasOwnProperty.call(allowed, key)) { notes.push('unknown key ' + key); continue; }\n    if (Object.prototype.hasOwnProperty.call(nums, key)) {\n      var ok = val.length > 0;\n      for (var k = 0; k < val.length; k++) {\n        var cc = val.charCodeAt(k);\n        if (cc < 48 || cc > 57) { ok = false; break; }\n      }\n      if (!ok) { notes.push(key + ' must be a whole number; kept ' + cfg[key]); continue; }\n      var n = parseInt(val, 10);\n      var lo = key === 'reqs' ? 1 : (key === 'static' ? 0 : 1);\n      var hi = key === 'reqs' ? 10000 : (key === 'static' ? 100 : 5000);\n      if (n < lo || n > hi) { notes.push(key + ' must be ' + lo + '-' + hi + '; kept ' + cfg[key]); continue; }\n      cfg[key] = n;\n    } else {\n      var v = val.toLowerCase();\n      var list = enums[key];\n      var found = false;\n      for (var e = 0; e < list.length; e++) { if (list[e] === v) { found = true; break; } }\n      if (!found) { notes.push(key + ' must be ' + list.join(' or ') + '; kept ' + cfg[key]); continue; }\n      cfg[key] = v;\n    }\n  }\n  var reqs = cfg.reqs;\n  var staticN = Math.floor(reqs * cfg.static / 100);\n  var apiN = reqs - staticN;\n  var online = cfg.online === 'yes';\n  var cached = cfg.cached === 'yes';\n  var fresh = cfg.fresh === 'yes';\n  var s = cfg.strategy;\n  var hits = 0; var net = 0; var bg = 0; var stale = 0; var errors = 0;\n  if (s === 'cache-first') {\n    if (cached) { hits += staticN; if (!fresh) stale += staticN; }\n    else if (online) { net += staticN; }\n    else { errors += staticN; }\n  } else if (s === 'network-first') {\n    if (online) { net += staticN; }\n    else if (cached) { hits += staticN; if (!fresh) stale += staticN; }\n    else { errors += staticN; }\n  } else if (s === 'swr') {\n    if (cached) { hits += staticN; if (!fresh) stale += staticN; if (online) bg += staticN; }\n    else if (online) { net += staticN; }\n    else { errors += staticN; }\n  } else {\n    if (online) { net += staticN; } else { errors += staticN; }\n  }\n  if (online) { net += apiN; }\n  else if (cached && s !== 'network-only') { hits += apiN; stale += apiN; }\n  else { errors += apiN; }\n  var served = hits + net;\n  var cacheMs = 5;\n  var avg = served > 0 ? Math.floor((hits * cacheMs + net * cfg.netms) / served) : 0;\n  var verdict;\n  if (errors > 0) verdict = 'OFFLINE BREAKAGE';\n  else if (stale * 2 > served) verdict = 'STALE HEAVY';\n  else if (net === reqs) verdict = 'NETWORK HEAVY';\n  else if (hits * 10 >= reqs * 9) verdict = 'CACHE DOMINANT';\n  else verdict = 'BALANCED';\n  var lines = [];\n  lines.push('strategy: ' + s + ' (cached=' + cfg.cached + ' fresh=' + cfg.fresh + ' online=' + cfg.online + ')');\n  lines.push('requests/min: ' + reqs + ' (static ' + staticN + ', api ' + apiN + ')');\n  lines.push('cache hits: ' + hits + ' | blocking network: ' + net + ' | background revalidate: ' + bg);\n  lines.push('stale responses: ' + stale + ' | failed: ' + errors);\n  lines.push('avg latency: ' + avg + ' ms (cache ' + cacheMs + ' ms, network ' + cfg.netms + ' ms)');\n  lines.push('verdict: ' + verdict);\n  for (var ni = 0; ni < notes.length; ni++) lines.push('note: ' + notes[ni]);\n  return lines.join(NL);\n}",
+              "label": "Caching strategy lab"
+            }
+          },
+          {
+            "id": "fe-service-workers-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Service worker lifecycle: install to fetch",
+                "nodes": [
+                  {
+                    "id": "reg",
+                    "label": "Register",
+                    "type": "input",
+                    "description": "A page registers the worker script with a scope. The browser downloads the script and begins the lifecycle."
+                  },
+                  {
+                    "id": "install",
+                    "label": "Install event",
+                    "type": "process",
+                    "description": "The worker precaches the shell and versioned assets. Precache atomically: one failed download should fail the install."
+                  },
+                  {
+                    "id": "precache",
+                    "label": "Precache shell",
+                    "type": "process",
+                    "description": "Open the new named caches and store the app shell so the new version can serve offline once active."
+                  },
+                  {
+                    "id": "waiting",
+                    "label": "Old tabs open?",
+                    "type": "decision",
+                    "description": "If an older worker still controls open tabs, the new worker waits. This protects tabs from mixed-version states."
+                  },
+                  {
+                    "id": "wait",
+                    "label": "Waiting",
+                    "type": "process",
+                    "description": "Installed but not in charge. The new worker activates when the last controlled tab closes, or immediately via skipWaiting."
+                  },
+                  {
+                    "id": "activate",
+                    "label": "Activate + clean",
+                    "type": "process",
+                    "description": "Delete caches not in the current allowlist so old versions do not accumulate. Prepare to serve."
+                  },
+                  {
+                    "id": "claim",
+                    "label": "Clients claim",
+                    "type": "process",
+                    "description": "clients.claim makes the active worker control pages loaded under the old one. Only safe when caches match the running code."
+                  },
+                  {
+                    "id": "serve",
+                    "label": "Fetch handler live",
+                    "type": "output",
+                    "description": "The worker now answers every in-scope request, routing each URL pattern to its chosen caching strategy."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "reg",
+                    "to": "install"
+                  },
+                  {
+                    "from": "install",
+                    "to": "precache"
+                  },
+                  {
+                    "from": "precache",
+                    "to": "waiting"
+                  },
+                  {
+                    "from": "waiting",
+                    "to": "wait",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "waiting",
+                    "to": "activate",
+                    "label": "no"
+                  },
+                  {
+                    "from": "wait",
+                    "to": "activate",
+                    "label": "tabs closed"
+                  },
+                  {
+                    "from": "activate",
+                    "to": "claim"
+                  },
+                  {
+                    "from": "claim",
+                    "to": "serve"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
