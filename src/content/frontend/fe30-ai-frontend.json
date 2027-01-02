@@ -1,0 +1,288 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe30-ai-frontend",
+    "title": "AI-Assisted Frontend",
+    "description": "Use AI as leverage on frontend work without surrendering judgment: the three tool shapes (autocomplete, agent scaffolding, design-to-code), a generation-and-review loop priced with a review-budget lab, and refactoring with the tests as referee - then building AI features into the UI, the state machine of one streamed answer, optimistic and tool-call states, cancellation and the half-finished answer, and a streaming UX lab, with model output treated as untrusted input.",
+    "order": 30
+  },
+  "lessons": [
+    {
+      "id": "fe-ai-workflows",
+      "title": "AI-Assisted UI Workflows",
+      "description": "The three shapes of AI-assisted UI work and how each changes your review burden, a generation-and-review loop priced in real minutes, design-to-code's transfer limits, AI review and docs as a second pair of eyes, refactoring with green tests as the contract, and a review-budget lab that shows when skipping review costs more than it saves.",
+      "prerequisites": [
+        "fe-desktop",
+        "be-llm-basics",
+        "be-prompting",
+        "be-ai-tools",
+        "be-refactoring"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "ai",
+          "code-generation",
+          "code-review",
+          "refactoring",
+          "design-to-code",
+          "workflow"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "AI-assisted UI work means using a language model to draft, review, and refactor interface code while you stay the engineer who decides what ships. It matters because the bottleneck in frontend work is rarely typing speed; it is the loop of scaffolding a component, wiring its states, writing its tests, and checking it against the design system. A model can compress the drafting part of that loop dramatically, but only if you treat its output as a fast, confident junior developer whose work always needs review. This lesson maps the tool categories, walks a real generation-and-review loop with numbers, and gives you a budget model for deciding when AI help actually saves time and when it quietly costs you more.\n\n## The three tool shapes\n\nThe backend track's AI-tools lesson catalogued the assistants; here we care about the three shapes they take in frontend work, because each changes your job differently. Inline autocomplete, the Copilot style, predicts the next few lines as you type inside your editor; it is fastest for boilerplate you already understand and weakest at whole-feature reasoning. Agent-driven tools, the Cursor and Claude Code style, take a natural-language goal, read your repository, and propose multi-file edits you accept or reject; they are strongest at scaffolding a feature across components, tests, and styles, and they demand the most review discipline because the blast radius is larger. Design-to-code tools, the v0 and Figma-to-code style, turn a visual description or a design file into markup and styles; they are strongest at a first visual pass and weakest at the state logic and accessibility that make a component production-ready. None of these is a replacement for knowing how the platform works; they are leverage on top of that knowledge, which is why the rest of this track still matters.\n\n## The generation loop, with numbers\n\nHere is a concrete loop for a team building a settings page. You write a prompt that names the component, its props, its states, and the design-system primitives it must use, and you paste the relevant existing component as a pattern. The model drafts the component in about fifteen minutes of your prompting and waiting, where writing it by hand would take ninety. You then spend twenty-five minutes reviewing: reading every line, checking the empty and error states, running the tests, and confirming it uses the shared tokens instead of hardcoded colors. Total AI-assisted time is forty minutes against ninety by hand, a saving of fifty minutes on one component. Across twenty such tasks in a week that is a thousand minutes saved, but only because the review happened. The failure mode is skipping the twenty-five minutes: the draft looks right, ships, and the defects it hides cost far more to fix later than the review would have. The lab below lets you price exactly that trade.\n\n{{widget:fe-ai-workflows-widget-1}}\n\n## Choosing how far to let the model drive\n\nThe trade-off above is about a real team with a design system, not about which tool is trendy. Inline autocomplete is the low-risk default: it never touches a file you did not open, and its suggestions are small enough to verify at a glance. Agent-driven scaffolding is the high-leverage, high-discipline choice: it can produce a whole feature in one pass, but you must review it like a pull request from a stranger, because that is effectively what it is. Design-to-code is the right first move when the bottleneck is turning a mock into markup, and the wrong move when the hard part is behavior. A team that adopts all three without a review policy does not get three times the output; it gets three times the unreviewed surface area. Pick the shape that matches your bottleneck, and write down who reviews what before you turn it on.\n\n## Design-to-code: what transfers and what does not\n\nDesign-to-code tools are genuinely good at the visual skeleton: layout, spacing, typography, and a responsive first pass that would take you an hour by hand. What they do not transfer is everything that makes the component real. The loading state, the error state, the empty state, the keyboard interaction, the focus management, the ARIA attributes, and the connection to your actual data layer are either missing or plausible-but-wrong. Treat the output as a mock that compiles, not a component that ships. The discipline is to generate the visual pass, then do the state-and-accessibility pass yourself, because that pass is where the engineering lives and where a model trained on average code is most likely to be subtly incorrect.\n\n## AI code review and docs: the second pair of eyes\n\nThe same models that write code can review it, and this is often the safer use. Asking a model to review a diff for missing edge cases, inconsistent naming, or a forgotten error handler gives you a cheap second pass before a human looks at it. It is genuinely useful for documentation too: generating a first draft of a component's props table, a storybook description, or a migration note from the diff. The caveat is that a model reviewing its own output shares its own blind spots, so AI review supplements human review rather than replacing it, and AI-written docs need the same accuracy check as AI-written code. Use it to catch the mechanical issues so your human reviewers can spend their attention on the design and correctness questions that actually need a person.\n\n## Refactoring with a model: keep the tests green\n\nThe backend refactoring lesson established the rule that refactoring changes structure without changing behavior, verified by tests. A model is a strong refactoring partner precisely because that rule gives you a checkable contract: ask it to extract a hook, split a god component, or rename a prop across the tree, and then run the existing tests. If they stay green, the refactor preserved behavior; if they go red, the model changed more than you asked. The danger is asking for a refactor and a behavior change in the same prompt, because then a red test no longer tells you which one broke. Keep refactors pure, keep them small, and let the test suite be the referee. This is also where agent tools shine, because a rename across forty files is tedious for a human and trivial for a model with repository access, as long as the tests prove it did not break anything.\n\n{{widget:fe-ai-workflows-widget-2}}\n\n## Reading the review-budget lab\n\nThe lab prices a week of UI tasks three ways: by hand, with AI plus review, and with AI but no review. It uses a declared model, not a measurement of your team, so treat the numbers as a shape to reason with rather than a forecast. The key insight is that the unreviewed path looks cheapest right up until the escaped defects are priced in: each defect that ships costs fix minutes later, and at a realistic escape rate that cost can exceed the time you saved by skipping review. Move the escape rate up and watch the unreviewed total climb past the manual total; that is the trust trap. Move the review time up until it eats the generation saving and the lab tells you review has become too slow, which is the signal to improve your prompts or narrow the task, not to abandon review. The healthy region is the one where reviewed AI is clearly cheaper than manual and the defect cost stays contained.\n\n## Writing a component prompt that reviews well\n\nThe quality of what you get back is mostly decided by the prompt, and a component prompt that reviews well has a specific shape. Name the component and its single responsibility, list the props with their types, enumerate the states it must handle including empty and error, point at the design-system primitives it must reuse, and paste one existing component as the pattern to follow. Ask for the tests in the same pass, because a model that writes its own tests is forced to think about the boundaries, and you get a reviewable contract instead of a blob. Constrain the output to your conventions: no hardcoded colors, no new dependencies, no inline styles if your system forbids them. The reason this shape works is that it turns an open-ended generation into a fill-in-the-blanks against a pattern you already trust, which is both easier for the model and far easier for you to review line by line.\n\n## A failure mode: the plausible-but-wrong component\n\nSymptom: a generated data table looks perfect in the happy path but silently drops rows when the API returns an empty page, and the team only notices in production. Diagnosis: the model wrote the mapping for the common case and invented a plausible but incorrect guard for the empty case, and because the component rendered without an error, review skimmed it. Fix: add an explicit empty-state test before trusting the component, and make reviewing the boundary cases a checklist item rather than a vibe. The general lesson is that model output fails most dangerously at the boundaries, exactly where a quick visual review is weakest, so your review effort should be concentrated there.\n\n## Check yourself\n\nBefore reading on, answer: if a model drafts a component in fifteen minutes and review takes twenty-five, but writing it by hand takes ninety, what is the saving per component with review? Now price a week of twenty components where three in ten unreviewed components ship a defect that takes two hours to fix: is skipping review cheaper or more expensive than reviewing, and by how much? Work it out, then check your answer against the lab defaults.\n\n## What this lesson does not cover\n\nThis lesson is about the workflow and the economics of AI-assisted UI work, not about how the models themselves produce tokens; the backend LLM-basics lesson covers that, and the prompting lesson covers how to write the instructions. It also does not cover building AI features into your product, which is the next lesson here, nor the security of rendering model output, which the frontend security lesson treats as untrusted input. The tool names are examples of categories, not endorsements; the categories outlive any specific product.\n\n## Key takeaways\n\n- AI-assisted UI work has three shapes: inline autocomplete, agent-driven scaffolding, and design-to-code; each changes your review burden differently.\n- The saving is real only when review happens; unreviewed generation can cost more than writing by hand once escaped defects are priced in.\n- Use models for the mechanical pass (drafting, docs, first review) and keep human attention for boundaries, correctness, and design.\n- Refactor with the tests as the referee: pure structural changes, small steps, green suite.",
+        "widgets": [
+          {
+            "id": "fe-ai-workflows-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A two-person frontend team maintains a design-system-heavy product. They want AI to speed up component work without shipping unreviewed code. How far should they let the model drive?",
+              "options": [
+                {
+                  "id": "autocomplete",
+                  "name": "Inline autocomplete only",
+                  "description": "Copilot-style suggestions as you type; you accept line by line inside files you already opened.",
+                  "pros": [
+                    "Lowest risk: small suggestions verified at a glance",
+                    "No new review process; fits the existing workflow",
+                    "Great for boilerplate and repetitive edits"
+                  ],
+                  "cons": [
+                    "Weak at whole-feature reasoning",
+                    "Cannot scaffold across components, tests, and styles",
+                    "Smallest time saving on substantial work"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 5,
+                    "complexity": 2,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "agent",
+                  "name": "Agent scaffolding with PR-style review",
+                  "description": "Cursor/Claude Code-style agents propose multi-file features from a goal; every change is reviewed like a pull request.",
+                  "pros": [
+                    "Largest leverage: a whole feature in one pass",
+                    "Reuses the design system when the prompt names it",
+                    "Tests can be generated in the same pass"
+                  ],
+                  "cons": [
+                    "Largest blast radius; demands disciplined review",
+                    "Unreviewed output is the most dangerous here",
+                    "Needs a clear who-reviews-what policy"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 7,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "design-to-code",
+                  "name": "Design-to-code first pass",
+                  "description": "v0/Figma-to-code turns a mock into markup and styles; you then add state, data, and accessibility yourself.",
+                  "pros": [
+                    "Fast visual skeleton from a mock",
+                    "Good when the bottleneck is markup, not behavior",
+                    "Pairs well with an existing design file"
+                  ],
+                  "cons": [
+                    "State logic and accessibility are missing or wrong",
+                    "Output is a mock that compiles, not a shipped component",
+                    "Weakest fit for behavior-heavy features"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "manual",
+                  "name": "No AI, hand-written",
+                  "description": "Write every component by hand with the usual review; no model in the loop.",
+                  "pros": [
+                    "Full control and no unreviewed surface area",
+                    "No prompt or tooling overhead"
+                  ],
+                  "cons": [
+                    "Slowest output for a two-person team",
+                    "Spends scarce time on mechanical scaffolding",
+                    "Leaves the team's leverage on the table"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 3,
+                    "complexity": 3,
+                    "scalability": 4
+                  }
+                }
+              ],
+              "explanation": "For a design-system-heavy product, agent scaffolding with PR-style review is the leverage pick: it reuses the shared primitives when the prompt names them and produces a reviewable feature, but only if every change is reviewed like a stranger's pull request. Inline autocomplete is the safe default that fits any workflow. Design-to-code earns its place only when the bottleneck is turning a mock into markup, not when behavior is hard. Hand-writing everything is too slow for two people and wastes their time on scaffolding a model can draft.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-ai-workflows-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "AI review-budget lab",
+              "initialState": "tasks=20 manual=90 gen=15 review=25 escape=30 fix=120",
+              "processFunction": "function process(input) {\n  var NL = String.fromCharCode(10);\n  var defaults = { tasks: 20, manual: 90, gen: 15, review: 25, escape: 30, fix: 120 };\n  var ranges = { tasks: [1, 200], manual: [5, 480], gen: [1, 240], review: [0, 480], escape: [0, 100], fix: [1, 1000] };\n  var cfg = { tasks: defaults.tasks, manual: defaults.manual, gen: defaults.gen, review: defaults.review, escape: defaults.escape, fix: defaults.fix };\n  var notes = [];\n  var text = String(input == null ? '' : input);\n  var tokens = [];\n  var cur = '';\n  for (var i = 0; i < text.length; i++) {\n    var c = text.charCodeAt(i);\n    if (c === 44 || c === 59 || c === 32 || c === 9 || c === 10 || c === 13) {\n      if (cur.length > 0) { tokens.push(cur); cur = ''; }\n    } else { cur += text.charAt(i); }\n  }\n  if (cur.length > 0) tokens.push(cur);\n  for (var t = 0; t < tokens.length; t++) {\n    var tok = tokens[t];\n    var eq = tok.indexOf('=');\n    if (eq < 1) { notes.push('ignored token: ' + tok); continue; }\n    var key = tok.slice(0, eq).toLowerCase();\n    var val = tok.slice(eq + 1).toLowerCase();\n    if (key === 'tasks' || key === 'manual' || key === 'gen' || key === 'review' || key === 'escape' || key === 'fix') {\n      var n = Number(val);\n      if (val.length === 0 || !isFinite(n) || Math.floor(n) !== n) { notes.push(key + ' must be a whole number (got ' + val + '); using ' + cfg[key]); continue; }\n      var lo = ranges[key][0]; var hi = ranges[key][1];\n      if (n < lo || n > hi) { notes.push(key + ' must be ' + lo + '..' + hi + ' (got ' + n + '); using ' + cfg[key]); continue; }\n      cfg[key] = n;\n    } else { notes.push('ignored unknown key: ' + key); }\n  }\n  var manualTotal = cfg.tasks * cfg.manual;\n  var aiReviewed = cfg.tasks * (cfg.gen + cfg.review);\n  var saved = manualTotal - aiReviewed;\n  var escapes = Math.floor(cfg.tasks * cfg.escape / 100);\n  var defectCost = escapes * cfg.fix;\n  var aiUnreviewed = cfg.tasks * cfg.gen + defectCost;\n  var verdict;\n  if (cfg.gen + cfg.review >= cfg.manual) { verdict = 'REVIEW TOO SLOW'; }\n  else if (aiUnreviewed >= manualTotal) { verdict = 'TRUST TRAP'; }\n  else if (aiUnreviewed < aiReviewed) { verdict = 'LOW-STAKES ONLY'; }\n  else { verdict = 'REVIEW WINS'; }\n  var lines = [];\n  lines.push('by hand: ' + manualTotal + ' min for ' + cfg.tasks + ' tasks');\n  lines.push('AI + review: ' + aiReviewed + ' min (' + cfg.gen + ' gen + ' + cfg.review + ' review each)');\n  lines.push('saved with review: ' + saved + ' min');\n  lines.push('unreviewed escapes: ' + escapes + ' defects at ' + cfg.escape + ' percent');\n  lines.push('unreviewed total: ' + aiUnreviewed + ' min (' + defectCost + ' min fixing defects)');\n  lines.push('verdict: ' + verdict);\n  for (var nn = 0; nn < notes.length; nn++) { lines.push(notes[nn]); }\n  return lines.join(NL);\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-ai-features",
+      "title": "Building AI Features in the UI",
+      "description": "The frontend state machine of one streamed answer: optimistic append and the waiting state, streaming tokens, the tool-call branch rendered as visible steps, finalize and persist, cancellation and the half-finished answer, a streaming UX lab comparing per-token paint against batched flushes, and model output treated as untrusted input.",
+      "prerequisites": [
+        "fe-ai-workflows",
+        "be-providers",
+        "be-mcp",
+        "be-agents"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "ai",
+          "streaming",
+          "chat-ui",
+          "tool-calls",
+          "ux",
+          "security"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Building AI features into your interface means treating a model's answer as a living, streaming thing rather than a request that returns once. It matters because the difference between a chat UI that feels instant and one that feels broken is almost entirely in how you handle the stream: showing tokens as they arrive, keeping the interface responsive while the model thinks, rendering tool calls as visible steps, and recovering cleanly when the answer is cut off. The backend providers lesson covered how the APIs stream; this lesson is about the frontend half of that contract, the state machine of a single answer, and the UX decisions that make streaming feel good instead of feeling like a loading spinner with extra steps.\n\n## From request-response to a streamed turn\n\nA normal API call has two states, pending and done, and you show a spinner between them. A streamed model answer has many states, and collapsing them into a spinner throws away the entire advantage of streaming. The user should see the first token in well under a second, watch the answer grow, and be able to stop it at any point. That means your UI is appending to a message over time, not replacing a placeholder once. The mental shift is from fetching data to hosting a small performance: the answer arrives in pieces, your job is to render those pieces smoothly and keep the rest of the page usable while it happens.\n\n## The transport under the stream\n\nUnder the hood the stream is usually server-sent events or a fetch response whose body you read chunk by chunk. The detail that matters for the UI is that chunks are not tokens: a single network chunk can carry several tokens or half of one, so you buffer and split on the event boundary rather than painting whatever bytes arrive. You also need a heartbeat plan, because a long tool run can leave the stream silent for seconds and the user cannot tell thinking from dead. A subtle keep-alive, or a visible tool status, covers that gap. And you must handle backpressure honestly: if the tab is backgrounded, batch paints harder; if the user is scrolling, do not let token appends fight the scroll. The transport is plumbing, but the plumbing decides whether the experience feels alive or stalled.\n\n{{widget:fe-ai-features-widget-1}}\n\n## Reading one answer's lifecycle\n\nThe diagram follows a single answer from the user's prompt to the rendered result, and the decision node is the part most teams get wrong. The prompt arrives, you append the user's message and an empty assistant message optimistically, and you open the stream. Tokens append to that assistant message as they arrive. Then the model may ask for a tool call instead of plain text, and that is the branch: a plain-text answer streams straight to finalize, while a tool call pauses the answer, runs the tool, shows the user a visible step, feeds the result back, and resumes streaming. The finalize step is where you parse any metadata, persist the turn, and re-enable the composer. Teams that skip the tool-call branch end up with a UI that freezes or shows raw JSON when the model uses a tool; teams that skip finalize leave the composer disabled or lose the turn on refresh.\n\n## Optimistic states and the pending turn\n\nThe optimistic append is what makes the UI feel instant: the moment the user hits send, their message appears and an empty assistant bubble with a subtle indicator appears, before any network round trip completes. This is the same optimistic-update idea from the data-fetching lesson, applied to a stream. The pending assistant message needs three visible states that are easy to forget: waiting for the first token, actively streaming, and done. Waiting should show a gentle indicator, streaming should show the growing text with a cursor or shimmer, and done should remove the indicator and enable actions like copy and regenerate. If you only implement streaming and done, the gap between send and first token feels like a hang, which is exactly the perception streaming was supposed to fix.\n\n## Rendering tool calls as visible steps\n\nWhen the model calls a tool, the user should see a step, not a pause. The backend agents lesson covered the tool loop and the MCP lesson covered how tools are exposed; the frontend's job is to render each call as a labeled card with its name, its status, and its result. A search tool shows searching then the sources; a code tool shows running then the output. This turns the model's internal reasoning into something the user can follow and trust, and it is the difference between an agent that feels like a black box and one that feels like a collaborator showing its work. Keep the tool cards collapsible so a long agent run does not bury the final answer, and make the status honest: a tool that is still running should say so, not show a stale success.\n\n## Cancellation, errors, and the half-finished answer\n\nThe failure mode that separates a demo from a product is the interrupted answer. The user hits stop, the network drops, or the provider errors mid-stream, and you are left with half an answer. Symptom: the composer stays disabled forever, or the half answer is persisted as if it were complete, or hitting stop does nothing because the stream was never wired to an abort controller. Diagnosis: the stream was treated as fire-and-forget instead of as a cancellable operation with a finally block. Fix: wire the fetch to an AbortController, mark the turn as cancelled or errored in a finally block so the composer always re-enables, and persist partial answers with an explicit incomplete flag so a refresh does not present them as finished. The lab below lets you see what cancellation actually saves and why the abort path is worth building.\n\n{{widget:fe-ai-features-widget-2}}\n\n## Reading the streaming UX lab\n\nThe lab models one streamed answer with a declared cost model, not a measurement of a real provider, so use it to reason about shape. It compares painting every token against batching tokens into flush windows, because painting on every token can cost more main-thread time than the stream itself lasts, which is how a streaming UI janks. The defaults show a smooth stream: a few hundred tokens over ten seconds, batched into small flushes, with painting cost far below the stream duration. Raise the per-paint cost and the lab flips to paint storm, telling you to batch. Raise the flush window and it flips to laggy batches, telling you the text is arriving in visible chunks. Set an abort point and it shows the cancelled path: how many tokens were delivered, when the stream was cut, and how much of the tail you never had to render. The lesson is that smoothness is a budget you control with two knobs, batch size and paint cost, not a property you get for free from streaming.\n\n## Security: the answer is untrusted input\n\nA model's answer is text you did not write, which makes it untrusted input in exactly the sense the frontend security lesson treats. If you render the answer as raw HTML, you have built an XSS channel that any prompt injection can drive, so render it as markdown through a sanitizer that strips raw HTML, and never evaluate code a model produces in your page's origin. Tool results deserve the same suspicion: a tool that fetches a web page returns attacker-controlled text, so render it as data, not markup. The streaming UI is a new surface for the same old rule, and the teams that get burned are the ones that treated the model's output as trusted because it came from their own backend.\n\n## Regenerate, edit, and the answer as a draft\n\nA streamed answer should be treated as a draft the user can act on, not a final artifact. Three actions make that real. Regenerate re-runs the same prompt and replaces the last answer, which is only safe if you keep the prior turn in history so the user can compare. Edit-and-resend lets the user fix their own prompt and branch from that point, which means your conversation model needs a notion of editing a turn rather than only appending. And copy or cite lets the user take the answer elsewhere, which is where a stable, complete turn matters. The trap is wiring these actions to a turn that is still streaming: regenerate must cancel the in-flight stream first, and edit must not silently discard a partial answer the user wanted to keep. Design the turn as an immutable record with a status, and make every action a transition on that record, so the UI can never act on a half-state.\n\n## Check yourself\n\nBefore reading on, answer: why does painting every token risk jank even though each paint is tiny, and what two knobs does the lab give you to keep a stream smooth? Then explain why a cancelled answer must be persisted with an incomplete flag rather than as a normal message.\n\n## What this lesson does not cover\n\nThis lesson is the frontend state machine and UX of a streamed answer, not the provider APIs themselves, which the backend providers lesson covers, nor the agent tool loop in depth, which the backend agents lesson covers, nor how to evaluate whether the answers are any good, which the backend evals module treats. It also does not build a full chat product; the patterns here are the pieces you would assemble in the projects module. The cost figures are a declared model for reasoning, not numbers from a live provider.\n\n## Key takeaways\n\n- A streamed answer is a state machine: waiting, streaming, tool-call, finalize, done; collapsing it into a spinner wastes streaming.\n- Optimistic append plus a visible waiting state is what makes the first token feel instant.\n- Render tool calls as honest, collapsible steps so an agent shows its work.\n- Wire cancellation and a finally block so an interrupted answer never wedges the composer, and persist partials as incomplete.\n- Model output is untrusted input: sanitize markdown, never render raw HTML or evaluate generated code in your origin.",
+        "widgets": [
+          {
+            "id": "fe-ai-features-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One streamed answer in the chat UI",
+                "nodes": [
+                  {
+                    "id": "prompt",
+                    "label": "User prompt",
+                    "type": "input",
+                    "description": "The user types a message and hits send; the turn begins before any network response."
+                  },
+                  {
+                    "id": "optimistic",
+                    "label": "Optimistic turn",
+                    "type": "process",
+                    "description": "Append the user message and an empty assistant bubble immediately, so the UI feels instant."
+                  },
+                  {
+                    "id": "stream",
+                    "label": "Stream tokens",
+                    "type": "process",
+                    "description": "Open the stream and append each token to the assistant message as it arrives."
+                  },
+                  {
+                    "id": "toolq",
+                    "label": "Tool call?",
+                    "type": "decision",
+                    "description": "Does the model request a tool instead of plain text? This is the branch most teams miss."
+                  },
+                  {
+                    "id": "toolrun",
+                    "label": "Run tool",
+                    "type": "process",
+                    "description": "Execute the tool and show a labeled, honest status card so the user sees the step."
+                  },
+                  {
+                    "id": "resume",
+                    "label": "Resume stream",
+                    "type": "process",
+                    "description": "Feed the tool result back to the model and continue streaming the answer."
+                  },
+                  {
+                    "id": "finalize",
+                    "label": "Finalize turn",
+                    "type": "process",
+                    "description": "Parse metadata, persist the turn (incomplete if cut off), and re-enable the composer."
+                  },
+                  {
+                    "id": "done",
+                    "label": "Rendered answer",
+                    "type": "output",
+                    "description": "The finished answer with copy and regenerate actions enabled."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "prompt",
+                    "to": "optimistic"
+                  },
+                  {
+                    "from": "optimistic",
+                    "to": "stream"
+                  },
+                  {
+                    "from": "stream",
+                    "to": "toolq"
+                  },
+                  {
+                    "from": "toolq",
+                    "to": "toolrun",
+                    "label": "tool call"
+                  },
+                  {
+                    "from": "toolq",
+                    "to": "finalize",
+                    "label": "plain text"
+                  },
+                  {
+                    "from": "toolrun",
+                    "to": "resume"
+                  },
+                  {
+                    "from": "resume",
+                    "to": "finalize",
+                    "label": "feed result"
+                  },
+                  {
+                    "from": "finalize",
+                    "to": "done"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "fe-ai-features-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Streaming UX lab",
+              "initialState": "tokens=400 tps=40 ttft=600 flush=100 paint=2 abort=0",
+              "processFunction": "function process(input) {\n  var NL = String.fromCharCode(10);\n  var defaults = { tokens: 400, tps: 40, ttft: 600, flush: 100, paint: 2, abort: 0 };\n  var ranges = { tokens: [1, 4000], tps: [1, 200], ttft: [0, 10000], flush: [16, 1000], paint: [1, 50], abort: [0, 4000] };\n  var cfg = { tokens: defaults.tokens, tps: defaults.tps, ttft: defaults.ttft, flush: defaults.flush, paint: defaults.paint, abort: defaults.abort };\n  var notes = [];\n  var text = String(input == null ? '' : input);\n  var tokensArr = [];\n  var cur = '';\n  for (var i = 0; i < text.length; i++) {\n    var c = text.charCodeAt(i);\n    if (c === 44 || c === 59 || c === 32 || c === 9 || c === 10 || c === 13) {\n      if (cur.length > 0) { tokensArr.push(cur); cur = ''; }\n    } else { cur += text.charAt(i); }\n  }\n  if (cur.length > 0) tokensArr.push(cur);\n  for (var t = 0; t < tokensArr.length; t++) {\n    var tok = tokensArr[t];\n    var eq = tok.indexOf('=');\n    if (eq < 1) { notes.push('ignored token: ' + tok); continue; }\n    var key = tok.slice(0, eq).toLowerCase();\n    var val = tok.slice(eq + 1).toLowerCase();\n    if (key === 'tokens' || key === 'tps' || key === 'ttft' || key === 'flush' || key === 'paint' || key === 'abort') {\n      var n = Number(val);\n      if (val.length === 0 || !isFinite(n) || Math.floor(n) !== n) { notes.push(key + ' must be a whole number (got ' + val + '); using ' + cfg[key]); continue; }\n      var lo = ranges[key][0]; var hi = ranges[key][1];\n      if (n < lo || n > hi) { notes.push(key + ' must be ' + lo + '..' + hi + ' (got ' + n + '); using ' + cfg[key]); continue; }\n      cfg[key] = n;\n    } else { notes.push('ignored unknown key: ' + key); }\n  }\n  var streamMs = cfg.ttft + Math.ceil(cfg.tokens * 1000 / cfg.tps);\n  var perFlush = Math.max(1, Math.floor(cfg.tps * cfg.flush / 1000));\n  var batchedPaints = Math.ceil(cfg.tokens / perFlush);\n  var batchedCost = batchedPaints * cfg.paint;\n  var perTokenCost = cfg.tokens * cfg.paint;\n  var cancelled = cfg.abort > 0 && cfg.abort < cfg.tokens;\n  var verdict;\n  if (cancelled) { verdict = 'CANCELLED EARLY'; }\n  else if (perTokenCost >= streamMs) { verdict = 'PAINT STORM'; }\n  else if (cfg.flush >= 250) { verdict = 'LAGGY BATCHES'; }\n  else { verdict = 'SMOOTH STREAM'; }\n  var lines = [];\n  lines.push('stream duration: ' + streamMs + ' ms for ' + cfg.tokens + ' tokens at ' + cfg.tps + ' per second');\n  lines.push('tokens per flush: ' + perFlush + ' (window ' + cfg.flush + ' ms)');\n  lines.push('batched paints: ' + batchedPaints + ' costing ' + batchedCost + ' ms of main thread');\n  lines.push('per-token paints: ' + cfg.tokens + ' costing ' + perTokenCost + ' ms of main thread');\n  if (cancelled) {\n    var cutMs = cfg.ttft + Math.ceil(cfg.abort * 1000 / cfg.tps);\n    lines.push('cancelled at token ' + cfg.abort + ': delivered ' + cfg.abort + ', cut at ' + cutMs + ' ms, tail of ' + (cfg.tokens - cfg.abort) + ' never rendered');\n  }\n  lines.push('verdict: ' + verdict);\n  for (var nn = 0; nn < notes.length; nn++) { lines.push(notes[nn]); }\n  return lines.join(NL);\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
