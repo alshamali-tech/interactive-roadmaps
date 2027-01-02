@@ -1,0 +1,194 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "dsa",
+    "title": "Data Structures & Algorithms",
+    "description": "From arrays and Big-O to graphs, dynamic programming and the interview pattern catalog - the problem-solving core, taught with live labs and broken-code drills. Reuses the backend complexity primer rather than re-teaching it."
+  },
+  "module": {
+    "id": "dsa02-sorting-searching",
+    "title": "Sorting & Searching",
+    "order": 2,
+    "description": "The six-algorithm sorting catalog as a decision procedure - two complexity families, stability as correctness, quicksort's pivot cliff - and binary search built from one half-open invariant, priced against its sorting prerequisite and generalised to searching on a monotonic answer."
+  },
+  "lessons": [
+    {
+      "id": "dsa-sorting",
+      "title": "The Sorting Catalog",
+      "description": "Bubble, insertion and selection against merge, quick and heap, the comparison-sort lower bound, stability as a correctness property, quicksort's pivot cliff, and a decision procedure priced in comparisons and memory.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 40,
+        "tags": [
+          "sorting",
+          "merge-sort",
+          "quicksort",
+          "stability",
+          "complexity"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-hash-tables"
+      ],
+      "content": {
+        "markdown": "Sorting is the most studied problem in computing, and the catalog you actually need is small: six algorithms, two complexity families, and three properties that decide which one fits a workload. The point of this lesson is not to memorise six implementations. It is to acquire a decision procedure you can run under pressure, and to understand why the wrong choice can be fifty times slower on the same data. Every number below is computed, not asserted.\n\n## Two Families and the Wall Between Them\n\nThe quadratic family is bubble sort, insertion sort and selection sort. On random data each does work proportional to n squared. The linearithmic family is merge sort, quicksort and heapsort, each proportional to n log n. The gap is not a constant factor you can tune away; it is a different growth class, and it widens without bound as n grows.\n\nThere is a reason the second family cannot be beaten by any comparison sort. A sort that only compares elements is a decision tree: each comparison has two outcomes, and the tree must have at least n factorial leaves, one per possible ordering. A binary tree with that many leaves has height at least log base 2 of n factorial, which is about n log base 2 of n minus 1.44 n. That is a lower bound on the worst case for every comparison sort, not a property of one algorithm. To go below it you must stop comparing, which is what counting sort and radix sort do when keys are small integers; they are named here as awareness and are not drilled in this module.\n\nPrice the wall at real sizes. At n equal to 1000, bubble and selection do 499,500 comparisons while merge does 10,000, a factor of about fifty. At n equal to a million, the quadratic pair do 499,999,500,000 comparisons while merge does 20,000,000. On a declared model of one hundred million simple operations per second that is roughly 5000 seconds against 0.2 seconds: 83 minutes against a fifth of a second, same task, same machine.\n\n## The Quadratic Three, and Why They Still Exist\n\nBubble sort repeatedly swaps adjacent out-of-order pairs. It always does n times n minus one over two comparisons unless you add an early-exit flag, in which case already-sorted input costs only n minus one. Its teaching value is the loop invariant; its production value is essentially zero.\n\nSelection sort scans for the minimum of the remaining suffix and swaps it into place. It does the same n squared over two comparisons on every input, but only n minus one swaps. When writes are far more expensive than reads, such as flash storage with limited endurance, that write count is the property that matters, and selection sort is occasionally the honest answer.\n\nInsertion sort grows a sorted prefix and inserts each new element into it by shifting. On random data it does about n squared over four comparisons; on sorted input n minus one; on reversed input the full n squared over two. It is stable, in-place, adaptive, and has a tiny constant. That last fact is why real libraries keep it: below the crossover the simple loop beats the fancier recursion. At n equal to 8 insertion does about 16 comparisons against merge's 24; at 16 both are 64; at 32 it is 256 against 160 and merge has taken the lead for good. Standard library sorts run the asymptotically better algorithm down to a small block and finish with insertion sort.\n\n## The Linearithmic Three\n\nMerge sort splits the array in half, sorts each half recursively, and merges the two sorted runs in linear time. It guarantees n log n comparisons on every input, it is stable, and it needs n extra slots for the merge buffer. That memory bill is its only real weakness.\n\nQuicksort partitions around a pivot, putting smaller elements left and larger right, then recurses on the two sides. On average it does about 1.39 n log n comparisons, it is in-place apart from a log n recursion stack, and it is fast in practice because its inner loop is tight and cache-friendly. It is not stable, and its worst case is quadratic; the next section is about exactly when that worst case arrives.\n\nHeapsort builds a max-heap in linear time, then repeatedly extracts the maximum with a sift-down costing about 2 log n, for roughly 2 n log n comparisons total. It is in-place and guarantees its worst case, unlike quicksort, but it is not stable and its memory access pattern jumps around the array, so it loses to quicksort on cache behaviour by a noticeable constant.\n\n## Stability Is a Correctness Property\n\nA sort is stable if equal keys keep their input order. This is not cosmetic. Suppose you sort transactions by date, then sort the result by amount. With a stable sort, transactions of equal amount remain in date order; with an unstable sort they are scrambled, and a report that looked correct now silently reorders history. Selection sort, quicksort and heapsort are unstable; bubble, insertion and merge are stable.\n\nThere is an escape hatch worth knowing: decorate the key. Append the arrival index to the comparison key, so no two keys are ever equal, and any sort becomes stable by construction. The price is the memory for the index and a wider comparison. It is the honest way to get stability out of an in-place sort when you cannot afford merge's buffer.\n\n## Quicksort's Worst Case and the Pivot\n\nQuicksort's quadratic case is not rare bad luck; it is a specific, common input. With a first-element pivot on already-sorted data, every partition peels off exactly one element, so the comparisons become n squared over two and the recursion depth becomes n, which can overflow the call stack. Already-sorted input is everywhere: re-sorts, append-mostly tables, data that arrives in order. Many duplicate keys with a naive two-way partition hit the same trap.\n\nThe fixes are known and cheap. Median-of-three picks the pivot as the median of the first, middle and last elements, which defeats sorted and reversed input. A random pivot makes the worst case astronomically unlikely instead of input-dependent. Three-way partitioning, the Dutch national flag scheme, groups equal keys together so duplicates cost linear time. Introsort watches the recursion depth and switches to heapsort when it exceeds a log n bound, guaranteeing n log n overall. The lab below lets you flip the pivot and watch the cliff.\n\n{{widget:dsa-sorting-widget-1}}\n\n## Reading the Lab\n\nThe lab counts comparisons under a declared model and names a verdict. The default is merge sort at n equal to 1000: 10,000 comparisons, well under the budget, verdict GOOD FIT. Flip algo to bubble and the count jumps to 499,500, verdict QUADRATIC TRAP. Flip algo to insertion and order to sorted and the count collapses to 999, the adaptive win. Set algo to quick, pivot to first and order to sorted and you get 499,500 comparisons with a recursion depth of 1000, the worst case made visible. Set stable to yes with algo heap and the verdict is WRONG TOOL regardless of speed, because correctness outranks cost.\n\n## In-Place, Adaptive, and the Memory Bill\n\nIn-place means constant extra space beyond the input; quicksort's log n stack counts as in-place by convention, merge's n-slot buffer does not. Adaptive means the algorithm gets faster on partially ordered input: insertion sort is adaptive, bubble sort with the early-exit flag is adaptive, merge and heap are not in this model. And memory is a hard ceiling: merge's buffer for 500,000 four-byte records is 2 MB, which fits an 8 MB headroom but would not fit a 1 MB one. Price it before you choose.\n\n{{widget:dsa-sorting-widget-2}}\n\n## The Decision Procedure\n\nWrite the constraints as a sentence: how many items, whether stability is required, the memory headroom, the input distribution, and the cost of one comparison. Then choose. The default is your language's library sort, which is a tuned hybrid, timsort or introsort, and is almost always right. Reach for a specific algorithm only when a constraint binds: guaranteed worst case pushes you to heapsort or merge, a tight memory budget rules merge out, stability rules quicksort and heapsort out unless you decorate the key.\n\n## Failure Mode: The Re-Sort That Went Quadratic\n\nSymptom: a nightly job re-sorts an append-mostly table and gets slower quadratically as the table grows, while the per-row logic is unchanged. Diagnosis: quicksort with a first-element pivot on nearly-sorted data, the exact worst case. Fix: median-of-three or introsort, or keep the table sorted incrementally by inserting the new tail rather than re-sorting from scratch. Re-measure at production size; a fix verified on a thousand rows proves nothing about a million.\n\n## Honest Scope\n\nThe comparison counts here are a declared model, not timings of a real runtime; cache behaviour, branch prediction and allocation are real and deliberately outside the frame. Real standard libraries use hybrids rather than any single algorithm named here. Counting and radix sorts beat the comparison wall for small integer keys and are named as awareness, not drilled. The ordering of the options, not the exact constants, is the transferable lesson.\n\n## Check Yourself\n\nWithout scrolling: state the comparison-sort lower bound and why it holds, name which of the six algorithms are stable, explain why first-pivot quicksort is quadratic on sorted input, and compute the comparisons for bubble and merge at n equal to 1000.\n\n## Key Takeaways\n- Comparison sorting is bounded below by n log n; the quadratic family cannot be tuned into the linearithmic one.\n- Insertion sort is adaptive, stable and tiny-constant, which is why library sorts finish small blocks with it.\n- Merge guarantees n log n and stability but needs n extra slots; quicksort is fast and in-place but unstable with a quadratic worst case; heapsort guarantees its worst case in-place.\n- Stability is correctness when equal keys carry meaning; decorate the key to buy it from an unstable sort.\n- First-pivot quicksort on sorted or duplicate-heavy input is the common quadratic trap; median-of-three, random pivots, three-way partition or introsort remove it.",
+        "widgets": [
+          {
+            "id": "dsa-sorting-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Sorting comparison-count lab",
+              "initialState": "n=1000 algo=merge order=random pivot=median3 stable=no budget=50",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'algo', 'order', 'pivot', 'stable', 'budget'];\n  var DEF = { n: 1000, algo: 'merge', order: 'random', pivot: 'median3', stable: 'no', budget: 50 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 1, 100000);\n  var budget = num('budget', 1, 100000);\n  var algo = pick('algo', ['bubble', 'insertion', 'selection', 'merge', 'quick', 'heap']);\n  var order = pick('order', ['random', 'sorted', 'reversed', 'fewkeys']);\n  var pivot = pick('pivot', ['first', 'median3']);\n  var stable = pick('stable', ['no', 'yes']);\n  var lg = 0; var p = 1; while (p < n) { p = p * 2; lg++; } if (lg < 1) lg = 1;\n  var quad = n * (n - 1) / 2;\n  var cmp;\n  if (algo === 'bubble') cmp = order === 'sorted' ? n - 1 : quad;\n  else if (algo === 'selection') cmp = quad;\n  else if (algo === 'insertion') cmp = order === 'sorted' ? n - 1 : (order === 'reversed' ? quad : Math.floor(n * n / 4));\n  else if (algo === 'merge') cmp = n * lg;\n  else if (algo === 'quick') cmp = (pivot === 'first' && order !== 'random') ? quad : Math.floor(139 * n * lg / 100);\n  else cmp = 2 * n * lg;\n  if (n === 1) cmp = 0;\n  var isStable = algo === 'bubble' || algo === 'insertion' || algo === 'merge';\n  var depth;\n  if (algo === 'quick') depth = (pivot === 'first' && order !== 'random') ? n : 2 * lg;\n  else if (algo === 'merge') depth = lg;\n  else depth = 1;\n  var extra = algo === 'merge' ? n : (algo === 'quick' ? depth : 1);\n  var verdict;\n  if (stable === 'yes' && !isStable) verdict = 'WRONG TOOL';\n  else if (cmp > 10 * n * lg) verdict = 'QUADRATIC TRAP';\n  else if (cmp > budget * 1000) verdict = 'OVER BUDGET';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config n=' + n + ' algo=' + algo + ' order=' + order + ' pivot=' + pivot + ' stable=' + stable + ' budget=' + budget + 'k');\n  lines.push('comparisons=' + cmp + ' (declared model)');\n  lines.push('extra slots=' + extra + ' recursion depth=' + depth);\n  lines.push('stable=' + (isStable ? 'yes' : 'no') + ' adaptive=' + ((algo === 'insertion' || algo === 'bubble') ? 'yes' : 'no'));\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-sorting-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A nightly report sorts 500,000 order records by amount, and records of equal amount must keep their arrival order. The worker has 8 MB of memory headroom and each record is a 4-byte integer. Pick the sort.",
+              "options": [
+                {
+                  "id": "quick",
+                  "name": "In-place quicksort",
+                  "description": "Median-of-three quicksort directly on the amount key. About 13,205,000 comparisons, constant extra space.",
+                  "pros": [
+                    "No extra buffer, so it fits any headroom",
+                    "Fast inner loop and cache-friendly"
+                  ],
+                  "cons": [
+                    "Unstable: equal amounts are reordered, which breaks the report",
+                    "Worst case is quadratic without an introsort fallback"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "heap",
+                  "name": "In-place heapsort",
+                  "description": "Build a heap and extract 500,000 times. About 19,000,000 comparisons, constant extra space, guaranteed worst case.",
+                  "pros": [
+                    "Guaranteed n log n, no quadratic cliff",
+                    "Constant extra space"
+                  ],
+                  "cons": [
+                    "Unstable: equal amounts are reordered",
+                    "Jumpy memory access loses to quicksort on cache"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 6,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "merge",
+                  "name": "Merge sort",
+                  "description": "Stable divide and conquer. About 9,500,000 comparisons and a 2 MB merge buffer that fits the 8 MB headroom.",
+                  "pros": [
+                    "Stable: equal amounts keep arrival order, the requirement is met",
+                    "Fewest comparisons of the four and a guaranteed worst case"
+                  ],
+                  "cons": [
+                    "Needs n extra slots, 2 MB here, so a tighter budget would rule it out",
+                    "More allocation than the in-place options"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "decorated",
+                  "name": "Quicksort on a decorated key",
+                  "description": "Compare by amount then arrival index, so no two keys are equal. About 13,205,000 comparisons on a wider key plus a 2 MB index.",
+                  "pros": [
+                    "Stable by construction from an in-place sort",
+                    "Keeps quicksort's speed when you already have it"
+                  ],
+                  "cons": [
+                    "2 MB for the index and a wider comparison",
+                    "More code and a second key to keep correct"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). The binding constraint is stability, not speed: equal amounts must keep arrival order, so plain quicksort and heapsort are wrong regardless of their comparison counts. Merge sort is stable, does the fewest comparisons at about 9,500,000, and its 2 MB buffer fits the 8 MB headroom, so it is the answer. Decorating the key with the arrival index is the honest alternative when you must keep an in-place sort: it buys stability for 2 MB of index and a wider comparison. If the headroom were 1 MB, merge would no longer fit and the decorated in-place sort would become the right call.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-searching",
+      "title": "Binary Search & Search-on-Answer",
+      "description": "Linear versus binary and the crossover, the half-open invariant that makes the loop correct, lower and upper bound as a pair, search on a monotonic answer, rotated arrays, and a two-bug boundary drill.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 40,
+        "tags": [
+          "binary-search",
+          "lower-bound",
+          "search-on-answer",
+          "rotated-array",
+          "off-by-one"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-sorting",
+        "dsa-arrays"
+      ],
+      "content": {
+        "markdown": "Binary search is four lines of code and most people get it wrong on the first attempt, because the bugs are always at the boundary: an empty range, a target above every element, a run of equal keys. The fix is not to memorise a template but to hold one invariant and derive every line from it. This lesson builds that invariant, prices when binary search is worth its sorting prerequisite, and then generalises the same halving move from sorted arrays to any monotonic question.\n\n## Linear vs Binary: The Crossover\n\nA linear scan averages n plus one over two comparisons per query and needs no order at all. Binary search needs the data sorted and costs about log base 2 of n comparisons per query. Sorting first costs n log n with a merge sort. So binary search wins when the query count times log n, plus the one-time sort if the data is unsorted, is less than the query count times half of n.\n\nThe consequence is a crossover you should be able to state without measuring. On already-sorted data binary wins almost immediately: at n equal to 10,000 a single query costs 14 comparisons against 5000 for a scan. On unsorted data with one query, sorting costs 140,000 comparisons and the search 14, against 5000 for just scanning, so the scan wins. Sort once and query many times is the regime where binary search pays; the lab prices both sides so you can see the crossover move as the query count changes.\n\n## The Invariant That Makes It Correct\n\nHold the answer in a half-open range from lo inclusive to hi exclusive. Everything left of lo is known to be less than the target; everything at or after hi is known to be greater than or equal to it. Start with lo at zero and hi at the length. Compute mid as lo plus half of hi minus lo, floored. If the element at mid is less than the target, mid is known too small, so set lo to mid plus one. Otherwise mid might be the answer, so set hi to mid, keeping it. Loop while lo is less than hi. The range shrinks every step, so it terminates, and lo is the answer.\n\nThree choices in that paragraph are load-bearing. Hi starts at the length, not the length minus one, because the answer can be the length itself when the target is above every element. The comparison is strict less-than, because less-than-or-equal computes the upper bound instead of the lower. And mid is lo plus half the gap, not half of lo plus hi, because in fixed-width integers lo plus hi can overflow; the habit transfers even where JavaScript numbers would not overflow.\n\n## Lower and Upper Bound\n\nThe lower bound is the first index whose element is greater than or equal to the target; the upper bound is the first index whose element is strictly greater. They differ by exactly the count of equal keys, so upper minus lower counts occurrences in log n time. The lower bound is also the insertion point that keeps the array sorted. These two primitives answer most sorted-array questions: existence, count, first and last occurrence, and where a new value belongs. Learn them as a pair rather than as one search with a boolean flag.\n\n## A Worked Bound by Hand\n\nTake the array 1 3 3 3 5 7 and the target 3. The lower bound starts lo at 0 and hi at 6. Mid is 3, the element there is 3 which is not less than 3, so hi becomes 3. Mid is 1, element 3 again not less, hi becomes 1. Mid is 0, element 1 is less than 3, lo becomes 1. Now lo equals hi and the answer is 1, the first of the three equal keys. The upper bound runs the same walk with less-than-or-equal: lo climbs to 4, the first index past the equal run. Upper minus lower is 4 minus 1, which is 3, the exact count of equal keys, found in two logarithmic walks instead of a scan. Ask instead where a new value 4 belongs and the lower bound returns 4, the slot before the 5, which is precisely the insertion point that keeps the array sorted.\n\n{{widget:dsa-searching-widget-1}}\n\n## Search on the Answer\n\nThe same halving move works far beyond sorted arrays. Suppose you can check whether a candidate answer is feasible in C operations, and feasibility is monotonic: false for small candidates, then true for all larger ones, or the reverse. Then you can binary search the answer space itself, finding the first feasible candidate in log of the range checks instead of scanning the whole range.\n\nThe classic shape is a resource question: what is the smallest speed, capacity or budget that meets a deadline. Feasibility is monotonic because more speed never hurts. Define the predicate, prove it is monotonic, pick a lower and upper bound that bracket the answer, and run a lower-bound search over the integers. At a range of 1000 with a check costing 50 operations, binary search does 10 checks for 500 operations against 50,000 for a scan, a factor of 100. At a range of a million it is 20 checks against a million, a factor of 50,000. The lab's answer-space section prices exactly this.\n\n## A Worked Answer Search\n\nSuppose four piles hold 3, 6, 7 and 11 items and you have 8 hours, one pile per hour at most, and you want the smallest steady speed that finishes in time. Feasibility of a speed s is the sum over piles of the ceiling of pile divided by s, and it must not exceed 8. At speed 3 that sum is 1 plus 2 plus 3 plus 4, which is 10, too slow. At speed 4 it is 1 plus 2 plus 2 plus 3, which is 8, feasible. Speed 5 and 6 also give 8 and 6, feasible, so feasibility is monotonic and the answer is the first feasible speed, 4. Binary search over the range 1 to 11 checks speeds 6, 3, 5 and 4, four checks, where a scan from 1 upward would check eleven. The predicate did the work; the search only halved the range.\n\n## Rotated Sorted Arrays\n\nA rotated sorted array is two sorted runs, like 4 5 6 7 0 1 2. At any mid, one of the two halves is always fully sorted. Compare the middle element with the right end to find which half is ordered, then ask whether the target lies inside that ordered half's range. If it does, discard the other half; if it does not, discard the ordered half. One extra comparison per step keeps the whole search at log n. Finding the minimum is the same idea: the drop point is in the half that is not ordered, so compare mid with the right end and discard accordingly.\n\n## The Drill: Two Boundary Bugs\n\nThe mutator ships a lower bound with two independent bugs. The right edge starts at the length minus one instead of the length, and the comparison uses less-than-or-equal instead of strict less-than. The test with a target above every element isolates the right-edge bug; the tests with a unique present target and with duplicates isolate the comparison bug. Fix both and notice that each failing test points at exactly one of the two lines, which is what a well-designed drill should do.\n\n{{widget:dsa-searching-widget-2}}\n\n## Testing Boundary Discipline\n\nBinary search bugs live at the edges, so test those first: the empty array, a single element, a target below all and above all, the first and last position, an array of all-equal keys, and a target that falls between duplicates. Then add one property test: for random sorted arrays and targets, the lower bound must equal the number of elements strictly less than the target. The property catches the off-by-one you did not think to write an example for, and it costs three lines.\n\n## When Binary Search Is the Wrong Tool\n\nDo not sort just to search once; the crossover says scan. Do not keep a sorted array under frequent inserts, because each insert shifts O(n); a balanced tree or a skip list is the right structure, covered later in the track. Do not binary search a non-monotonic predicate, because the halving argument is invalid and the answer is meaningless; proving monotonicity is mandatory, not optional. And for floating-point answers, use a fixed iteration count or an epsilon, never an equality test that may never fire.\n\n## Failure Mode: The Infinite Loop\n\nSymptom: a search hangs on certain inputs but not others. Diagnosis: the range stops shrinking, usually because mid was computed with a ceiling, or because hi equals mid minus one was paired with logic that expects hi equals mid, so a two-element range oscillates forever. Fix: pick one invariant, the half-open range, and derive every line from it; never mix the closed and half-open conventions in one loop. A loop that always shrinks the range cannot hang.\n\n## Honest Scope\n\nThe operation counts are a declared model; the lab prices the sorting prerequisite as merge's n log n and the per-query cost as log n, and real runtimes differ in their constants. The answer-space examples are arithmetic, not benchmarks. The transferable content is the invariant, the crossover reasoning and the monotonicity proof, none of which depend on a particular language or machine.\n\n## Check Yourself\n\nWithout scrolling: state the half-open invariant and derive the two update rules from it, explain why hi starts at the length and why the comparison is strict, compute the crossover query count for sorted versus unsorted data at n equal to 10,000, and name the three things you must establish before searching on an answer.\n\n## Key Takeaways\n- Binary search is worth its sorting prerequisite only when you sort once and query many times; price the crossover before choosing.\n- Hold a half-open range, start hi at the length, compare strict less-than, and compute mid as lo plus half the gap; every line follows from the invariant.\n- Lower and upper bound are a pair: their difference counts equal keys and the lower bound is the insertion point.\n- Search on the answer whenever feasibility is monotonic and checkable; prove monotonicity first.\n- Rotated arrays stay log n because one half is always sorted; test the edges and add a property test, because that is where the bugs live.",
+        "widgets": [
+          {
+            "id": "dsa-searching-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Search crossover and answer-space lab",
+              "initialState": "n=10000 q=100 presorted=yes budget=100 cap=1000 check=50",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'q', 'presorted', 'budget', 'cap', 'check'];\n  var DEF = { n: 10000, q: 100, presorted: 'yes', budget: 100, cap: 1000, check: 50 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 1, 1000000);\n  var q = num('q', 1, 100000);\n  var budget = num('budget', 1, 100000);\n  var cap = num('cap', 1, 1000000);\n  var check = num('check', 1, 10000);\n  var presorted = pick('presorted', ['yes', 'no']);\n  var lg = 0; var p = 1; while (p < n) { p = p * 2; lg++; } if (lg < 1) lg = 1;\n  var lc = 0; var pc = 1; while (pc < cap) { pc = pc * 2; lc++; } if (lc < 1) lc = 1;\n  var linearTotal = q * Math.floor((n + 1) / 2);\n  var sortCost = presorted === 'yes' ? 0 : n * lg;\n  var binaryTotal = sortCost + q * lg;\n  var answerLinear = cap * check;\n  var answerBinary = lc * check;\n  var cheaper = Math.min(linearTotal, binaryTotal);\n  var verdict;\n  if (cheaper > budget * 1000) verdict = 'OVER BUDGET';\n  else if (binaryTotal >= linearTotal) verdict = 'JUST SCAN';\n  else if (presorted === 'no') verdict = 'SORT ONCE';\n  else verdict = 'BINARY WINS';\n  var lines = [];\n  lines.push('config n=' + n + ' q=' + q + ' presorted=' + presorted + ' budget=' + budget + 'k cap=' + cap + ' check=' + check);\n  lines.push('linear lookup=' + linearTotal + ' binary lookup=' + binaryTotal + ' (sort cost=' + sortCost + ')');\n  lines.push('answer space: scan=' + answerLinear + ' binary=' + answerBinary + ' speedup=' + Math.floor(answerLinear / answerBinary) + 'x');\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-searching-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the bound: half-open and strict",
+              "brokenCode": "function lowerBound(arr, target) {\n  var lo = 0;\n  var hi = arr.length - 1;\n  while (lo < hi) {\n    var mid = Math.floor((lo + hi) / 2);\n    if (arr[mid] <= target) {\n      lo = mid + 1;\n    } else {\n      hi = mid;\n    }\n  }\n  return lo;\n}",
+              "hint": "Two independent bugs. The right edge confuses the last index with the length, so a target above every element stops one slot early. The comparison confuses lower bound with upper bound, so duplicates land past the equal run. Each failing test points at exactly one of the two lines.",
+              "testCases": [
+                "lowerBound([1,3,5,7], 5) => 2",
+                "lowerBound([2,2,2,2], 2) => 0",
+                "lowerBound([1,3,5], 9) => 3",
+                "lowerBound([1,3,5], 0) => 0",
+                "lowerBound([], 4) => 0",
+                "lowerBound([4,4,6,8], 5) => 2"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
