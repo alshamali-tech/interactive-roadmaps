@@ -1,0 +1,211 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe23-security",
+    "title": "Frontend Security",
+    "description": "Defend the client: the same-origin policy as a read wall, XSS classes and per-sink escaping with URL allowlists, CSP nonces as the backstop, CSRF layered defenses, clickjacking and tabnabbing, third-party script risk, and the security-header contracts - CORS allowlists, preflight economics, CSP rollout, HSTS, and cross-origin isolation.",
+    "order": 23
+  },
+  "lessons": [
+    {
+      "id": "fe-browser-security",
+      "title": "XSS, CSRF & Browser Threats",
+      "description": "The same-origin policy as a read wall, stored/reflected/DOM XSS and per-sink escaping, URL allowlists after browser normalization, CSP nonces as the backstop, CSRF mechanics with SameSite/token/origin layers, clickjacking and tabnabbing, and third-party script risk - with a fix-the-URL-allowlist drill and a CSRF-defense trade-off.",
+      "prerequisites": [
+        "fe-a11y-testing",
+        "be-vulnerabilities",
+        "be-owasp"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "security",
+          "xss",
+          "csrf",
+          "sop",
+          "clickjacking"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Browser security is the discipline of keeping other people's code and other people's sites from acting as your user. The browser is a remarkably open machine: it downloads code from wherever a page points and runs it with that page's privileges, and it attaches your cookies to requests even when a different site triggered them. Almost every classic web attack abuses one of those two facts. This lesson maps the browser's trust boundaries, then walks the attack families a frontend engineer actually meets - cross-site scripting, cross-site request forgery, clickjacking, and the risk that arrives through your dependencies - and the defenses that hold in practice. The backend lessons on vulnerabilities and the OWASP catalogue covered injection from the server's side; here the question is what the client must do, because several of these attacks live or die entirely inside the browser, where no server-side validation can see them.\n\n## The same-origin policy is the wall\n\nAn origin is the triple of scheme, host, and port. Two URLs share an origin only when all three match exactly; https on port 443 and http on port 80 are different origins even on the same host. The same-origin policy, usually shortened to SOP, is the browser's core isolation rule: script from one origin cannot read another origin's DOM, storage, or responses. It is what stops a random blog from reading your bank dashboard in another tab. But the SOP is a read wall, not a request wall. Pages can still embed cross-origin images, stylesheets, and scripts, and forms can still submit cross-origin requests with cookies attached. Those asymmetries are deliberate - they are what makes the web composable - and every attack in this lesson exploits the gap between what may be sent and what may be read. CORS, which the next lesson covers in depth, is the controlled relaxation of the read wall; it never grants permission to act.\n\n## XSS: three ways in\n\nCross-site scripting means attacker-controlled script ends up executing in your origin, where it can read your storage, steal tokens, rewrite the page, and act as the logged-in user. The taxonomy is about where the payload lives. Stored XSS persists on the server - a comment, a profile field, a file name - and fires in every browser that later renders it, which is why it is the most damaging class. Reflected XSS rides in the request itself, typically a query parameter echoed back into the response without escaping, and fires when a victim opens a crafted link. DOM-based XSS never touches the server at all: client code takes a source it does not control - location.hash, a URL parameter, a postMessage payload - and writes it into a dangerous sink. The first two are escaping failures in templates; the third is a data-flow failure in your own JavaScript, and it survives even a perfectly escaped backend. Auditing a SPA therefore means auditing sources and sinks in the client code, not just the server's templates.\n\n## Sinks decide the escaping\n\nThere is no single escape function that makes text safe everywhere, because each sink parses its input differently. An HTML text sink needs angle brackets and ampersands encoded; an attribute sink additionally needs quotes handled, because breaking out of the attribute is the attack; a URL sink needs the scheme validated, because encoding every character perfectly still leaves javascript: as a perfectly legal, perfectly executable URL; a CSS or event-handler sink needs its own rules entirely. The practical discipline is to prefer sinks that cannot execute at all: textContent instead of innerHTML, createElement and property assignment instead of string-built markup, and framework bindings that escape by default. When you genuinely must render user-supplied HTML - a rich-text editor's output - run it through a maintained sanitizer with an allowlist of elements and attributes, never a hand-rolled regex. And treat every URL that reaches an href or src as untrusted input: validate the scheme against an allowlist of what you actually intend to support, which for links is https, http, and relative paths.\n\n{{widget:fe-browser-security-widget-1}}\n\n## The URL allowlist drill\n\nThe drill above is the URL-sink decision in miniature. As shipped it denylists one scheme with a case-sensitive, position-anchored check, and that is three mistakes in one line. Browsers normalize before they parse: they strip leading whitespace and control characters from a URL and match schemes case-insensitively, so JavaScript with a capital J, or a javascript URL with one leading space, sails past the check and still executes. And a denylist is whack-a-mole: blocking javascript leaves data URLs, which can carry a whole HTML document, and legacy vbscript, and whatever the next engine quirk permits. The fix inverts the posture: trim the input, compare case-insensitively, and allow only the schemes you intend - returning a harmless anchor for everything else. Tests 3 and 4 isolate the normalization bugs and test 5 isolates the denylist bug. This is the same allowlist-over-denylist argument the backend security lessons make for input validation, applied at the one sink where the browser's own normalization rules are the attacker's ally.\n\n## CSP is the backstop, not the wall\n\nContent Security Policy is a response header that tells the browser which sources of script, style, and other content are legitimate, and it blocks violations even when an XSS payload made it into the markup. A modern policy uses a per-response random nonce on the script tags you actually emitted, so injected inline script - which cannot know the nonce - refuses to run. A 128-bit nonce has 2 to the power 128 possible values; at a billion guesses per second an attacker would need on the order of 10 to the power 22 years to hit one, so guessing is not a strategy. But CSP is defense in depth, not a license to skip escaping: policies get loosened for legacy code, some sinks like style injection remain, and a policy that allows a JSONP endpoint or an open redirect on an allowed origin can be bypassed. Ship CSP as the second wall behind correct escaping, start it in report-only mode, and treat every violation report as a bug signal worth reading.\n\n## CSRF: the confused deputy\n\nCross-site request forgery abuses ambient credentials. Cookies are attached by the browser based on the destination, not the initiator, so a form on an attacker's page that posts to your bank's transfer endpoint arrives with the victim's session cookie attached. The server sees an authenticated request and cannot tell it was forged; the attacker never needs to read the response, only to cause the action. That is why CSRF targets state-changing requests - transfers, email changes, deletions - and why the SOP's read wall does not help: nothing is being read. The attack surface is exactly the set of requests that (a) change state and (b) rely on credentials the browser attaches automatically. A JSON API that only accepts application/json bodies is harder to forge from a plain form, because forms cannot set that content type - but harder is not impossible once CORS is misconfigured, and APIs that also accept form-encoded bodies for convenience reopen the hole. GET requests must never change state, full stop; a logout or delete reachable by GET is forgeable with a single image tag.\n\n## SameSite, tokens, and origin checks\n\nThree defenses compose. First, the SameSite cookie attribute: Strict withholds the cookie on every cross-site request, Lax sends it only on top-level navigations with safe methods - so a cross-site form POST arrives without the session, while clicking a link still keeps the user logged in. Lax is the modern default in major browsers, but defaults are not contracts: older browsers, embedded flows, and cookies explicitly set to None opt out, and Chrome's implementation grants recently-set Lax cookies a short grace window of two minutes for top-level POSTs, so Lax alone is a strong layer, not a proof. Second, an unpredictable CSRF token bound to the session: the server renders or issues a token the attacker's page cannot read across origins, the client attaches it to every state-changing request, and the server rejects mismatches. With a 128-bit random token the guessing game is the same hopeless 10 to the power 22 years as the nonce. Third, verify the origin: modern browsers send Sec-Fetch-Site on every request, and Origin on posts, so the server can refuse state-changing requests whose initiator is cross-site. Any one layer can be misconfigured; together they fail closed.\n\n{{widget:fe-browser-security-widget-2}}\n\n## Picking a CSRF defense\n\nThe trade-off above asks you to choose a defense for a cookie-session SPA, and the honest answer is layered: SameSite as the floor, a token or strict origin verification as the guarantee, and the storage question treated separately. Moving credentials out of cookies into an Authorization header does remove ambient authority - no cookie, no classic CSRF - but it trades that for XSS exposure, because anything readable by your scripts is readable by injected scripts too. An httpOnly cookie is precisely the storage that script cannot read. There is no free square: you are choosing which failure mode you defend most carefully, and justifying that choice against your actual threat model is the skill being drilled.\n\n## Clickjacking, tabnabbing, and postMessage\n\nClickjacking frames your page invisibly under attacker-controlled content, so the victim's clicks land on your buttons - consent dialogs, transfers, OAuth approvals - while they think they are clicking something else. The defense is the frame-ancestors CSP directive, backed by the older X-Frame-Options header, naming who may embed you; denying framing entirely is the right default for anything authenticated. Reverse tabnabbing is the opener's privilege: a page opened via a link with target blank can, without rel noopener, navigate the opener tab to a phishing clone of your login page. Modern browsers imply noopener on target blank, but set it explicitly for older engines and for window.open calls. And postMessage is a deliberate hole in the SOP: any window can message any other, so a handler that does not check event.origin against an exact allowlist - and does not validate the payload's shape - is a DOM-XSS source wearing an API costume. Check the origin first, parse defensively second, and never eval what arrives.\n\n## Dependencies and third-party scripts\n\nA script tag from another origin is not a sandboxed guest; it executes with your full origin privileges, reading storage and rewriting the DOM at will. Every analytics snippet, tag manager, and chat widget is therefore a trust decision equivalent to granting that vendor commit access to your frontend. The mitigations are organizational as much as technical: inventory what loads, self-host what you can, pin versions, and use Subresource Integrity hashes on the CDN scripts you must keep so a swapped file refuses to execute. The same logic applies to your npm tree: a compromised transitive dependency runs at build time with your environment's privileges, which is why lockfiles, review of install scripts, and audit tooling belong in the security story rather than only in the tooling story. The OWASP catalogue's vulnerable-and-outdated-components entry is not abstract; in a frontend it is literally code you shipped to every visitor.\n\n## A review checklist that catches most of it\n\nWhen reviewing a frontend change, walk the data flows rather than the file list. Every place untrusted data enters - URL, storage, postMessage, API response, user input - note the source; every place it is written into the DOM, a URL, or a selector, note the sink; and demand a matching defense at each pair. Confirm state-changing requests carry a token or verified origin and never ride on GET. Confirm cookies are httpOnly, Secure, and deliberately SameSite. Confirm framing is denied, target blank carries noopener, and postMessage handlers check origin. Confirm CSP exists and is not quietly widened by unsafe-inline. Confirm new dependencies and third-party scripts were a decision, not an accident. This checklist is short enough to actually run on every pull request, and it maps one-to-one onto the attack families above - which is the point: a review process shaped like the threat model catches the threats.\n\n## Key takeaways\n\n- The SOP is a read wall; cookies are ambient authority. XSS abuses the first gap, CSRF the second.\n- Escape per sink, prefer non-executing sinks, sanitize rich HTML with an allowlist, and validate URL schemes with an allowlist after trimming and case-folding.\n- Defend CSRF in layers: SameSite cookies, an unpredictable session-bound token, and origin verification; never change state on GET.\n- CSP with nonces is the backstop; deny framing, set noopener, check postMessage origins, and treat every third-party script as a trust decision.",
+        "widgets": [
+          {
+            "id": "fe-browser-security-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the URL allowlist",
+              "brokenCode": "function linkHref(raw) {\n  if (raw.indexOf('javascript:') === 0) {\n    return '#';\n  }\n  return raw;\n}",
+              "hint": "Two holes: the check is case-sensitive and anchored to the raw string, so mixed case or one leading space slips past it while the browser still executes the URL; and a denylist of one scheme lets data: URLs through. Trim first, compare case-insensitively, and allow only the schemes you intend. Tests 3 and 4 isolate the normalization bugs; test 5 isolates the denylist bug.",
+              "testCases": [
+                "linkHref('https://example.com/a') => 'https://example.com/a'",
+                "linkHref('javascript:alert(1)') => '#'",
+                "linkHref('JavaScript:alert(1)') => '#'",
+                "linkHref(' javascript:alert(1)') => '#'",
+                "linkHref('data:text/html,hello') => '#'",
+                "linkHref('/docs/intro') => '/docs/intro'"
+              ]
+            }
+          },
+          {
+            "id": "fe-browser-security-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your SPA authenticates with cookie sessions and an API on the same site. Pick the CSRF defense for state-changing requests - and justify which failure mode you are defending most carefully.",
+              "options": [
+                {
+                  "id": "samesite-only",
+                  "name": "SameSite=Lax cookies only",
+                  "description": "Rely on the browser withholding the session cookie on cross-site posts; no token machinery at all.",
+                  "pros": [
+                    "Zero client and server code",
+                    "Blocks the classic cross-site form POST",
+                    "Modern browsers default to Lax anyway"
+                  ],
+                  "cons": [
+                    "Top-level GET navigations still carry the cookie, so any state-changing GET is exposed",
+                    "Older browsers and SameSite=None integrations opt out",
+                    "A short grace window for freshly set cookies weakens the guarantee"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 2,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "synchronizer-token",
+                  "name": "Session-bound CSRF token",
+                  "description": "Server issues an unpredictable token bound to the session; the client attaches it to every state-changing request and the server verifies.",
+                  "pros": [
+                    "Holds regardless of cookie policy or browser age",
+                    "Works with SameSite=None embedded flows",
+                    "Origin verification can back it up cheaply"
+                  ],
+                  "cons": [
+                    "Server must issue, store or sign, and verify the token",
+                    "Client must read and attach it on every mutation",
+                    "Token leakage via XSS defeats it, like every client-readable secret"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "double-submit",
+                  "name": "Signed double-submit cookie",
+                  "description": "A CSRF cookie value is echoed in a header or body field; the server checks the pair matches and is signed with the session.",
+                  "pros": [
+                    "Stateless on the server",
+                    "Works across subdomains sharing the cookie",
+                    "No token rendering step in HTML"
+                  ],
+                  "cons": [
+                    "Unsigned variants fall to cookie-tossing from any subdomain",
+                    "Must be cryptographically bound to the session to be sound",
+                    "More moving parts to get subtly wrong"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "bearer-storage",
+                  "name": "Bearer token from localStorage",
+                  "description": "Drop cookies for an Authorization header the app attaches from script-readable storage; requests no longer carry ambient credentials.",
+                  "pros": [
+                    "Classic CSRF disappears - no ambient credential",
+                    "Simple mental model for API-only backends",
+                    "Works naturally cross-origin with CORS"
+                  ],
+                  "cons": [
+                    "Any XSS can read and exfiltrate the token",
+                    "Loses httpOnly, the one storage script cannot touch",
+                    "Refresh and expiry handling become client code"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 9
+                  }
+                }
+              ],
+              "explanation": "There is no free square. SameSite is a strong floor but not a proof; a session-bound token is the guarantee that survives browser quirks; double-submit is sound only when signed and bound; and moving to script-readable bearer storage trades CSRF exposure for XSS exposure. The defensible production answer layers SameSite with a token or strict origin verification, and keeps credentials httpOnly.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-security-headers",
+      "title": "CORS, CSP & Security Headers",
+      "description": "Security headers as enforced contracts: CORS as a read relaxation with exact-origin allowlists, simple requests vs preflights and their cache economics, CSP directives staged through report-only, HSTS and preload, the small protective headers, and COOP/COEP - with a fix-the-CORS-allowlist drill and a preflight-cost lab.",
+      "prerequisites": [
+        "fe-browser-security",
+        "be-cors-csp",
+        "be-nginx-tls"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "security",
+          "cors",
+          "csp",
+          "hsts",
+          "headers"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Security headers are instructions your server sends once and the browser enforces on every subsequent interaction - a contract that turns whole attack families from possible into blocked without a single line of client code. They matter to a frontend engineer because most of them are configured at the hosting layer you deploy to, and because their failure modes look like mysterious client bugs: a fetch that works in curl but fails in the browser, a script that runs locally but not in production, an embed that renders for you but not for a customer. This lesson covers the headers that carry the most weight - the CORS family, Content Security Policy, HSTS, and the small protective headers - and pairs them with two exercises: a drill that fixes a dangerously permissive CORS decision, and a lab that computes what preflight caching actually costs. The backend lessons on CORS/CSP and on nginx and TLS covered the server configuration side; here the focus is the browser's decision procedure, so you can predict what it will do before you deploy.\n\n## Headers are contracts, not suggestions\n\nThe crucial property of a security header is that the attacker cannot remove it. A victim's browser receives your header over your authenticated TLS connection and applies it to your origin regardless of what any injected markup or third-party script wants. That is why headers are leverage: escaping fixes one sink, but a policy header constrains every sink at once, including the ones you have not written yet. The corollary is that headers must be emitted on every response for the origin - not just the HTML document, but error pages and API responses too - because a policy with holes is a policy an attacker routes around. Where they live in practice is your web server or hosting platform's configuration, which is why the deployment module that follows treats header configuration as part of shipping, not as an afterthought.\n\n## CORS relaxes reads, not authority\n\nThe same-origin policy blocks script from reading cross-origin responses. CORS - Cross-Origin Resource Sharing - is the mechanism by which a server opts specific origins back in, via Access-Control-Allow-Origin and friends. The single most important mental correction: CORS is not authentication and not authorization. The browser sends the request; the server processes it; CORS only decides whether the requesting page may read the response. A state-changing request can therefore succeed server-side while the browser hides the response - which is exactly why CSRF defenses from the previous lesson are still required, and why allowing an origin is a real trust decision even for read-only data. If your API returns private data, the allowlist is a security boundary: every origin on it can read that data as any user whose credentials ride along.\n\n## Simple requests and preflights\n\nThe browser splits cross-origin requests into two classes. A simple request uses GET, HEAD, or POST, carries only safelisted headers, and has a content type of form-urlencoded, multipart form data, or text/plain; it is sent directly, and only the response read is gated. Anything else - a PUT or DELETE, an application/json body, a custom Authorization or X-header - triggers a preflight: the browser first sends an OPTIONS request asking whether the real request is permitted, and only sends it if the server answers with matching Allow-Origin, Allow-Methods, and Allow-Headers. That is two round trips instead of one; at 80 milliseconds of round-trip time, an uncached preflight adds 80 milliseconds before the real request even starts. Note the trap in the simple class: text/plain is simple, so an API that sniffs and parses bodies regardless of declared content type can be hit by forged form posts - declare and enforce your content types server-side.\n\n{{widget:fe-security-headers-widget-2}}\n\n## Credentialed CORS and the allowlist drill\n\nWhen cookies or client certificates ride along - fetch with credentials include - the rules tighten: the server must name the exact origin, never the wildcard, and must send Access-Control-Allow-Credentials true. The wildcard-plus-credentials combination is rejected by the browser outright, which is a good thing, because it forces you to write the allowlist you actually mean. The drill above is that decision as code, and as shipped it makes the classic mistake: it substring-matches the company domain instead of comparing whole origins. An attacker registers evilexample.com, or app.example.com.evil.io, and both contain the string the check looks for - so both receive an allow-origin echo with credentials, and both can now read your users' private API responses. The scheme is unchecked too, so plain http qualifies. The fix is an explicit array of exact origins: scheme, host, and port as one string, compared with equality. Tests 3 and 4 isolate the substring bug; test 5 isolates the scheme bug. One more production detail: if you echo the request origin into the response, send Vary: Origin, or a shared cache will happily serve one origin's permissive response to another.\n\n## The preflight cache lab\n\nPreflights are cacheable. Access-Control-Max-Age tells the browser how long it may remember the answer for that origin, method, and header set, and the difference is dramatic. The lab above models an API receiving 1000 credentialed JSON calls per hour at 80 milliseconds of round-trip time. With max-age zero, every call pays a preflight: 1000 extra OPTIONS requests and 80000 milliseconds - 80 seconds - of added latency per hour. Set max-age to 600 seconds and the browser needs at most 6 preflights per hour, avoiding 994 of them - 99.4 percent - for 480 milliseconds of total overhead. The verdict ladder walks the failure modes: a simple request skips the machinery entirely, an uncached policy pays per call, a short max-age under heavy traffic stays heavy, and a sensible window makes the cost vanish. Browsers cap the honored value - Chromium historically at two hours, Firefox at a day - so setting a week is harmless but do not expect it to be honored; the lab's ceiling of 86400 seconds models a day.\n\n{{widget:fe-security-headers-widget-1}}\n\n## CSP directives that earn their keep\n\nContent Security Policy is the header with the most surface area, and a small set of directives does most of the work. Start from default-src none or self and open lanes deliberately. script-src with a per-response nonce and strict-dynamic lets your bootstrap load the bundles it needs while injected inline script - which cannot guess the nonce - refuses to run; avoid unsafe-inline, which quietly cancels the whole defense, and host allowlists, which are routinely bypassed through JSONP endpoints and open redirects on allowed hosts. object-src none kills plugin-era vectors; base-uri self stops an injected base tag from repointing every relative URL; frame-ancestors none is the modern clickjacking defense and supersedes X-Frame-Options in supporting browsers. form-action constrains where forms may submit, which catches exfiltration-by-form. Each directive is a sentence in a policy the browser enforces even against code you did not write - that is the leverage headers buy.\n\n## Rolling out without breaking production\n\nA strict policy applied cold to a legacy app will break things you did not know existed, so ship it in two phases. Content-Security-Policy-Report-Only enforces nothing but reports every violation to a collector via report-to, letting you inventory the inline scripts, eval calls, and third-party hosts your app actually uses. Fix or nonce each legitimate source, watch the report volume fall, then flip the same policy to enforcing and keep the reporting endpoint alive - violations in production are either attacks or regressions, and both deserve a ticket. The same pattern generalizes: every header in this lesson can be staged behind measurement, and the trade-off between strictness and breakage is managed by sequencing, not by choosing a weaker end state.\n\n## HSTS closes the first-visit gap\n\nHTTP Strict Transport Security tells the browser to reach this origin only over HTTPS for the next max-age seconds - 31536000 is the conventional year - including all subdomains when includeSubDomains is set. After the first secure visit, a user who types the bare domain or clicks an http link is upgraded internally before any network request, so a coffee-shop attacker never gets a plaintext request to strip. What HSTS cannot fix is that very first visit, which is why the preload list exists: domains submitted and shipped into the browser binary are HTTPS-only from the very first connection. Preloading is a commitment - every subdomain must serve valid HTTPS - so treat it as a one-way door and verify your estate before submitting.\n\n## The small headers that punch above their size\n\nX-Content-Type-Options nosniff stops the browser from guessing a different content type than declared, which kills attacks that upload a polyglot file and have it interpreted as script. Referrer-Policy strict-origin-when-cross-origin - the modern default, worth setting explicitly - keeps full URLs out of third-party logs while preserving origin-level analytics. Permissions-Policy switches off powerful features you do not use - camera, microphone, geolocation, payment - for your page and any embedded frames, shrinking what injected code can even ask for. And the cookie prefixes are free integrity: a cookie named with the __Host- prefix is only accepted when it is Secure, has no Domain attribute, and Path is slash, which pins it to exactly your host and defeats subdomain cookie-tossing; __Secure- requires Secure alone. None of these headers costs measurable performance; they are pure upside once tested.\n\n## COOP, COEP, and fetch metadata\n\nTwo newer headers buy cross-origin isolation. Cross-Origin-Opener-Policy same-origin severs the opener relationship with cross-origin windows, hardening against tabnabbing and cross-window side channels; Cross-Origin-Embedder-Policy require-corp demands that every embedded cross-origin resource explicitly opt in via CORP or CORS. Together they put the document in a cross-origin-isolated state, which is the prerequisite for high-resolution timers and SharedArrayBuffer - the price of the post-Spectre world. Separately, the browser now stamps every request with Sec-Fetch-Site, Sec-Fetch-Mode, and Sec-Fetch-Dest, and a server that rejects state-changing requests marked cross-site gets a CSRF and hotlink defense that needs no client cooperation at all. These are cheap to adopt and compose with everything above.\n\n## Where headers live and how to verify\n\nIn practice you will set these in the hosting layer: a headers file on static hosts, server configuration on nginx, or the platform's config on managed hosting - the same places the deployment module configures caching. Verify them the way an attacker's browser would receive them: inspect the response headers in DevTools on the document and on an API call, run a curl against the deploy and read the raw header block, and watch the console for CSP violations and CORS rejections, which name the exact directive or header that failed. A header that exists on the homepage but not on error pages or API responses is a hole; test those paths deliberately. The exercises in this lesson are models of the browser's decision procedure, not the browser itself - the final verification is always the network panel on your real deploy.\n\n## Key takeaways\n\n- Headers are enforced contracts the attacker cannot strip; emit them on every response, not just the HTML.\n- CORS gates reads, not authority: exact-origin allowlists with credentials, Vary Origin when echoing, and never substring-match a domain.\n- Preflights cost a round trip; Access-Control-Max-Age turns 1000 preflights an hour into 6 in the lab's model.\n- CSP with nonces plus strict-dynamic, staged through report-only; HSTS with preload for the first-visit gap; nosniff, referrer, permissions, and cookie prefixes as free hardening.",
+        "widgets": [
+          {
+            "id": "fe-security-headers-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "method=post ctype=json auth=no maxage=0 count=1000 rtt=80",
+              "processFunction": "function process(input) {\n  var raw = String(input == null ? '' : input).toLowerCase();\n  var cfg = { method: 'post', ctype: 'json', auth: 'no', maxage: 0, count: 1000, rtt: 80 };\n  var seen = {};\n  var notes = [];\n  var enums = { method: ['get', 'post', 'put', 'delete'], ctype: ['form', 'json', 'text'], auth: ['yes', 'no'] };\n  var ranges = { maxage: [0, 86400], count: [1, 100000], rtt: [1, 5000] };\n  var isSpace = function (c) { return c.charCodeAt(0) <= 32 || c === ',' || c === ';'; };\n  var isKey = function (c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c === '_'; };\n  var i = 0;\n  while (i < raw.length) {\n    while (i < raw.length && isSpace(raw[i])) { i++; }\n    if (i >= raw.length) { break; }\n    var k = '';\n    while (i < raw.length && isKey(raw[i])) { k += raw[i]; i++; }\n    while (i < raw.length && raw[i] === ' ') { i++; }\n    if (k.length === 0 || (raw[i] !== '=' && raw[i] !== ':')) {\n      while (i < raw.length && !isSpace(raw[i])) { i++; }\n      if (k.length > 0) { notes.push('ignored fragment near ' + k); }\n      continue;\n    }\n    i++;\n    while (i < raw.length && raw[i] === ' ') { i++; }\n    var v = '';\n    while (i < raw.length && !isSpace(raw[i])) { v += raw[i]; i++; }\n    if (['method', 'ctype', 'auth', 'maxage', 'count', 'rtt'].indexOf(k) === -1) { notes.push('unknown key ' + k + ' ignored'); continue; }\n    seen[k] = true;\n    if (k === 'method' || k === 'ctype' || k === 'auth') {\n      if (enums[k].indexOf(v) === -1) { return 'rejected: ' + k + ' must be one of ' + enums[k].join('|') + ' (got ' + v + ')'; }\n      cfg[k] = v;\n    } else {\n      if (!/^[0-9]+$/.test(v)) { return 'rejected: ' + k + ' must be an integer in ' + ranges[k][0] + '..' + ranges[k][1] + ' (got ' + v + ')'; }\n      var num = parseInt(v, 10);\n      if (num < ranges[k][0] || num > ranges[k][1]) { return 'rejected: ' + k + ' must be in ' + ranges[k][0] + '..' + ranges[k][1] + ' (got ' + num + ')'; }\n      cfg[k] = num;\n    }\n  }\n  var missing = [];\n  for (var key in cfg) { if (!seen[key]) { missing.push(key); } }\n  if (missing.length > 0) { notes.push('defaults used for: ' + missing.join(', ')); }\n  var simple = (cfg.method === 'get' || cfg.method === 'post') && cfg.ctype !== 'json' && cfg.auth === 'no';\n  var lines = [];\n  lines.push('request: ' + cfg.method.toUpperCase() + ' content-type ' + cfg.ctype + ' custom-auth-header ' + cfg.auth);\n  lines.push('preflight cache max-age ' + cfg.maxage + ' s, ' + cfg.count + ' requests/hour, rtt ' + cfg.rtt + ' ms');\n  var verdict = '';\n  if (simple) {\n    lines.push('simple request: yes (safe method, simple content type, no custom headers)');\n    lines.push('preflights per hour: 0');\n    verdict = 'SIMPLE PATH';\n  } else {\n    var reasons = [];\n    if (cfg.method !== 'get' && cfg.method !== 'post') { reasons.push('method ' + cfg.method); }\n    if (cfg.ctype === 'json') { reasons.push('content-type json'); }\n    if (cfg.auth === 'yes') { reasons.push('custom auth header'); }\n    lines.push('simple request: no (' + reasons.join(', ') + ')');\n    var preflights = cfg.maxage === 0 ? cfg.count : Math.min(cfg.count, Math.ceil(3600 / cfg.maxage));\n    var overhead = preflights * cfg.rtt;\n    lines.push('preflights per hour: ' + preflights);\n    lines.push('added latency per hour: ' + overhead + ' ms');\n    lines.push('average added per request: ' + Math.floor(overhead / cfg.count) + ' ms (floor)');\n    if (cfg.maxage === 0) { verdict = 'PREFLIGHT EVERY CALL'; }\n    else if (overhead >= 5 * cfg.count) { verdict = 'PREFLIGHT HEAVY'; }\n    else { verdict = 'CACHE WORKING'; }\n  }\n  for (var j = 0; j < notes.length; j++) { lines.push('note: ' + notes[j]); }\n  lines.push('verdict: ' + verdict);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "fe-security-headers-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the CORS allowlist",
+              "brokenCode": "function corsHeaders(origin) {\n  if (origin.indexOf('example.com') === -1) {\n    return { allowOrigin: '', allowCredentials: false };\n  }\n  return { allowOrigin: origin, allowCredentials: true };\n}",
+              "hint": "Substring matching is not origin matching: evilexample.com and app.example.com.evil.io both contain the string example.com, and the scheme is never checked so plain http qualifies too. An origin is scheme plus host plus port - compare the whole string against an explicit allowlist. Tests 3 and 4 isolate the substring bug; test 5 isolates the scheme bug.",
+              "testCases": [
+                "corsHeaders('https://app.example.com') => { allowOrigin: 'https://app.example.com', allowCredentials: true }",
+                "corsHeaders('https://evil.io') => { allowOrigin: '', allowCredentials: false }",
+                "corsHeaders('https://evilexample.com') => { allowOrigin: '', allowCredentials: false }",
+                "corsHeaders('https://app.example.com.evil.io') => { allowOrigin: '', allowCredentials: false }",
+                "corsHeaders('http://app.example.com') => { allowOrigin: '', allowCredentials: false }",
+                "corsHeaders('https://admin.example.com') => { allowOrigin: 'https://admin.example.com', allowCredentials: true }"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
