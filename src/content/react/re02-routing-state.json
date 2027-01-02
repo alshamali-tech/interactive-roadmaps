@@ -1,0 +1,274 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "react",
+    "title": "React",
+    "description": "Build modern React UIs: components and rendering, hooks in depth, client routing and state, styling and component libraries, data fetching and forms, types and testing, meta-frameworks and server APIs, animation and React Native - reusing the frontend/backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "re02-routing-state",
+    "title": "Client Routing & State Management",
+    "description": "Where the address decides the screen and where every value lives: a ranked route matcher and nested outlets, loaders that fetch before render, search params as shareable state, route-level code splitting - then the three homes of state, why context broadcasts, selector stores and the reference-equality trap that erases their advantage.",
+    "order": 20
+  },
+  "lessons": [
+    {
+      "id": "re-client-routing",
+      "title": "Client Routing: React Router & TanStack Router",
+      "description": "A client router is a pattern table, a ranked matcher and an outlet: why nesting keeps the layout mounted, why specificity beats declaration order, how loaders remove the effect waterfall, and which state belongs in search params.",
+      "prerequisites": [
+        "re-tooling-vite",
+        "fe-react-routing"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "routing",
+          "react-router",
+          "tanstack-router",
+          "loaders",
+          "code-splitting"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A client router is the piece of code that decides which part of your interface to show for the current address, without asking the server for a new page. You have felt the difference already: a site that swaps the panel instantly when you click a tab is routing on the client, while a site that flashes white and reloads the whole document is routing on the server. This lesson is about the client kind - what it matches, what it fetches, and the two mistakes that make a fast app feel broken.\n\n## What a client router actually does\n\nStrip away the library and a router is three things: a table of patterns, a matcher, and a renderer. The table says 'this shape of address belongs to this screen'. The matcher takes the current address and picks one entry. The renderer mounts the screen for that entry, keeping everything above it - the shell, the sidebar, the scroll position of the parent - untouched. That last part is the whole point. A full page load throws away the entire document and rebuilds it; a client navigation replaces only the subtree that changed, so the music keeps playing and the form you were filling in does not vanish.\n\nThe browser gives this mechanism one primitive: the history API. Pushing a new entry changes the address bar without a network request, and the router listens for that change. Everything else - nested layouts, loaders, transitions - is library behaviour built on top of that one primitive. When you understand that, a whole class of confusion disappears: the address bar is not the source of truth, it is a view of it. The router's internal location object is the truth, and the bar mirrors it.\n\n## The route tree, and why nesting is not decoration\n\nRoutes are a tree, not a flat list. A parent route owns the layout that stays put; child routes own the region that swaps. In practice you write a settings route that renders a heading and a tab bar, and children for profile, billing and security that render inside an outlet - a placeholder the parent leaves for whichever child matched. The parent does not know which child is active and does not need to.\n\nThis is why nesting matters for correctness rather than tidiness. If billing and profile are siblings under settings, moving between them re-renders only the outlet, so the tab bar keeps its focus and its scroll. If you instead write two top-level routes that each render their own copy of the tab bar, React sees two different component trees and unmounts the whole thing on every tab click. The symptom is subtle - a flicker, a lost focus ring, a tab bar that scrolls back to the start - and the cause is structural.\n\n## Matching is ranked, not listed\n\nHere is the rule that surprises people: a good router does not take the first pattern that fits, it takes the most specific one. A literal segment beats a named parameter, and a named parameter beats a catch-all. So for the address /settings/billing, the pattern /settings/billing wins over /settings/:tab, which wins over /settings/*. Specificity is a property of the pattern, not of the order you typed them in.\n\nThe lab below lets you break that on purpose. Switch the mode to listed and the router behaves like a naive first-match engine: put the catch-all first and it swallows every address, including the one your literal route was written for. That is the classic shadowing bug, and it is worth seeing rather than reading about.\n\n{{widget:re-client-routing-widget-2}}\n\nNotice one more thing in the output: a literal route is depth-exact. /settings/billing does not match /settings/billing/invoices, because the pattern has two segments and the address has three. Only a catch-all absorbs extra depth, and the lab prints how many segments it captured. When a link 'works' but renders the wrong screen, count segments before you suspect anything else.\n\n## Loaders: fetch before you render\n\nThe naive component fetches in an effect. Render happens first with empty data, the effect runs, the request goes out, and a second render fills the panel. Nest three components that each do this and you get a waterfall: the child cannot start its request until the parent has rendered, which could not happen until the grandparent's data arrived. Three round trips that could have been one.\n\nA loader inverts the order. The router matches the address, runs the data function for the matched branch, and only then renders - so the panel arrives with its data already in hand. Nested loaders run in parallel because the whole matched branch is known before any rendering starts. That single change is usually the largest performance win available in a client-routed app, and it costs no new dependency.\n\nThe diagram below traces one navigation end to end. Follow the branch with no loader: the router still has to load the route's code chunk before it can render, which is why a route change can be slow even when there is nothing to fetch.\n\n{{widget:re-client-routing-widget-1}}\n\n## Search params are state you can share\n\nThe question mark part of the address is not decoration either. Filters, sort order, the active tab, the open record - all of that can live in search params instead of component state. The payoff is concrete: the address becomes shareable, the back button becomes meaningful, and a refresh restores the view instead of resetting it. If a user cannot send a colleague a link to what they are looking at, some state that belonged in the URL is hiding in a component.\n\nThe discipline is to decide ownership once. Server data belongs to the cache, ephemeral UI belongs to the component, and anything a user would want to bookmark or go back to belongs to the URL. Writing the same filter in two places is how you get a view that disagrees with its own address bar.\n\n## Splitting code by route\n\nA route boundary is the natural place to cut your bundle. If the admin screen is only reachable by one role, its code should not be in the first download for everybody else. Lazy-loading the route component turns that boundary into a separate chunk that is fetched on demand, which shrinks the initial payload and moves the cost to the moment it is actually needed.\n\nTwo honest caveats. First, the chunk fetch is a real round trip, so a route change now has a loading state you must design - a skeleton in the outlet, not a blank page. Second, a deploy can delete the chunk an open tab was about to request; the app needs a guarded reload for that case, which is a deployment concern rather than a routing one, but it shows up as a routing failure.\n\n## Failure mode: the tab that renders the wrong panel\n\nSymptom: clicking Billing shows the profile panel, and the address bar is correct. Diagnosis: the address is right, so history and the link are fine; the fault is downstream in matching. Check for a catch-all declared above the literal route in a first-match configuration, or a parameter route whose name changed so the literal no longer exists. Fix: rank by specificity, or reorder so the literal precedes the parameter, and add a test that asserts the matched pattern for three addresses - one literal, one parameter, one deep. The test is the point: shadowing returns the moment someone adds a route, and only an assertion catches it.\n\n## Pending states, scroll and the back button\n\nThree details separate a router that works from one that feels right. The first is the pending state. A navigation that fetches or loads code takes time, and if you swap the address immediately while the old screen is still mounted, the interface lies about where it is. Modern routers expose a transition flag so you can keep the old screen visible, dim it, and show a progress bar until the new branch is ready. That is not polish; it is the difference between a user clicking twice and a user waiting once.\n\nThe second is scroll. A forward navigation should usually start at the top of the new content, while a back navigation should restore where the reader was. Those are opposite behaviours for the same event, so the router has to know which kind of navigation happened. Getting this wrong produces the two complaints everyone has met: a long page that opens halfway down, and a back button that dumps you at the top of a list you had scrolled for a minute.\n\nThe third is modal routes. If a dialog is a route, the back button closes it, which is what people expect on a phone. But a modal rendered over a list needs the list to stay mounted underneath, and that only works if the modal is a child of the list route rather than a replacement for it. Model it as a sibling and the background unmounts, so closing the dialog rebuilds the list from scratch.\n\n## The field, honestly\n\nReact Router is the default choice: the largest ecosystem, data loaders and actions, and a framework mode that blurs into the meta-framework territory covered later in this track. TanStack Router takes a different bet - fully typed search params and route paths, so a wrong link is a compile error rather than a runtime surprise; the cost is a smaller ecosystem and more setup. Both implement the same model you just learned: a tree, a ranked matcher, loaders, and an outlet. Learn the model and the library becomes a preference.\n\n## Retrieval prompt\n\nClose the page and answer aloud: why does a literal segment beat a parameter, what does a loader change about the order of work, and which three kinds of state belong in three different homes? If you can answer those without looking, the module has done its job.\n\n## Key takeaways\n\n- A client router is a pattern table, a ranked matcher and an outlet; the history API is the only browser primitive underneath.\n- Nesting is a correctness tool: siblings under one parent keep the layout mounted, duplicate top-level routes do not.\n- Specificity beats declaration order; a catch-all placed first in a first-match engine shadows everything.\n- Loaders fetch before render and run in parallel across the matched branch, which removes the effect waterfall.\n- Put shareable state in search params, server data in the cache, and ephemeral UI in the component - never the same fact in two homes.\n\nScope: this lesson teaches the routing model and the two libraries by name. It does not run React Router itself - the lab is a declared model of the matching rules, and the numbers it prints are that model's arithmetic, not a measurement of your app.",
+        "widgets": [
+          {
+            "id": "re-client-routing-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One navigation through the router",
+                "nodes": [
+                  {
+                    "id": "url",
+                    "label": "URL change",
+                    "type": "input",
+                    "description": "A link click or the back button pushes a new history entry; no document request is made."
+                  },
+                  {
+                    "id": "match",
+                    "label": "Match routes",
+                    "type": "process",
+                    "description": "The router ranks patterns by specificity and selects the most specific branch for this address."
+                  },
+                  {
+                    "id": "guard",
+                    "label": "Loader?",
+                    "type": "decision",
+                    "description": "Does any route in the matched branch declare a data loader?"
+                  },
+                  {
+                    "id": "load",
+                    "label": "Run loaders",
+                    "type": "process",
+                    "description": "Loaders for the whole matched branch run in parallel, before any rendering starts."
+                  },
+                  {
+                    "id": "split",
+                    "label": "Load route chunk",
+                    "type": "process",
+                    "description": "A lazily loaded route component is fetched as its own chunk; this is a real round trip."
+                  },
+                  {
+                    "id": "render",
+                    "label": "Render outlet",
+                    "type": "process",
+                    "description": "The parent layout stays mounted; only the outlet subtree is replaced."
+                  },
+                  {
+                    "id": "paint",
+                    "label": "Committed UI",
+                    "type": "output",
+                    "description": "The new screen is on screen with its data; the transition flag clears."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "url",
+                    "to": "match"
+                  },
+                  {
+                    "from": "match",
+                    "to": "guard"
+                  },
+                  {
+                    "from": "guard",
+                    "to": "load",
+                    "label": "has loader"
+                  },
+                  {
+                    "from": "guard",
+                    "to": "split",
+                    "label": "no loader"
+                  },
+                  {
+                    "from": "load",
+                    "to": "split"
+                  },
+                  {
+                    "from": "split",
+                    "to": "render"
+                  },
+                  {
+                    "from": "render",
+                    "to": "paint"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "re-client-routing-widget-2",
+            "type": "sandbox",
+            "props": {
+              "label": "Route matching lab",
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "segments=2 static=yes dynamic=yes splat=yes mode=listed first=splat",
+              "processFunction": "function process(input) {\n  var KEYS = ['segments', 'static', 'dynamic', 'splat', 'mode', 'first'];\n  var DEF = { segments: '2', static: 'yes', dynamic: 'yes', splat: 'yes', mode: 'listed', first: 'splat' };\n  var text = String(input == null ? '' : input);\n  var toks = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var got = {};\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    if (t === '=' || t === ':') { i += 1; continue; }\n    var k = t;\n    var v = '';\n    var p = t.search(/[=:]/);\n    if (p > 0) {\n      k = t.slice(0, p);\n      v = t.slice(p + 1);\n      if (v === '') { i += 1; v = toks[i] || ''; }\n    } else {\n      i += 1;\n      v = toks[i] || '';\n      if (v === '=' || v === ':') { i += 1; v = toks[i] || ''; }\n    }\n    i += 1;\n    v = v.replace(/^[=:]+/, '');\n    k = k.toLowerCase();\n    if (KEYS.indexOf(k) >= 0 && got[k] === undefined) got[k] = v;\n  }\n  var notes = [];\n  var cfg = {};\n  var yn = ['yes', 'no'];\n  for (var n = 0; n < KEYS.length; n += 1) {\n    var key = KEYS[n];\n    var val = got[key];\n    if (val === undefined) { cfg[key] = DEF[key]; continue; }\n    val = String(val).toLowerCase();\n    if (key === 'segments') {\n      if (!/^[0-9]+$/.test(val) || Number(val) < 1 || Number(val) > 6) {\n        notes.push('guard: segments must be a whole number 1..6');\n        cfg[key] = DEF[key];\n      } else { cfg[key] = val; }\n    } else if (key === 'mode') {\n      if (val !== 'rank' && val !== 'listed') { notes.push('guard: mode must be rank or listed'); cfg[key] = DEF[key]; }\n      else { cfg[key] = val; }\n    } else if (key === 'first') {\n      if (val !== 'static' && val !== 'dynamic' && val !== 'splat') { notes.push('guard: first must be static, dynamic or splat'); cfg[key] = DEF[key]; }\n      else { cfg[key] = val; }\n    } else {\n      if (yn.indexOf(val) < 0) { notes.push('guard: ' + key + ' must be yes or no'); cfg[key] = DEF[key]; }\n      else { cfg[key] = val; }\n    }\n  }\n  if (Object.keys(got).length === 0) notes.push('no recognised keys - showing the default configuration');\n  var depth = Number(cfg.segments);\n  var cands = [];\n  if (cfg.static === 'yes' && depth === 2) cands.push({ name: '/settings/billing', score: 3, kind: 'static' });\n  if (cfg.dynamic === 'yes' && depth === 2) cands.push({ name: '/settings/:tab', score: 2, kind: 'dynamic' });\n  if (cfg.splat === 'yes') cands.push({ name: '/settings/*', score: 1, kind: 'splat' });\n  var lines = [];\n  lines.push('url depth: ' + depth + ' segment(s)');\n  if (cands.length === 0) {\n    lines.push('candidates: none');\n    lines.push('ranked winner: none');\n    lines.push('listed winner: none');\n    lines.push('specificity gap: 0');\n    lines.push('splat captures: 0 segment(s)');\n    lines.push('verdict: NO MATCH');\n  } else {\n    var ranked = cands[0];\n    for (var c = 1; c < cands.length; c += 1) { if (cands[c].score > ranked.score) ranked = cands[c]; }\n    var listed = null;\n    for (var d = 0; d < cands.length; d += 1) { if (cands[d].kind === cfg.first) listed = cands[d]; }\n    if (listed === null) listed = ranked;\n    var gap = ranked.score - listed.score;\n    var verdict;\n    if (cfg.mode === 'listed' && gap > 0) verdict = 'ORDER SHADOWS';\n    else if (ranked.kind === 'static') verdict = 'STATIC WINS';\n    else verdict = 'FALLTHROUGH';\n    var desc = [];\n    for (var e = 0; e < cands.length; e += 1) desc.push(cands[e].name + ' (' + cands[e].score + ')');\n    lines.push('candidates: ' + desc.join(' '));\n    lines.push('ranked winner: ' + ranked.name + ' (score ' + ranked.score + ')');\n    lines.push('listed winner: ' + listed.name + ' (score ' + listed.score + ')');\n    lines.push('specificity gap: ' + gap);\n    lines.push('splat captures: ' + (cfg.splat === 'yes' ? Math.max(0, depth - 1) : 0) + ' segment(s)');\n    lines.push('verdict: ' + verdict);\n  }\n  for (var f = 0; f < notes.length; f += 1) lines.push(notes[f]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-state-management",
+      "title": "State Management: Context, Zustand, Jotai, MobX",
+      "description": "Server copies, interface state and genuinely shared values have three different homes. Context broadcasts to every reader; a selector store wakes only the affected ones - unless the selector returns a fresh object and quietly restores the broadcast cost.",
+      "prerequisites": [
+        "re-client-routing",
+        "fe-react-state",
+        "fe-state-management"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "state-management",
+          "context",
+          "zustand",
+          "jotai",
+          "mobx"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "State management is the question of where a value lives and who is allowed to change it. It sounds like a library choice, and the internet argues about it as if it were one, but the library is the last decision. The first is ownership: which values are server copies, which are interface state, and which are genuinely shared. Get that wrong and no store will save you; get it right and a small store - or none at all - is enough.\n\n## Three kinds of state, three homes\n\nServer state is a copy of something that lives elsewhere. A list of orders is not yours; it is a cached photograph of a database row set, and it can be stale. It needs freshness rules, deduplication and invalidation, which is exactly what a query cache provides. Putting it in a global store means reimplementing that cache by hand, badly.\n\nInterface state is what only this screen cares about: is the modal open, which row is hovered, what has been typed into a filter box that has not been applied yet. This belongs in the component, or in the URL if a user would want to share or revisit it. Lifting it into a global store makes every unrelated screen a potential re-render participant and turns a local concern into an architectural one.\n\nShared client state is the small remainder: the signed-in user, the theme, a multi-step wizard's draft, a shopping cart before checkout. This is the only category a store is actually for. In a typical application it is a handful of values, not the whole data model - and noticing that is most of the skill.\n\n## Why context is not a store\n\nContext broadcasts. When the value you pass to a provider changes, every component that reads that context re-renders, whether it cared about the changed field or not. There is no selector and no subscription granularity in the primitive itself. That is fine for a theme that changes twice a session; it is expensive for a cart that changes on every click.\n\nThe lab below prices this. Forty readers and thirty writes a minute is twelve hundred renders a minute - twenty a second - for a store where each write touches one field out of ten. Add selectors and the same workload costs a hundred and twenty renders, because a reader only wakes when the slice it selected actually changed. That is a ninety percent reduction from one decision.\n\n{{widget:re-state-management-widget-2}}\n\nNow the trap in the same lab. Set the comparison to reference and the saving vanishes: a selector that returns a fresh object each call is never equal to its previous result, so every write still wakes every reader. The selector looks correct, the code reads well, and the performance is identical to broadcasting. This is the single most common store bug in real codebases, and it is invisible until you measure renders.\n\n## The four shapes you will meet\n\nContext plus a reducer is the built-in answer: no dependency, a clear action log, and a hard ceiling on granularity. It is the right choice for a small app whose shared state changes rarely, and the wrong one for a busy dashboard.\n\nZustand is a single external store with hook selectors. You subscribe to a slice, the store compares it, and only affected components re-render. The mental model is small, the boilerplate is close to zero, and it works outside React too - which makes it easy to test.\n\nJotai is bottom-up: you define atoms and derive computed atoms from them, so the dependency graph is built from the leaves. It shines when many small independent pieces of state compose into derived values, and it can feel indirect when you actually wanted one obvious object.\n\nMobX makes observable objects and tracks reads automatically, so a component re-renders when a field it touched changes. That is the least manual wiring of the four and the most implicit: the dependency graph is discovered at runtime, which is powerful and harder to reason about when something re-renders unexpectedly.\n\n{{widget:re-state-management-widget-1}}\n\nThe trade-off above is deliberately not a popularity contest. Score the option against your own workload - how many readers, how often writes land, how many people will maintain it - and write the justification. A store that is perfect for a two-person tool can be the wrong answer for a forty-component dashboard, and the reverse is just as true.\n\n## Normalization: one fact, one place\n\nIf the same order appears in a list, a detail panel and a badge count, three copies will drift. Normalizing means storing entities by id once and having every screen read through that id. An edit then reaches every view because there is only one thing to edit. This matters more than the library: a normalized store with plain context beats a denormalized store with the fanciest atoms.\n\nThe cost is indirection. Reading a list becomes a map from ids to entities, and you need a stable identity for every record. That is a real cost, and it is worth paying exactly when the same entity is genuinely shown in more than one place.\n\n## Subscriptions outside React, and testing the store\n\nOne practical advantage of an external store is that it does not care who is listening. A websocket handler, an analytics callback or a plain module can read and write it without a hook, which means the interesting logic can live in ordinary functions. That is also what makes it testable: you can drive the store from a test with no rendering at all, assert the resulting state, and only then write one component test for the wiring. A store whose behaviour can only be exercised through React is a store whose tests will be slow and indirect.\n\nThe habit worth building is to keep the transitions pure. A reducer or an action function that takes the previous state and an event and returns the next state is trivial to test and trivial to reason about. Put the network call, the timer and the storage write outside it, in the layer that calls the store. When those two concerns are mixed together - a store action that fetches, mutates and logs - every test needs mocks and every bug has three possible homes.\n\nThere is a persistence caveat too. Writing the whole store to local storage on every change is a synchronous cost on the main thread, and it happily persists server copies that should have been re-fetched. Persist the small, genuinely client-owned slice, version it, and be ready to discard it when the version changes.\n\n## The boundary between the cache and the store\n\nThe most common architectural mistake is not picking the wrong store; it is letting the store swallow the server cache. It starts innocently: you fetch a list, put it in the store so two screens can read it, and now you own staleness. A mutation elsewhere has to remember to update the store, a second tab has no idea anything changed, and a refetch policy has to be invented from nothing. Every one of those problems is already solved by a query cache, and none of them are solved by a store.\n\nThe clean boundary is this: the cache owns anything with a server identity and a freshness question, and the store owns only client-authored facts. A cart that lives on the server is server state; a cart that lives only in this browser until checkout is client state. The same feature can be either, and the answer decides which tool you reach for. Write that sentence down for each value before you write any code, and the library question mostly answers itself.\n\nWhen a value genuinely crosses the boundary - an optimistic edit that must look instant - let the cache own the rollback and let the store own nothing. Optimistic updates need a snapshot, an inverse and a reconciliation rule, which is cache machinery. A store that tries to hold the optimistic copy as well ends up with two versions of the truth and a reconciliation bug that only appears under a slow network.\n\n## Failure mode: the badge that will not update\n\nSymptom: you add an item to the cart, the cart page shows it, but the header badge still says zero until a refresh. Diagnosis: two homes for one fact - the page mutated a local copy while the badge reads a different one. Look for a component that copied store data into its own state, or a selector that returns a derived object built once and never recomputed. Fix: make the badge read the same normalized slice as the page, delete the local copy, and add a test that asserts both views after one write. If the badge instead updates but the whole page re-renders, you have the reference-equality bug from the lab, not this one.\n\n## Choosing in one paragraph\n\nStart with no store: server data in a query cache, interface state local, shareable state in the URL. When a genuinely shared value appears, reach for context if it changes rarely, and an external store with selectors when it changes often. Prefer a single store when your team wants one obvious place to look; prefer atoms when your state is many small independent pieces. Whatever you pick, keep entities normalized and keep selectors returning stable values - those two habits outperform the library choice.\n\n## Retrieval prompt\n\nWithout looking: name the three kinds of state and their homes, explain why context re-renders more than a selector store, and describe the selector bug that erases the saving. Then name the one habit that matters more than the library.\n\n## Key takeaways\n\n- Most 'global state' is server cache or local UI in disguise; the genuinely shared remainder is small.\n- Context broadcasts to every reader; a selector store wakes only readers whose slice changed.\n- A selector returning a new object each call defeats comparison and restores the broadcast cost.\n- Normalize entities by id so one edit reaches every screen; denormalized copies drift.\n- Choose the store against your own reader and write counts, not against a popularity ranking.\n\nScope: the lab is a declared render-cost model, not a profiler, and the site does not run Zustand, Jotai or MobX. The arithmetic is exact for the model it states; your real numbers depend on your component tree.",
+        "widgets": [
+          {
+            "id": "re-state-management-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A 40-component dashboard shares a cart, a theme and a wizard draft. Writes land about 30 times a minute and each write touches one field out of ten. Two engineers maintain it. Which home do you choose for the genuinely shared client state?",
+              "options": [
+                {
+                  "id": "context",
+                  "name": "Context + useReducer",
+                  "description": "One provider above the dashboard holding the shared object, with a reducer for transitions and no extra dependency.",
+                  "pros": [
+                    "Zero dependencies and one obvious place to look",
+                    "The action log makes transitions easy to test",
+                    "Enough when shared values change rarely"
+                  ],
+                  "cons": [
+                    "Every reader re-renders on any write - 1200 renders/min here",
+                    "No selector granularity without extra machinery",
+                    "Splitting providers to reduce blast radius adds nesting"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 3,
+                    "complexity": 8,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "zustand",
+                  "name": "Zustand",
+                  "description": "A single external store read through hook selectors, with shallow comparison of the selected slice.",
+                  "pros": [
+                    "Only readers whose slice changed wake - 120 renders/min here",
+                    "Works outside React, so logic is testable without rendering",
+                    "Very little boilerplate for one store"
+                  ],
+                  "cons": [
+                    "A selector returning a fresh object silently restores broadcast cost",
+                    "One more dependency and one more convention to teach",
+                    "Discipline needed to keep server data out of the store"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 9,
+                    "complexity": 7,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "jotai",
+                  "name": "Jotai",
+                  "description": "Atoms for each small piece of shared state, with derived atoms composing them into computed values.",
+                  "pros": [
+                    "Fine-grained by construction, so unrelated readers stay asleep",
+                    "Derived values are declared once and reused",
+                    "Fits many small independent pieces of state"
+                  ],
+                  "cons": [
+                    "The dependency graph is spread across many atoms",
+                    "Indirect when you actually wanted one obvious object",
+                    "Debugging a derived chain takes tooling"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "mobx",
+                  "name": "MobX",
+                  "description": "Observable objects whose reads are tracked automatically, so a component re-renders when a field it touched changes.",
+                  "pros": [
+                    "Least manual wiring - no selectors to write or forget",
+                    "Automatic tracking covers nested reads",
+                    "Scales to large object graphs without boilerplate"
+                  ],
+                  "cons": [
+                    "The dependency graph is implicit and discovered at runtime",
+                    "Surprising re-renders are harder to explain to a new teammate",
+                    "Requires decorators or observer wrappers as a convention"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 9,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "Score against the stated workload, not against popularity. At 40 readers and 30 writes a minute, context costs 1200 renders/min while a selector store costs 120 - a 90 percent cut for one decision. If your shared values change twice a session, that cut buys nothing and context wins on simplicity. Jotai and MobX both remove the manual selector, in opposite directions: atoms make the graph explicit and distributed, observables make it implicit and automatic. With two maintainers, the cost of an implicit graph is a real line item.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "re-state-management-widget-2",
+            "type": "sandbox",
+            "props": {
+              "label": "Store subscription cost lab",
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "readers=40 fields=10 writes=30 select=yes equality=shallow changed=1",
+              "processFunction": "function process(input) {\n  var KEYS = ['readers', 'fields', 'writes', 'select', 'equality', 'changed'];\n  var DEF = { readers: '40', fields: '10', writes: '30', select: 'yes', equality: 'shallow', changed: '1' };\n  var RANGE = { readers: [1, 200], fields: [1, 20], writes: [1, 120], changed: [1, 20] };\n  var text = String(input == null ? '' : input);\n  var toks = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var got = {};\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    if (t === '=' || t === ':') { i += 1; continue; }\n    var k = t;\n    var v = '';\n    var p = t.search(/[=:]/);\n    if (p > 0) {\n      k = t.slice(0, p);\n      v = t.slice(p + 1);\n      if (v === '') { i += 1; v = toks[i] || ''; }\n    } else {\n      i += 1;\n      v = toks[i] || '';\n      if (v === '=' || v === ':') { i += 1; v = toks[i] || ''; }\n    }\n    i += 1;\n    v = v.replace(/^[=:]+/, '');\n    k = k.toLowerCase();\n    if (KEYS.indexOf(k) >= 0 && got[k] === undefined) got[k] = v;\n  }\n  var notes = [];\n  var cfg = {};\n  for (var n = 0; n < KEYS.length; n += 1) {\n    var key = KEYS[n];\n    var val = got[key];\n    if (val === undefined) { cfg[key] = DEF[key]; continue; }\n    val = String(val).toLowerCase();\n    if (RANGE[key]) {\n      var lo = RANGE[key][0];\n      var hi = RANGE[key][1];\n      if (!/^[0-9]+$/.test(val) || Number(val) < lo || Number(val) > hi) {\n        notes.push('guard: ' + key + ' must be a whole number ' + lo + '..' + hi);\n        cfg[key] = DEF[key];\n      } else { cfg[key] = val; }\n    } else if (key === 'select') {\n      if (val !== 'yes' && val !== 'no') { notes.push('guard: select must be yes or no'); cfg[key] = DEF[key]; }\n      else { cfg[key] = val; }\n    } else {\n      if (val !== 'shallow' && val !== 'reference') { notes.push('guard: equality must be shallow or reference'); cfg[key] = DEF[key]; }\n      else { cfg[key] = val; }\n    }\n  }\n  if (Object.keys(got).length === 0) notes.push('no recognised keys - showing the default configuration');\n  var readers = Number(cfg.readers);\n  var fields = Number(cfg.fields);\n  var writes = Number(cfg.writes);\n  var changed = Number(cfg.changed);\n  var broadcast = readers * writes;\n  var sliced = Math.floor(readers * writes * changed / fields);\n  var effective = broadcast;\n  if (cfg.select === 'yes' && cfg.equality === 'shallow') effective = sliced;\n  var avoided = broadcast - effective;\n  var pct = Math.floor(avoided * 100 / broadcast);\n  var verdict;\n  if (cfg.select === 'no') verdict = 'CONTEXT BLAST';\n  else if (cfg.equality === 'reference') verdict = 'SELECTOR DEFEATED';\n  else if (effective * 4 < broadcast) verdict = 'SELECTORS WIN';\n  else verdict = 'MARGINAL GAIN';\n  var lines = [];\n  lines.push('readers: ' + readers + '   writes/min: ' + writes + '   fields: ' + fields + '   changed/write: ' + changed);\n  lines.push('broadcast renders/min: ' + broadcast);\n  lines.push('selector renders/min: ' + sliced);\n  lines.push('effective renders/min: ' + effective);\n  lines.push('renders avoided/min: ' + avoided + ' (' + pct + '%)');\n  lines.push('verdict: ' + verdict);\n  for (var f = 0; f < notes.length; f += 1) lines.push(notes[f]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
