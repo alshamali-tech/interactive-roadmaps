@@ -1,0 +1,319 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "dsa",
+    "title": "Data Structures & Algorithms",
+    "description": "From arrays and Big-O to graphs, dynamic programming and the interview pattern catalog - the problem-solving core, taught with live labs and broken-code drills. Reuses the backend complexity primer rather than re-teaching it."
+  },
+  "module": {
+    "id": "dsa00-foundations",
+    "title": "Complexity & the DSA Mindset",
+    "order": 0,
+    "description": "The thinking tools before the catalog: what a data structure is, the contract versus the build, contiguous versus linked memory, choosing by the operations your workload actually performs, and the complexity machinery - three notations, amortized doubling, recurrences - that lets you reject a design before you write it."
+  },
+  "lessons": [
+    {
+      "id": "dsa-what-why",
+      "title": "What Data Structures Are & Why They Matter",
+      "description": "ADT versus implementation, contiguous versus linked memory, the six operations that decide a choice, and a worked job-queue workload where the right structure does about 5,000 times less work than a tuned wrong one.",
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": [
+          "data-structures",
+          "adt",
+          "memory-model",
+          "arrays",
+          "linked-lists",
+          "selection"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "be-complexity"
+      ],
+      "content": {
+        "markdown": "A data structure is a way of arranging values in memory so that the operations you need are cheap. That is the whole idea. When your phone scrolls a list of ten thousand contacts without stuttering, or a map app finds the nearest driver in a blink, the speed did not come from a faster chip. It came from someone choosing an arrangement where the questions being asked have short answers. Get the arrangement wrong and no amount of clever coding rescues you; get it right and ordinary code feels fast.\n\n## What a Data Structure Actually Is\n\nThink of a kitchen. You own the same ingredients whether they are piled on the counter or sorted into labelled jars on a shelf. The pile and the shelf hold identical things, but finding the salt takes one second from the shelf and forty seconds from the pile. A data structure is that shelf: a deliberate arrangement, chosen ahead of time, that makes some questions cheap and others expensive.\n\nIn a program the values live in memory as a long row of numbered slots. An arrangement decides which value sits next to which, and what extra signposts you keep. Two arrangements of the same ten thousand numbers can differ by a factor of thousands on the same operation. Nothing about the numbers changed. Only their layout did.\n\n## The Contract and the Build: ADT vs Implementation\n\nAn abstract data type, or ADT, is the contract: the list of operations and what each one promises. A stack is the contract push, pop and peek, with the promise that the last item pushed is the first one popped. A queue is the contract enqueue and dequeue, with the promise of first in, first out. The contract says nothing about memory.\n\nAn implementation is the build that keeps the contract. A stack can be built on a dynamic array or on a linked list. Both keep the promise. They differ in cost: the array version stores items side by side and occasionally pays for a resize, while the linked version pays a small pointer tax on every single item but never resizes.\n\nSeparating the two is the habit that makes you fast at design. You first ask which contract the problem needs, then you shop for the cheapest build that keeps it. Beginners merge the two questions and end up defending an implementation before they know what the problem asks for.\n\n## Two Memory Models: Contiguous and Linked\n\nContiguous means one unbroken block: item i sits at a computed address, so jumping to position 4000 is arithmetic, not a search. That is why array indexing is constant time. The price is rigidity. Inserting in the middle means moving everything after it one slot along, and growing past the block means copying the whole thing somewhere larger.\n\nLinked means scattered nodes, each holding a value and the address of the next one. Splicing a node in or out is two pointer writes, wherever it sits, with no shifting at all. The price is that you cannot compute an address. To reach position 4000 you follow 4000 pointers, one after another, and each hop risks a slow trip to main memory.\n\nSo the two models are mirror images. Contiguous buys cheap positioning and pays for structural change. Linked buys cheap structural change and pays for positioning. Almost every structure you will meet later is a negotiation between those two bills.\n\n## The Six Operations That Decide\n\nSelection is not a vague feeling. Write down which of six operations your workload actually performs, and how often. Access by position asks for item number i. Search by value asks where a given value lives. Insert at an end appends or prepends. Insert in the middle splices at a known spot. Delete removes a known item. Iterate walks everything in order.\n\nEach structure answers those six with a different price list. An array answers access in one step and middle insert in n steps. A linked list answers middle insert in two pointer writes once you hold the node, and access in n hops. A hash map answers search by key in about one step and cannot answer access by position at all, because it keeps no order.\n\nNotice what that means: no structure wins every column. Anyone who tells you one structure is simply faster has not told you which operations they measured.\n\n{{widget:dsa-what-why-widget-1}}\n\n## A Worked Choice: The Live Job Queue\n\nHere is a real decision with numbers attached. A dashboard holds 10,000 jobs. Every second it appends 200 new jobs at the end, removes 200 finished jobs from the front, and looks up a job by its id 5,000 times.\n\nTry a plain dynamic array. Appending is cheap. Removing from the front is not: every removal shifts the remaining 9,999 items down one slot, so 200 removals cost 1,999,800 element moves per second. Looking up an id means scanning, and a scan averages half the array, so 5,000 lookups cost 25,000,000 comparisons per second. Together that is 26,999,800 element operations every second, just to keep the dashboard honest.\n\nNow try a hash map paired with a doubly linked list. The map turns an id into a node address in constant time. The list keeps arrival order, so removing the front and appending at the back are pointer writes. The same workload becomes 5,400 operations per second, each one small and bounded. That is roughly five thousand times less work, on the same machine, with the same data.\n\n## Why Structure Beats Micro-Optimization\n\nSuppose you keep the array and instead tune the inner loop: unroll it, avoid allocations, use a typed array. A genuinely good day of tuning might halve the constant factor. You would land near 13,499,900 operations per second, still about 2,500 times the hybrid.\n\nThat is the lesson people learn too late. Tuning multiplies your speed by a small number. Choosing the right structure divides your work by a large one. Reach for the profiler after the structure is right, not before.\n\n{{widget:dsa-what-why-widget-2}}\n\n## Write the Workload Sentence First\n\nBefore choosing anything, write one sentence with counts in it: how many items you hold, and how many times per second you perform each operation. The dashboard sentence took one line and settled the entire design. Without it you are arguing about which structure is best in the abstract, which has no answer.\n\nThe sentence also survives change. When product asks for a search box, you add a number to the sentence and re-run the comparison, instead of discovering six weeks later that your structure cannot answer the new question cheaply. This is the habit that separates a design from a guess, and it costs about a minute.\n\n## Failure Mode: The Front-Removal Trap\n\nSymptom: a queue service is fast in testing with 50 items and crawls in production with 50,000. CPU is pegged, yet the business logic looks trivial.\n\nDiagnosis: the queue is an array and dequeue shifts the tail every time. Cost per removal grows with the length of the queue, so total cost grows with the square of the load. Testing never crossed the knee.\n\nFix: change the build, not the loop. Either keep a head index and treat the array as a ring buffer, or move to a linked list, or use a deque that already does this. Then re-measure at production size, because a fix verified only at 50 items proves nothing.\n\n## Honest Scope\n\nThis lesson teaches selection, not implementation. You will write the array, the list and the hash table yourself in the next module. Language syntax, control flow and object basics are covered by the backend track and are not repeated here. The dashboard figures are a declared model of element operations, not a benchmark of any particular language runtime; real constants differ, and the ordering of the options does not.\n\n## Check Yourself\n\nWithout scrolling: name the two memory models, state what each buys and what each pays for, and explain why halving a constant factor cannot rescue an algorithm that does five thousand times the necessary work.\n\n## Key Takeaways\n\n- An ADT is a contract of operations; an implementation is a build that keeps it. Choose the contract first.\n- Contiguous memory buys cheap positioning and pays for insertion; linked memory buys cheap splicing and pays for positioning.\n- Count the operations your real workload performs, then pick the structure that makes them cheap.\n- Structure choice divides work by large factors; micro-tuning multiplies speed by small ones. Do them in that order.\n",
+        "widgets": [
+          {
+            "id": "dsa-what-why-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Choosing a Structure by Operations",
+                "nodes": [
+                  {
+                    "id": "ops",
+                    "label": "Operations needed",
+                    "type": "input",
+                    "description": "Write the workload sentence first: how many items, and how often you access, search, insert, delete or iterate."
+                  },
+                  {
+                    "id": "adt",
+                    "label": "Pick the ADT",
+                    "type": "process",
+                    "description": "The contract: list, stack, queue, map, set. It names the operations and their promises, not the memory layout."
+                  },
+                  {
+                    "id": "q",
+                    "label": "Index by position?",
+                    "type": "decision",
+                    "description": "Does the workload jump to item number i, or does it splice at a node it already holds?"
+                  },
+                  {
+                    "id": "arr",
+                    "label": "Array (contiguous)",
+                    "type": "process",
+                    "description": "One unbroken block. Position is arithmetic, so access is constant. Middle insert shifts the tail, so it is linear."
+                  },
+                  {
+                    "id": "list",
+                    "label": "Linked list",
+                    "type": "process",
+                    "description": "Scattered nodes with pointers. Splicing at a held node is two writes. Reaching position i costs i hops."
+                  },
+                  {
+                    "id": "cost",
+                    "label": "Cost per operation",
+                    "type": "output",
+                    "description": "Price the real workload, not one operation in isolation. This number decides the design."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "ops",
+                    "to": "adt",
+                    "label": "contract"
+                  },
+                  {
+                    "from": "adt",
+                    "to": "q",
+                    "label": "build"
+                  },
+                  {
+                    "from": "q",
+                    "to": "arr",
+                    "label": "yes: position"
+                  },
+                  {
+                    "from": "q",
+                    "to": "list",
+                    "label": "no: splice"
+                  },
+                  {
+                    "from": "arr",
+                    "to": "cost",
+                    "label": "O(1) read"
+                  },
+                  {
+                    "from": "list",
+                    "to": "cost",
+                    "label": "O(n) read"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "dsa-what-why-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A live dashboard holds 10,000 jobs. Every second it appends 200 jobs at the back, removes 200 finished jobs from the front, and looks up a job by id 5,000 times. Pick the structure that keeps this workload cheap.",
+              "options": [
+                {
+                  "id": "array",
+                  "name": "Dynamic array",
+                  "description": "One contiguous block. Append at the back, shift the tail on every front removal, scan to find an id.",
+                  "pros": [
+                    "Constant-time access by position",
+                    "Compact memory and cache-friendly iteration",
+                    "Simplest code of the four"
+                  ],
+                  "cons": [
+                    "Front removal shifts 9,999 items: 1,999,800 moves per second",
+                    "Id lookup scans: 25,000,000 comparisons per second"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "linked",
+                  "name": "Doubly linked list",
+                  "description": "Scattered nodes with next and previous pointers, plus head and tail references.",
+                  "pros": [
+                    "Front removal and back append are pointer writes",
+                    "No resize copies, ever"
+                  ],
+                  "cons": [
+                    "Id lookup still walks the list: 25,000,000 comparisons per second",
+                    "Two pointers of overhead per node and poor locality"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 4,
+                    "complexity": 4,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "hybrid",
+                  "name": "Hash map plus linked list",
+                  "description": "The map turns an id into a node address; the list keeps arrival order for the ends.",
+                  "pros": [
+                    "All three operations are constant time",
+                    "About 5,400 operations per second for the same workload",
+                    "Order and lookup are both first-class"
+                  ],
+                  "cons": [
+                    "Two structures to keep in sync on every mutation",
+                    "Highest memory of the four and more code to get right"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "tuned",
+                  "name": "Same array, tuned loop",
+                  "description": "Keep the array and micro-optimize: typed array, unrolled scan, fewer allocations.",
+                  "pros": [
+                    "No design change and no new invariants",
+                    "Roughly halves the constant factor on a good day"
+                  ],
+                  "cons": [
+                    "Still about 13,499,900 operations per second",
+                    "Still roughly 2,500 times the hybrid; the growth class is unchanged"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 4,
+                    "complexity": 3,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). The deciding axis is total work per second, not code elegance. The array does 26,999,800 element operations, the hybrid about 5,400 - roughly 5,000 times less. Tuning the array halves a constant and still leaves about 2,500 times the work, which is why structure choice comes before optimization. The linked list alone fixes removal but not lookup, so it is a partial answer, not the answer.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-complexity",
+      "title": "Asymptotic Complexity & Amortized Analysis",
+      "description": "Big-O, big-Theta and big-Omega as three different claims, counting the dominant operation, the growth ladder priced in real numbers, amortized doubling versus plus-one growth, recurrences and the master theorem, and space as a hard ceiling.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 40,
+        "tags": [
+          "big-o",
+          "complexity",
+          "amortized",
+          "recurrence",
+          "master-theorem",
+          "space"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-what-why",
+        "be-complexity",
+        "be-latency"
+      ],
+      "content": {
+        "markdown": "Asymptotic complexity is a statement about how work grows when the input grows, not a measurement of how long your program takes today. It is the tool that lets you reject a design before you build it. Two implementations can both pass every test on a hundred rows and differ by three hours on a million, and the notation is what tells you which one you are holding.\n\n## What Asymptotic Notation Claims\n\nThe claim has a specific shape: past some input size, the work is bounded by a constant multiple of a simple function. Constants and small terms are deliberately dropped, because they describe your machine and your compiler, while the growth term describes your algorithm. That is a feature, not sloppiness. It makes the statement portable across languages and hardware.\n\nThe cost of that portability is precision about small inputs. An algorithm with a large constant can lose badly at n equal to 20 and win at n equal to a million. Asymptotics tell you who wins the race eventually; a benchmark tells you who wins the race you are actually running.\n\n## Big-O, Big-Theta, Big-Omega: Three Different Statements\n\nBig-O is an upper bound: the work grows no faster than this. Big-Omega is a lower bound: the work grows at least this fast. Big-Theta is both at once, a tight bound. Saying a scan is O(n squared) is true and useless, in the same way that saying a parcel weighs less than a tonne is true and useless.\n\nThis matters in interviews and in reviews. Comparison sorting is Omega(n log n) in the worst case, which is a statement about every possible comparison sort, not about one implementation. Merge sort is Theta(n log n). Quicksort is O(n squared) but Theta(n log n) on average, and quoting only one of those is how people end up surprised in production.\n\n## Counting Operations Instead of Guessing\n\nThe practical method is mechanical. Find the operation that runs most often, count how many times it runs as a function of n, and keep the fastest-growing term. One loop over n items is n. A loop over n containing a loop over n is n squared. A loop that halves the remaining range each step is log base 2 of n. A loop over n that does a halving search inside is n log n.\n\nWork the numbers before you trust the shape. At n equal to a million, log base 2 of n is about 20, so n log n is 20,000,000 operations while n squared is 1,000,000,000,000. On a declared model of one hundred million simple operations per second, that is 0.2 seconds against 10,000 seconds - 166.7 minutes, or 2.78 hours. Same task, same machine, five orders of magnitude apart.\n\nThe ladder above those two is not academic. Two to the power sixty is 1,152,921,504,606,846,976 operations, which at that rate takes about 365 years. Twenty factorial is 2,432,902,008,176,640,000, about 771 years. Exponential and factorial algorithms are only usable when n is tiny, and knowing that is what stops you writing one for n equal to a hundred.\n\n## The Growth Ladder You Should Recognise on Sight\n\nConstant time does not depend on n at all: array indexing, a hash lookup, pushing onto a stack. Logarithmic time halves the problem each step: binary search in a sorted array, descending a balanced tree. Linear time touches each item once: a scan, a sum, a single pass of counting sort.\n\nLinearithmic time, n log n, is the signature of divide and conquer that also has to combine: merge sort, heapsort, building a balanced tree from unsorted input. Quadratic time is a loop inside a loop over the same data: naive dedupe, bubble sort, comparing every pair. Cubic and higher polynomials appear in matrix work and in dynamic programs with three nested dimensions.\n\nExponential time branches without remembering: naive recursive Fibonacci, enumerating every subset. Factorial time enumerates every ordering: brute-force travelling salesman. The last two are only honest for tiny inputs, and recognising them on sight is what tells you to reach for memoisation or a different formulation rather than a faster machine.\n\n{{widget:dsa-complexity-widget-1}}\n\n## Amortized Analysis: The Doubling Array\n\nA dynamic array occasionally does something expensive: when it is full it allocates a bigger block and copies everything across. Looking at one append and calling it O(n) is true and misleading, because that cost is rare. Amortized analysis averages over a sequence of operations instead of judging the worst single one.\n\nStart at capacity 1 and double on every resize. For 1,000 appends the resizes copy 1, then 2, then 4, and so on up to 512, totalling 1,023 element copies. That is 1.023 copies per append, and the total is always under twice the number of appends. Doubling gives amortized constant time even though a single append can be linear.\n\nNow change the policy to grow by one slot instead of doubling. The same 1,000 appends copy 1 plus 2 plus 3 up to 999, which is 499,500 copies - 499.5 per append, about 488 times the doubling policy. The code looks almost identical. The complexity class is not: plus-one growth is amortized linear per append, so building the array is quadratic. This is the single most common accidental performance bug in growable containers.\n\n## Recurrences and the Master Theorem\n\nRecursive algorithms describe their own cost with a recurrence. Merge sort splits into two halves and merges in linear time, so T(n) equals 2T(n/2) plus Theta(n). The master theorem reads the shape aT(n/b) plus Theta(n to the power d) and compares a against b to the power d.\n\nThree cases cover most of what you will meet. If the branching factor is smaller than b to the d, the top-level work dominates. If they are equal, every level costs the same and you pick up a log factor. If branching is larger, the leaves dominate. Merge sort has a equal to 2, b equal to 2, d equal to 1, so 2 equals 2 to the first power and the answer is Theta(n log n). Binary search has a equal to 1, b equal to 2, d equal to 0, so 1 equals 1 and the answer is Theta(log n). Strassen matrix multiplication has a equal to 7, b equal to 2, d equal to 2, so 7 is larger than 4 and the leaves dominate at n to the power log base 2 of 7, about n to the 2.807.\n\nThe theorem is a shortcut, not a substitute for understanding. When the subproblems are unequal sizes, or the combine step is not polynomial, it does not apply and you go back to drawing the recursion tree.\n\n## Time Is Not the Only Budget: Space\n\nSpace complexity counts extra memory beyond the input, and it is a hard constraint in a way time is not. Running out of time makes you late; running out of memory kills the process. An algorithm that is faster but does not fit is not an option.\n\nSpace is also where recursion hides its bill. Every active call keeps a frame, so a recursion of depth d costs d frames even when you allocate nothing yourself. Merge sort recurses to depth log base 2 of n, about 20 frames at a million items. Quicksort with a bad pivot can recurse to depth n, a million frames, and crash a process that had plenty of heap. Claiming an algorithm is in-place means counting that stack too, not just the arrays you named.\n\n{{widget:dsa-complexity-widget-2}}\n\n## When the Constants Decide\n\nAsymptotics settle large inputs and stay silent about small ones, so it is worth knowing where the crossover sits. Insertion sort does roughly n squared over four comparisons on random data; merge sort does about n log base 2 of n. At n equal to 8 that is 16 against 24, and insertion sort wins. At n equal to 16 both are 64. At n equal to 32 it is 256 against 160, and merge sort has taken the lead for good.\n\nThat is why real standard libraries do not pick one algorithm. They run the asymptotically better sort down to a small block and finish with insertion sort, because below the crossover the simpler loop has the smaller constant. The lesson is not that big-O is wrong. It is that big-O answers the question it was asked, and you have to ask it about the input size you actually have.\n\n## Failure Mode: The Amortized Average That Lies\n\nSymptom: a service meets its average latency target but breaches its tail budget every few seconds, and the spikes line up with nothing in the traffic.\n\nDiagnosis: an amortized constant-time append is hiding an occasional linear resize. Amortized bounds describe totals across a sequence, not any individual operation. A latency-sensitive path cares about the individual one.\n\nFix: pre-size the container when the final size is known, or grow in a background step, or use a structure with worst-case constant insertion. Then assert on the tail percentile rather than the mean, because the mean is exactly the number that hid the problem.\n\n## Honest Scope\n\nThis module deepens the backend Big-O primer rather than replacing it: the primer taught the shapes, this lesson adds the three notations, amortization and recurrences. The operation counts here are a declared model, not timings of a real runtime, and the lab says so. Cache behaviour, allocation cost and branch prediction are real and are deliberately outside the asymptotic frame.\n\n## Check Yourself\n\nWithout scrolling: state the difference between big-O and big-Theta, compute the copies for 1,000 appends under doubling and under plus-one growth, and use the master theorem to classify T(n) equals 4T(n/2) plus Theta(n).\n\n## Key Takeaways\n\n- Big-O bounds above, big-Omega bounds below, big-Theta pins both. Quote the tight one when you know it.\n- Count the dominant operation as a function of n, then price it with real numbers before choosing.\n- Amortized constant time describes a sequence, not every operation; doubling gives under two copies per append, plus-one gives hundreds.\n- Recurrences classify recursive cost; compare a against b to the power d, and fall back to the recursion tree when the shape does not fit.\n- Space is a hard ceiling. A faster algorithm that does not fit is not a candidate.\n",
+        "widgets": [
+          {
+            "id": "dsa-complexity-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Growth and amortization lab",
+              "initialState": "n=10000 growth=linear budget=10 speed=1 policy=double pushes=1000",
+              "processFunction": "function process(input) {\n  var text = String(input == null ? '' : input);\n  var toks = text.split(/[\\s,]+/).filter(Boolean);\n  var cfg = { n: 10000, growth: 'linear', budget: 10, speed: 1, policy: 'double', pushes: 1000 };\n  var KEYS = ['n', 'growth', 'budget', 'speed', 'policy', 'pushes'];\n  var NUMS = ['n', 'budget', 'speed', 'pushes'];\n  var RANGE = { n: [1, 1000000], budget: [1, 60000], speed: [1, 1000], pushes: [1, 100000] };\n  var GROWTHS = ['constant', 'log', 'linear', 'nlogn', 'quadratic', 'exponential', 'factorial'];\n  var notes = [];\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    var key = null; var val = null;\n    if (t === '=' || t === ':') { i++; continue; }\n    var eq = t.indexOf('='); var co = t.indexOf(':');\n    var cut = -1;\n    if (eq >= 0 && (co < 0 || eq < co)) cut = eq; else if (co >= 0) cut = co;\n    if (cut === 0) { i++; continue; }\n    if (cut > 0) { key = t.slice(0, cut); val = t.slice(cut + 1); i++; }\n    else if (i + 1 < toks.length && (toks[i + 1] === '=' || toks[i + 1] === ':')) {\n      if (i + 2 < toks.length) { key = t; val = toks[i + 2]; i += 3; } else { i += 2; continue; }\n    } else if (i + 1 < toks.length) { key = t; val = toks[i + 1]; i += 2; }\n    else { i++; continue; }\n    if (KEYS.indexOf(key) < 0) { notes.push('unknown key: ' + key); continue; }\n    if (NUMS.indexOf(key) >= 0) {\n      if (!/^[0-9]+$/.test(val)) { notes.push('guard: ' + key + ' must be a whole number'); continue; }\n      var v = parseInt(val, 10);\n      var r = RANGE[key];\n      if (v < r[0] || v > r[1]) { notes.push('guard: ' + key + ' must be ' + r[0] + '..' + r[1]); continue; }\n      cfg[key] = v; continue;\n    }\n    if (key === 'growth') {\n      if (GROWTHS.indexOf(val) < 0) { notes.push('guard: growth must be ' + GROWTHS.join('|')); continue; }\n      cfg.growth = val; continue;\n    }\n    if (val !== 'double' && val !== 'plusone') { notes.push('guard: policy must be double|plusone'); continue; }\n    cfg.policy = val;\n  }\n  if (cfg.growth === 'exponential' && cfg.n > 60) { notes.push('guard: exponential needs n <= 60'); cfg.growth = 'linear'; }\n  if (cfg.growth === 'factorial' && cfg.n > 20) { notes.push('guard: factorial needs n <= 20'); cfg.growth = 'linear'; }\n  var lg = 0; var p = 1;\n  while (p < cfg.n) { p = p * 2; lg++; }\n  if (lg < 1) lg = 1;\n  var work = 1n;\n  if (cfg.growth === 'log') work = BigInt(lg);\n  else if (cfg.growth === 'linear') work = BigInt(cfg.n);\n  else if (cfg.growth === 'nlogn') work = BigInt(cfg.n) * BigInt(lg);\n  else if (cfg.growth === 'quadratic') work = BigInt(cfg.n) * BigInt(cfg.n);\n  else if (cfg.growth === 'exponential') work = 1n << BigInt(cfg.n);\n  else if (cfg.growth === 'factorial') { work = 1n; for (var k = 2; k <= cfg.n; k++) work = work * BigInt(k); }\n  var ms = work / (BigInt(cfg.speed) * 1000n);\n  var cap = 1; var size = 0; var copies = 0;\n  for (var j = 0; j < cfg.pushes; j++) {\n    if (size === cap) { copies += cap; cap = cfg.policy === 'double' ? cap * 2 : cap + 1; }\n    size++;\n  }\n  var per10 = Math.floor(copies * 10 / cfg.pushes);\n  var verdict;\n  if (copies * 10 > 20 * cfg.pushes) verdict = 'COPY TRAP';\n  else if (ms > BigInt(cfg.budget)) verdict = 'OVER BUDGET';\n  else if (cfg.growth === 'quadratic' || cfg.growth === 'exponential' || cfg.growth === 'factorial') verdict = 'SCALING RISK';\n  else verdict = 'SCALES';\n  var lines = [];\n  lines.push('n=' + cfg.n + ' growth=' + cfg.growth + ' speed=' + cfg.speed + 'M ops/s budget=' + cfg.budget + 'ms');\n  lines.push('policy=' + cfg.policy + ' pushes=' + cfg.pushes);\n  lines.push('work = ' + work.toString() + ' operations');\n  lines.push('time = ' + ms.toString() + ' ms (whole ms, declared model)');\n  lines.push('fits budget: ' + (ms <= BigInt(cfg.budget) ? 'yes' : 'no'));\n  lines.push('resize copies = ' + copies + ' (' + (per10 / 10).toFixed(1) + ' per push)');\n  lines.push('verdict: ' + verdict);\n  for (var q = 0; q < notes.length; q++) lines.push(notes[q]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-complexity-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Deduplicate 1,000,000 record ids every night inside a 30-minute window, on one core, in a 512 MB container that already holds 460 MB of live data. Assume a declared 100,000,000 simple operations per second.",
+              "options": [
+                {
+                  "id": "quadratic",
+                  "name": "Nested scan",
+                  "description": "Compare every id against every other id. No extra memory at all.",
+                  "pros": [
+                    "Zero extra space",
+                    "Trivial to write and to review"
+                  ],
+                  "cons": [
+                    "1,000,000,000,000 operations: 10,000 seconds, about 2.78 hours",
+                    "Misses the 30-minute window by more than five times"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 1,
+                    "complexity": 1,
+                    "scalability": 1
+                  }
+                },
+                {
+                  "id": "heapsort",
+                  "name": "In-place heapsort, then one scan",
+                  "description": "Sort the id array in place with heapsort, then walk it once and drop adjacent duplicates.",
+                  "pros": [
+                    "About 20,000,000 operations: roughly 0.2 seconds",
+                    "Constant extra space, so it fits the 52 MB headroom",
+                    "Deterministic worst case, unlike quicksort"
+                  ],
+                  "cons": [
+                    "Reorders the array, so callers must not depend on arrival order",
+                    "More code than a hash set and worse cache locality"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "hashset",
+                  "name": "Hash set in memory",
+                  "description": "Insert every id into a hash set and keep the first occurrence.",
+                  "pros": [
+                    "About 1,000,000 operations: roughly 0.01 seconds",
+                    "Preserves arrival order naturally"
+                  ],
+                  "cons": [
+                    "Around 80 MB for a million entries against 52 MB of headroom",
+                    "Does not fit: the process is killed, so its speed is unusable"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 4
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). The binding constraint here is memory, not time. The hash set is the fastest on paper and the only option that cannot run, because 80 MB exceeds the 52 MB left in the container. The nested scan fits but needs 2.78 hours against a 30-minute window. In-place heapsort is the option that satisfies both budgets: about 0.2 seconds and constant extra space. A faster algorithm that does not fit is not a candidate.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
