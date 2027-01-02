@@ -108,7 +108,8 @@ const STAGE_TASKS: Record<StageType, string> = {
 - Explain the result in one or two sentences after the code, not before.`,
   widget_generation: `Produce the lesson's INTERACTIVE WIDGETS as JSON.
 - Choose widget types only from ALLOWED WIDGET TYPES; pick the smallest set that adds practice value (usually 1-2).
-- Each widget must be self-contained and valid without any surrounding prose.`,
+- Each widget must be self-contained and valid without any surrounding prose.
+- html-preview (when allowed): a tiny live HTML/CSS/JS page for VISUAL concepts (markup structure, layout, a small DOM interaction). Props: html (required string), css/js/title/brief/height optional. It runs in a sandboxed frame with NO network — no external scripts, fonts or images; keep the markup under ~40 lines. Do not use it for algorithms or abstract theory.`,
   quiz: `Write a KNOWLEDGE CHECK section.
 - 2-3 questions that test understanding, not recall of wording.
 - Format exactly:
