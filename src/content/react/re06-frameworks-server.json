@@ -1,0 +1,374 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "react",
+    "title": "React",
+    "description": "Build modern React UIs: components and rendering, hooks in depth, client routing and state, styling and component libraries, data fetching and forms, types and testing, meta-frameworks and server APIs, animation and React Native - reusing the frontend/backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "re06-frameworks-server",
+    "title": "Meta-Frameworks & Server APIs",
+    "description": "The opinions around the library: what a meta-framework owns, the server boundary as a serialization boundary, routing and deployment shapes, server actions as public endpoints and contagious dynamism - then the three declarative answers for work that is unfinished, markup that must escape its container, and a subtree that breaks.",
+    "order": 60
+  },
+  "lessons": [
+    {
+      "id": "re-meta-frameworks",
+      "title": "Frameworks: Next.js, Astro, react-router",
+      "description": "A meta-framework owns routing, render location, data plumbing and the deploy contract. Server components cross a serialization boundary, so props must be serializable and behaviour belongs to client components; dynamism is contagious upward, a server action is a public endpoint, and the render moment is chosen by traffic rather than taste.",
+      "prerequisites": [
+        "re-state-management",
+        "fe-rendering-modes",
+        "fe-nextjs",
+        "fe-meta-landscape"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "react",
+          "nextjs",
+          "astro",
+          "react-router",
+          "ssr",
+          "server-components"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A meta-framework is React plus the decisions React deliberately refuses to make: where a component runs, how a URL becomes a component tree, how data reaches it, and what the browser has to download before anything responds to a click. React itself is a rendering library. Next.js, Astro and the framework mode of React Router are opinions about everything around that library, and those opinions are what you are actually choosing when you pick one. This lesson is about the boundary those opinions draw between server and browser, because almost every production surprise in a meta-framework is a boundary surprise rather than a React bug.\n\n## What a meta-framework actually owns\n\nStrip away the branding and a meta-framework owns four things. It owns routing, meaning the mapping from a URL to a tree of components, usually derived from the filesystem so the mapping is visible in the directory listing. It owns the render location, meaning which components execute on the server per request, which execute at build time, and which execute in the browser. It owns data plumbing, meaning how a component asks for data without the caller writing a fetch waterfall by hand. And it owns the build and deploy contract, meaning what artifact comes out and what kind of host can run it.\n\nNone of those are React features. That is why the same React code behaves differently under three frameworks, and why a team that argues about hooks while ignoring the render location is optimising the cheap part. The expensive decisions are the four above, and they are expensive precisely because they are hard to reverse once a hundred routes depend on them.\n\n## The server boundary is a serialization boundary\n\nServer components are not simply components that run earlier. They run in a different process, and their output has to cross a wire. What crosses is not JavaScript closures; it is a serialized description of the rendered tree, with holes where client components belong. That single fact explains every rule that otherwise feels arbitrary.\n\nProps passed from a server component to a client component must be serializable. A plain object, an array, a string, a number, a boolean, a Date, a Map, a Set, a Promise of any of those: fine. A function: not fine, because a function cannot be written into a wire format and rehydrated on the other side. That is why an onClick handler cannot be passed down from a server component, and why the fix is not a workaround but a design correction: the interactive thing must itself be a client component, and the server passes it data, not behaviour.\n\nThe reverse direction is free. A client component can receive server-rendered children, because those children arrive already serialized as a tree. This is the composition rule that makes the model usable: push the client boundary as far down the tree as you can, and let server components own the layout above it. A page that imports one giant client component at the root has technically adopted server components and practically gained nothing, because the entire tree below that import ships to the browser anyway.\n\n## Three routing models, three deployment shapes\n\nThe three main choices differ less in syntax than in what they assume about your traffic. Next.js assumes a mix of content and application, so it gives you per-route rendering decisions, a server runtime, and caching layers you must understand to avoid accidental dynamism. Astro assumes mostly content with occasional interactive islands, so its default is zero JavaScript and you opt in per component. React Router in framework mode assumes an application with a data layer, so loaders and actions sit beside routes and the whole thing can run as a plain server or be pre-rendered.\n\nThe deployment shape follows from that. A fully static build is a folder of files any host can serve, and its cost is build time rather than request time. Five thousand pages at ninety milliseconds of render each is four hundred and fifty thousand milliseconds, which is seven and a half minutes of build for a change that touches every page. A server-rendered route trades that build cost for a per-request cost: three hundred requests per second at forty-five milliseconds of render is thirteen and a half cores busy just rendering. A cached route sits between the two, and at a ninety-five percent hit rate those three hundred requests become fifteen at the origin.\n\nThose three numbers are the whole decision. If content changes rarely and traffic is high, pay at build time. If content is per-user, pay per request and cache what is shareable. If a surface is genuinely an application behind a login, static pre-rendering of its shell is fine but its data will always be a request.\n\n{{widget:re-meta-frameworks-widget-2}}\n\nThe diagram follows one request across the boundary. The route matches, the server renders, and the tree is serialized. The decision is whether any part of that subtree needs hooks or event handlers. If it does, a client bundle is emitted for exactly that part; if it does not, nothing ships for it. Both paths stream HTML, and only the client parts become interactive. The reason to read the diagram carefully is the arrow that does not exist: there is no path from a server component to the browser bundle. Server code never ships, which is why you can read a database directly inside one and why you must never put a secret in a client component.\n\n## Server actions and the trust boundary\n\nA server action is a function you can call from the browser that executes on the server. It is remote procedure call with a very pleasant syntax, and the pleasantness is the hazard. Because the call looks like a local function invocation, it is easy to forget that the endpoint is public. Anyone who can read your bundle can find the action identifier and call it directly with arguments you did not intend.\n\nSo every action needs the same three guards as any other endpoint: authenticate the caller, authorize the specific operation on the specific record, and validate the arguments with a schema at the boundary. The types you wrote are erased before this runs, exactly as in the types lesson. An action that trusts its TypeScript signature is an unauthenticated admin endpoint with extra steps. Treat the action as a route handler that happens to be written inline, and the mental model stays honest.\n\n## Caching, honestly\n\nThe caching layers are where teams lose the most time, and the names change between versions, so learn the shape rather than the vocabulary. There is a per-request memo of identical fetches, a persisted data cache keyed by the fetch, a pre-rendered route cache, and a client-side router cache. A route becomes dynamic when anything in it reads request-time information: cookies, headers, the search params of the incoming request, or an uncached fetch.\n\nThe trap is that dynamism is contagious upward. One cookie read deep in a layout can turn every page beneath it into a per-request render, and the build output will tell you so only if you read it. The fix is to move the request-time read as low as possible, wrap it in its own boundary, and let the rest of the page stay static. That is the same lesson as the client boundary, applied to data instead of behaviour.\n\n{{widget:re-meta-frameworks-widget-1}}\n\nThe trade-off puts one team in front of three surfaces: a marketing site, a documentation set, and an authenticated dashboard. There is no universally correct answer, and the metrics are declared judgements rather than measurements. What matters is that you can say out loud which axis you are optimising: time to first byte for anonymous content, interactivity for the dashboard, or one deployment pipeline for all three.\n\n## Islands, partial hydration, and the cost you actually pay\n\nHydration is the browser re-running your component code to attach behaviour to markup that already exists. It is not free, and it is paid on the device your user actually holds rather than the one you develop on. Take a declared cost of four tenths of a millisecond of parse-and-execute per kilobyte on a mid-range phone. A two hundred and forty kilobyte application bundle then costs ninety-six milliseconds before the first tap can be handled; a thirty kilobyte island costs twelve. That is an eightfold difference, and it is the entire argument for shipping less rather than shipping faster.\n\nIslands are the architecture that takes that argument seriously. The page is static HTML, and only the regions that genuinely need behaviour are hydrated, each independently. A comments widget and a theme toggle can be interactive while eight hundred paragraphs of prose ship zero JavaScript. The cost is that islands do not share a React tree, so cross-island state needs an explicit channel such as a small store or a custom event, and that channel is a design decision you must make rather than get for free.\n\nThere is a third position worth naming: resumability, where the server serializes the listener graph and the browser resumes without replaying component code. It attacks the same cost from the other end. Whether you choose islands, resumability or full hydration, the question to ask is identical: how much JavaScript must run before this page answers a click, and does the answer match the surface?\n\n## Choosing per surface, not per company\n\nThe most common mistake is picking one framework for the whole organisation because a decision had to be made. Surfaces have different physics, and the three in the trade-off below are a good example. Two hundred marketing pages that change monthly want build-time rendering and an edge cache. Eight hundred documentation pages want the same, plus search, and their build cost is eight hundred times ninety milliseconds, which is seventy-two seconds - cheap enough to rebuild on every merge. Forty dashboard screens behind a login want fast navigation, optimistic mutations and a real data layer; pre-rendering their shell is fine, but every meaningful byte of their data is per-user and per-request.\n\nYou can serve all three from one framework if you accept its weakest fit, or from two if you accept two pipelines. What you cannot avoid is the shared layer: design tokens, primitives and the API client should live in packages both surfaces import, or the two choices drift into two products. Decide that boundary first, because it is the part that is genuinely hard to reverse.\n\nReversibility is the tiebreaker when the metrics are close. Moving a static site between hosts is an afternoon. Moving forty authenticated screens off a framework whose router, data layer and caching you have built around is a quarter. Prefer the option you can leave, and write down the exit in the decision record while you still remember why you chose it.\n\n## Failure mode: the page that became dynamic by accident\n\nSymptom: a marketing page that used to be served from the edge starts costing server time on every request, and the hosting bill triples after a small refactor. Diagnosis: a shared layout began reading a cookie to pick a theme, which made every route beneath it request-time rendered. Nothing in the page itself changed. Fix: read the cookie in a small client component instead, or move the read into a leaf wrapped in its own Suspense boundary so the shell stays static; then confirm in the build output that the route is listed as static again. Prevention: treat any request-time read in a layout as an architectural change, not a styling tweak.\n\n## Retrieval prompt\n\nClose the page and answer aloud: what four things does a meta-framework own that React does not, why can a server component not pass a function to a client component, what makes a route dynamic, and where must authorization live when the call site looks like a local function?\n\n## Key takeaways\n\n- A meta-framework owns routing, render location, data plumbing and the deploy contract; React owns none of them.\n- Server components cross a serialization boundary, so props must be serializable and behaviour must live in client components.\n- Push the client boundary down the tree; a root-level client import ships everything below it.\n- Choose the render moment by traffic: build time for rare changes, request time for per-user data, caching between.\n- A server action is a public endpoint; authenticate, authorize and schema-validate every call.\n- Dynamism is contagious upward, so keep request-time reads in leaves and verify the build output.\n\nScope: the cost figures are declared models with stated inputs, not benchmarks. The site does not run Next.js, Astro or React Router, and version-specific cache names are deliberately not pinned.",
+        "widgets": [
+          {
+            "id": "re-meta-frameworks-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "One team of six ships three surfaces: 200 marketing pages that change monthly, 800 documentation pages rebuilt on every merge, and 40 authenticated dashboard screens with per-user data. Pick the framework shape for the next twelve months.",
+              "options": [
+                {
+                  "id": "next",
+                  "name": "Next.js for all three",
+                  "description": "One app router repo: static marketing and docs, server-rendered dashboard routes, one pipeline and one deploy.",
+                  "pros": [
+                    "One routing model, one build, one deploy pipeline to maintain",
+                    "Per-route rendering lets content stay static while the dashboard is dynamic",
+                    "Server components keep data access off the client bundle"
+                  ],
+                  "cons": [
+                    "Cache layers must be understood or routes become dynamic by accident",
+                    "One cookie read in a shared layout can de-optimise every page below it",
+                    "The dashboard inherits framework conventions it did not need"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 7,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "astro",
+                  "name": "Astro content plus a React app",
+                  "description": "Astro serves marketing and docs as zero-JS islands; the dashboard is a separate React application on its own host.",
+                  "pros": [
+                    "Content ships almost no JavaScript, so first input is fast on cheap phones",
+                    "Two hosts fail independently; a dashboard deploy cannot break the docs",
+                    "Each surface uses the tool that fits its physics"
+                  ],
+                  "cons": [
+                    "Two pipelines, two upgrade cycles, two sets of conventions",
+                    "Cross-surface navigation is a full page load unless you build a shared shell",
+                    "Shared design tokens and primitives must be extracted into packages early"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "router",
+                  "name": "React Router framework mode plus static docs",
+                  "description": "Loaders and actions beside routes for the dashboard; docs pre-rendered by the same router or a small static generator.",
+                  "pros": [
+                    "The data layer is explicit and testable rather than hidden in cache defaults",
+                    "Runs as a plain Node server or pre-renders, so hosting stays portable",
+                    "Closest to plain React, so the team's existing knowledge transfers"
+                  ],
+                  "cons": [
+                    "Content features such as image pipelines and collections need extra wiring",
+                    "Fewer batteries for large content sets than a content-first framework",
+                    "You own more of the caching and streaming behaviour yourself"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "split",
+                  "name": "Vite SPA plus a separate static generator",
+                  "description": "A client-rendered dashboard behind login and a dedicated static site generator for all public content.",
+                  "pros": [
+                    "The dashboard is a plain SPA with no server runtime to operate",
+                    "Public content is a folder of files any host or CDN can serve",
+                    "Each half can be rewritten without touching the other"
+                  ],
+                  "cons": [
+                    "No server render for anything, so per-user first paint waits on the bundle",
+                    "Two codebases and an API contract between them to keep in step",
+                    "Authenticated SEO and social previews need a separate solution"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 5,
+                    "complexity": 4,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "There is no universally correct answer here, and the metrics are declared judgements, not measurements: cost and complexity are penalties where higher is worse, performance and scalability are gains where higher is better. Name the axis you are optimising before you pick. If anonymous first-byte speed on cheap devices dominates, the content-first split wins. If one pipeline and one deploy matter more than a few tens of milliseconds, the single app router wins. If the team wants the least framework magic and the most portable server, the router option wins. The genuinely hard-to-reverse decision is not the framework at all: it is whether design tokens, primitives and the API client live in shared packages, because that is what stops two surfaces drifting into two products.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "re-meta-frameworks-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One request across the server boundary",
+                "nodes": [
+                  {
+                    "id": "req",
+                    "label": "Request",
+                    "type": "input",
+                    "description": "A URL arrives at the host. Nothing has run yet."
+                  },
+                  {
+                    "id": "match",
+                    "label": "Route match",
+                    "type": "process",
+                    "description": "The filesystem route table maps the URL to a component tree."
+                  },
+                  {
+                    "id": "rsc",
+                    "label": "Server render",
+                    "type": "process",
+                    "description": "Server components execute here and may read data directly."
+                  },
+                  {
+                    "id": "serial",
+                    "label": "Serialize tree",
+                    "type": "process",
+                    "description": "The rendered tree becomes a wire format with holes for client parts."
+                  },
+                  {
+                    "id": "hooks",
+                    "label": "Needs hooks?",
+                    "type": "decision",
+                    "description": "Does any part of this subtree need state, effects or handlers?"
+                  },
+                  {
+                    "id": "bundle",
+                    "label": "Client bundle",
+                    "type": "process",
+                    "description": "Only the marked client parts emit JavaScript for the browser."
+                  },
+                  {
+                    "id": "stream",
+                    "label": "Stream HTML",
+                    "type": "process",
+                    "description": "The shell flushes early; slow regions patch in when ready."
+                  },
+                  {
+                    "id": "live",
+                    "label": "Interactive UI",
+                    "type": "output",
+                    "description": "Client parts hydrate; server code never shipped."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "req",
+                    "to": "match"
+                  },
+                  {
+                    "from": "match",
+                    "to": "rsc"
+                  },
+                  {
+                    "from": "rsc",
+                    "to": "serial"
+                  },
+                  {
+                    "from": "serial",
+                    "to": "hooks"
+                  },
+                  {
+                    "from": "hooks",
+                    "to": "bundle",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "hooks",
+                    "to": "stream",
+                    "label": "no"
+                  },
+                  {
+                    "from": "bundle",
+                    "to": "stream"
+                  },
+                  {
+                    "from": "stream",
+                    "to": "live"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-server-apis",
+      "title": "Server APIs: Suspense, Portals, Error Boundaries",
+      "description": "Concurrent rendering makes renders interruptible and purity mandatory. Suspense declares a region that may be unfinished, portals move DOM position without moving React position, and error boundaries catch render and lifecycle errors only - so a real retry bumps the subtree key and caps attempts.",
+      "prerequisites": [
+        "re-meta-frameworks",
+        "fe-react-state",
+        "re-client-routing"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "react",
+          "suspense",
+          "portals",
+          "error-boundaries",
+          "concurrent",
+          "streaming"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Suspense, portals and error boundaries are three answers to the same question: what should the interface do while it is not ready, when it needs to escape its container, and when it breaks. React used to answer all three imperatively, with a loading boolean, a z-index hack and a try-catch that could not catch anything useful. The declarative answers are better, but each one has a precise scope, and most of the bugs teams report with them are scope bugs: a boundary placed too high, an error thrown in a place no boundary can see, or a retry that does not actually retry. This lesson draws those scopes exactly.\n\n## Concurrent rendering changes what a render means\n\nBefore concurrent features, a render was a single uninterruptible pass: once React started, it finished, and a two-hundred-millisecond tree meant two hundred milliseconds during which the page could not respond to a keystroke. Concurrent rendering makes a render interruptible. React can start work, abandon it when something more urgent arrives, and resume later. The visible consequence is that a render may happen more than once, or be thrown away entirely, before anything reaches the screen.\n\nThat is why the purity rule stopped being advice and became a requirement. A component that mutates an external counter during render will now increment it an unpredictable number of times. A component that reads a mutable external store during render can tear, showing two different values in one committed frame. The supported way to read an external store is the subscription hook built for it, precisely because it guarantees a consistent snapshot for the whole tree.\n\nTransitions are the user-facing half of this. Marking an update as a transition tells React that the resulting work is not urgent, so an expensive list filter can be interrupted by typing instead of blocking it. What you must not do is mark the input update itself as a transition; the input is the urgent part, and delaying it makes the interface feel broken while the background work looks smooth.\n\n## Suspense is a loading boundary, not a spinner\n\nA Suspense boundary declares a region of the tree that is allowed to be unfinished, plus what to show in the meantime. When a child suspends, React shows the nearest enclosing fallback and keeps the rest of the page interactive. The mechanism is that the child signals it is not ready, React unwinds to the boundary, and the boundary retries when the data arrives. You do not write the loading boolean, and that is the point: the loading state becomes a property of a region rather than a flag threaded through every component.\n\nThe payoff is composition. Three panels that each fetch can be wrapped in three boundaries, so the fast one appears immediately instead of waiting for the slowest. On the server the same boundaries let HTML stream: the shell is flushed early and each panel is patched in when its data resolves. A blocking render of three sequential fetches at one hundred and twenty milliseconds each holds the first byte for three hundred and sixty milliseconds; a streamed shell can flush in forty. If those three fetches are independent, starting them together turns three hundred and sixty milliseconds of waiting into one hundred and twenty, which is a threefold improvement no spinner can buy.\n\nThe anti-pattern is the nested waterfall: a child that only starts fetching after its parent resolves, wrapped in its own boundary, so each level adds a round trip. Suspense makes waterfalls visible because you see the fallbacks appear one after another, but it does not fix them. Hoist the fetches to a common parent or start them in parallel at the route level.\n\n## Where to put the boundary\n\nBoundary placement is a product decision disguised as a code decision. One boundary at the root means any slow panel blanks the entire page. A boundary per panel means one slow panel shows a skeleton while the other seven are already usable. On a page with eight panels, that is the difference between losing seven healthy panels and losing none.\n\nThe cost of many boundaries is layout churn: each fallback must occupy the same space as its content, or the page jumps as data arrives. So the rule is to place a boundary around each independently useful region, and give its fallback the same dimensions as the loaded state. A fallback that is shorter than the content is a layout-shift bug you shipped deliberately.\n\n{{widget:re-server-apis-widget-1}}\n\nThe diagram traces a render error. A child throws during render, and React looks for the nearest error boundary above it. If one exists, its fallback replaces the failed subtree, the error is reported, and a reset can remount the subtree while the rest of the page stays live. If none exists, React unmounts the whole tree and the user gets a blank page. That fork is the entire argument for placing boundaries deliberately rather than once at the root.\n\n## Portals escape the DOM, not the React tree\n\nA portal renders children into a different DOM node while keeping them in the same React tree. You need this whenever an ancestor clips or stacks: a modal inside a container with overflow hidden is cut off, and a tooltip inside a transformed ancestor is positioned relative to the wrong box. Rendering into a node at the end of the body removes both problems without moving the component in your source.\n\nThe subtlety that surprises people is event propagation. Events bubble through the React tree, not the DOM tree, so a click inside a portal still reaches the React parent that rendered it. That is usually what you want and occasionally a bug: a card whose onClick opens a detail view will also fire when the user clicks a button inside the modal it opened, unless you stop propagation at the modal. Focus management is the other half. A portal does not trap focus, does not mark the rest of the page inert, and does not restore focus on close; those are your job or your headless library's job, and skipping them makes the modal unusable by keyboard. One practical detail bites in server-rendered apps: the portal target is a DOM node, and there is no DOM during the server pass. Either render the portal only after mount, or point it at a node the document already contains, or the server render throws before any boundary below the root can help.\n\n## Error boundaries catch less than you think\n\nAn error boundary is a component that implements the error lifecycle, and its scope is narrow: it catches errors thrown during rendering, in lifecycle methods, and in constructors of the subtree below it. It does not catch errors in event handlers, because those run outside the render phase. It does not catch errors in asynchronous callbacks, because by then the render that scheduled them is long finished. It does not catch errors thrown in the boundary itself.\n\nSo a failed fetch does not reach a boundary unless you deliberately route it there, by throwing the error during render from a state your data layer recorded. That is a legitimate pattern and it is what the data libraries do for you; the mistake is assuming it happens automatically and then wondering why a rejected promise produced an unhandled rejection instead of a fallback.\n\nThe second scope bug is the retry that does not remount. Clearing the error flag alone re-renders the same children, and if the child holds the state that caused the failure, it fails again immediately. A real retry changes the key of the subtree so React discards the old instance and mounts a fresh one. And a retry needs a cap, because a child that throws on every mount will otherwise loop forever. At sixty remounts a second and sixteen milliseconds of work each, that is nine hundred and sixty milliseconds of work per second, which is ninety-six percent of one core spent producing the same error.\n\n{{widget:re-server-apis-widget-2}}\n\nThe drill has two defects with exactly those shapes. The retry never bumps the key, so the failed subtree is reused rather than remounted, and there is no attempt cap, so a permanently failing child spins. Fix both and all six tests pass. Notice that the three no-error tests pass even in the broken version: a healthy tree must never be blocked by the retry cap, and that is a real requirement, not a filler test.\n\n## Composing the three\n\nThe three features compose into one pattern you will write often. A modal is rendered through a portal so it escapes clipping. Its content is wrapped in a Suspense boundary so the dialog frame appears immediately while its data loads. The whole thing is wrapped in an error boundary whose reset key is the dialog's identity, so opening a different record gives a fresh subtree instead of the previous failure. Each feature covers a different failure axis, and none of them substitutes for the others.\n\n## What a fallback must promise\n\nA fallback is a contract with three clauses, and most implementations honour only the first. It must occupy the same space as the content it stands in for, or the page shifts under the user's finger. It must be honest about progress, which means a skeleton for content whose shape you know and a spinner only when you genuinely cannot predict the shape. And it must be announced correctly: mark the region busy while it is loading so assistive technology does not read a half-empty panel as the finished state, and do not announce every skeleton row as if it were content.\n\nThe fourth clause is about what happens on the second load. When data is refetched, showing the fallback again blanks content the user was reading, which is worse than showing slightly stale content with a subtle indicator. The transition mechanism exists for exactly this: keep the previous UI visible while the new one prepares, and only swap when it is ready. That is the difference between an interface that feels alive and one that flickers every time a filter changes.\n\nFinally, a retry must not silently duplicate work. If the failed operation had a side effect, remounting the subtree will run it again, so the operation needs an idempotency key or the retry must be limited to reads. A boundary that retries a payment mutation on every keypress is not resilience; it is a duplicate-charge generator with a friendly label.\n\n## Failure mode: the retry button that never recovers\n\nSymptom: a panel fails, the user presses Try again, and the same fallback flashes back instantly; after a few presses the tab becomes hot and unresponsive. Diagnosis: the reset clears the error flag without changing the subtree key, so the child remounts with the state that failed, and there is no cap on attempts. Fix: bump the key on reset, cap attempts at a small number, and offer a different action once the cap is reached, such as reloading the route or contacting support. Prevention: write the retry as a state machine with an explicit blocked state rather than a boolean.\n\n## Retrieval prompt\n\nClose the page and answer aloud: what does concurrent rendering make possible and what does it therefore require of components, what exactly does an error boundary not catch, why does clearing an error flag alone fail to retry, and why do events from a portal still reach the React parent?\n\n## Key takeaways\n\n- Concurrent rendering is interruptible, so components must be pure and external stores must be read through a snapshot-safe subscription.\n- Mark the expensive update as a transition, never the input that triggers it.\n- Suspense declares a region that may be unfinished; it removes loading booleans and enables streaming, but does not fix waterfalls.\n- Place a boundary per independently useful region and size each fallback to match its content.\n- Portals move DOM position, not React position; events still bubble to the React parent and focus management remains yours.\n- Error boundaries catch render and lifecycle errors only; route async failures into render deliberately, bump the key to retry, and cap attempts.\n\nScope: the drill runs plain JavaScript with the same semantics the widget uses; it models boundary retry state, not React internals. The timing figures are declared models with stated inputs, and the site does not run React itself.",
+        "widgets": [
+          {
+            "id": "re-server-apis-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "A render error reaching a boundary",
+                "nodes": [
+                  {
+                    "id": "child",
+                    "label": "Child renders",
+                    "type": "input",
+                    "description": "A component in the subtree begins its render pass."
+                  },
+                  {
+                    "id": "throw",
+                    "label": "Throw in render",
+                    "type": "process",
+                    "description": "An exception escapes during render, not in an event handler."
+                  },
+                  {
+                    "id": "above",
+                    "label": "Boundary above?",
+                    "type": "decision",
+                    "description": "React walks up looking for the nearest error boundary."
+                  },
+                  {
+                    "id": "fb",
+                    "label": "Nearest fallback",
+                    "type": "process",
+                    "description": "The failed subtree is replaced; siblings keep working."
+                  },
+                  {
+                    "id": "report",
+                    "label": "Report error",
+                    "type": "service",
+                    "description": "The error and component stack go to your reporter."
+                  },
+                  {
+                    "id": "reset",
+                    "label": "Reset and remount",
+                    "type": "process",
+                    "description": "A new key discards the failed instance; attempts are capped."
+                  },
+                  {
+                    "id": "blank",
+                    "label": "Blank page",
+                    "type": "output",
+                    "description": "With no boundary anywhere, React unmounts the whole tree."
+                  },
+                  {
+                    "id": "usable",
+                    "label": "Rest of page live",
+                    "type": "output",
+                    "description": "Only the bounded region degraded; navigation still works."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "child",
+                    "to": "throw"
+                  },
+                  {
+                    "from": "throw",
+                    "to": "above"
+                  },
+                  {
+                    "from": "above",
+                    "to": "fb",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "above",
+                    "to": "blank",
+                    "label": "no"
+                  },
+                  {
+                    "from": "fb",
+                    "to": "report"
+                  },
+                  {
+                    "from": "report",
+                    "to": "reset"
+                  },
+                  {
+                    "from": "reset",
+                    "to": "usable"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "re-server-apis-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the retry that never remounts",
+              "brokenCode": "function retryPlan(state, error) {\n  if (!error) return { remount: false, key: state.lastKey, blocked: false };\n  return { remount: true, key: state.lastKey, blocked: false };\n}",
+              "hint": "Two defects. A retry that keeps the same key reuses the failed subtree instead of mounting a fresh one, and nothing caps the attempts, so a child that always throws spins forever.",
+              "testCases": [
+                "retryPlan({ attempts: 0, lastKey: 4 }, null) => { remount: false, key: 4, blocked: false }",
+                "retryPlan({ attempts: 0, lastKey: 4 }, 'boom') => { remount: true, key: 5, blocked: false }",
+                "retryPlan({ attempts: 5, lastKey: 2 }, null) => { remount: false, key: 2, blocked: false }",
+                "retryPlan({ attempts: 3, lastKey: 9 }, 'boom') => { remount: false, key: 9, blocked: true }",
+                "retryPlan({ attempts: 7, lastKey: 0 }, 'boom') => { remount: false, key: 0, blocked: true }",
+                "retryPlan({ attempts: 2, lastKey: 0 }, null) => { remount: false, key: 0, blocked: false }"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
