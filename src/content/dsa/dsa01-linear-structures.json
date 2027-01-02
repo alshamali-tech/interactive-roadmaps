@@ -1,0 +1,419 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "dsa",
+    "title": "Data Structures & Algorithms",
+    "description": "From arrays and Big-O to graphs, dynamic programming and the interview pattern catalog - the problem-solving core, taught with live labs and broken-code drills. Reuses the backend complexity primer rather than re-teaching it."
+  },
+  "module": {
+    "id": "dsa01-linear-structures",
+    "title": "Arrays, Lists, Stacks, Queues & Hash Tables",
+    "order": 1,
+    "description": "The four structures every other algorithm is built from: contiguous arrays and their amortized append contract, linked nodes and the pointer techniques they enable, the stack and queue contracts with a ring buffer that never copies, and hash tables where the average case is a promise you have to engineer."
+  },
+  "lessons": [
+    {
+      "id": "dsa-arrays",
+      "title": "Dynamic Arrays & Strings",
+      "description": "Contiguous memory as the source of every array cost: free indexing, amortized append via doubling, insert and erase priced by distance to the end, two-pointer and sliding-window techniques, and the immutable-string concatenation trap - with a workload lab and a two-bug growth drill.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": ["arrays", "dynamic-array", "amortized", "two-pointers", "strings"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["dsa-complexity"],
+      "content": {
+        "markdown": "An array is a row of numbered slots that sit next to each other in memory. That one physical fact explains every strength and every weakness in this lesson. Reading slot 4000 costs the same as reading slot 0, because the address is computed with one multiply and one add. Inserting at the front costs as much as the array is long, because every existing element has to move one slot to the right. When you internalise those two sentences, most array questions in interviews and in production code stop being puzzles and start being arithmetic.\n\n## Contiguous memory is the whole story\n\nA dynamic array stores its elements in one uninterrupted block. The machine knows the address of the block and the size of each element, so the address of element i is base plus i times size. There is no search, no pointer chasing and no branch. That is why indexed access is constant time, and why a loop that walks an array in order is the fastest shape a program can have: the memory system fetches a whole cache line at once, so the next several elements are already in the fast cache before you ask for them.\n\nThe price of contiguity is that the block cannot grow in place. If the memory right after the block belongs to something else, the only way to get a bigger block is to allocate a new one and copy. Every operation you would describe as growing the array is really an allocation plus a copy, and the whole design of a dynamic array is about making those copies rare enough that they do not matter.\n\n## The append contract: amortized, not free\n\nA dynamic array keeps two numbers: its length, the count of slots in use, and its capacity, the count of slots it has paid for. Appending when length is below capacity writes one slot and increments length. That is genuinely constant time. Appending when length equals capacity allocates a bigger block, copies every element, then writes. That single append is linear.\n\nThe trick is the growth factor. If capacity doubles, the copies form a geometric series. Starting from capacity one and appending 1000 elements, the copies are 1 plus 2 plus 4 and so on up to 512, which totals 1023. That is fewer than two copies per element on average, so the average cost of an append is constant even though the worst single append is linear. This is what amortized means: a bound on the total work of a sequence, divided by the number of operations, not a promise about any one operation.\n\nIf capacity grows by one instead of doubling, the copies are 1 plus 2 plus 3 up to 999, which totals 499500. That is 499.5 copies per element, and appending n elements becomes quadratic. Same interface, same code shape, roughly 488 times more work at n equals 1000. Growth policy is not a micro-optimisation; it is the difference between two complexity classes.\n\n## Where the cost actually hides: inserts and erases\n\nAppending at the tail is the cheap case, and it is the case everyone rehearses. Real workloads insert and erase in the middle. Inserting at index i shifts every element from i to the end one slot right; erasing at i shifts them one slot left. The cost is not proportional to the array, it is proportional to the distance from i to the end. Inserting at the tail moves nothing. Inserting at index 0 moves everything.\n\nThat gives you a decision rule you can apply without measuring. If your workload only appends and reads, an array is close to ideal. If it repeatedly inserts at the front, the array is doing quadratic work and you should either change the structure or change the algorithm, for example by appending and reversing once at the end. The lab below prices a mixed workload so you can see which term dominates before you commit to a design.\n\n{{widget:dsa-arrays-widget-1}}\n\n## Two pointers and the sliding window\n\nBecause indexed access is free, arrays support a family of techniques that linked structures cannot match. Two pointers means keeping two indices and moving them under a rule: one from each end walking inward on a sorted array, or a slow write index and a fast read index when you compact in place. The write index only advances when you keep an element, so a single pass removes every unwanted value without allocating a second array.\n\nA sliding window is the same idea with a running aggregate. Instead of recomputing the sum of every window of size k, you add the element entering the window and subtract the element leaving it. That turns a nested loop into one pass. The discipline is to update the aggregate before you compare it to the best so far, and to handle the first window separately so the subtraction never reads a negative index.\n\nThe drill below is the append contract at code level. It has two independent bugs: a growth policy that quietly makes appending quadratic, and an index that reads one slot past the one you asked for. Fix both, and notice that the copy counter is the only place the growth policy is observable.\n\n{{widget:dsa-arrays-widget-2}}\n\n## Strings are arrays with a trap\n\nIn most languages a string is immutable, which means every concatenation allocates a new string and copies both operands. A loop that appends to a string n times therefore copies 1 plus 2 plus 3 characters and so on, which is quadratic in the final length. This is the single most common accidental quadratic in application code, and it hides inside logging, serialisation and template building.\n\nThe fix is a builder: accumulate the pieces in a list and join once at the end. Joining allocates the final buffer once and copies each piece exactly once, so the work is linear in the total length. In the lab, toggling the builder changes the string term from quadratic to linear while leaving the shift term untouched, which is exactly why you should price the terms separately rather than guessing at the whole.\n\n## Choosing an array on purpose\n\nAn array is the right default when you read by index, iterate in order, or append at the tail, and when the element count is known well enough to reserve capacity up front. Reserving is worth doing when you know the size: it removes every intermediate copy and every intermediate allocation. It is not worth guessing wildly, because an over-reserved block wastes memory that the rest of the process needed.\n\nReach for something else when the workload is dominated by front insertion, by splicing in the middle, or by merging sequences while iterating. And keep the cache in mind when you compare on paper: a linked structure with the same big-O can still lose by a large constant because every step is a pointer chase into a cold cache line.\n\n## Reserving capacity and the memory bill\n\nCapacity is paid for whether you use it or not. A dynamic array that doubled to hold 1024 elements while holding 513 is carrying 511 empty slots, and each slot is the size of a reference or of the value itself. That is the memory half of the time-versus-space trade from the previous module, and it is why a long-lived array that once held a million items keeps a large block alive after you cleared it. Clearing sets the length to zero; it does not shrink the capacity.\n\nWhen you know the final size, reserve it once. That removes every intermediate allocation and every intermediate copy, and it makes the append loop a straight write. When you do not know the size, doubling is the right default, and trimming afterwards is worth doing only if the array is long-lived and the wasted block is large enough to matter. Measure before trimming; a trim is itself a full copy.\n\n## A worked compaction, by hand\n\nTake the array 3, 0, 3, 7, 0, 2 and remove every zero in place. Keep a write index starting at zero and a read index walking forward. Read 3, keep it, write it at position zero, advance write to one. Read 0, skip it, write stays at one. Read 3, write it at position one, write becomes two. Read 7, write at two, write becomes three. Read 0, skip. Read 2, write at three, write becomes four. The first four slots now hold 3, 3, 7, 2 and the returned length is four.\n\nNotice what the algorithm did not do: it never allocated a second array, never shifted a tail, and never compared an element more than once. The slots past the returned length still hold stale values, which is fine if the contract is a length plus a buffer, and a leak if the contract is the array itself. Decide which contract you are publishing, because that is where a stale reference keeps a large object alive.\n\n## Testing the boundary cases\n\nArray bugs live at the edges, so write those tests first. Empty input. A single element. Removing everything. Removing nothing. Inserting at index zero and at index equal to the length, which is an append and must be legal. A window size equal to the length, and a window size larger than the length, which must be rejected rather than silently reading past the end.\n\nThen add one property test: for random inputs, the compacted result must equal the reference filter, and the first returned-length slots must be in the original relative order. A property test catches the off-by-one you did not think to write an example for, and it costs three lines.\n\n## Key Takeaways\n- Indexed access is constant because the address is arithmetic, and ordered iteration is fast because memory arrives in cache lines.\n- Append is amortized constant only because capacity doubles; growing by one slot makes the same loop quadratic.\n- Insert and erase cost the distance to the end, so front insertion is the expensive case, not tail append.\n- Immutable string concatenation in a loop is quadratic; accumulate pieces and join once.\n- Two pointers and sliding windows exploit free indexing to turn nested loops into single passes.",
+        "widgets": [
+          {
+            "id": "dsa-arrays-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Price an array workload",
+              "initialState": "n=5000 ops=1000 front=20 builder=no chars=8",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'ops', 'front', 'builder', 'chars'];\n  var DEF = { n: 5000, ops: 1000, front: 20, builder: 'no', chars: 8 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = [];\n  var seen = {};\n  var RAW = {};\n  var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return;\n    seen[key] = true;\n    RAW[key] = val;\n  }\n  function drop() {\n    if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; }\n  }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) {\n      var k = t.slice(0, s);\n      var v = t.slice(s + 1);\n      drop();\n      if (v.length === 0) { pending = k; } else { assign(k, v); }\n    } else if (s === 0) {\n      if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); }\n    } else if (pending) {\n      assign(pending, t); pending = '';\n    } else {\n      pending = t;\n    }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var raw = RAW[key];\n    if (raw === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(raw)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(raw, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var raw = RAW[key];\n    if (raw === undefined) return DEF[key];\n    if (allowed.indexOf(raw) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return raw;\n  }\n  var n = num('n', 1, 1000000);\n  var ops = num('ops', 1, 100000);\n  var front = num('front', 0, 100);\n  var chars = num('chars', 1, 1000);\n  var builder = pick('builder', ['no', 'yes']);\n  var frontOps = Math.floor(ops * front / 100);\n  var tailOps = ops - frontOps;\n  var shiftWork = frontOps * n + Math.floor(frontOps * (frontOps - 1) / 2);\n  var appendWork = tailOps;\n  var stringWork = builder === 'yes' ? chars * ops : Math.floor(chars * ops * (ops + 1) / 2);\n  var total = shiftWork + appendWork + stringWork;\n  var verdict = 'LINEAR ENOUGH';\n  if (total > 20000000) { verdict = 'OVER BUDGET'; }\n  else if (builder === 'no' && stringWork > shiftWork + appendWork) { verdict = 'CONCAT TRAP'; }\n  else if (shiftWork > appendWork + stringWork) { verdict = 'SHIFT DOMINATED'; }\n  var lines = [];\n  lines.push('config n=' + n + ' ops=' + ops + ' front=' + front + ' percent builder=' + builder + ' chars=' + chars);\n  lines.push('front inserts=' + frontOps + ' tail appends=' + tailOps);\n  lines.push('shift work=' + shiftWork + ' append work=' + appendWork + ' string work=' + stringWork);\n  lines.push('total work=' + total + ' budget=20000000');\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) { lines.push(notes[j]); }\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-arrays-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the bag: growth and indexing",
+              "brokenCode": "function makeBag() {\n  var cap = 1;\n  var len = 0;\n  var copies = 0;\n  var data = [];\n  return {\n    push: function (v) {\n      if (len === cap) {\n        copies += len;\n        cap = cap + 1;\n      }\n      data[len] = v;\n      len = len + 1;\n      return len;\n    },\n    at: function (i) { return data[i + 1]; },\n    size: function () { return len; },\n    copies: function () { return copies; }\n  };\n}",
+              "hint": "Two independent bugs. The copy counter tells you what the growth policy is doing: doubling gives 1 plus 2 plus 4 copies, while plus-one gives 1 plus 2 plus 3 and so on. The other bug is in at, where an index and a position are being confused.",
+              "testCases": [
+                "makeBag().push(9) => 1",
+                "(function () { var b = makeBag(); b.push(4); b.push(5); return b.at(0); })() => 4",
+                "(function () { var b = makeBag(); for (var i = 0; i < 5; i++) b.push(i); return b.size(); })() => 5",
+                "(function () { var b = makeBag(); for (var i = 0; i < 4; i++) b.push(i); return b.copies(); })() => 3",
+                "(function () { var b = makeBag(); for (var i = 0; i < 8; i++) b.push(i); return b.copies(); })() => 7",
+                "(function () { var b = makeBag(); b.push(1); return b.copies(); })() => 0"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-linked-lists",
+      "title": "Linked Lists & Pointer Techniques",
+      "description": "What a link buys and what it costs: constant-time insertion at a known position, linear reachability, sentinel nodes, the four-statement in-place reversal, fast and slow pointers for the middle and for cycles, and the memory bill that big-O hides.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": ["linked-list", "pointers", "reversal", "cycle-detection"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["dsa-arrays"],
+      "content": {
+        "markdown": "A linked list stores each value in its own small record together with a reference to the next record. The records can sit anywhere in memory. That removes the array's copying problem and creates a new one: you can no longer compute an address, so reaching the tenth element means following nine references. Everything a linked list is good at, and everything it is bad at, follows from that trade.\n\n## What a link buys and what it costs\n\nInserting after a node you already hold is two assignments: point the new node at the successor, then point the current node at the new node. Nothing else in the structure moves, so the cost is constant regardless of how long the list is. Removing a node you hold a predecessor for is one assignment. This is the operation arrays cannot do cheaply, and it is the reason lists survive in schedulers, free lists, caches and adjacency structures.\n\nThe cost is reachability. Finding the node you want to insert after is a walk, and a walk is linear. So the honest statement is that a linked list gives constant-time insertion at a known position, not constant-time insertion at an arbitrary index. Interview answers that skip the word known are wrong in a way that matters, because the caller usually has an index, not a node.\n\nThere is a second cost that big-O does not show. Each node is a separate allocation with a reference overhead, and consecutive nodes are usually far apart in memory. Iterating a list touches one cold cache line per element, while iterating an array touches one per several elements. A list can therefore lose to an array by a large constant factor even when both are linear.\n\n## Singly, doubly, and the sentinel\n\nA singly linked node holds a value and next. A doubly linked node also holds prev, which makes removal of a known node constant without a predecessor walk, and makes backward iteration possible. The price is a second reference per node and a second assignment per mutation, and every mutation now has two links to keep consistent. Most bugs in doubly linked code are a forgotten prev update.\n\nA sentinel is a dummy node that exists so the empty case stops being special. With a sentinel head, inserting at the front and inserting in the middle run the same code, and removing the first real node needs no branch. The list is empty when the sentinel's next is null. Sentinel nodes trade one allocation for the removal of several conditionals, and conditionals are where the bugs live.\n\n## The four-statement reversal\n\nReversing a singly linked list in place is the canonical pointer exercise, and it is four statements in a fixed order. Save the successor, because you are about to overwrite it. Point the current node's next at the previous node. Move previous forward to the current node. Move current forward to the saved successor. When current becomes null, previous is the new head.\n\nThe order is not stylistic. If you flip the link before saving the successor, the rest of the list becomes unreachable and you have silently truncated it. If you return the original head instead of previous, you return the node that is now the tail, whose next is null, so the caller sees a one-element list. Both mistakes pass a casual glance and fail immediately under a test that reads the whole result.\n\n{{widget:dsa-linked-lists-widget-1}}\n\n## Fast and slow pointers\n\nTwo pointers moving at different speeds answer questions about a list without extra memory. To find the middle, start both at the head and advance the slow pointer by one and the fast pointer by two each step. When the fast pointer reaches the end, the slow pointer has covered half the distance. For an even-length list this lands on the second of the two middle nodes, which is the convention most problem statements expect, so state your convention out loud.\n\nThe same stride detects a cycle. If there is a cycle the fast pointer eventually laps the slow one and they land on the same node; if there is no cycle the fast pointer reaches null. The loop guard must test both the fast pointer and its next before dereferencing two steps, or an odd-length list throws on the last iteration. That guard is the whole difference between a correct solution and one that passes only even-length examples.\n\nTo find the node where a cycle begins, reset one pointer to the head after the meeting and advance both by one until they meet again. The distance from the head to the cycle entry equals the distance from the meeting point to the entry, which is a short piece of algebra worth deriving once rather than memorising.\n\n{{widget:dsa-linked-lists-widget-2}}\n\n## When a list beats an array\n\nChoose a list when you hold positions rather than indices, when you splice frequently in the middle, when you need worst-case constant insertion without occasional reallocation pauses, or when the structure is inherently a graph of references, such as adjacency lists or an order-maintaining cache. A least-recently-used cache is the classic combination: a hash map gives you the node in constant time, and a doubly linked list gives you constant-time move-to-front and eviction from the tail. Neither structure alone does both jobs.\n\nDo not choose a list to avoid array copying if your workload is mostly indexed reads or ordered scans. That is the case where the array's cache behaviour wins by a wide margin, and where the list's per-node allocation also pressures the garbage collector. The decision is about which operations dominate, exactly as in the previous lesson, not about which structure sounds more advanced.\n\n## Building and printing a list without losing it\n\nTwo helpers make every list exercise testable. Building prepends from the end of an input array backwards, so the resulting order matches the array and the construction is linear. Printing walks from the head collecting values into an array, which gives you something a test can compare with deep equality. Write both once and reuse them, because a drill without a printer cannot tell you whether the links are right.\n\nThe printer also needs a bound. If a mutation accidentally created a cycle, an unbounded walk hangs instead of failing. Cap the walk at the expected length plus one and report a cycle explicitly. A test that hangs tells you nothing; a test that says the list became circular tells you exactly which assignment you got wrong.\n\n## A worked reversal on three nodes\n\nStart with 1 then 2 then 3, previous null and current at node 1. Iteration one: save node 2, point node 1 at null, previous becomes node 1, current becomes node 2. Iteration two: save node 3, point node 2 at node 1, previous becomes node 2, current becomes node 3. Iteration three: save null, point node 3 at node 2, previous becomes node 3, current becomes null. The loop ends and previous is node 3, whose chain reads 3 then 2 then 1 then null.\n\nEvery node was visited once and every link was written once, so the reversal is linear time and constant extra space. The recursive version is the same work with a frame per node, which means linear space and a depth limit. Prefer the loop for anything that might be long, and say why in an interview: the iterative version cannot exhaust the call stack.\n\n## Deriving the cycle entry\n\nLet the distance from the head to the cycle entry be a, the distance from the entry to the meeting point be b, and the cycle length be c. When the pointers meet, the slow pointer has travelled a plus b, and the fast pointer has travelled twice that. The difference between them is a whole number of laps, so a plus b equals k times c. Rearranged, a equals k times c minus b, which is exactly the distance from the meeting point forward to the entry.\n\nThat is why resetting one pointer to the head and advancing both by one works: they cover the same distance a and arrive at the entry together. Deriving it once takes two minutes and removes any need to memorise the trick, and it is the kind of reasoning an interviewer is actually scoring.\n\n## Testing pointer code\n\nTest the empty list and the single node first, because those are the cases where a sentinel or a null check is missing. Then two nodes, which is the smallest case where order is observable. Then an even-length and an odd-length list for anything using a stride, because the two parities exercise different loop exits.\n\nFor cycle code, build a cycle deliberately by pointing the tail at a middle node, and assert both the boolean answer and the entry value. For reversal, assert the whole printed sequence rather than just the head value, because returning the old head is a bug that a head-only assertion can miss when the list has one element.\n\n## The memory bill, in numbers\n\nUnder a declared model where a reference is 8 bytes and each allocation carries a 16 byte header, an array of one million references costs about 8 MB. The same million values as singly linked nodes cost 8 bytes for the value plus 8 for next plus 16 of header, so about 32 MB, four times as much, before any allocator rounding. That is the constant factor big-O hides, and it is why a list of small values is often the wrong answer even when its insertion complexity looks better.\n\n## Key Takeaways\n- A list gives constant-time insertion at a position you already hold; reaching an arbitrary index is still linear.\n- Doubly linked nodes buy backward walks and cheap removal, and charge two links to keep consistent per mutation.\n- Sentinels remove the empty and head special cases, which is where most pointer bugs hide.\n- Reversal is save, flip, advance previous, advance current; returning the old head returns the new tail.\n- Fast and slow pointers find the middle and detect cycles in constant space, and the two-step guard is mandatory.",
+        "widgets": [
+          {
+            "id": "dsa-linked-lists-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the stride, keep the guard",
+              "brokenCode": "function toList(values) {\n  var head = null;\n  for (var i = values.length - 1; i >= 0; i--) {\n    head = { value: values[i], next: head };\n  }\n  return head;\n}\n\nfunction middleValue(values) {\n  var slow = toList(values);\n  var fast = slow;\n  while (fast && fast.next) {\n    slow = slow.next;\n    fast = fast.next;\n  }\n  return slow ? slow.value : null;\n}",
+              "hint": "The slow pointer should cover half the distance the fast pointer covers. Check how far fast moves per iteration, and do not loosen the loop guard while you fix it: dereferencing two steps needs both fast and fast.next to exist.",
+              "testCases": [
+                "middleValue([]) => null",
+                "middleValue([7]) => 7",
+                "middleValue([1, 2]) => 2",
+                "middleValue([1, 2, 3]) => 2",
+                "middleValue([1, 2, 3, 4]) => 3",
+                "middleValue([1, 2, 3, 4, 5]) => 3"
+              ]
+            }
+          },
+          {
+            "id": "dsa-linked-lists-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Reversal: one iteration",
+                "nodes": [
+                  {
+                    "id": "cur",
+                    "label": "cur at head",
+                    "type": "input",
+                    "description": "Previous starts null and current starts at the head. The loop runs until current becomes null."
+                  },
+                  {
+                    "id": "save",
+                    "label": "next = cur.next",
+                    "type": "process",
+                    "description": "Save the successor first. The next statement overwrites this link, so without the save the rest of the list is lost."
+                  },
+                  {
+                    "id": "flip",
+                    "label": "cur.next = prev",
+                    "type": "process",
+                    "description": "Point the current node backwards. This is the only mutation of the list itself."
+                  },
+                  {
+                    "id": "shift",
+                    "label": "prev = cur",
+                    "type": "process",
+                    "description": "Previous advances to the node just flipped, so it always trails one behind current."
+                  },
+                  {
+                    "id": "step",
+                    "label": "cur = next",
+                    "type": "process",
+                    "description": "Current advances to the saved successor, not to cur.next, which now points backwards."
+                  },
+                  {
+                    "id": "done",
+                    "label": "cur is null?",
+                    "type": "decision",
+                    "description": "The exit test. When current is null every link has been flipped exactly once."
+                  },
+                  {
+                    "id": "newhead",
+                    "label": "prev is new head",
+                    "type": "output",
+                    "description": "Return previous. Returning the original head returns the new tail, whose next is null."
+                  },
+                  {
+                    "id": "again",
+                    "label": "run body again",
+                    "type": "output",
+                    "description": "Otherwise repeat the same four statements on the next node. Total work is one visit per node."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "cur",
+                    "to": "save"
+                  },
+                  {
+                    "from": "save",
+                    "to": "flip"
+                  },
+                  {
+                    "from": "flip",
+                    "to": "shift"
+                  },
+                  {
+                    "from": "shift",
+                    "to": "step"
+                  },
+                  {
+                    "from": "step",
+                    "to": "done"
+                  },
+                  {
+                    "from": "done",
+                    "to": "newhead",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "done",
+                    "to": "again",
+                    "label": "no"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-stacks-queues",
+      "title": "Stacks, Queues & Deques",
+      "description": "LIFO and FIFO as contracts rather than layouts: the call stack and explicit-stack traversal, monotonic stacks and their amortized argument, the ring buffer that never copies, full policies as product decisions, and why breadth-first search is a queue.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": ["stack", "queue", "ring-buffer", "monotonic-stack", "bfs"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["dsa-linked-lists"],
+      "content": {
+        "markdown": "A stack is a pile you can only touch at the top; a queue is a line you join at the back and leave from the front. Neither is a new kind of memory. They are contracts about which operations are allowed, and the value of the contract is that it makes illegal states impossible to express. When you choose a stack, you are declaring that the most recent thing is the only thing you care about, and that declaration is what makes the algorithms simple.\n\n## LIFO and FIFO are contracts\n\nA stack exposes push, pop and peek, all at one end, all constant time. Last in, first out. A queue exposes enqueue at the tail and dequeue at the head, also constant time when implemented properly. First in, first out. The operations are trivial; the discipline is the point. A stack answers what was I in the middle of, and a queue answers what arrived first.\n\nBoth are abstract data types, which means the contract says nothing about the implementation. You can build a stack on an array or on a linked list, and a queue on a ring buffer, on a linked list, or on two stacks. The choice of backing structure is a separate decision with its own costs, and confusing the contract with the implementation is how people end up with a queue that is accidentally quadratic.\n\n## The call stack is a stack\n\nEvery function call pushes a frame holding parameters, locals and a return address; every return pops one. Recursion is therefore just a stack you did not have to write. That explains two familiar failures. Deep recursion exhausts the stack because frames are finite, and the fix is either to make the recursion shallower or to carry an explicit stack in a loop. And a stack trace is literally the contents of that stack at the moment of the throw, read from the top down.\n\nAn explicit stack turns any depth-first traversal into a loop. Push the start, then repeatedly pop, visit, and push the neighbours. The order in which you push neighbours decides the traversal order, and the only state you carry is the stack itself. This is the same algorithm as recursion with the frames moved into your own data structure, where you can bound them.\n\n## Monotonic stacks\n\nA monotonic stack keeps its elements in sorted order by popping anything that would break the order before pushing. It answers a whole family of questions in one pass: the next greater element for every position, the previous smaller element, the largest rectangle in a histogram, how many days until a warmer temperature. The naive solution compares each element with every later element and is quadratic; the monotonic stack is linear because each element is pushed once and popped at most once.\n\nThe amortized argument is worth saying explicitly, because it is the same argument as the dynamic array. A single iteration may pop many elements, so the worst iteration is linear, but the total number of pops across the whole run cannot exceed the total number of pushes. Total work is therefore linear, and the average per element is constant.\n\n{{widget:dsa-stacks-queues-widget-1}}\n\n## The ring buffer\n\nThe naive queue is an array where dequeue removes index zero. Removing the front of an array shifts every remaining element, so a queue built that way is linear per dequeue and quadratic over a run. This is the single most common performance bug in queue code, and it is invisible in a unit test with three items.\n\nA ring buffer fixes it by never moving elements. Allocate a fixed block, keep a head index and a tail index, and advance them modulo the capacity. Enqueue writes at the tail and advances it; dequeue reads at the head and advances it. Both are constant time, no copying, no allocation, and the indices wrap around the block so the space is reused forever. The lab prints the wrap count so you can see the reuse happening.\n\nA ring buffer needs a full-versus-empty rule, because head equal to tail is ambiguous. Either keep a count, or sacrifice one slot, or track a wrapped flag. Then it needs a full policy: refuse the new item, which is honest backpressure, or overwrite the oldest, which is a lossy ring like a log tail. Those are different products, and the choice must be explicit rather than accidental.\n\n## Deques and the BFS frontier\n\nA deque allows push and pop at both ends in constant time. It is the structure behind sliding-window maximum, where you keep candidate indices in decreasing order and drop from the front when they leave the window, and behind work-stealing schedulers, where the owner pops one end and thieves take the other.\n\nBreadth-first search is a queue, and the queue is the algorithm. Push the start, then repeatedly dequeue a node, visit it, and enqueue its unvisited neighbours. Because the queue is first in, first out, nodes are visited in order of distance from the start, which is exactly why breadth-first search finds shortest paths in an unweighted graph. Replace the queue with a stack and you get depth-first search and lose that property. One data-structure swap changes what the algorithm guarantees.\n\n{{widget:dsa-stacks-queues-widget-2}}\n\n## A worked monotonic pass\n\nTake temperatures 73, 74, 75, 71, 69, 76 and ask how many days until a warmer day. Walk left to right holding indices whose temperatures are still waiting for an answer. Push index 0. At index 1 the temperature 74 beats 73, so pop 0 and record one day; push 1. At index 2, 75 beats 74, pop 1 and record one day; push 2. At index 3, 71 does not beat 75, so push 3. At index 4, 69 does not beat 71, push 4. At index 5, 76 beats 69, pop 4 and record one day; beats 71, pop 3 and record two days; beats 75, pop 2 and record three days; push 5.\n\nThe answers are 1, 1, 3, 2, 1, 0. Six pushes and five pops, so eleven stack operations for six elements. The nested loop would have compared up to fifteen pairs, and on a long input the gap grows without bound. Store indices rather than values so you can compute the distance, and decide up front whether ties pop or stay, because that single choice is the difference between next greater and next greater-or-equal.\n\n## Sizing the ring and the full policy\n\nCapacity is a product decision, not a tuning knob. A ring that holds 8 items in front of a producer that bursts to 50 will either refuse 42 items or silently drop the oldest 42, and both behaviours are correct for some product and wrong for others. Payments want refusal so the producer slows down. A live metrics tail wants overwrite so the newest data always wins. Write the policy in the type or the constructor name so a reader cannot miss it.\n\nSize from the burst you must absorb, not from the average rate. If arrivals come in bursts of B and the consumer drains at a steady rate, the ring must hold the burst minus what drains during it. Then add the failure case: when the consumer stalls entirely, a bounded ring fills and applies your policy, while an unbounded queue grows until the process dies. Bounded with an explicit policy is the safer default.\n\n## Two stacks make a queue\n\nPush arrivals onto an inbox stack. When a dequeue is requested and the outbox stack is empty, pop everything from the inbox onto the outbox, which reverses the order, then pop the outbox. Each element is moved at most twice across its whole life, so the amortized cost per operation is constant even though a single dequeue can be linear.\n\nThis is the same amortized argument as array doubling and monotonic stacks, appearing a third time in one module. That repetition is deliberate: recognising the argument in a new disguise is the transferable skill, and it is what lets you price a structure you have never seen before.\n\n## Testing order, not just contents\n\nA queue test that only checks the final contents will pass on a stack. Assert the sequence of dequeued values, because order is the entire contract. Then test the wrap: enqueue and dequeue more operations than the capacity so the indices pass the end of the block and come back, and assert the order again. A ring that is correct for the first pass and wrong after the wrap is the classic bug, and only a wrap test finds it.\n\nAlso test the full policy explicitly, both branches, and the empty dequeue. Those three cases plus the wrap are four tests that catch almost every queue defect worth catching.\n\n## Sliding-window maximum with a deque\n\nKeep indices in a deque whose values decrease from front to back. Before pushing index i, pop from the back while the back value is less than or equal to the value at i, because those can never be the maximum again. Then drop the front index once it falls outside the window. The front is always the maximum of the current window. Each index is pushed once and popped once, so the whole pass is linear, while recomputing each window from scratch is the window size times the element count.\n\n## Key Takeaways\n- Stacks and queues are contracts about allowed operations, not new memory layouts.\n- Recursion is the call stack; an explicit stack makes the same traversal bounded and interruptible.\n- A monotonic stack is linear because each element is pushed once and popped at most once.\n- Dequeue by shifting an array is quadratic over a run; a ring buffer is constant time with no copying.\n- A ring needs an explicit full policy: refuse for backpressure, overwrite for a lossy tail.\n- Breadth-first search is a queue, and the FIFO order is what makes it shortest-path on unweighted graphs.",
+        "widgets": [
+          {
+            "id": "dsa-stacks-queues-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Price a queue implementation",
+              "initialState": "mode=ring cap=8 ops=1000 depth=8 full=drop",
+              "processFunction": "function process(input) {\n  var KEYS = ['mode', 'cap', 'ops', 'depth', 'full'];\n  var DEF = { mode: 'ring', cap: 8, ops: 1000, depth: 8, full: 'drop' };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = [];\n  var seen = {};\n  var RAW = {};\n  var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return;\n    seen[key] = true;\n    RAW[key] = val;\n  }\n  function drop() {\n    if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; }\n  }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) {\n      var k = t.slice(0, s);\n      var v = t.slice(s + 1);\n      drop();\n      if (v.length === 0) { pending = k; } else { assign(k, v); }\n    } else if (s === 0) {\n      if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); }\n    } else if (pending) {\n      assign(pending, t); pending = '';\n    } else {\n      pending = t;\n    }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var raw = RAW[key];\n    if (raw === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(raw)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(raw, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var raw = RAW[key];\n    if (raw === undefined) return DEF[key];\n    if (allowed.indexOf(raw) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return raw;\n  }\n  var mode = pick('mode', ['ring', 'shift']);\n  var cap = num('cap', 2, 1024);\n  var ops = num('ops', 1, 100000);\n  var depth = num('depth', 0, 1024);\n  var full = pick('full', ['drop', 'overwrite']);\n  if (depth > cap) { notes.push('guard: depth cannot exceed cap'); depth = cap; }\n  var refusals = depth === cap && full === 'drop' ? ops : 0;\n  var evictions = depth === cap && full === 'overwrite' ? ops : 0;\n  var ringWork = ops * 2;\n  var shiftWork = mode === 'shift' ? ops * Math.max(0, depth - 1) : 0;\n  var wraps = mode === 'ring' ? Math.floor(ops / cap) : 0;\n  var verdict = 'CONSTANT TIME';\n  if (refusals > 0) { verdict = 'QUEUE FULL'; }\n  else if (evictions > 0) { verdict = 'LOSING DATA'; }\n  else if (shiftWork > ringWork) { verdict = 'SHIFT TAX'; }\n  var lines = [];\n  lines.push('config mode=' + mode + ' cap=' + cap + ' ops=' + ops + ' depth=' + depth + ' policy=' + full);\n  lines.push('wraps=' + wraps + ' refusals=' + refusals + ' evictions=' + evictions);\n  lines.push('ring work=' + ringWork + ' shift work=' + shiftWork + ' total=' + (ringWork + shiftWork));\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) { lines.push(notes[j]); }\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-stacks-queues-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A breadth-first search frontier must absorb bursts of 1000 nodes, stay ordered, and never pause to copy. Pick the backing structure for the queue.",
+              "options": [
+                {
+                  "id": "shift",
+                  "name": "Array with shift()",
+                  "description": "Enqueue with push, dequeue with shift on the same array.",
+                  "pros": [
+                    "Three lines of code and ordered iteration for free",
+                    "No capacity decision to make"
+                  ],
+                  "cons": [
+                    "At depth 1000 the lab counts 999,000 element moves for 1000 dequeues",
+                    "Quadratic over a run, so it fails exactly when the frontier gets large"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 2,
+                    "complexity": 1,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "ring",
+                  "name": "Circular buffer",
+                  "description": "Fixed block with head and tail indices advanced modulo the capacity.",
+                  "pros": [
+                    "2000 operations for 1000 enqueue-dequeue pairs, with no copying at all",
+                    "125 wraps reuse the same block, so allocation is zero after setup"
+                  ],
+                  "cons": [
+                    "Capacity is fixed, so the full policy must be chosen deliberately",
+                    "Wrap and full-versus-empty bugs only appear past the first pass"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "linked",
+                  "name": "Linked-list queue",
+                  "description": "Head and tail pointers over singly linked nodes.",
+                  "pros": [
+                    "Grows without a capacity limit and both ends are constant time",
+                    "No reallocation pause, which matters for latency-sensitive work"
+                  ],
+                  "cons": [
+                    "About 40 bytes per entry under the declared model against 16 for a ring",
+                    "One cold cache line per node, plus garbage-collector pressure"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "twostack",
+                  "name": "Two-stack queue",
+                  "description": "Inbox stack for arrivals, outbox stack reversed on demand.",
+                  "pros": [
+                    "Constant amortized cost built from nothing but stacks",
+                    "Useful when the platform gives you stacks and nothing else"
+                  ],
+                  "cons": [
+                    "A single dequeue can be linear when the outbox is empty",
+                    "Two structures and a transfer rule to keep straight"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). The binding constraint is the burst, not the average. The shift array is the only option whose cost grows with depth, and the lab prices that growth at 999,000 moves. The ring is the fastest and cheapest per entry but converts the capacity question into a product decision you must state: refuse for backpressure or overwrite for a lossy tail. The linked queue removes the capacity limit and pays for it in memory and cache misses. Choose the ring when the burst is bounded and known, the linked queue when it is not.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-hash-tables",
+      "title": "Hash Tables & Collisions",
+      "description": "A hash table is expected constant time under conditions you own: the hash and its reduction, chaining versus open addressing with tombstones, load factor and rehashing, the linear worst case as an attack surface, and why a database index is a B-tree instead.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 40,
+        "tags": ["hash-table", "collisions", "load-factor", "open-addressing", "indexing"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["dsa-stacks-queues", "be-indexes"],
+      "content": {
+        "markdown": "A hash table turns a key into an array index. You run the key through a hash function, reduce the result to a bucket number, and store the value there. Lookup then costs one hash plus one array access instead of a scan, which is why hash tables sit underneath dictionaries, sets, caches, database joins and symbol tables. The promise is average constant time, and the two words that matter are average and the conditions that make it true.\n\n## The hash function is a promise\n\nA hash function maps a key of any size to a fixed-size number. It must be deterministic, so the same key always lands in the same bucket, and it should spread keys evenly, so no bucket becomes a queue. It does not need to be cryptographic; it needs to be fast and well distributed for the keys you actually have. A cryptographically strong hash is usually slower than a table needs, and a fast hash with poor mixing is worse than a slower one that spreads.\n\nReduction to a bucket is usually a modulo or a mask. A power-of-two capacity lets you mask with capacity minus one instead of dividing, which is cheaper, but it also means only the low bits of the hash decide the bucket. If your keys differ mostly in high bits, a power-of-two table with a weak hash piles them into a few buckets. That is a real production failure, not a theoretical one.\n\n## Collisions: chaining\n\nTwo different keys can produce the same bucket. That is unavoidable: there are more possible keys than buckets. Separate chaining handles it by making each bucket a small list. Insert prepends, lookup walks the bucket comparing keys with equality, and delete unlinks. The hash never has to be perfect, and the table keeps working when it is overfull; it just gets slower.\n\nThe cost is allocation and pointer chasing. Every entry is a node, and walking a bucket touches memory that is not adjacent. The expected number of comparisons for a successful lookup is about one plus half the average bucket length, so at a load of 0.75 that is roughly 1.375 comparisons. Cheap, but not the single access the marketing suggests.\n\n## Collisions: open addressing\n\nOpen addressing keeps everything inside the array itself. If the target slot is taken, probe for another by a fixed rule: linear probing steps to the next slot, quadratic probing steps by growing squares, double hashing steps by a second hash. Lookup follows the same rule until it finds the key or hits an empty slot. No per-entry allocation, and consecutive probes are cache friendly.\n\nTwo consequences follow. First, deletion cannot simply clear a slot, because that would break the probe chain for keys that stepped past it; you write a tombstone, and tombstones accumulate until you rehash. Second, performance depends sharply on how full the table is. Under the usual uniform-hashing model the expected probe count grows like one over one minus the load, so at 0.75 it is about 4, at 0.95 it is about 20, and as the load approaches one it diverges. The lab computes exactly that curve.\n\n{{widget:dsa-hash-tables-widget-1}}\n\n## Load factor and resizing\n\nLoad factor is entries divided by buckets. Every implementation watches it and grows the table when it crosses a threshold, commonly 0.75 for chaining and somewhere between 0.5 and 0.7 for open addressing. Growing means allocating a bigger bucket array and rehashing every entry, because the bucket count changed and therefore every key's bucket changed. You cannot copy the old buckets across.\n\nA resize is linear, and like array doubling it is amortized away by growing geometrically. But it is a latency spike, and in a latency-sensitive service that spike is visible. Two mitigations exist: reserve capacity when you know the entry count, and use incremental rehashing, where the table keeps both bucket arrays for a while and moves a few entries per operation. Redis does exactly this, which is why its dictionary has two tables during a resize.\n\n## The worst case is real\n\nIf every key lands in one bucket, a chained table becomes a linked list and lookup becomes linear. That happens with a broken hash, with keys that share the bits your reduction uses, and with an attacker who chooses keys after reading your hash function. The last one is a denial-of-service technique: send many colliding keys and turn every lookup into a scan. Modern runtimes defend by seeding the hash with a per-process random value, and by switching a hot bucket to a balanced tree so the worst case degrades to logarithmic rather than linear.\n\nSo the honest complexity statement is expected constant time under a well-distributed hash and a bounded load factor, with a linear worst case that you are responsible for preventing. Saying hash tables are constant time without those conditions is the kind of answer that fails a follow-up question.\n\n{{widget:dsa-hash-tables-widget-2}}\n\n## Hash tables in the systems you already run\n\nThe same structure appears one layer down. A hash join builds a hash table on the smaller relation and probes it with the larger, which is why join order changes query time. A database hash index gives equality lookups but cannot answer range queries, because hashing destroys order; that is why B-trees dominate on-disk indexes and why the backend indexing lesson reaches for them. A cache keyed by a hash of the request is the same idea with eviction policy attached, and a consistent hash ring is a hash table whose bucket count can change without rehashing almost everything.\n\nRecognising the structure across those layers is the practical payoff. When you see an unexpected scan, ask what the key is, what the hash is, how full the table is, and whether the worst case has been engineered away.\n\n## A worked probe sequence\n\nPut keys into a table of eight slots with linear probing. Suppose three keys hash to slot 2. The first lands at 2. The second finds 2 occupied and steps to 3. The third finds 2 and 3 occupied and steps to 4. Looking up the third key costs three comparisons, and looking up a key that hashes to 2 but is absent costs four, because you must reach the empty slot 5 before you can conclude it is not there.\n\nNow delete the second key by clearing slot 3. A lookup for the third key hashes to 2, finds a different key, steps to 3, finds it empty and reports absent, which is wrong. Writing a tombstone at 3 instead keeps the chain intact. Tombstones are why an open-addressed table that has seen many deletions gets slow even at a low entry count, and why the rebuild trigger counts tombstones as occupied.\n\n## Choosing and testing a hash\n\nYou almost never write a hash function for production; you use the one your runtime or library ships, which has been tested against adversarial key sets. What you do own is the key. A composite key built by concatenating fields with no separator collides across field boundaries, and a key built from a mutable object changes its bucket after insertion, which makes the entry unreachable forever.\n\nTest distribution rather than trusting it. Hash a realistic key sample, count entries per bucket, and compare the maximum bucket length with the expected average. A maximum far above the average is the signal that your reduction is throwing away the bits that distinguish your keys. That measurement takes ten lines and has saved many services from a mysterious slow path.\n\n## Deletion, tombstones and the rebuild\n\nChaining deletes by unlinking a node, which is simple and leaves no residue. Open addressing cannot, so it accumulates tombstones, and a table can be logically sparse while being physically full of markers that every probe must step over. The fix is a rebuild that rehashes live entries into a clean array, dropping the markers.\n\nTrigger the rebuild on occupied slots, meaning entries plus tombstones, not on entries alone. Getting that wrong produces a table that never rebuilds and degrades steadily under a delete-heavy workload, which is exactly the shape of a cache with churn.\n\n## Equality, mutability and the key contract\n\nA hash table needs two things from a key: a hash that is stable while the key is in the table, and an equality relation consistent with that hash. Equal keys must hash equally, or lookup will search the wrong bucket. If you override equality without overriding the hash, you break that rule silently, and the table appears to lose entries at random.\n\nNever use a mutable object as a key unless you can guarantee it will not change. A key whose fields change after insertion still sits in the old bucket while its new hash points elsewhere, so it can be neither found nor removed, and it leaks. Prefer immutable keys, or key by a stable identifier rather than by the object itself.\n\n## What open addressing buys, in numbers\n\nUnder the same declared model, a chained entry needs a node: 8 bytes of key reference, 8 of value, 8 of next and 16 of header, so 40 bytes, plus one bucket slot. An open-addressed entry needs only its key and value slots, 16 bytes, with no header and no next. At a load of 0.75 the chained table pays roughly 53 bytes per entry against 21 for open addressing, about two and a half times less memory, and its probes land in adjacent slots instead of chasing pointers.\n\n## Key Takeaways\n- A hash table converts a key into an index; the guarantee is expected constant time, not constant time.\n- Chaining tolerates overload and costs allocations; open addressing is cache friendly and load sensitive.\n- Open addressing needs tombstones, and its probe count grows like one over one minus the load.\n- Resizing rehashes every entry because the bucket count changed; reserve or rehash incrementally to hide the spike.\n- A degenerate hash makes lookup linear, which is an attack surface, so runtimes randomise seeds and cap bucket depth.",
+        "widgets": [
+          {
+            "id": "dsa-hash-tables-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Price a hash table",
+              "initialState": "n=750 m=1000 mode=chain hash=good lookups=10000",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'm', 'mode', 'hash', 'lookups'];\n  var DEF = { n: 750, m: 1000, mode: 'chain', hash: 'good', lookups: 10000 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = [];\n  var seen = {};\n  var RAW = {};\n  var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return;\n    seen[key] = true;\n    RAW[key] = val;\n  }\n  function drop() {\n    if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; }\n  }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) {\n      var k = t.slice(0, s);\n      var v = t.slice(s + 1);\n      drop();\n      if (v.length === 0) { pending = k; } else { assign(k, v); }\n    } else if (s === 0) {\n      if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); }\n    } else if (pending) {\n      assign(pending, t); pending = '';\n    } else {\n      pending = t;\n    }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var raw = RAW[key];\n    if (raw === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(raw)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(raw, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var raw = RAW[key];\n    if (raw === undefined) return DEF[key];\n    if (allowed.indexOf(raw) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return raw;\n  }\n  function pad3(v) { var s = String(v); while (s.length < 3) { s = '0' + s; } return s; }\n  var n = num('n', 1, 1000000);\n  var m = num('m', 1, 1000000);\n  var lookups = num('lookups', 1, 1000000);\n  var mode = pick('mode', ['chain', 'linear']);\n  var hash = pick('hash', ['good', 'bad']);\n  if (mode === 'linear' && n >= m) { notes.push('guard: linear probing needs n below m'); m = n + 1; }\n  var alphaPct = Math.floor(n * 100 / m);\n  var probeMilli;\n  if (hash === 'bad') { probeMilli = mode === 'chain' ? Math.floor((n + 1) * 1000 / 2) : n * 1000; }\n  else if (mode === 'chain') { probeMilli = 1000 + Math.floor(n * 1000 / (2 * m)); }\n  else { probeMilli = Math.floor(1000 * m / (m - n)); }\n  var comparisons = Math.floor(lookups * probeMilli / 1000);\n  var verdict = 'HEALTHY';\n  if (hash === 'bad') { verdict = 'ONE BUCKET'; }\n  else if (mode === 'linear' && alphaPct >= 90) { verdict = 'PROBE EXPLOSION'; }\n  else if (alphaPct > 75) { verdict = 'RESIZE DUE'; }\n  var lines = [];\n  lines.push('config n=' + n + ' m=' + m + ' mode=' + mode + ' hash=' + hash + ' lookups=' + lookups);\n  lines.push('load=' + alphaPct + ' percent probes per lookup=' + Math.floor(probeMilli / 1000) + '.' + pad3(probeMilli % 1000));\n  lines.push('comparisons for the run=' + comparisons);\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) { lines.push(notes[j]); }\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-hash-tables-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You need equality lookups on a million keys inside a memory-budgeted process, and some of those keys will be deleted under churn. Pick the collision strategy.",
+              "options": [
+                {
+                  "id": "chain",
+                  "name": "Separate chaining",
+                  "description": "Each bucket is a small list of entries.",
+                  "pros": [
+                    "Keeps working above a load of 1, so growth is a tuning choice not a cliff",
+                    "Deletion unlinks a node and leaves no residue"
+                  ],
+                  "cons": [
+                    "About 40 bytes per entry plus a bucket slot under the declared model",
+                    "Walking a bucket chases pointers into cold memory"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "linear",
+                  "name": "Linear probing",
+                  "description": "Everything lives in the bucket array; collisions step to the next slot.",
+                  "pros": [
+                    "About 16 bytes per entry and probes land in adjacent slots",
+                    "1.375 comparisons per lookup at a load of 0.75 with chaining versus 4.0 here, both cheap"
+                  ],
+                  "cons": [
+                    "Deletion needs tombstones, and churn fills the table with markers",
+                    "20 probes per lookup at a load of 0.95, so the cliff is sharp"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "sorted",
+                  "name": "Sorted array plus binary search",
+                  "description": "Keep keys ordered and binary search them.",
+                  "pros": [
+                    "Answers range and ordered queries, which hashing cannot",
+                    "No hash function and no distribution assumptions"
+                  ],
+                  "cons": [
+                    "About 20 comparisons per lookup at a million keys against roughly 1.4",
+                    "Insertion shifts elements, the cost the arrays lab priced at 1,019,900 moves"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "btree",
+                  "name": "B-tree index on disk",
+                  "description": "Page-sized ordered nodes with a fanout tuned to the block size.",
+                  "pros": [
+                    "Equality and range queries with a handful of page reads",
+                    "The structure the database already uses for indexed columns"
+                  ],
+                  "cons": [
+                    "Far more implementation and operational complexity than a hash table",
+                    "Write amplification and page splits under insert-heavy churn"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 9,
+                    "scalability": 9
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). For pure equality lookups in memory, chaining and open addressing both win, and the choice is memory versus load sensitivity: open addressing is roughly two and a half times cheaper per entry but degrades sharply as the load rises and needs tombstone-aware rebuilds under churn. The sorted array and the B-tree are the answers when you also need order or ranges, which is exactly why a database index is a B-tree and a hash join is a hash table. Answering with a hash table when the query is a range is the mistake this decision is designed to expose.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
