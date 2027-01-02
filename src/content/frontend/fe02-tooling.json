@@ -1,0 +1,542 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe02-tooling",
+    "title": "Package Managers, Tooling & Version Control",
+    "description": "The toolchain around the code: package managers and lockfiles, linters and formatters, TypeScript checking, and the bundlers that turn source into deployable files - with version control as the shared foundation.",
+    "order": 2
+  },
+  "lessons": [
+    {
+      "id": "fe-package-managers",
+      "title": "npm, yarn, pnpm & bun",
+      "description": "How installs resolve: the registry and node_modules, semver windows, lockfiles and frozen installs, workspaces, and an honest comparison of the four managers.",
+      "prerequisites": [
+        "fe-js-async",
+        "be-packages-server",
+        "be-git-github"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 25,
+        "tags": [
+          "npm",
+          "pnpm",
+          "yarn",
+          "bun",
+          "semver",
+          "lockfile",
+          "workspaces"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Every app you build stands on code other people wrote: a date library, a test runner, a framework. A package manager is the tool that downloads that code, keeps track of exactly which versions you got, and makes sure your teammate and your build server get the same ones. Without it you would be copying files around by hand and hoping nothing drifts. With it, one command rebuilds your whole dependency tree from a small manifest. This lesson teaches how that machinery works, what the version numbers mean, and how to choose between the four managers you will meet in the wild: npm, yarn, pnpm and bun. The backend track already introduced packages and servers; here we go deeper on the parts that bite frontend teams every week.\n\n## The registry, the manifest, and node_modules\n\nA registry is a public database of published packages, and npmjs.com is the default one. Each package is a folder of code with a manifest file called package.json that names it, gives its version, and lists what it depends on. Your own project has a package.json too. When you run an install, the manager reads your manifest, asks the registry for each dependency, and places the code into a folder called node_modules. Because dependencies have dependencies, that folder grows into a tree with hundreds or thousands of entries. Two sections of your manifest matter differently: dependencies are needed to run the app, while devDependencies are tools used only while building and testing it, like a bundler or a linter. Keeping that split honest keeps production installs small.\n\n## Semver: what the three numbers promise\n\nVersions look like 1.4.2, and each number is a promise. The first is the major version and changes when the author breaks compatibility. The second is the minor version and changes when features are added without breaking anything. The third is the patch version and changes for bug fixes only. A range in your manifest says which future versions you accept. An exact version accepts only itself. A tilde, written ~1.4.2, accepts patch updates within the same minor line. A caret, written ^1.4.2, accepts minor and patch updates but never a new major. There is one special case worth memorizing: for a 0.x version the caret behaves like a tilde, because a zero major means the author has promised nothing yet. The lab below lets you set a base version, a range style, and a candidate version, and it prints the exact window the range allows and whether the candidate falls inside it.\n\n{{widget:fe-package-managers-widget-2}}\n\n## Lockfiles: the cure for works-on-my-machine\n\nRanges are deliberately loose, which means two installs on different days can resolve to different versions. That is how a build passes on your laptop and fails in CI with no code change. The lockfile is the fix: it records the exact version and integrity hash of every package in the tree, including the dependencies of your dependencies. npm writes package-lock.json, yarn writes yarn.lock, pnpm writes pnpm-lock.yaml, and bun writes bun.lock. Commit the lockfile to version control. Then use the frozen install command in automation: npm ci instead of npm install, or the frozen-lockfile flag of the other tools. A frozen install refuses to update the lockfile and fails if the manifest and lock disagree, which is exactly the strictness a pipeline wants. Never edit a lockfile by hand; let the manager regenerate it.\n\n## The four managers, honestly\n\nnpm ships with Node and is the safe default: universal, well documented, and fine for most projects. yarn popularized lockfiles and workspaces and its modern releases add plug-and-play installs that skip node_modules entirely. pnpm stores one copy of each package version on disk and links it into every project, so ten projects sharing a dependency cost one copy, not ten, and its strict layout catches packages you forgot to declare. bun is a runtime and manager in one, written for speed, with installs that are dramatically faster on big trees. The trade-off below puts them side by side for a team monorepo; commit to a justification before you peek at the metrics, because the right answer depends on your constraints, not on fashion.\n\n{{widget:fe-package-managers-widget-1}}\n\n## Workspaces: many packages, one repository\n\nA monorepo holds several packages that evolve together, like an app, a component library, and shared utilities. Workspaces are the manager feature that makes this pleasant: one install at the root links the local packages to each other, so editing the library is instantly visible to the app without publishing anything. All four managers support workspaces today. The discipline that makes monorepos work is the same one that makes any team code work, and it lives in version control: small pull requests, review before merge, and a green CI gate. If Git flows are new to you, the backend lesson be-git-github covers branching, remotes and pull requests properly; this track assumes that foundation rather than repeating it.\n\n## Scripts and npx: the project's command surface\n\nThe scripts section of package.json is the project's agreed vocabulary: dev, build, test, lint. Anyone can run them with the run command without knowing which tool or flags hide underneath, and CI calls the same names. npx runs a package's command-line tool on demand, resolving it from your local install first, which avoids the trap of globally installed tools drifting between machines. Keep the scripts short and let the tools own the details.\n\n## A worked example: adding a dependency safely\n\nSuppose you want a date library. You run the add command, which writes the dependency into package.json with a caret range and records the exact resolved version in the lockfile. You import it, use it, and commit both files together. A teammate pulls, runs the frozen install, and gets byte-identical code. A month later a patch release fixes a bug; your range allows it, but nobody gets it until someone deliberately updates and commits the new lockfile. That is the whole contract: ranges express intent, the lockfile expresses reality, and commits make reality shared.\n\n## Failure mode: the phantom dependency\n\nSymptom: your app imports a package you never declared, works locally, and dies in a fresh clone. Diagnosis: some dependency of a dependency happened to place that package where your import could find it, and your flat node_modules hid the mistake. pnpm's strict linking exposes this immediately. Fix: add the package you actually import to your own manifest, and treat any import without a matching declaration as a bug. Re-test from a clean install, not from your warmed-up folder.\n\n## Check yourself\n\nAnswer before reading on. First, what does ^0.4.2 allow that ^1.4.2 would not, and why the difference? Second, why does CI use a frozen install rather than a plain one? Third, what exactly do you commit so a teammate resolves the same tree you did?\n\n## What this lesson does not cover\n\nPublishing your own packages, private registries, and dependency auditing are deeper topics; the backend security lessons cover supply-chain risk. Here you have the install model, semver windows, lockfiles, workspaces, and an honest map of the four managers.\n\n## Key takeaways\n\n- The manifest declares intent with semver ranges; the lockfile pins reality with exact versions and hashes.\n\n- Caret accepts minors, tilde accepts patches, and a zero major makes the caret behave like a tilde.\n\n- Commit the lockfile and use frozen installs in CI so every machine builds the same tree.\n\n- pnpm saves disk with content-addressed links, bun wins on speed, npm wins on ubiquity; choose for your constraints.\n",
+        "widgets": [
+          {
+            "id": "fe-package-managers-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your team of eight runs a monorepo with five workspace packages and a CI pipeline that installs from scratch on every pull request. Disk usage on developer laptops is a real complaint, and two engineers already use bun locally. Which package manager do you standardize on?",
+              "options": [
+                {
+                  "id": "npm",
+                  "name": "npm workspaces",
+                  "description": "The manager that ships with Node; workspaces built in, package-lock.json, npm ci for frozen installs.",
+                  "pros": [
+                    "Zero extra install; every CI image and tutorial already has it",
+                    "Workspaces and lockfile are mature and well documented"
+                  ],
+                  "cons": [
+                    "Flat node_modules hides phantom dependencies",
+                    "Installs are slower and duplicate packages across projects on disk"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 4,
+                    "complexity": 2,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "yarn",
+                  "name": "Yarn (modern)",
+                  "description": "Berry releases with plug-and-play installs that can skip node_modules, strong workspace tooling and constraints.",
+                  "pros": [
+                    "Plug-and-play removes node_modules entirely when enabled",
+                    "Workspace constraints enforce version policy across packages"
+                  ],
+                  "cons": [
+                    "PnP compatibility issues with some tools need workarounds",
+                    "Team must learn a second toolchain beyond Node's default"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "pnpm",
+                  "name": "pnpm workspaces",
+                  "description": "Content-addressed store with hard links; one copy per package version on disk, strict isolated node_modules.",
+                  "pros": [
+                    "Ten projects share one disk copy of each version",
+                    "Strict layout surfaces undeclared dependencies immediately"
+                  ],
+                  "cons": [
+                    "Symlinked layout occasionally confuses older tooling",
+                    "One more tool to install and pin in CI images"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "bun",
+                  "name": "Bun install",
+                  "description": "A fast all-in-one runtime and manager; bun.lock, very quick cold installs, workspaces supported.",
+                  "pros": [
+                    "Cold installs are dramatically faster on large trees",
+                    "One binary covers runtime, test runner and installs"
+                  ],
+                  "cons": [
+                    "Younger ecosystem; edge-case compatibility still lands weekly",
+                    "Mixing bun locally with another manager in CI risks lockfile drift"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 5,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "There is no universal winner. pnpm answers the stated disk complaint and the phantom-dependency class of bugs with one store and strict links; npm is the lowest-friction default when nobody is hurting; bun wins when install speed dominates and the team accepts a younger tool. The failure to avoid is two managers in one repo: pick one, commit its single lockfile, and make CI use the frozen install.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-package-managers-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "maj=1 min=4 pat=0 range=2 cmaj=1 cmin=5 cpat=0",
+              "processFunction": "function process(input) {\n  var keys = ['maj','min','pat','range','cmaj','cmin','cpat'];\n  var defaults = { maj: 1, min: 4, pat: 0, range: 2, cmaj: 1, cmin: 5, cpat: 0 };\n  var vals = {};\n  var text = String(input == null ? '' : input).toLowerCase();\n  var i = 0; var n = text.length;\n  function sep(c) { return c === 32 || c === 9 || c === 10 || c === 13 || c === 44 || c === 58; }\n  while (i < n) {\n    var start = i;\n    while (i < n) { var c = text.charCodeAt(i); if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95) { i++; } else { break; } }\n    var key = text.slice(start, i);\n    while (i < n && sep(text.charCodeAt(i))) { i++; }\n    if (i < n && text[i] === '=') {\n      i++;\n      while (i < n && sep(text.charCodeAt(i))) { i++; }\n      var vs = i;\n      if (i < n && text[i] === '-') { i++; }\n      while (i < n && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) { i++; }\n      var num = text.slice(vs, i);\n      if (keys.indexOf(key) >= 0 && num !== '' && num !== '-') { vals[key] = parseInt(num, 10); }\n    } else if (i === start) { i++; }\n  }\n  var v = {}; var missing = [];\n  for (var k = 0; k < keys.length; k++) { var kk = keys[k]; if (vals[kk] === undefined) { v[kk] = defaults[kk]; missing.push(kk); } else { v[kk] = vals[kk]; } }\n  if (v.maj < 0 || v.min < 0 || v.pat < 0) { return 'REJECTED: version parts must be >= 0'; }\n  if (v.cmaj < 0 || v.cmin < 0 || v.cpat < 0) { return 'REJECTED: candidate parts must be >= 0'; }\n  if (v.range !== 0 && v.range !== 1 && v.range !== 2) { return 'REJECTED: range must be 0 (exact), 1 (tilde) or 2 (caret)'; }\n  var base = v.maj + '.' + v.min + '.' + v.pat;\n  var cand = v.cmaj + '.' + v.cmin + '.' + v.cpat;\n  var sym = v.range === 2 ? '^' : (v.range === 1 ? '~' : '');\n  var upper;\n  if (v.range === 0) { upper = '= ' + base; }\n  else if (v.range === 1) { upper = '< ' + v.maj + '.' + (v.min + 1) + '.0'; }\n  else if (v.maj > 0) { upper = '< ' + (v.maj + 1) + '.0.0'; }\n  else { upper = '< 0.' + (v.min + 1) + '.0'; }\n  var ok;\n  if (v.range === 0) { ok = (v.cmaj === v.maj && v.cmin === v.min && v.cpat === v.pat); }\n  else if (v.range === 1) { ok = (v.cmaj === v.maj && v.cmin === v.min && v.cpat >= v.pat); }\n  else if (v.maj > 0) { ok = (v.cmaj === v.maj && (v.cmin > v.min || (v.cmin === v.min && v.cpat >= v.pat))); }\n  else { ok = (v.cmaj === 0 && v.cmin === v.min && v.cpat >= v.pat); }\n  var equal = (v.cmaj === v.maj && v.cmin === v.min && v.cpat === v.pat);\n  var verdict;\n  if (ok && equal) { verdict = 'EXACT MATCH'; }\n  else if (ok) { verdict = 'IN WINDOW: a fresh install may float here'; }\n  else if (v.cmaj !== v.maj) { verdict = 'MAJOR BREAK: outside the window'; }\n  else { verdict = 'OUTSIDE WINDOW: the range does not allow it'; }\n  var out = [];\n  out.push('base version: ' + base);\n  out.push('range: ' + (sym === '' ? '(exact)' : sym) + base + '  allows ' + upper);\n  out.push('candidate: ' + cand);\n  out.push('satisfies: ' + ok);\n  out.push('verdict: ' + verdict);\n  if (missing.length > 0) { out.push('Using defaults for: ' + missing.join(', ')); }\n  return out.join(String.fromCharCode(10));\n}",
+              "label": "Semver window lab",
+              "widgetId": "fe-package-managers-widget-2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-linters-formatters",
+      "title": "Linters & Formatters: ESLint, Prettier, Biome",
+      "description": "The lint-versus-format split, rule severities and config merging, the tool landscape, and a CI gate that auto-fixes locally and verifies in the pipeline.",
+      "prerequisites": [
+        "fe-package-managers"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "eslint",
+          "prettier",
+          "biome",
+          "lint",
+          "formatting",
+          "ci"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A linter and a formatter look like the same kind of tool because both complain about your code, but they do two different jobs. A formatter decides how code looks: indentation, quotes, line breaks, trailing commas. A linter decides whether code is suspicious: an unused variable, a promise nobody awaits, a hook called inside a condition. Teams that blur the two end up arguing about commas in code review; teams that separate them stop having those arguments entirely. This lesson teaches the split, how the major tools are configured, and how to wire them into a gate that runs without human attention.\n\n## Formatting: one deterministic answer\n\nA formatter parses your code into a syntax tree and prints it back out under a fixed set of rules. The output does not depend on how you typed the input, which is the whole point: Prettier takes any formatting and produces the same canonical layout every time. That determinism is what ends style debates, because there is nothing left to negotiate. You configure almost nothing on purpose: a line width, maybe semicolons, and you accept the rest. The fewer knobs a team turns, the less there is to disagree about. Format-on-save in the editor plus a check in CI means the committed code is always canonical, and diffs contain only real changes instead of whitespace noise.\n\nOne boundary worth drawing: a formatter may reorder nothing that changes meaning. Sorting imports, removing unused ones, or renaming symbols are code actions, not formatting, and they belong to the linter or the editor's refactor commands. Keeping that line clean is what lets you trust format-on-save blindly: it can never change what your program does, only how it reads.\n\n## Linting: catching the bugs review misses\n\nA linter also parses your code, but instead of reprinting it, it runs rules over the tree and reports violations. Some rules are stylistic, and those should be delegated to the formatter. The valuable rules are correctness rules: variables declared and never used, equality comparisons that coerce, effects with missing dependencies, accessibility mistakes in JSX. ESLint is the long-standing standard here, and its ecosystem has plugin packs for React, TypeScript, imports, and accessibility. Modern ESLint uses a flat config file, eslint.config.js, which exports an array of config objects; later entries override earlier ones, and each entry can scope itself to certain files. Understanding that order is most of understanding ESLint.\n\n## Rules, severities, and merging configs\n\nEvery rule has a severity: off, warn, or error, also written as the numbers 0, 1 and 2. Warnings inform; errors fail the build. Shared configs give you a sensible baseline, and your project config layers overrides on top. The merge must happen per rule, not per object: if your base sets semi to error and your override sets quotes to warn, the result must keep semi and add quotes. It must also normalize the string severities to their numeric meaning so downstream tools compare like with like. The drill below is exactly that merge function, and it ships with two bugs: it replaces the whole rules object instead of merging per rule, and it never normalizes off, warn and error to 0, 1 and 2. Fix both so all six tests pass.\n\n{{widget:fe-linters-formatters-widget-1}}\n\n## What a rule actually sees\n\nBoth kinds of tool work on an abstract syntax tree, the structured representation of your code after parsing. A rule is a small visitor: it says which node types it cares about, and the engine calls it for every matching node. An unused-variable rule watches declarations and then searches the scope for references; a no-await-in-loop rule watches loop bodies for await expressions. This is why lint rules are precise about syntax but blind to meaning: the tree says a value is named user, not whether it can be null at runtime. The typescript-eslint project bridges part of that gap by feeding the type checker's answers into lint rules, so rules like no-floating-promises can know that an expression is a promise. That power costs speed, because the checker must run, which is one more reason to keep the fast formatter separate from the slower type-aware lint pass.\n\n## Biome and the single-tool movement\n\nBiome is a Rust-written tool that lints and formats in one binary with one config, and it is fast enough to feel instant on repositories where the JavaScript toolchain takes seconds. The appeal is obvious: one dependency, one CI step, one place to look. The honest caveat is coverage: ESLint's plugin ecosystem is still broader, and framework-specific rules are where Biome is youngest. For many teams the core rule set is plenty; for teams that lean on specialized plugins, the combination still wins. There is no moral dimension to this choice, only a coverage-versus-simplicity trade, which the exercise below makes explicit.\n\n{{widget:fe-linters-formatters-widget-2}}\n\n## The gate: pre-commit fixes, CI verifies\n\nTooling only pays off when it runs without being asked. The proven arrangement has two layers. Locally, a pre-commit hook runs the formatter and the linter's auto-fix on staged files only, via a tool like lint-staged, so the commit is clean before it exists. In CI, the same tools run in check mode across the whole repository and fail the pipeline on any violation. The local layer is convenience; the CI layer is the actual guarantee, because hooks can be skipped. Keep the two layers configured identically, or developers will fix locally what CI still rejects. And when a rule must be suppressed, suppress it on one line with a comment that states the reason, never by disabling the rule globally; a suppression without a reason is a bug with a longer fuse. Budget the gate honestly: a lint pass that takes minutes will be routed around, so run type-aware rules only where they earn their cost and keep the staged-file pass under a couple of seconds.\n\n## The editor loop: feedback in milliseconds\n\nThe fastest gate is the one inside your editor. Language servers run the linter as you type and underline violations with quick fixes attached, so most mistakes die before they are ever saved. This changes the economics of rules: a rule that would be annoying as a CI failure is cheap as an inline hint, because the fix is one keystroke away. Wire the same shared config into the editor extension that CI uses, or the underline will disagree with the pipeline and trust erodes. When a teammate says the tooling fights them, the cause is almost always three configs drifting apart: editor, hook, and CI. One config, three consumers, zero drift.\n\n## A worked example: adopting gates on a messy repo\n\nTurning everything on at once in a legacy repo produces ten thousand errors and a revolt. The sequence that works: first add the formatter and run it once over the whole tree in a single commit, which you record in a git blame ignore file so history stays readable. Then add the linter with the correctness rules as errors and the noisy ones as warnings. Then flip warnings to errors a category at a time as you clean them. Finally add the CI gate. Each step is a small pull request, the pipeline stays green throughout, and nobody has to fix a thousand files to merge a one-line change.\n\n## Choosing rules: presets first, opinions second\n\nRule lists are where teams burn their goodwill, so start from the recommended preset of each plugin and change as little as possible. The presets encode thousands of hours of collective incident experience: exhaustive-deps catches the stale-closure class of React bugs, no-fallthrough catches switch cases that silently run into the next branch, and the accessibility pack catches missing labels that screen readers need. Treat those as errors from day one. Restriction rules, like banning explicit any or banning console statements, are policy rather than correctness, and they deserve a team conversation before they become gates, because they encode taste and workflow, not universal truth. Pedantic rules that flag merely unusual style should usually stay off; every rule you enable is a tax on every future contributor, and the tax is only worth paying when the rule prevents a bug you have actually seen. Review the rule list once a quarter, delete what never fires, and promote warnings that keep catching real mistakes.\n\n## Failure mode: CI red over formatting only\n\nSymptom: every pull request fails on quote style and line breaks, and reviewers approve logic while the pipeline stays red. Diagnosis: the formatter runs in editors but not in the gate, or CI runs a different config than the hooks, so committed code is never canonical. Fix: one shared config, format check in CI, auto-fix in the pre-commit hook, and a single whole-tree formatting commit to establish the baseline. Re-test by pushing a deliberately misformatted file: the hook should fix it before the commit exists.\n\n## Check yourself\n\nAnswer before reading on. First, which job belongs to the formatter and which to the linter, and why does mixing them revive style arguments? Second, in a flat config array, which entry wins when two entries set the same rule? Third, why is the CI check the real guarantee while the pre-commit hook is only convenience? Fourth, a teammate proposes disabling a correctness rule globally because it fires on one awkward file; what do you do instead, and what must the suppression comment contain?\n\n## What this lesson does not cover\n\nWriting custom lint rules, AST internals, and editor-specific setup are beyond this pass; you have the lint-versus-format split, severities and config merging, the tool landscape, and a gate design that runs itself. Type checking, the third static tool, is next.\n\n## Key takeaways\n\n- Formatters own layout and end debates by being deterministic; linters own correctness rules that catch real bugs.\n\n- Severities are off, warn, error (0, 1, 2); config merges must combine per rule and normalize severities.\n\n- Auto-fix staged files pre-commit, verify everything in CI, and keep both layers on one shared config.\n\n- Suppress on a single line with a written reason; a global disable is a hidden regression.\n",
+        "widgets": [
+          {
+            "id": "fe-linters-formatters-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "function mergeConfig(base, extra) {\n  var rules = extra.rules || {};\n  return { rules: rules };\n}",
+              "hint": "Merge per rule, not per object: keep base rules the override does not mention, and normalize the string severities off, warn and error to 0, 1 and 2.",
+              "testCases": [
+                "mergeConfig({rules:{}}, {rules:{semi:2}}) => {rules:{semi:2}}",
+                "mergeConfig({rules:{a:1}}, {rules:{b:2}}) => {rules:{a:1,b:2}}",
+                "mergeConfig({rules:{semi:'error'}}, {rules:{}}) => {rules:{semi:2}}",
+                "mergeConfig({rules:{}}, {rules:{quotes:'warn'}}) => {rules:{quotes:1}}",
+                "mergeConfig({rules:{x:0}}, {rules:{x:2}}) => {rules:{x:2}}",
+                "mergeConfig({rules:{}}, {rules:{a:0,b:1}}) => {rules:{a:0,b:1}}"
+              ],
+              "title": "Fix the config merge"
+            }
+          },
+          {
+            "id": "fe-linters-formatters-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A six-person team loses hours each sprint to style arguments in review, and CI currently runs no style checks at all. You may add tooling and a CI gate. Which setup do you adopt?",
+              "options": [
+                {
+                  "id": "combo",
+                  "name": "ESLint + Prettier",
+                  "description": "ESLint for correctness rules, Prettier owns all formatting; eslint-config-prettier disables conflicting stylistic rules.",
+                  "pros": [
+                    "Each tool does the job it is best at",
+                    "Prettier ends format debates deterministically"
+                  ],
+                  "cons": [
+                    "Two tools, two configs, a compatibility package to keep aligned",
+                    "Slower than single-tool setups on large repos"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "biome",
+                  "name": "Biome only",
+                  "description": "One Rust tool that lints and formats with a single config and near-instant runs.",
+                  "pros": [
+                    "One config, one binary, one CI step",
+                    "Orders of magnitude faster on big trees"
+                  ],
+                  "cons": [
+                    "Fewer specialized rules and plugins than ESLint today",
+                    "Framework-specific rules (React hooks etc.) still maturing"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 2,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "eslintonly",
+                  "name": "ESLint with stylistic rules",
+                  "description": "ESLint alone, including formatting rules, no separate formatter.",
+                  "pros": [
+                    "Single dependency and one rule namespace",
+                    "Fine-grained control over every style decision"
+                  ],
+                  "cons": [
+                    "Formatting via lint rules is slow and partially fixable",
+                    "Style debates return as rule-configuration debates"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 4,
+                    "complexity": 6,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "editor",
+                  "name": "Editor-only, no CI gate",
+                  "description": "Everyone formats on save locally; CI checks nothing about style.",
+                  "pros": [
+                    "Zero pipeline cost; no red builds over commas",
+                    "No setup friction for new contributors"
+                  ],
+                  "cons": [
+                    "Drift slips through whenever an editor is misconfigured",
+                    "Review noise returns; the problem you started with remains"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 8,
+                    "complexity": 1,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "The stated pain is review noise plus no gate, so editor-only fails the brief no matter how cheap it is. ESLint+Prettier is the battle-tested answer; Biome is the strong modern choice when one fast tool covers your rule needs; ESLint-with-style-rules re-creates the debate it was meant to end. Whichever wins, the gate must auto-fix in a pre-commit hook and verify in CI, so humans never argue about commas again.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-type-checkers",
+      "title": "TypeScript & Type Checking",
+      "description": "Structural assignability, inference and narrowing, generics, the erasure boundary between types and runtime, and the strict flags that make checking worth running.",
+      "prerequisites": [
+        "fe-linters-formatters"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "typescript",
+          "types",
+          "narrowing",
+          "generics",
+          "strict",
+          "tsc"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A type checker is a program that reads your code without running it and proves, before any user ever sees a bug, that the shapes of your values line up: that the thing you call a function is a function, that the property you read exists, that the value you pass can be null only where null is handled. TypeScript is the dominant type checker for JavaScript, and its compiler tsc is the tool that runs the proofs. The payoff is not academic: entire categories of production crashes, the undefined-is-not-a-function family, become red squiggles at authoring time. This lesson teaches how TypeScript decides what is allowed, what it cannot know, and where the boundary between compile-time types and runtime values sits, because confusing those two is the most common source of false confidence.\n\n## Structural typing: shape is identity\n\nMost languages with types are nominal: a value fits a slot only if it was declared with the right named type, like a class name. TypeScript is structural instead: a value fits if it has the required shape, regardless of what it is called or where it came from. If a function expects an object with a name string and an age number, any object with at least those two properties is acceptable, even one created in a different file with no shared declaration. Extra properties are fine when the value flows through a variable; the checker only demands that the required members exist with compatible types. Optional properties never block assignment, because the contract says they may be absent. The lab below makes this concrete: you set how many fields the target requires, how many the source provides, whether there are optional fields, and whether the source carries extras, and it prints the assignability verdict with the missing-field count.\n\n{{widget:fe-type-checkers-widget-2}}\n\n## Annotations, inference, and where to write types\n\nYou can annotate a variable with a colon and a type, but TypeScript infers most types from the value you assign, and good TypeScript code leans on inference. The places worth annotating are the boundaries: function parameters, because callers are not visible at the definition, and return types of exported functions, because they pin the contract against accidental drift. Inside a function body, annotations are usually noise. The checker flows types through assignments and returns, so a variable initialized with a number is a number everywhere it is used, and reassigning a string to it is an error at the assignment, not at some distant crash site. This flow analysis is also what makes narrowing possible.\n\n## Unions and narrowing: teaching the checker what you know\n\nA union type says a value is one of several possibilities, like string or null. You cannot use a union directly as if it were one member; you must narrow it first with a check the checker understands. A typeof test narrows to a primitive, an Array.isArray test narrows to an array, an in test narrows to the object that has the property, and an equality test against null removes null from the union on the other branch. After the guard, the checker knows the narrower type for the rest of the block. The drill below is a greeting function whose declared input is a string but whose real callers also send null, undefined, empty strings and numbers, exactly the mess that happens at API boundaries. The broken version guards with a truthy test, which lets the number 5 through, and it also drops the comma from the greeting. Fix both so all six tests pass, and notice that the correct guard is a typeof check plus a length check, which is precisely the narrowing the type system would demand.\n\n{{widget:fe-type-checkers-widget-1}}\n\n## Generics: shapes with holes\n\nA generic is a type with a parameter, a shape with a hole you fill at the call site. A function that returns the first element of an array should not promise any; it should promise the element type of whatever array you pass. Writing the signature with a type parameter lets the checker carry that relationship through: pass an array of numbers and the result is a number, pass an array of users and the result is a user. Generics are how libraries stay type-safe without knowing your types in advance, and constraints let a generic demand a minimum shape, like requiring a length property. You will read generics far more often than you write them; the skill is recognizing that the hole is being filled by your argument, not by the library author.\n\n## The boundary: types are erased at runtime\n\nHere is the fact that prevents false confidence: TypeScript compiles to JavaScript by erasing the types. No annotation survives into the browser. The checker proves things about the code as written, but data arriving from fetch, from localStorage, from a form, was never checked by tsc; it is whatever the network sent. A response typed as User is a promise you made, not a fact the compiler verified. That is why boundary validation exists: parse unknown data with a runtime schema library, or write explicit guards, before letting it wear a typed name. The any type disables checking entirely and spreads that blindness to everything it touches; unknown is the honest alternative, because it forces you to narrow before use. Treat every any in a codebase as a small, documented debt.\n\nOne more tool worth knowing: the satisfies operator checks that a value matches a type without widening or casting it, so you keep the precise inferred type while still proving conformance. Reach for satisfies when you want validation of a literal, as only when you genuinely know more than the checker, and neither when a guard would do the job honestly.\n\n## Strict mode is the actual product\n\nTypeScript without strict mode is a different, weaker tool. The strict family, above all strictNullChecks, makes null and undefined separate types that must be handled, which is the single highest-value check the compiler offers. Turn it on at the start of a project; retrofitting it later means touching every file. Alongside it, noUncheckedIndexedAccess admits that array indexing can miss, and the noImplicitAny rule forbids the checker from silently giving up. These flags convert the most common runtime crashes into compile errors, and they are the reason two teams using the same language can have wildly different bug rates.\n\n## Who actually runs the checker\n\nA surprise for newcomers: the fast tools that build your app do not type-check it. esbuild and swc strip types syntactically, file by file, without ever comparing shapes across files, because full checking is a whole-program analysis and they are built for speed. Vite therefore serves and bundles code that may be full of type errors. The checking happens in two other places: your editor runs tsc as a language server and underlines mistakes live, and CI runs tsc with the noEmit flag as a separate gate that produces no output files and only reports errors. This two-pass model, fast transform plus slow proof, is deliberate: you get instant reloads while coding and a rigorous guarantee before merge. The failure to avoid is assuming a green build means checked types; if the pipeline never runs tsc, nobody is checking, and the editor squiggles are the only defense.\n\n## A worked example: typing a fetch boundary\n\nImagine loading a profile from an API. The honest signature returns unknown from the response parser, and a guard function checks that the parsed value is an object with a string name before it is allowed to become a Profile. If the check fails, you handle it explicitly: show a fallback, log the mismatch, retry. The dishonest version casts the response with as Profile and moves on; it compiles, it passes review, and it crashes the first time the API returns an error envelope instead of a profile. The difference between those two codebases is not the type system; it is whether the team treats types as proofs about checked code or as wishes about unchecked data.\n\n## Failure mode: it compiles, therefore it works\n\nSymptom: a release passes tsc with zero errors and still crashes on undefined for a subset of users. Diagnosis: an as cast or an any laundered unvalidated network data into a typed shape, so the checker proved things about a fiction. Fix: remove the cast, validate at the boundary, and let the checker force the handling code to exist. Re-test with a deliberately malformed response; the failure should become a handled branch, not an exception. The lesson generalizes: every cast is a place where you told the checker to stop looking.\n\n## Check yourself\n\nAnswer before reading on. First, why does an object with extra properties satisfy a target type, and when do extras actually get rejected? Second, what does a typeof guard do to a union inside its branch? Third, why does a clean tsc run say nothing about the shape of a fetch response, and what closes that gap? Fourth, your Vite build is green but the editor shows type errors; which tool is actually checking, and what must CI run to make the guarantee real?\n\n## What this lesson does not cover\n\nConditional and mapped types, declaration files, and project references are advanced machinery for library authors; here you have structural assignability, inference, narrowing, generics, erasure, and the strict flags that make the tool worth using. Bundling the checked code for the browser is next.\n\n## Key takeaways\n\n- TypeScript is structural: required shape decides assignability, extras flow through variables, optional fields never block.\n\n- Narrow unions with guards the checker understands; truthy tests are not type tests.\n\n- Types are erased at runtime; validate network and storage data at the boundary instead of casting it.\n\n- strictNullChecks is the highest-value flag; any is blindness, unknown is honesty.\n",
+        "widgets": [
+          {
+            "id": "fe-type-checkers-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "function greet(name) {\n  if (name) {\n    return 'Hello ' + name;\n  }\n  return 'Hello, guest';\n}",
+              "hint": "A truthy test is not a type test: guard with typeof name === 'string' plus a length check, and match the greeting format exactly, comma included.",
+              "testCases": [
+                "greet('Ada') => 'Hello, Ada'",
+                "greet('') => 'Hello, guest'",
+                "greet(null) => 'Hello, guest'",
+                "greet(undefined) => 'Hello, guest'",
+                "greet(5) => 'Hello, guest'",
+                "greet('Bo') => 'Hello, Bo'"
+              ],
+              "title": "Narrow the input before using it"
+            }
+          },
+          {
+            "id": "fe-type-checkers-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "need=3 have=4 opt=1 extra=1",
+              "processFunction": "function process(input) {\n  var keys = ['need','have','opt','extra'];\n  var defaults = { need: 3, have: 4, opt: 1, extra: 1 };\n  var vals = {};\n  var text = String(input == null ? '' : input).toLowerCase();\n  var i = 0; var n = text.length;\n  function sep(c) { return c === 32 || c === 9 || c === 10 || c === 13 || c === 44 || c === 58; }\n  while (i < n) {\n    var start = i;\n    while (i < n) { var c = text.charCodeAt(i); if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95) { i++; } else { break; } }\n    var key = text.slice(start, i);\n    while (i < n && sep(text.charCodeAt(i))) { i++; }\n    if (i < n && text[i] === '=') {\n      i++;\n      while (i < n && sep(text.charCodeAt(i))) { i++; }\n      var vs = i;\n      if (i < n && text[i] === '-') { i++; }\n      while (i < n && text.charCodeAt(i) >= 48 && text.charCodeAt(i) <= 57) { i++; }\n      var num = text.slice(vs, i);\n      if (keys.indexOf(key) >= 0 && num !== '' && num !== '-') { vals[key] = parseInt(num, 10); }\n    } else if (i === start) { i++; }\n  }\n  var v = {}; var missing = [];\n  for (var k = 0; k < keys.length; k++) { var kk = keys[k]; if (vals[kk] === undefined) { v[kk] = defaults[kk]; missing.push(kk); } else { v[kk] = vals[kk]; } }\n  if (v.need < 0) { return 'REJECTED: need must be >= 0'; }\n  if (v.have < 0) { return 'REJECTED: have must be >= 0'; }\n  if (v.opt < 0) { return 'REJECTED: opt must be >= 0'; }\n  if (v.extra !== 0 && v.extra !== 1) { return 'REJECTED: extra must be 0 (no extra props) or 1 (extra props)'; }\n  var short = v.need - v.have;\n  if (short < 0) { short = 0; }\n  var verdict;\n  if (short > 0) { verdict = 'MISSING ' + short + ' REQUIRED FIELD(S)'; }\n  else if (v.extra === 0 && v.have === v.need) { verdict = 'EXACT FIT'; }\n  else { verdict = 'ASSIGNABLE: structure matches, extras are fine'; }\n  var out = [];\n  out.push('target requires ' + v.need + ' field(s), plus ' + v.opt + ' optional');\n  out.push('source provides ' + v.have + ' field(s)' + (v.extra === 1 ? ', including extras' : ''));\n  out.push('optional fields never block assignment');\n  out.push('missing required: ' + short);\n  out.push('verdict: ' + verdict);\n  if (missing.length > 0) { out.push('Using defaults for: ' + missing.join(', ')); }\n  return out.join(String.fromCharCode(10));\n}",
+              "label": "Structural assignability lab",
+              "widgetId": "fe-type-checkers-widget-2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-bundlers",
+      "title": "Bundlers: Vite, esbuild, Rollup, Rolldown, Parcel, swc",
+      "description": "Why bundling exists, the dev-server versus production-build split, the shared pipeline from entry to hashed chunks, and how to choose a build setup.",
+      "prerequisites": [
+        "fe-type-checkers"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "vite",
+          "esbuild",
+          "rollup",
+          "rolldown",
+          "parcel",
+          "swc",
+          "tree-shaking",
+          "hmr"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A bundler is the tool that turns your source files into the files a browser actually loads. You write dozens or hundreds of modules with TypeScript types, JSX, and bare imports like react that no browser understands; the bundler resolves those imports, compiles the syntax away, removes what nothing uses, and emits a small set of plain JavaScript files with names a CDN can cache forever. Without it you would hand-manage script tags and ship code the browser cannot parse. This lesson teaches the pipeline every modern bundler shares, the two different jobs a build tool does in development and production, and how to choose between the tools you will meet: Vite, esbuild, Rollup, Rolldown, Parcel and swc.\n\n## Why bundle at all\n\nBrowsers can load ES modules natively, so it is fair to ask why a build step exists. Three reasons survive scrutiny. First, bare specifiers: import from react is a name, not a path, and something must map it to a file in node_modules. Second, syntax: TypeScript and JSX are not JavaScript, and the type-checker lesson already showed that types must be stripped before the browser sees the code. Third, request economics: a hundred small modules means a hundred requests on the critical path, and even with HTTP multiplexing the waterfall of discovering imports costs real time on real networks. Bundling collapses that graph into a few files the browser can fetch in parallel. The backend latency lesson covers why round trips dominate; the same physics applies here. On localhost the calculus flips, which is exactly why the dev server can serve modules unbundled and still feel instant: the round trips it saves in production are nearly free on your own machine.\n\n## Two jobs: dev server and production build\n\nA modern build tool lives two lives. In development it runs a server whose job is feedback speed: start instantly, serve modules on demand, and when a file changes, replace just that module in the running page without losing state. That last trick is hot module replacement, HMR, and it is why editing a component updates the screen in milliseconds with your form input still intact. In production the job inverts: nobody cares how long the build takes, only how small and cacheable the output is, so the tool spends its time on whole-program optimizations like tree-shaking, minification and chunk splitting. Vite is the clearest example of the split: native ESM plus esbuild in dev, a full optimizing bundle for prod. Understanding which life you are in explains most surprising behavior differences between dev and build.\n\n## How HMR actually propagates\n\nWhen a file changes, the dev server sends the new module over a websocket, and the client runtime swaps it into the module graph. The swap walks upward from the changed module until it finds a boundary that accepts the update: a component file accepts its own replacement, which is why React Fast Refresh can re-render a component while keeping its state. If no boundary accepts, the runtime falls back to a full reload, which is the correct behavior rather than a failure. This is also why editing a plain utility sometimes reloads the page while editing a component does not: the utility has no accepting boundary above it until the reload root. Knowing the propagation rule turns HMR from magic into a mechanism you can reason about.\n\n## The pipeline, stage by stage\n\nEvery bundler walks the same road. It starts at the entry and resolves each import to a file, building the module graph. It transforms each file, stripping types and compiling JSX, a job done by esbuild or swc at near-native speed. It tree-shakes: because ESM imports and exports are static, the tool can prove which exports nothing imports and drop them, unless a package marks its files as having side effects. It decides chunk boundaries, splitting at dynamic imports so a route loads only when visited. Finally it hashes file contents into filenames and writes a manifest, so unchanged files keep their URLs and stay cached across deploys. The diagram below is that pipeline; click the decision node to see the two paths a module can take depending on whether anything imports it dynamically.\n\n{{widget:fe-bundlers-widget-2}}\n\n## Tree-shaking and the sideEffects contract\n\nTree-shaking only works on static structure. An ESM export that no module imports can be removed because the analyzer sees every import at build time; a CommonJS module that computes its exports at runtime cannot be analyzed the same way, which is one reason the ecosystem moved to ESM. The subtle failure is side effects: a file that polyfills a global or registers a component does something merely by being imported, so dropping it changes behavior even if no export is used. The sideEffects field in package.json is the contract where a package declares which files are pure; get it wrong and the bundler either ships dead code or deletes something load-bearing. When a feature vanishes only in production builds, a bad sideEffects declaration is a prime suspect.\n\n## Code splitting and the caching payoff\n\nSplitting is how a large app stays fast on first load. A dynamic import at a route boundary tells the bundler to emit that subtree as its own chunk, fetched when the user navigates there. Shared dependencies can be pulled into a vendor chunk so app code changes do not invalidate library code. Content hashing completes the story: a file named app.3f9c2.js changes its name only when its bytes change, so the server can send cache headers that say immutable and the browser never re-downloads what it already has. The backend HTTP caching lesson covers the header mechanics; the bundler is the producer that makes those headers safe. Splitting and hashing together are why a deploy can ship one changed route while every other file stays cached on every device that visited before.\n\n## The field, honestly\n\nesbuild is a Go binary that transforms and bundles at speeds that reset expectations; it is the engine inside other tools as often as it is used alone. swc is the Rust equivalent for transforms, and Rolldown is the Rust bundler being built to unify Vite's dev and prod engines. Rollup is the mature ESM-first bundler with the deepest output control, the right choice when the bundle itself is your product, like a published library. Parcel infers everything from source files and asks for no config. Vite composes these engines into the dev/prod split described above and is the default for application work. The trade-off below puts four setups against a concrete brief; write your justification before comparing metrics, because the constraints decide, not the fashion.\n\n{{widget:fe-bundlers-widget-1}}\n\n## A worked example: reading a build report\n\nRun a production build and read the output table like an engineer. A vendor chunk of several hundred kilobytes gzipped is your libraries; if it dominates, check whether a heavy dependency is imported wholesale where a subpath import would tree-shake. A route chunk that contains another route's code means a shared import pulled them together; a dynamic import at the right boundary separates them. An asset with no hash in its name will be cached wrongly or not at all. The report is a map of what every user downloads; treating it as a budget you review each sprint is the habit that keeps an app fast as it grows.\n\n## Source maps: debugging what you shipped\n\nMinified output is unreadable, so the build can emit a source map, a file that maps every generated position back to the original source line. DevTools loads it automatically in development, and for production you choose a policy: public maps let anyone read your source, hidden maps keep the files off the server but let an error tracker symbolicate stack traces. Shipping no maps means every production stack trace is a wall of single-letter names. The mature default for an application is hidden maps uploaded to your error tracking, so users download nothing extra while your incident channel stays readable.\n\n## Failure mode: works in dev, broken in prod\n\nSymptom: a feature works under the dev server and disappears or crashes in the production build. Diagnosis: the two lives differ, and the usual culprits are a bad sideEffects flag that let tree-shaking delete a load-bearing import, code that relied on dev-only behavior, or an environment variable inlined at build time with the wrong value. Fix: reproduce with a local preview of the real build, bisect the optimization responsible, and correct the contract rather than disabling the optimization wholesale. Re-test the preview, not the dev server, because the dev server was never the thing that was broken.\n\n## Check yourself\n\nAnswer before reading on. First, why does the dev server skip bundling while the production build insists on it? Second, what must be true about a module's exports for tree-shaking to remove them safely, and what does sideEffects declare? Third, how do content hashes and immutable cache headers cooperate across deploys? Fourth, editing a React component keeps your form state but editing a shared utility reloads the page; explain both behaviors with the accepting-boundary rule, and say which one is a bug.\n\n## What this lesson does not cover\n\nWriting bundler plugins, server-side rendering builds, and module federation are deeper topics; the meta-framework lessons later in this track build on this pipeline. Here you have the why of bundling, the dev/prod split, the shared pipeline, and an honest map of the tool field.\n\n## Key takeaways\n\n- Bundling exists for bare imports, syntax the browser cannot run, and request economics; the dev server optimizes feedback, the build optimizes bytes.\n\n- Tree-shaking needs static ESM structure and an honest sideEffects contract.\n\n- Dynamic imports split chunks; content hashes make immutable caching safe across deploys; hidden source maps keep production stack traces readable without publishing your source.\n\n- Vite is the application default; esbuild/swc/Rolldown are the speed layer; Rollup wins for library output; Parcel wins for zero-config.\n",
+        "widgets": [
+          {
+            "id": "fe-bundlers-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You are setting up the build for a new React single-page app: TypeScript, JSX, route-level code splitting, and a CI pipeline that must stay fast. Which build setup do you choose?",
+              "options": [
+                {
+                  "id": "vite",
+                  "name": "Vite",
+                  "description": "Native-ESM dev server with instant start; esbuild pre-bundles dependencies; Rollup (or Rolldown) produces the optimized production build.",
+                  "pros": [
+                    "Instant dev server and fast HMR regardless of app size",
+                    "Sensible production defaults: splitting, hashing, asset handling"
+                  ],
+                  "cons": [
+                    "Dev and prod use different engines, so rare dev-only/prod-only bugs exist",
+                    "Plugin ecosystem split between Rollup and Vite APIs"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "esbuild",
+                  "name": "esbuild alone",
+                  "description": "One Go binary transforms and bundles everything, dev and prod, with a tiny config surface.",
+                  "pros": [
+                    "Extremely fast builds; one engine everywhere",
+                    "Minimal configuration for simple apps"
+                  ],
+                  "cons": [
+                    "No built-in HMR dev server; you assemble one yourself",
+                    "Fewer production optimizations and a smaller plugin ecosystem"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 9,
+                    "complexity": 5,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "rollup",
+                  "name": "Rollup + plugins",
+                  "description": "The ESM-first bundler with explicit plugin chains for TS, JSX, node resolution and minification.",
+                  "pros": [
+                    "Fine-grained control over the output and chunking",
+                    "Mature plugin ecosystem; excellent library builds"
+                  ],
+                  "cons": [
+                    "You assemble and maintain the whole pipeline yourself",
+                    "Slower than the Rust/Go generation on big trees"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "parcel",
+                  "name": "Parcel",
+                  "description": "Zero-config bundler that infers everything from your source files, with built-in transforms and a dev server.",
+                  "pros": [
+                    "True zero-config start; conventions over files",
+                    "Caching makes repeat builds fast"
+                  ],
+                  "cons": [
+                    "Less control when you need unusual output",
+                    "Smaller community than the Vite ecosystem today"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 6,
+                    "complexity": 2,
+                    "scalability": 5
+                  }
+                }
+              ],
+              "explanation": "For the stated brief, Vite is the default answer: the dev experience and the production defaults cover every requirement with almost no configuration. esbuild alone wins for libraries and tools where you control the whole pipeline; Rollup wins when output shape is the product, like publishing a package; Parcel wins when zero-config matters more than ecosystem depth. The Rust generation (swc for transforms, Rolldown for bundling) is collapsing the speed gap inside these tools rather than replacing the decision.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-bundlers-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Bundler pipeline: source to dist",
+                "nodes": [
+                  {
+                    "id": "entry",
+                    "label": "Entry graph",
+                    "type": "input",
+                    "description": "The build starts at the entry (index.html or main.tsx) and walks every import to discover the module graph."
+                  },
+                  {
+                    "id": "resolve",
+                    "label": "Resolve imports",
+                    "type": "process",
+                    "description": "Bare specifiers map to node_modules files, relative paths to project files; aliases and extensions are applied here."
+                  },
+                  {
+                    "id": "transform",
+                    "label": "Transform (TS/JSX)",
+                    "type": "process",
+                    "description": "esbuild or swc strips TypeScript types and compiles JSX to plain JavaScript, file by file, without type checking."
+                  },
+                  {
+                    "id": "shake",
+                    "label": "Tree-shake",
+                    "type": "process",
+                    "description": "Statically analyze ESM imports and exports; drop exports nothing imports, unless sideEffects flags mark the file impure."
+                  },
+                  {
+                    "id": "split",
+                    "label": "Dynamic import?",
+                    "type": "decision",
+                    "description": "A dynamic import() marks a split point: the imported subtree becomes its own chunk, loaded on demand."
+                  },
+                  {
+                    "id": "chunks",
+                    "label": "Emit chunks",
+                    "type": "process",
+                    "description": "Split subtrees and shared vendor code become separate chunk files so the first page loads only what it needs."
+                  },
+                  {
+                    "id": "hash",
+                    "label": "Hash + manifest",
+                    "type": "process",
+                    "description": "Content hashes go into filenames so unchanged files keep their URLs and stay cached; a manifest maps names for the HTML."
+                  },
+                  {
+                    "id": "out",
+                    "label": "dist/ ready",
+                    "type": "output",
+                    "description": "Static files ready to deploy: HTML, hashed JS and CSS chunks, assets. No server logic, just files a CDN can serve."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "entry",
+                    "to": "resolve"
+                  },
+                  {
+                    "from": "resolve",
+                    "to": "transform"
+                  },
+                  {
+                    "from": "transform",
+                    "to": "shake"
+                  },
+                  {
+                    "from": "shake",
+                    "to": "split"
+                  },
+                  {
+                    "from": "split",
+                    "to": "chunks",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "split",
+                    "to": "hash",
+                    "label": "no"
+                  },
+                  {
+                    "from": "chunks",
+                    "to": "hash"
+                  },
+                  {
+                    "from": "hash",
+                    "to": "out"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
