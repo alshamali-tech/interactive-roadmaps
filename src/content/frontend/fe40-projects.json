@@ -1,0 +1,830 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe40-projects",
+    "title": "Graded Projects",
+    "description": "Four graded builds that turn the frontend track into evidence. Each lesson opens a project brief - milestones, runnable acceptance gates, failure drills and a 100-point rubric - and teaches the decisions that make the build correct.",
+    "order": 40
+  },
+  "lessons": [
+    {
+      "id": "fe-proj-dashboard",
+      "title": "Project 1: Data Dashboard",
+      "description": "Build a filtered, sortable dashboard with summary cards and an SVG chart, graded by twelve runnable gates: URL-owned view state, pure derivation, no input mutation, and a keyboard-operable empty state.",
+      "prerequisites": [
+        "fe-ai-features",
+        "fe-state-management",
+        "fe-data-fetching",
+        "fe-component-testing"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 45,
+        "tags": [
+          "project",
+          "dashboard",
+          "url-state",
+          "derivation",
+          "charts",
+          "testing"
+        ],
+        "version": "1.0.0"
+      },
+      "rubric": {
+        "passScore": 60,
+        "criteria": [
+          {
+            "id": "correctness",
+            "title": "Correctness - acceptance gates",
+            "detail": "Run the brief gate scripts and record how many pass. Score = round(40 x passed / 12).",
+            "weight": 40,
+            "evidence": {
+              "kind": "gates",
+              "total": 12
+            }
+          },
+          {
+            "id": "tests",
+            "title": "Tests",
+            "detail": "Assertions 5, isolation 5, critical paths 5.",
+            "weight": 15,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "failure",
+            "title": "Failure handling",
+            "detail": "Six drills survived (6 x 3) + DRILLLOG quality 2.",
+            "weight": 20,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "design",
+            "title": "Clean design",
+            "detail": "Boundaries 5, naming 5, DECISIONS.md 5.",
+            "weight": 15,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "ux",
+            "title": "UX and accessibility",
+            "detail": "Keyboard operability 4, empty/error states 3, chart alternative 3.",
+            "weight": 10,
+            "evidence": {
+              "kind": "manual"
+            }
+          }
+        ]
+      },
+      "content": {
+        "markdown": "A project lesson is a build, not a reading. Project 1 asks you to turn the state and data skills from the core modules into a data dashboard a teammate would actually open every morning: five hundred rows of sales data, a text filter, a category filter, sortable columns, summary cards, one honest chart, and a URL that remembers exactly what you were looking at. No backend to write - the dataset ships as a static JSON file - so every hour goes into the part that is genuinely hard: keeping one source of truth for state and deriving everything else from it. The skill being graded is not chart drawing. It is state ownership: filters that survive refresh and the back button, sorts that never corrupt the data they display, and a chart that always agrees with the table because both are computed from the same rows. Budget 10 to 14 hours of build time; this lesson is the map, not the build.\n\n## What you are building\n\nSix behaviors, each with a contract. The app loads 500 rows from a static JSON file and renders them in a table with columns for name, category, region, visits and revenue. A text input filters by name, case-insensitively, as a substring. A category select filters to one category or all. Clicking a column header sorts by that column, and clicking again reverses the direction; the active column and direction are visibly marked. Three summary cards show the count, total visits and total revenue of the filtered rows - not of all rows. One bar chart shows revenue by category for the filtered rows. And the whole view state - query, category, sort key, sort direction - lives in the URL search params, so a refresh, a shared link, or the back button restores exactly the view you had.\n\nThe rules that make it a dashboard instead of a toy: filtering and sorting are pure functions over the rows, never mutations of them; the chart and the cards read the same derived array the table reads, so they cannot disagree; an empty result renders an explicit empty state with a reset action, not a blank region; and every interactive control is reachable and operable by keyboard with a visible focus ring.\n\n## The brief is the contract\n\nThe full specification lives in the course repository at src/content/_drafts/frontend/projects/f1-dashboard.md. Open it in your editor before you write code; it is not rendered inside the app, and it is the document you grade against. It contains six milestones, each with a Build step, a Prove-it command with an expected result, and a Break-it injection with a definition of survived. It contains twelve acceptance gates, each a runnable command with an observable pass condition, and six failure drills. The rubric is five categories totaling 100 points: correctness 40, computed as round(40 times gates passed divided by 12), tests 15, failure handling 20, clean design 15, and UX and accessibility 10. Bands: 90 and above is distinction, 75 to 89 solid, 60 to 74 pass with gaps, below 60 redo. You grade yourself against evidence you record in the app's rubric panel; no autograder ships, and writing the gate scripts is part of the skill being graded.\n\n## One source of truth: the URL\n\nThe state-placement lesson taught the rule; this project makes you live with it. Filter and sort state is shareable state - a colleague should be able to open your link and see your view - so its home is the URL, not a component's useState and not a global store. The component reads the search params, derives the rows, and renders. Changing a control writes the params; it never writes a second copy of the state anywhere else. The moment you keep query in both the URL and a useState, you own a synchronization problem: back button, refresh, and shared links each become a bug report. Read from the URL, write to the URL, and let React re-render from the single source.\n\nDerived data follows the same discipline. The filtered-and-sorted array is computed on render from rows plus params - it is never stored in state, never cached in a ref, never written back into the rows array. The cards and the chart consume that same derived array. If you find yourself writing code that updates the chart when the table changes, stop: you have two sources of truth, and the fix is to delete one of them, not to synchronize them harder.\n\n## Worked example: the selection function\n\nThe mutator below is the heart of the dashboard: selectRows takes the rows, a query and a sort key, and returns the rows to display. As shipped it passes three of its six tests and fails three, because it carries the two bugs this project exists to teach. First, the filter is case-sensitive: searching ada finds nothing even though Ada is in the data, because includes compares raw strings. Second, it sorts the caller's rows array in place before filtering, so the original data is reordered as a side effect - the next render derives from corrupted input and the chart quietly disagrees with the table. Fix both: filter case-insensitively into a new array and sort only that copy, leaving the input untouched. All six tests pass, and the last two - the ones that check the input array's order after the call - are the ones that matter most, because they encode the no-mutation contract.\n\n{{widget:fe-proj-dashboard-widget-1}}\n\n## Where the view state lives: the decision\n\nThe trade-off below is the project's central design decision, and the brief requires you to record your choice and its reasons in DECISIONS.md. Component state is the fastest to write and the first to break sharing. URL params cost a little serialization discipline and buy refresh, back, and share for free. A global store is the right home for genuinely cross-page client state, but for a single view it adds a layer that must be kept in sync with the URL anyway. Server-side session state is the wrong tool for a static dashboard and is listed so you can articulate why. There is a defensible answer for most teams here, and the brief's gate is that your implementation matches your written decision.\n\n{{widget:fe-proj-dashboard-widget-2}}\n\n## Charts without a framework\n\nYou do not need a chart library for one bar chart, and this project deliberately forbids one: render the bars as SVG rects computed from the derived rows, with a text label and value per bar, and a visually-hidden table alternative so a screen reader gets the same numbers. The maximum bar height scales to the largest category total, and when the filtered set is empty the chart region renders the same empty state as the table. This constraint is not austerity; it is the point. A chart you compute yourself cannot drift from the data, and you will understand every pixel of it - which is exactly the understanding a library hides and a reviewer will ask you to demonstrate.\n\n## Testing the derivation\n\nBecause selection is a pure function, its tests are cheap and decisive: assert the case-insensitive match, assert the sort order for both directions, assert that the input array's order is unchanged after the call, and assert the empty-result case returns an empty array rather than the full set. Then test the URL contract at the component level: render with a query param and assert the input shows it; change the input and assert the param updates; navigate back and assert the view restores. Those three assertions are the difference between a dashboard that works on your machine and one that works when shared. The brief's gates run exactly these tests, so writing them is not extra credit - it is the correctness score.\n\n## Failure modes\n\nSymptom: pressing the back button after changing a filter leaves the controls showing the old query while the table shows the new one. Diagnosis: query lives in both useState and the URL, and only one of them updates on navigation. Fix: delete the useState copy; read the params on every render.\n\nSymptom: after sorting by revenue, the category chart shows totals that do not match the table, and refreshing changes the numbers again. Diagnosis: the sort mutated the shared rows array, so later derivations read reordered or partially filtered data. Fix: sort a copied, filtered array; add the no-mutation test to your gate suite.\n\nSymptom: a query that matches nothing renders an empty table region with the old summary cards still showing totals. Diagnosis: the cards read the unfiltered rows instead of the derived array. Fix: point every consumer at the one derived array, and render an explicit empty state with a reset control.\n\n## Check yourself\n\n1. Why is the URL the right home for filter and sort state, and what breaks the moment a second copy exists in component state?\n2. Your sort function receives the rows array. What exactly goes wrong downstream if it sorts in place, and which test catches it?\n3. The chart and the table disagree after a filter change. Without looking at the code, what is the most likely structural cause?\n4. Why does this project forbid a chart library, and what does the SVG constraint force you to understand?\n\n## What this lesson does not cover\n\nNo server, no authentication, no live data - the dataset is static by design so the project stays focused on state and derivation. Pagination beyond a simple page param, virtualized lists for huge datasets, and multi-chart dashboards are real concerns the performance module covers; here 500 rows render fine without them. The storefront project adds SSR and money; the realtime project adds shared state across users; this one stays single-user and local.\n\n## Key takeaways\n\n- The brief is the contract: six milestones, twelve runnable gates, six drills, and a 100-point rubric you grade with recorded evidence.\n- Shareable view state lives in the URL; read it, write it, and keep no second copy.\n- Derived data is computed, never stored: one filtered-and-sorted array feeds the table, the cards and the chart.\n- Never mutate the input: filter into a new array, sort the copy, and prove it with a test that checks the original order.",
+        "widgets": [
+          {
+            "id": "fe-proj-dashboard-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the selection function",
+              "brokenCode": "function selectRows(rows, query, sortKey) {\n  rows.sort((a, b) => (a[sortKey] > b[sortKey] ? 1 : -1));\n  return rows.filter((r) => r.name.includes(query));\n}",
+              "hint": "Two bugs: the filter compares raw strings, and the sort runs on the caller's array before filtering. Filter a case-insensitive copy and sort only that copy.",
+              "testCases": [
+                "selectRows([{name:'Ada',visits:3}], 'Ada', 'visits') => [{name:'Ada',visits:3}]",
+                "selectRows([{name:'Bob',visits:1},{name:'Ada',visits:3},{name:'Cyd',visits:2}], 'Ada', 'visits') => [{name:'Ada',visits:3}]",
+                "selectRows([{name:'Ada',visits:3}], 'ada', 'visits') => [{name:'Ada',visits:3}]",
+                "selectRows([{name:'Bob',visits:1},{name:'Cyd',visits:2},{name:'Ada',visits:3}], '', 'visits') => [{name:'Bob',visits:1},{name:'Cyd',visits:2},{name:'Ada',visits:3}]",
+                "(function () { var rows = [{name:'Ada',visits:3},{name:'Bob',visits:1}]; selectRows(rows, 'Ada', 'visits'); return rows[0].name; })() => 'Ada'",
+                "(function () { var rows = [{name:'Cyd',visits:2},{name:'Ada',visits:3},{name:'Bob',visits:1}]; selectRows(rows, '', 'name'); return rows.map(function (r) { return r.name; }).join(','); })() => 'Cyd,Ada,Bob'"
+              ]
+            }
+          },
+          {
+            "id": "fe-proj-dashboard-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your dashboard's filter, sort and page state must survive refresh, the back button, and being shared as a link. Where does that state live?",
+              "options": [
+                {
+                  "id": "url",
+                  "name": "URL search params",
+                  "description": "Read the params on render; write them on every control change. The URL is the single source of truth.",
+                  "pros": [
+                    "Refresh, back and share work for free",
+                    "No second copy to synchronize",
+                    "State is inspectable and linkable"
+                  ],
+                  "cons": [
+                    "Requires serialization discipline",
+                    "Very long state can hit URL length limits"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "usestate",
+                  "name": "Component useState",
+                  "description": "Keep query and sort in local component state only.",
+                  "pros": [
+                    "Fastest to write",
+                    "No serialization needed"
+                  ],
+                  "cons": [
+                    "Lost on refresh",
+                    "Back button does not restore the view",
+                    "A shared link shows the default view"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 2,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "store",
+                  "name": "Global client store",
+                  "description": "Put the view state in a shared store alongside other client state.",
+                  "pros": [
+                    "Readable across pages",
+                    "Good devtools"
+                  ],
+                  "cons": [
+                    "Must still be synced with the URL for sharing",
+                    "An extra layer for a single view"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "session",
+                  "name": "Server-side session",
+                  "description": "Persist the view on the server per user session.",
+                  "pros": [
+                    "Survives across devices"
+                  ],
+                  "cons": [
+                    "Needs a backend this project does not have",
+                    "A round trip per control change",
+                    "Wrong tool for a static dashboard"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 4,
+                    "complexity": 7,
+                    "scalability": 5
+                  }
+                }
+              ],
+              "explanation": "Shareable view state belongs in the URL: it is the only option that makes refresh, back and sharing correct without a synchronization layer. A store is for genuinely cross-page client state; component state is for ephemeral UI; a server session is the wrong tool for a static dashboard.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-proj-storefront",
+      "title": "Project 2: Storefront",
+      "description": "Build a catalog, cart and checkout graded by twelve gates: integer-cent money, SSG plus revalidation, a throttled-mobile performance budget, an idempotent order, and a keyboard-and-screen-reader checkout.",
+      "prerequisites": [
+        "fe-proj-dashboard",
+        "fe-rendering-modes",
+        "fe-core-web-vitals",
+        "fe-a11y-semantics"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 50,
+        "tags": [
+          "project",
+          "storefront",
+          "money",
+          "ssr",
+          "performance",
+          "accessibility"
+        ],
+        "version": "1.0.0"
+      },
+      "rubric": {
+        "passScore": 60,
+        "criteria": [
+          {
+            "id": "correctness",
+            "title": "Correctness - acceptance gates",
+            "detail": "Run the brief gate scripts and record how many pass. Score = round(40 x passed / 12).",
+            "weight": 40,
+            "evidence": {
+              "kind": "gates",
+              "total": 12
+            }
+          },
+          {
+            "id": "tests",
+            "title": "Tests",
+            "detail": "Assertions 5, isolation 5, critical paths 5.",
+            "weight": 15,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "failure",
+            "title": "Failure handling",
+            "detail": "Six drills survived (6 x 3) + DRILLLOG quality 2.",
+            "weight": 20,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "performance",
+            "title": "Performance budget",
+            "detail": "Recorded Lighthouse runs: LCP <= 2500, INP <= 200, CLS <= 0.1 on throttled mobile.",
+            "weight": 15,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "a11y",
+            "title": "Accessibility",
+            "detail": "Labels and associated errors 4, keyboard-only order path 3, axe scan 3.",
+            "weight": 10,
+            "evidence": {
+              "kind": "manual"
+            }
+          }
+        ]
+      },
+      "content": {
+        "markdown": "Project 2 is where the frontend meets consequences: money, performance budgets, and assistive technology. You will build a small storefront - a product catalog, a product detail page, a cart, and a checkout form - against a static product feed and a mock order endpoint. The catalog pages are generated at build time and revalidated on a schedule; the cart is client state; the checkout is a real form with real validation. The skills being graded are the ones a shop cannot compromise on: prices that are exact to the cent, pages that load fast on a mid-range phone, and a checkout a keyboard or screen-reader user can complete alone. A storefront that is beautiful and wrong about money is worse than no storefront, and a checkout that excludes ten percent of buyers is a business decision you made by accident. Budget 14 to 18 hours; this lesson is the map, not the build.\n\n## What you are building\n\nFive surfaces, each with a contract. The catalog lists twelve products from a static JSON feed with name, price in integer cents, category and an image; each card links to a detail page. The detail page shows the product, a quantity stepper bounded 1 to 99, and an add-to-cart action that announces its result to assistive technology. The cart lives in client state persisted to localStorage, shows line quantities and line totals, allows quantity edits and removals, and displays a subtotal, a fixed tax line and a grand total - all computed in integer cents. The checkout form collects name, email and address with inline validation, disables submission while in flight, and posts an idempotent order to a mock endpoint that echoes it back. And every page meets the performance budget below on a throttled mobile profile.\n\nThe rules that make it a shop instead of a demo: money is integer cents everywhere in logic, formatted to a display string only at the render edge; the order request carries an idempotency key so a double-click or a retry cannot create two orders; product pages are static or revalidated, never rendered per request from scratch; and the entire browse-to-order path is completable with a keyboard alone, with focus managed across route changes and cart updates announced, not silent.\n\n## The brief is the contract\n\nThe full specification lives at src/content/_drafts/frontend/projects/f2-storefront.md in the course repository. It contains six milestones with Build, Prove-it and Break-it steps, twelve acceptance gates, and six failure drills. The rubric totals 100 points: correctness 40, computed as round(40 times gates passed divided by 12), tests 15, failure handling 20, performance 15, and accessibility 10. Bands: 90 and above distinction, 75 to 89 solid, 60 to 74 pass with gaps, below 60 redo. The performance category is earned with recorded Lighthouse runs against the declared budget - LCP at most 2500 milliseconds, INP at most 200 milliseconds, CLS at most 0.1 on the throttled mobile profile - and the accessibility category with a recorded axe scan plus the keyboard-only walkthrough. You grade yourself against evidence; the gates are scripts you write, and writing them is part of the skill.\n\n## Money is integers until the last moment\n\nThe storefront's correctness core is the cart total, and the rule is absolute: compute in integer cents, format once at the edge. Floating-point dollars are binary fractions, and decimal prices do not live cleanly in them - 0.1 plus 0.2 is 0.30000000000000004 in every JavaScript engine, and a cart that accumulates such lines will eventually show a total that disagrees with the sum of its displayed lines by a cent. Customers notice. Worse, a total computed one way on the client and another way on the server produces order mismatches that support teams chase for weeks. Integer cents make the arithmetic exact: multiply price by quantity, sum the integers, apply the tax as an integer basis-point calculation with a single declared rounding step, and divide by 100 only inside the formatter. The brief requires the rounding rule to be written down in DECISIONS.md, because a rounding rule nobody wrote down is a rounding rule nobody can verify.\n\n## Meeting the budget by architecture\n\nThe performance budget is met by decisions made before any optimization pass, and the brief orders them by leverage. Static HTML for product pages means the largest contentful element exists in the first response - no client fetch stands between the visitor and the product image. Images ship in a modern format at the size they render, with explicit width and height so nothing shifts when they arrive; that single habit is most of the CLS budget. Fonts use a system stack or a single self-hosted face with font-display swap, because a render-blocking font is a tax on every visit. JavaScript is budgeted by route: the catalog ships no cart logic, the cart ships no checkout validation, and the bundle analyzer output is recorded in the evidence folder so the budget is a number you can defend, not a vibe. Measure on the throttled mobile profile from the start - a budget met only on your laptop is not met - and record three runs per page so a lucky run cannot masquerade as a pass.\n\n## Worked example: the cart total\n\nThe mutator below is the cart's total function. As shipped it passes three of six tests: the empty cart, and the two single-line cases where its bugs happen to be invisible. It carries two independent defects. First, it ignores quantity entirely - it adds each line's price once, so three of the same item costs the same as one. Second, it divides each line by 100 and accumulates floating-point dollars, so a cart of a 10-cent line and a 20-cent line totals 0.30000000000000004 instead of 0.3. Fix both: multiply price by quantity in integer cents, sum the cents, and divide once at the end. The two-line drift test and the quantity tests each isolate one bug, which is exactly how the brief's gate suite is structured - one failure, one cause, one fix.\n\n{{widget:fe-proj-storefront-widget-1}}\n\n## Rendering: static where you can, client where you must\n\nThe rendering-modes lesson gave you the vocabulary; the storefront forces the decision. Product data changes rarely, so catalog and detail pages are generated at build time and revalidated on a schedule - a visitor gets HTML immediately, the page is cacheable at the edge, and the LCP budget is met by architecture rather than by heroics. The cart is the opposite: per-user, volatile, and meaningless to a crawler, so it is client-rendered from local state. The checkout is a client form posting to an endpoint. The failure mode to avoid is rendering product pages per request because it felt simpler - you pay server cost and latency on every visit to serve bytes that changed yesterday. The trade-off below is this decision with its real costs, and the brief requires your choice and its reasons in DECISIONS.md.\n\n{{widget:fe-proj-storefront-widget-2}}\n\n## Cart persistence and its limits\n\nThe cart survives refresh because it persists to localStorage, and persistence is a contract with your future self. Version the stored shape: a cart object carries a schema version, and a loader that meets an unknown version or a malformed payload starts an empty cart and logs a warning rather than crashing the app - the same hostile-boot discipline the backend projects teach, applied to browser storage. Validate every line on load: product ids must exist in the feed, quantities must be integers in the declared bounds, and prices are never trusted from storage - they are looked up from the current feed, because a price persisted yesterday is not today's price. Two tabs share one storage, so listen for the storage event and reconcile, or accept last-write-wins and write that decision down; what you may not do is let two tabs silently diverge and then overwrite each other at checkout. And persist only what the cart owns: no form values, no tokens, nothing personal - storage is for the basket, not for the customer.\n\n## The checkout is an accessibility gauntlet\n\nForms are where accessibility debt comes due. Every input needs a programmatic label, not a placeholder; every validation error needs to be associated with its field and announced, not just painted red; the submit button's disabled state must be real, not visual; and after a successful order the focus moves to the confirmation heading so a screen-reader user knows what happened. The quantity stepper in the cart must be operable by keyboard with its value announced on change, and the add-to-cart action must announce the result through a live region - a silent cart is a cart a blind user cannot trust. The brief's accessibility gate is a recorded keyboard-only run of the full browse-to-order path plus an axe scan with zero serious violations. Treat that gate as a user, not a checkbox: do the run with your monitor off and a screen reader on, and fix what you actually hit.\n\n## Testing the money path\n\nMoney code deserves a stronger test style than example-based assertions alone. Generate fifty random carts - random products, random quantities - and assert the invariant that matters: the grand total equals the sum of the displayed line totals plus the declared tax, exactly, for every cart. One such property test catches drift that a dozen hand-picked examples miss, because drift depends on which prices combine. Add the boundary cases by hand: quantity 1 and 99, an empty cart, a removed line, a tax base that lands exactly on a half-cent so your rounding rule is exercised. Then test the order path's failure behavior: post the same idempotency key twice and assert one order, and render a product page from a stale feed while the client holds a fresh one and assert your hydration strategy does not produce two prices. These are the brief's correctness gates in miniature; write them first and the implementation has a referee.\n\n## Failure modes\n\nSymptom: the grand total occasionally differs from the sum of the displayed line totals by one cent, and only for certain carts. Diagnosis: per-line floating-point accumulation; the drift depends on which prices are in the cart. Fix: integer cents end to end, one formatting step, one declared rounding rule.\n\nSymptom: after a deploy, product pages flash a price change and React logs a hydration mismatch. Diagnosis: the server rendered a stale price while the client fetched a fresh one during hydration - two sources of truth for the same number. Fix: serve the price from the same revalidated payload the page was generated with; never refetch it into a different value during hydration.\n\nSymptom: a customer on a flaky connection double-clicks place order and receives two confirmations. Diagnosis: the order post has no idempotency key and the button was not disabled in flight. Fix: disable while pending, generate one key per checkout attempt, and have the mock endpoint dedupe on it - the same contract the backend integration module teaches.\n\n## Check yourself\n\n1. Why does 0.1 plus 0.2 not equal 0.3 in JavaScript, and why does integer-cent arithmetic make the problem disappear rather than shrink?\n2. Your product pages are SSG with revalidation. What exactly does a visitor see in the window between a price change and the next revalidation, and why is that acceptable here but not for the cart?\n3. A screen-reader user adds an item and hears nothing. Name the two mechanisms that should have announced it and where each belongs.\n4. Why is an idempotency key a checkout requirement rather than a nice-to-have, and what does the server do with it?\n\n## What this lesson does not cover\n\nNo real payment processor - the mock endpoint echoes orders, and card handling is a regulated integration this course deliberately does not simulate. No inventory, no accounts, no search beyond the category filter; those are backend concerns the backend track owns. The performance budget is a declared contract for this project, not a universal law - your own products should set budgets from their own field data, as the measurement lesson teaches.\n\n## Key takeaways\n\n- The brief is the contract: six milestones, twelve gates, six drills, and a 100-point rubric with performance and accessibility earned by recorded evidence.\n- Money is integer cents in all logic; format once at the render edge and write the rounding rule down.\n- Static where the data is slow, client where the state is fast: SSG plus revalidation for products, client state for the cart.\n- The checkout is an accessibility gauntlet: labels, associated errors, announced updates, managed focus - proven by a keyboard-only run, not by intention.",
+        "widgets": [
+          {
+            "id": "fe-proj-storefront-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the cart total",
+              "brokenCode": "function cartTotal(lines) {\n  let total = 0;\n  for (const line of lines) {\n    total += line.priceCents / 100;\n  }\n  return total;\n}",
+              "hint": "Quantity is never used, and each line is divided into float dollars before summing. Multiply cents by quantity, sum integers, divide once.",
+              "testCases": [
+                "cartTotal([]) => 0",
+                "cartTotal([{priceCents:1999,qty:1}]) => 19.99",
+                "cartTotal([{priceCents:10,qty:1},{priceCents:20,qty:1}]) => 0.3",
+                "cartTotal([{priceCents:500,qty:3}]) => 15",
+                "cartTotal([{priceCents:100,qty:1}]) => 1",
+                "cartTotal([{priceCents:1999,qty:2},{priceCents:500,qty:1}]) => 44.98"
+              ]
+            }
+          },
+          {
+            "id": "fe-proj-storefront-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Product data changes rarely; the cart is per-user and volatile; the checkout posts orders. How do you render the storefront to meet the LCP budget?",
+              "options": [
+                {
+                  "id": "ssg",
+                  "name": "SSG + ISR products, client cart",
+                  "description": "Generate catalog and detail pages at build time, revalidate on a schedule; render the cart and checkout on the client.",
+                  "pros": [
+                    "HTML in the first response meets LCP by architecture",
+                    "Edge-cacheable and cheap to serve",
+                    "Cart stays interactive and per-user"
+                  ],
+                  "cons": [
+                    "A revalidation window shows slightly stale prices",
+                    "Requires a build/revalidate pipeline"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "ssr",
+                  "name": "SSR every request",
+                  "description": "Render product pages on the server for each visit.",
+                  "pros": [
+                    "Always-fresh prices"
+                  ],
+                  "cons": [
+                    "Server cost and latency on every visit",
+                    "Harder to cache at the edge",
+                    "TTFB eats the LCP budget"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 6,
+                    "complexity": 6,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "csr",
+                  "name": "Pure client SPA",
+                  "description": "Ship an empty shell and fetch everything on the client.",
+                  "pros": [
+                    "Simple static deploy",
+                    "Rich interactivity"
+                  ],
+                  "cons": [
+                    "Blank first paint hurts LCP",
+                    "Weak SEO for product pages",
+                    "Budget met only by heroics"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 4,
+                    "complexity": 4,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "rsc",
+                  "name": "Server components throughout",
+                  "description": "Use server components for static parts and client islands for the cart.",
+                  "pros": [
+                    "Little client JS for static content"
+                  ],
+                  "cons": [
+                    "Newer mental model",
+                    "Cart and checkout still need client state",
+                    "Framework-specific"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 7,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Static where the data is slow, client where the state is fast. SSG plus revalidation gives product pages an immediate, cacheable first paint, while the volatile cart stays client-rendered. Per-request SSR and a pure SPA both spend the LCP budget on work the data does not need.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-proj-realtime",
+      "title": "Project 3: Realtime Collaborative UI",
+      "description": "Build a collaborative board client graded by twelve gates, several of them two-browser convergence gates: optimistic apply with reversible inverses, sequence-ordered reconciliation, idempotent replay, and expiring presence.",
+      "prerequisites": [
+        "fe-proj-storefront",
+        "be-realtime",
+        "fe-data-fetching"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 50,
+        "tags": [
+          "project",
+          "realtime",
+          "websocket",
+          "optimistic",
+          "conflict",
+          "presence"
+        ],
+        "version": "1.0.0"
+      },
+      "rubric": {
+        "passScore": 60,
+        "criteria": [
+          {
+            "id": "correctness",
+            "title": "Correctness - acceptance gates",
+            "detail": "Run the brief gate scripts and record how many pass. Score = round(40 x passed / 12).",
+            "weight": 40,
+            "evidence": {
+              "kind": "gates",
+              "total": 12
+            }
+          },
+          {
+            "id": "tests",
+            "title": "Tests",
+            "detail": "Assertions 5, isolation 5, critical paths 5.",
+            "weight": 15,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "failure",
+            "title": "Failure handling",
+            "detail": "Six drills survived (6 x 3) + DRILLLOG quality 2.",
+            "weight": 20,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "design",
+            "title": "Clean design",
+            "detail": "Boundaries 5, naming 5, DECISIONS.md 5.",
+            "weight": 15,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "observability",
+            "title": "Observability",
+            "detail": "Connection log 4, operation log 3, readable during an incident 3.",
+            "weight": 10,
+            "evidence": {
+              "kind": "manual"
+            }
+          }
+        ]
+      },
+      "content": {
+        "markdown": "Project 3 turns the single-user skills into shared ones: a collaborative task board where two browsers see each other's edits within a second, see who is online, and never silently lose an update. You will build the client against a small WebSocket server the brief provides - the server is given, the client is yours - so every hour goes into the hard part of realtime UI: applying your own edits optimistically, reconciling them with what the server actually accepted, and staying correct across reconnects, duplicates, and two people editing the same card at the same moment. The backend realtime lesson taught the transport; this project grades the client discipline that makes the transport trustworthy. A collaborative UI that feels instant but loses edits is worse than one that feels slow, because users stop trusting it and start keeping private copies. Budget 14 to 18 hours; this lesson is the map, not the build.\n\n## What you are building\n\nFour surfaces, each with a contract. The board shows three columns of task cards loaded over the WebSocket on connect, with a snapshot message that carries the current state and a sequence number. Edits - create, move, rename, delete - apply optimistically to local state and are sent with a client-generated operation id; the server replies with an ack carrying the authoritative sequence number, or a rejection carrying the reason. Remote operations arrive as a stream and apply in sequence order; a gap in the sequence triggers a resync rather than a guess. Presence shows who is viewing the board, updated by join and leave messages and a heartbeat, and a stale presence expires rather than lingering. And the connection itself is a state machine: connecting, open, reconnecting with backoff, and resuming from the last seen sequence number so a drop does not mean a reload.\n\nThe rules that make it collaboration instead of a demo: every optimistic edit is reversible - you keep the inverse operation until the ack lands; every sent operation carries an idempotency key so a retry after a drop cannot double-apply; the server's sequence order is the single truth, and the client never reorders it to feel smoother; and a rejected edit rolls back visibly, with a message, never silently.\n\n## The brief is the contract\n\nThe full specification lives at src/content/_drafts/frontend/projects/f3-realtime.md in the course repository, alongside the reference server you run locally. It contains six milestones with Build, Prove-it and Break-it steps, twelve acceptance gates, and six failure drills. The rubric totals 100 points: correctness 40, computed as round(40 times gates passed divided by 12), tests 15, failure handling 20, clean design 15, and observability 10 - the last earned by a connection log and an operation log you can actually read during an incident. Bands: 90 and above distinction, 75 to 89 solid, 60 to 74 pass with gaps, below 60 redo. Several gates are two-browser gates: they open two clients, script edits from both, and assert convergence - identical boards after the storm - because convergence, not speed, is the property being graded.\n\n## The state shape that makes rollback possible\n\nRollback is only cheap if the state is shaped for it, and the brief prescribes the shape. Keep the board normalized: cards by id, columns as ordered id lists, so any operation touches a small, addressable piece of state. Then keep two layers, not one: the confirmed base - everything the server has acknowledged, in sequence order - and a pending overlay of your own unacknowledged operations. What the user sees is the base with the overlay applied; what you trust is the base alone. An ack moves an operation from overlay to base; a rejection drops it from the overlay and the view snaps back with a message, no archaeology required. If instead you mutate one shared board object optimistically, a rejection means reconstructing what the board used to be from memory of your own edits - which is exactly the bookkeeping humans get wrong under pressure. Two layers make the inverse operation trivial: stop applying the overlay entry. This is the same confirmed-versus-pending split the data-fetching lesson taught for optimistic mutations, promoted from one request to a continuous stream.\n\n## The optimistic loop, drawn\n\nThe diagram below is one edit's life, and it is the shape your client code must have. A local edit applies immediately to the visible board - that is the optimism - and is sent with its operation id. The server's answer is a decision point: an ack confirms the edit and retires the inverse; a rejection rolls the edit back using that inverse, then rebases any later local edits that depended on it, and the user sees why. Notice what is not in the diagram: a path where the client keeps an unacknowledged edit forever, or applies a remote operation before its sequence gap is filled. Those absences are the contract. Optimism is a loan against the server's answer, and the loan must always be repayable.\n\n{{widget:fe-proj-realtime-widget-1}}\n\n## The operation envelope\n\nEvery edit travels in one envelope shape, and each field earns its place. The operation id is generated client-side at edit time and never changes - it is the idempotency key, the ack's reference, and the overlay's handle, all in one. The kind names the operation - create, move, rename, delete - so the reducer is a switch, not a guess. The payload carries only the fields the operation touches, which keeps inverses small and conflicts narrow. The base sequence number records what the client had applied when the edit was made, which lets the server and your logs reason about staleness instead of guessing at it. And the envelope is serialized once and resent byte-identical on retry - regenerating any field on resend, especially the id, quietly converts a safe retry into a duplicate. Write the envelope down in DECISIONS.md before the first milestone; every later milestone leans on it.\n\n## Conflict policy is a product decision\n\nTwo people rename the same card in the same second. What should happen? There is no universally correct answer - there are four defensible policies with different costs, and the trade-off below is the decision the brief requires you to make explicitly in DECISIONS.md. Last-write-wins is simple and lossy: someone's edit vanishes, and the only honest thing you can do is tell them. Server ordering with client rebase keeps every operation but may reorder intent. A CRDT merge preserves concurrent intent for text but costs complexity you must actually understand to debug. Locking the field prevents conflicts by preventing collaboration on that field, which is sometimes exactly right for a checkout-like flow and wrong for a brainstorm. The graded property is not which policy you pick; it is that the implementation matches the written policy, that the losing user is informed under every policy, and that your two-browser gates prove convergence under the policy you chose.\n\n{{widget:fe-proj-realtime-widget-2}}\n\n## Testing convergence, not vibes\n\nThe graded property is convergence - after the storm settles, every client shows the same board - and it is testable without a human in the loop. Script two clients against the reference server: client A creates ten cards while client B moves and renames them, with the operations interleaved by a seeded shuffle so the test is deterministic and replayable. After both outboxes drain, assert the boards are deeply equal, and equal to the server's own state. Then run the adversarial variants the brief's drills define: kill the connection mid-storm and resume; deliver a duplicate operation and assert it is ignored; reject one operation server-side and assert the editing client rolls back visibly while the other client never saw the rejected state at all. A property worth asserting across all of these: applying the same set of acknowledged operations in sequence order yields the same board regardless of arrival timing - if your client violates that, you have a reordering bug no amount of manual clicking will reliably surface. Write these as scripts in the gate suite; they are the correctness score.\n\n## Reconnect is a protocol, not an event handler\n\nThe drop will happen - wifi blips, laptops sleep, deploys restart the server - and the difference between a toy and a tool is what the client does next. Reconnect with exponential backoff and jitter so a server restart does not receive a thundering herd. On reopen, send the last sequence number you applied; the server replays what you missed, and only if the gap is too large does it send a fresh snapshot. Meanwhile the user kept editing: those operations sit in an outbox, and on resume you resend them with their original idempotency keys, so an operation the server already applied is acknowledged, not duplicated. Presence resubscribes, and the UI shows a reconnecting indicator rather than pretending to be live. The brief's drill kills the server mid-edit and defines survived as: no lost acknowledged edit, no duplicate after replay, and both browsers converged within five seconds of the server returning.\n\n## Presence is a lease, not a fact\n\nPresence feels like a boolean - online or not - but the network cannot deliver that boolean truthfully, so model it as a lease with an expiry. Each client heartbeats every 10 seconds; the server stamps and fans out; a viewer renders a colleague as active while the last heartbeat is younger than 30 seconds, which tolerates three missed beats before the badge fades to recently seen. Five users generate 30 heartbeats per minute - trivial traffic that buys an honest UI. Never render an unqualified online dot backed by a join message alone: a closed laptop sends no leave, and the join-only presence list becomes a graveyard of ghosts. The same lease logic applies to typing indicators and collaborator cursors if you add them: everything awareness-shaped expires. And be deliberate about what presence broadcasts - a name and an active flag is a feature; a live readout of which card someone is editing is a surveillance choice your users should opt into, not a default you ship silently.\n\n## Failure modes\n\nSymptom: after a reconnect, some cards appear twice. Diagnosis: the outbox resent operations without their original idempotency keys, so the server treated retries as new operations. Fix: one key per logical operation, generated at edit time, carried unchanged through every retry.\n\nSymptom: a user's rename silently reverts a few seconds after they made it. Diagnosis: a remote operation with an older sequence number was applied after a newer local state, or a rejection rolled back without telling anyone. Fix: apply strictly in sequence order, fill gaps by resync, and make every rollback visible with its reason.\n\nSymptom: the presence list shows a colleague who closed their laptop an hour ago. Diagnosis: presence is treated as a fact instead of a lease. Fix: heartbeat with an expiry; render presence as recently seen, and expire it client-side when the heartbeat age exceeds the threshold.\n\n## Check yourself\n\n1. Why must every optimistic edit keep its inverse until the ack, and what exactly does the rollback path do with later edits that depended on the rolled-back one?\n2. Two clients send conflicting renames. Under your chosen policy, walk through what each user sees, second by second, and where the loser learns they lost.\n3. The server restarts while three edits are in the outbox. What does the client send on reopen, in what order, and why do the idempotency keys make the replay safe?\n4. Why is a sequence gap a resync trigger rather than something the client can paper over by applying what it has?\n\n## What this lesson does not cover\n\nThe server is provided, so transport scaling, fan-out across nodes, and durable operation logs are the backend track's territory - the realtime and data-in-motion lessons own them. Rich-text CRDTs are named in the trade-off but not implemented here; the board's fields are short strings and positions, where ordering policies are tractable. And this is a two-to-five user board, not a thousand-user document: the convergence gates are about correctness, not throughput.\n\n## Key takeaways\n\n- The brief is the contract: six milestones, twelve gates - several of them two-browser convergence gates - six drills, and a 100-point rubric.\n- Optimism is a loan: apply locally, keep the inverse, and let the server's ack or rejection settle the account visibly.\n- Sequence order is the single truth; gaps mean resync, retries carry their original idempotency keys, and presence is a lease that expires.\n- Conflict policy is a product decision written down before it is code - and under every policy, the losing user is told.",
+        "widgets": [
+          {
+            "id": "fe-proj-realtime-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One optimistic edit",
+                "nodes": [
+                  {
+                    "id": "edit",
+                    "label": "Local edit",
+                    "type": "input",
+                    "description": "The user changes a card. The edit applies to the visible board immediately."
+                  },
+                  {
+                    "id": "apply",
+                    "label": "Apply optimistic",
+                    "type": "process",
+                    "description": "Apply to the pending overlay and keep the inverse operation for rollback."
+                  },
+                  {
+                    "id": "send",
+                    "label": "Send with op id",
+                    "type": "process",
+                    "description": "Send the envelope with its client-generated idempotency key and base sequence."
+                  },
+                  {
+                    "id": "ack",
+                    "label": "Ack ok?",
+                    "type": "decision",
+                    "description": "The server accepts the operation or rejects it with a reason."
+                  },
+                  {
+                    "id": "confirm",
+                    "label": "Confirmed",
+                    "type": "output",
+                    "description": "Ack moves the operation from overlay to the confirmed base; the inverse is retired."
+                  },
+                  {
+                    "id": "rollback",
+                    "label": "Roll back inverse",
+                    "type": "process",
+                    "description": "A rejection drops the overlay entry using its inverse; the user sees the reason."
+                  },
+                  {
+                    "id": "rebase",
+                    "label": "Rebase later edits",
+                    "type": "process",
+                    "description": "Later local edits that depended on the rolled-back one are rebased onto the confirmed base."
+                  },
+                  {
+                    "id": "settled",
+                    "label": "Reconciled",
+                    "type": "output",
+                    "description": "The board reflects the confirmed base plus any still-pending overlay."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "edit",
+                    "to": "apply"
+                  },
+                  {
+                    "from": "apply",
+                    "to": "send"
+                  },
+                  {
+                    "from": "send",
+                    "to": "ack"
+                  },
+                  {
+                    "from": "ack",
+                    "to": "confirm",
+                    "label": "ack"
+                  },
+                  {
+                    "from": "ack",
+                    "to": "rollback",
+                    "label": "rejected"
+                  },
+                  {
+                    "from": "rollback",
+                    "to": "rebase"
+                  },
+                  {
+                    "from": "rebase",
+                    "to": "settled"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "fe-proj-realtime-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Two users rename the same card in the same second. Which conflict policy does the board implement, and what does the losing user see?",
+              "options": [
+                {
+                  "id": "lww",
+                  "name": "Last-write-wins",
+                  "description": "The later server-ordered write overwrites the earlier one.",
+                  "pros": [
+                    "Trivial to implement",
+                    "Always converges"
+                  ],
+                  "cons": [
+                    "Silently discards an edit unless you notify",
+                    "The loser must be told their change was replaced"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 2,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "rebase",
+                  "name": "Server order + client rebase",
+                  "description": "Apply operations in server sequence order; rebase local intent on top.",
+                  "pros": [
+                    "Keeps every operation",
+                    "Deterministic convergence"
+                  ],
+                  "cons": [
+                    "May reorder user intent",
+                    "Rebase logic must be correct"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "crdt",
+                  "name": "CRDT merge",
+                  "description": "Merge concurrent edits with a conflict-free replicated data type.",
+                  "pros": [
+                    "Preserves concurrent intent for text"
+                  ],
+                  "cons": [
+                    "Complex to implement and debug",
+                    "Overkill for short single-line fields"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 7,
+                    "complexity": 9,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "lock",
+                  "name": "Lock the field while editing",
+                  "description": "Prevent a second editor from entering the field until the first finishes.",
+                  "pros": [
+                    "No conflicts on the locked field"
+                  ],
+                  "cons": [
+                    "Blocks collaboration on that field",
+                    "Needs lock-expiry UX for abandoned edits"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 5
+                  }
+                }
+              ],
+              "explanation": "There is no universally correct policy - there is a written decision whose implementation matches it, and under every policy the losing user is informed. Last-write-wins is defensible for short fields if you notify; CRDTs earn their complexity only for rich concurrent text.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-proj-capstone",
+      "title": "Capstone: Production PWA",
+      "description": "Build Field Notes, an offline-first notes PWA graded by twelve gates: an installable shell, an IndexedDB outbox with idempotent sync, a fail-closed budget gate, and a CI pipeline proven to block a deliberately failing deploy.",
+      "prerequisites": [
+        "fe-proj-realtime",
+        "fe-service-workers",
+        "fe-e2e",
+        "fe-a11y-testing",
+        "fe-deploy-static"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 60,
+        "tags": [
+          "project",
+          "capstone",
+          "pwa",
+          "offline",
+          "ci",
+          "gates"
+        ],
+        "version": "1.0.0"
+      },
+      "rubric": {
+        "passScore": 60,
+        "criteria": [
+          {
+            "id": "correctness",
+            "title": "Correctness - acceptance gates",
+            "detail": "Run the brief gate scripts and record how many pass. Score = round(40 x passed / 12).",
+            "weight": 40,
+            "evidence": {
+              "kind": "gates",
+              "total": 12
+            }
+          },
+          {
+            "id": "tests",
+            "title": "Tests",
+            "detail": "Assertions 5, isolation 5, critical paths 5.",
+            "weight": 15,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "failure",
+            "title": "Failure handling",
+            "detail": "Six drills survived (6 x 3) + DRILLLOG quality 2.",
+            "weight": 20,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "production",
+            "title": "Production gates",
+            "detail": "Pipeline config 5, recorded green run 5, recorded blocked failing run 5.",
+            "weight": 15,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "a11y",
+            "title": "Accessibility",
+            "detail": "axe zero serious 4, keyboard-only run 3, announced updates 3.",
+            "weight": 10,
+            "evidence": {
+              "kind": "manual"
+            }
+          }
+        ]
+      },
+      "content": {
+        "markdown": "The capstone is the track's final argument: a production personal web app is not a feature list, it is a set of promises a pipeline enforces. You will build Field Notes - a small notes PWA that creates, edits, searches and deletes notes, works fully offline, syncs when the network returns, and ships through a CI pipeline that blocks any deploy failing its performance, accessibility or correctness gates. Every skill the track taught converges here: state and derivation from the dashboard, money-grade correctness discipline from the storefront applied to sync, the outbox and idempotency thinking from the realtime board, service workers from the PWA module, and the testing pyramid from the quality phase. The graded skill is judgment under constraint: what you promise users, what you measure, and what you refuse to ship. Budget 18 to 24 hours; this lesson is the map, not the build.\n\n## What you are building\n\nFive promises, each with a contract. The app is installable: a manifest with real icons, a service worker that precaches the shell, and an offline fallback so a cold start with no network still opens the app. Notes live in IndexedDB with a versioned schema; create, edit and delete work offline and enqueue operations in an outbox that replays with idempotency keys when connectivity returns, against the same style of mock sync endpoint the realtime project used. Search filters notes client-side with the derivation discipline from project 1 - one derived array feeds the list and the count. The whole app passes the accessibility gate: axe with zero serious violations, and a keyboard-only run of create-edit-search-delete with focus managed and updates announced. And the pipeline runs unit tests, a Playwright end-to-end suite including an offline scenario, the axe scan, and Lighthouse CI against declared budgets - LCP at most 2500 milliseconds, INP at most 200, CLS at most 0.1 - with the gate semantics below deciding what blocks a deploy.\n\n## The brief is the contract\n\nThe full specification lives at src/content/_drafts/frontend/projects/f4-capstone.md in the course repository. It contains six milestones with Build, Prove-it and Break-it steps, twelve acceptance gates, and six failure drills - including the two that define this capstone: airplane-mode creation with later sync, and a deploy attempt with a failing budget. The rubric totals 100 points: correctness 40, computed as round(40 times gates passed divided by 12), tests 15, failure handling 20, production gates 15, and accessibility 10. Bands: 90 and above distinction, 75 to 89 solid, 60 to 74 pass with gaps, below 60 redo. The production-gates category is earned by the pipeline configuration itself plus recorded runs: a green run, and a deliberately failing run that the pipeline blocked. A gate that has never blocked anything is a gate you have not tested.\n\n## Offline is a queue, not a cache\n\nThe service-worker lesson taught caching; the capstone teaches the harder half - writes. A note created offline cannot be POSTed, so it is written to IndexedDB immediately, marked pending, and its operation enters the outbox with an idempotency key generated at edit time. When the online event fires - or a periodic sync where supported, with the event-driven path as the fallback - the outbox drains in order, resending byte-identical envelopes, and the server's dedupe on the key makes replay safe. Conflicts use the policy you wrote down: for notes, last-write-wins per field with a visible edited-elsewhere notice is defensible; silent loss is not. The UI is honest throughout: pending notes carry a visible pending badge, sync failures surface with a retry, and nothing claims saved-to-server while it is only saved-to-device. The drill that grades this is brutal and simple: create three notes in airplane mode, reconnect, and assert exactly three notes on the server - not two, not six.\n\n## The IndexedDB schema is a contract\n\nOffline-first means the database on the user's device is the primary store, and its schema deserves the same discipline as a server migration. Two object stores: notes, keyed by id, with an index on updatedAt so the list sorts without a full scan; and outbox, keyed by operation id, holding the envelope and its attempt count. The database opens at a declared version, and every future shape change is an upgrade transaction with a written migration path - the versioning lesson from relational depth applies unchanged to IndexedDB. Writes that must agree happen in one transaction: creating a note and enqueueing its sync operation commit together or not at all, because a note without its outbox entry is a note that will never sync, and an outbox entry without its note is a ghost operation. Boot is hostile-tolerant: if the database fails to open or a record fails validation, the app surfaces a recovery path - export what is readable, rebuild the schema, re-import - rather than crashing into a white screen the user cannot escape. The drill fixtures include a deliberately corrupted record, and survived means the app still opens with the other notes intact.\n\n## Worked example: the deploy gate\n\nThe mutator below is the pipeline's budget gate, and its bugs are the two most common ways CI lies to you. As shipped it passes three of six tests. First, it checks only LCP - a run with terrible INP or CLS sails through, which is how a site passes its audit while feeling broken to use. Second, it treats a missing metric as a pass: undefined compared with a number is false, so a run where the audit crashed and produced no INP value is reported green. A gate that passes on absent data is worse than no gate, because it manufactures confidence. Fix both: every budgeted metric must be present as a number, and each must be at or under its budget - equality passes, anything above fails. The six tests isolate the two bugs the way the brief's gates do, and the missing-metric test is the one to tattoo on your memory: fail closed on missing evidence.\n\n{{widget:fe-proj-capstone-widget-1}}\n\n## Install and update are user moments\n\nInstallability is a checklist - served over HTTPS, a manifest with a name, real 192 and 512 pixel icons, a start URL and a service worker - but installation itself is a user decision, and the etiquette matters. Offer your own install affordance after the user has done something worth keeping, capture the beforeinstallprompt event rather than nagging on first paint, and accept a dismissal gracefully; an install prompt on arrival is a popup with better manners. Updates are the second user moment: when a new worker is waiting, tell the user an update is ready and let them choose when to reload, or claim clients and show a visible notice that the app refreshed - both are honest, silently swapping code under a half-written note is not. The brief's gate asserts the waiting-worker flow end to end with a second build, because the update path is the one part of a PWA that only runs in production, on someone else's schedule.\n\n## What blocks a deploy: the decision\n\nThe trade-off below is the capstone's judgment call, and the brief requires the decision in DECISIONS.md with its reasoning. Blocking gates on every deploy cost velocity when they are flaky and buy trust when they are stable; warn-only reporting is honest but relies on humans noticing, and humans under deadline do not notice; nightly audits decouple the signal from the deploy entirely, which suits slow drift but not regressions; a manual checklist is the weakest gate because it depends on the day the reviewer is having. The defensible default for this project is blocking on correctness and accessibility, blocking on performance with a documented escape hatch that requires a written justification, and recording every override. Whatever you choose, the pipeline must demonstrably block the deliberately failing run - that recording is a rubric category, not a formality.\n\n{{widget:fe-proj-capstone-widget-2}}\n\n## Grading yourself honestly\n\nThe capstone's evidence folder is part of the deliverable, and its structure mirrors the rubric so grading is mechanical rather than vibes. Gates: the twelve gate scripts plus a recorded run showing each pass condition - the two-browser style convergence idea becomes the offline-sync assertion here. Drills: a DRILLLOG with one entry per drill, what you injected, what you observed, and the definition of survived met or not met - an honest not-met with a diagnosis is worth more than a suspicious all-green. Decisions: DECISIONS.md carrying the conflict policy, the gate-blocking policy with its escape hatch, the cache-update strategy, and the rounding or ordering rules you chose, each with its reasoning and its rejected alternatives. And the two recordings the production-gates category lives on: a green pipeline run, and a deliberately failing run - a budget set impossibly tight for one commit - that the pipeline blocked, with the artifact showing which job refused. The app's rubric panel computes the gate score from the count you record and marks the attested categories as attested; it cannot see your repository, and it says so. Your honesty is the grading system; the panel is just the arithmetic.\n\n## The pipeline is part of the product\n\nTreat the CI configuration as code with the same care as the app: pinned action versions, a lockfile-respecting install, cached dependencies keyed on the lockfile hash, and the four suites as separate jobs so a failure names its category. The Playwright offline scenario is a first-class test, not a manual drill: the suite creates a note with the network disabled, reloads, asserts the note survived, re-enables the network and asserts the sync landed exactly once. Lighthouse CI runs against the production build served locally, three runs per URL, asserting the median - one lucky run is not a pass, and the percentile lesson taught why the tail matters. Every job uploads its evidence - traces, reports, axe output - as artifacts, because a gate without retrievable evidence is an assertion, and assertions are what this whole track has been teaching you to replace with proofs.\n\n## Failure modes\n\nSymptom: users who installed the PWA last month see last month's app after a deploy, forever. Diagnosis: the service worker precaches a shell that never changes its cache keys, and the update flow never activates the new worker. Fix: versioned caches tied to the build, skip-waiting with a user-visible refresh prompt or clients-claim with a reload notice - the lifecycle lesson's mixed-version trap, now your own.\n\nSymptom: after a flaky reconnect, the server holds six notes for the three the user created. Diagnosis: the outbox regenerated operation ids on resend, so dedupe never matched. Fix: idempotency keys minted once at edit time and resent unchanged; add the replay drill to the gate suite.\n\nSymptom: the pipeline is green but the deployed app feels slow, and the Lighthouse report shows a missing INP value. Diagnosis: the gate passed on absent data - the exact bug the mutator teaches. Fix: fail closed on any missing budgeted metric, and record a deliberately broken run being blocked.\n\n## Check yourself\n\n1. A note is created offline, edited twice, then synced. What operations are in the outbox, what keys do they carry, and what does the server see if the first sync attempt dies mid-drain?\n2. Why is fail-closed the only defensible semantics for a missing metric in a deploy gate, and what does fail-open manufacture?\n3. Your service worker update activates while a user has the old app open in another tab. What are the two honest strategies, and what does each owe the user?\n4. Which of your gates have ever blocked a deploy, and if the answer is none, what does that tell you about the gates?\n\n## What this lesson does not cover\n\nNo accounts or multi-device identity - sync is per-device against a mock endpoint, and real identity is the backend auth modules' territory. No push notifications, no background fetch of large media; the PWA lesson names them as permission-gated extras and this capstone stays on the offline-write core. And the budgets are this project's declared contract, not universal truth - your own products derive budgets from their own field data, as the measurement lesson insists.\n\n## Key takeaways\n\n- The capstone grades promises enforced by a pipeline: installable, offline-honest, accessible, and gated on every deploy.\n- Offline writes are an outbox with idempotency keys, pending badges and honest sync states - not a cache and a hope.\n- A budget gate fails closed on missing evidence; a gate that has never blocked anything is untested.\n- The pipeline is product code: pinned, cached, artifact-rich, and proven by recording it block a deliberately failing deploy.",
+        "widgets": [
+          {
+            "id": "fe-proj-capstone-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the deploy gate",
+              "brokenCode": "function gateRun(run, budget) {\n  if (run.lcp > budget.lcp) {\n    return false;\n  }\n  return true;\n}",
+              "hint": "Only LCP is checked, and a missing metric compares as false and passes. Require every budgeted metric to be a number at or under budget; cls is in thousandths.",
+              "testCases": [
+                "gateRun({lcp:2000,inp:150,cls:50}, {lcp:2500,inp:200,cls:100}) => true",
+                "gateRun({lcp:3000,inp:150,cls:50}, {lcp:2500,inp:200,cls:100}) => false",
+                "gateRun({lcp:2000,inp:400,cls:50}, {lcp:2500,inp:200,cls:100}) => false",
+                "gateRun({lcp:2000,inp:150,cls:250}, {lcp:2500,inp:200,cls:100}) => false",
+                "gateRun({lcp:2000,cls:50}, {lcp:2500,inp:200,cls:100}) => false",
+                "gateRun({lcp:2500,inp:200,cls:100}, {lcp:2500,inp:200,cls:100}) => true"
+              ]
+            }
+          },
+          {
+            "id": "fe-proj-capstone-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "CI runs unit tests, a Playwright e2e suite, an axe scan, and Lighthouse budgets. Which failures should block a deploy?",
+              "options": [
+                {
+                  "id": "block",
+                  "name": "Block correctness + a11y; perf with escape hatch",
+                  "description": "Correctness and accessibility always block; performance blocks unless a written justification overrides it, and every override is recorded.",
+                  "pros": [
+                    "Trustworthy deploys",
+                    "Overrides are explicit and auditable"
+                  ],
+                  "cons": [
+                    "Velocity cost when a gate is flaky",
+                    "Requires stable, well-tuned budgets"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "warn",
+                  "name": "Warn-only reporting",
+                  "description": "All suites report, none block.",
+                  "pros": [
+                    "Fast deploys"
+                  ],
+                  "cons": [
+                    "Humans under deadline miss warnings",
+                    "Regressions ship and linger"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 4,
+                    "complexity": 3,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "nightly",
+                  "name": "Nightly audits only",
+                  "description": "Run the audits on a schedule, decoupled from deploys.",
+                  "pros": [
+                    "Catches slow drift",
+                    "No deploy latency"
+                  ],
+                  "cons": [
+                    "A regression lives for up to a day",
+                    "No gate at the moment of shipping"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 4,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "manual",
+                  "name": "Manual checklist",
+                  "description": "A reviewer ticks boxes before approving.",
+                  "pros": [
+                    "Flexible judgment"
+                  ],
+                  "cons": [
+                    "Depends on the reviewer's day",
+                    "No enforcement; the weakest gate"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                }
+              ],
+              "explanation": "Blocking on correctness and accessibility, with a documented performance escape hatch, is the defensible default: it enforces the promises users rely on while leaving a recorded, deliberate path for exceptions. Whatever you choose, the pipeline must demonstrably block a deliberately failing run.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
