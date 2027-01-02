@@ -1,0 +1,330 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "dsa",
+    "title": "Data Structures & Algorithms",
+    "description": "From arrays and Big-O to graphs, dynamic programming and the interview pattern catalog - the problem-solving core, taught with live labs and broken-code drills. Reuses the backend complexity primer rather than re-teaching it."
+  },
+  "module": {
+    "id": "dsa04-graphs",
+    "title": "Graphs & Graph Algorithms",
+    "order": 4,
+    "description": "Representations and the two traversals with the marking rule that keeps them linear, shortest paths chosen by graph properties rather than familiarity, and minimum spanning trees powered by a union-find whose two heuristics are the difference between near-constant and linear."
+  },
+  "lessons": [
+    {
+      "id": "dsa-graph-traversal",
+      "title": "Graph Representations & Traversal",
+      "description": "Adjacency lists, matrices and implicit grids priced by density; BFS and its distance guarantee; DFS and the three-colour cycle test; the mark-on-entry rule; components, islands and the two topological sorts.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "graphs",
+          "bfs",
+          "dfs",
+          "adjacency",
+          "topological-sort"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-heaps",
+        "dsa-stacks-queues"
+      ],
+      "content": {
+        "markdown": "A graph is the structure you reach for when the relationships matter more than the positions. An array answers what is at index seven; a graph answers what is reachable from here, how far away it is, and whether the whole thing is connected at all. Road networks, dependency builds, social links, a grid of land and water, and the state space of a puzzle are all graphs wearing different clothes. This lesson builds the two representations, the two traversals, and the one marking rule that separates a correct traversal from a quadratic one.\n\n## What a Graph Is, and the Four Adjectives\n\nA graph is a set of vertices and a set of edges, where each edge joins two vertices. That is the whole definition. Everything else is an adjective that changes which algorithms are legal. Directed means each edge has a from and a to, so a follows b does not imply b follows a. Undirected means every edge works both ways, which is the same as saying every edge is really two directed edges. Weighted means each edge carries a number, a cost or a distance or a capacity. Unweighted means every edge costs the same, and that single fact is what makes breadth-first search a shortest-path algorithm.\n\nTwo more words carry weight later. A path is a sequence of edges you can walk without repeating a vertex; a cycle is a path that returns to its start. A graph with no directed cycle is a DAG, a directed acyclic graph, and DAGs admit a topological order and linear-time shortest paths that general graphs do not. Before choosing any algorithm, say the four adjectives out loud: directed or not, weighted or not, cyclic or not, connected or not. Most wrong algorithm choices are a missed adjective, not a missed idea.\n\n## Adjacency List vs Adjacency Matrix\n\nThere are two honest ways to store a graph. An adjacency list keeps, for each vertex, the list of its neighbours. An adjacency matrix keeps a square table where the cell at row u and column v says whether that edge exists, or holds its weight. The list costs space proportional to vertices plus edges. The matrix costs space proportional to vertices squared, whether the edges exist or not.\n\nThat difference is not a constant factor, it is a complexity class, and it decides the answer before you write any code. A graph with a thousand vertices and four thousand edges needs about nine thousand slots as a list and one million cells as a matrix: a factor of about one hundred and eleven. A graph with a thousand vertices and every possible edge needs about a million entries either way, and then the matrix wins on simplicity and on constant-time edge lookup. So the rule is density: sparse graphs get lists, dense graphs get matrices, and the crossover is where the edge count approaches the square of the vertex count.\n\nThere is a third form worth naming because interview problems use it constantly: the implicit graph. A grid of cells is a graph whose neighbours are computed from the coordinates rather than stored at all. You never build an adjacency structure for a maze; you compute up, down, left and right on the fly and check bounds. Same algorithms, zero storage for edges.\n\n## A Worked Representation by Hand\n\nTake four vertices named 0, 1, 2 and 3 with undirected edges 0-1, 0-2 and 1-3. As an adjacency list that is 0 pointing to 1 and 2, 1 pointing to 0 and 3, 2 pointing to 0, and 3 pointing to 1. Six entries for three edges, because each undirected edge is stored twice. As a matrix it is a four by four table with a one at each of those six positions and zeros elsewhere: sixteen cells for the same three edges.\n\nNow count the work of visiting every neighbour of every vertex. With the list you touch exactly the six stored entries plus the four vertex heads, so ten steps. With the matrix you must scan all four cells of each of the four rows, so sixteen steps, and you do that even for vertex 2 which has a single neighbour. On a sparse graph the matrix pays for absences. That is the whole reason traversal is stated as vertices plus edges for lists and vertices squared for matrices.\n\n{{widget:dsa-graph-traversal-widget-1}}\n\n## BFS: The Queue and the Distance Guarantee\n\nBreadth-first search starts at a source, puts it in a queue, and repeatedly removes the front vertex and pushes its unvisited neighbours. Because a queue is first in first out, every vertex at distance one is processed before any vertex at distance two, and so on. The traversal sweeps outward in rings.\n\nThat ordering is not cosmetic. It is a proof that the first time you reach a vertex you reached it by a shortest unweighted path, because every shorter path would have been explored in an earlier ring. Record the distance when you first mark a vertex and you have single-source shortest paths for free. Record the vertex you came from and you can reconstruct the path itself by walking parents backwards. Both arrays cost one slot per vertex.\n\nBFS is the right tool for fewest steps, fewest moves, nearest exit, and level-by-level printing. It is the wrong tool the moment edges have different weights, because a two-edge path of weight three beats a one-edge path of weight ten, and ring order cannot see that. Weighted shortest paths are the next lesson.\n\n## DFS: The Stack and the Three Colours\n\nDepth-first search goes as deep as it can before backing up. Its natural form is recursion; its explicit form is a stack. Where BFS answers how far, DFS answers what is connected to what, and it produces an ordering that other algorithms depend on: finish times, discovery times, and the classification of edges into tree, back, forward and cross.\n\nThe colour model makes that precise. White means unvisited, grey means discovered but not finished, black means finished. A directed graph has a cycle exactly when DFS finds an edge into a grey vertex, because grey means the target is an ancestor still on the current path. An edge into a black vertex is not a cycle; it is a shortcut to something already finished. Confusing those two is the most common cycle-detection bug, and it is why the three-colour model earns its keep.\n\n## Mark on Entry, Not on Exit\n\nHere is the rule that decides whether your traversal is linear. Mark a vertex as visited when you push it, not when you pop it. If you mark on pop, a vertex can sit in the queue several times before it is ever processed, because each of its neighbours pushed it before any of them popped it.\n\nThe cost is not theoretical. On a dense graph with a thousand vertices, marking on pop can push a vertex once per incoming edge, so the queue holds up to the edge count rather than the vertex count, and the same vertex is expanded repeatedly. The traversal still terminates and still gives correct answers, which is exactly what makes the bug survive testing. Marking on entry keeps every vertex in the frontier at most once, so the queue is bounded by the vertex count and each vertex is expanded exactly once.\n\n{{widget:dsa-graph-traversal-widget-2}}\n\n## Reading the Lab\n\nThe lab prices a representation and a traversal under a declared model. The default is a thousand vertices, four thousand undirected edges, a thousand edge-existence queries, an adjacency list, BFS, asking for shortest distances, against a one-million-operation budget: nine thousand list slots against one million matrix cells, average degree eight, seventeen thousand operations for the list against one million and one thousand for the matrix, verdict GOOD FIT. Switch the representation to matrix and the verdict is MATRIX WASTE. Set the task to shortest and the algorithm to dfs and the verdict is WRONG TOOL, because depth-first order carries no distance guarantee. Raise the edge count to the complete graph and the matrix becomes the cheaper structure, which the lab prints as a recommendation. Drop the budget and the verdict is OVER BUDGET.\n\n## Connected Components and Grid Islands\n\nOne traversal from one source reaches exactly one connected component. To count components, loop over every vertex and start a traversal from each one that is still unmarked; the number of starts is the number of components. The total work is still vertices plus edges, because each vertex is marked once across all the starts, not once per start.\n\nThe island problem is this same loop on an implicit graph. Walk the grid; when you find a land cell that is unmarked, increment the count and flood-fill from it, marking every reachable land cell. Four-neighbour and eight-neighbour adjacency are different graphs and give different answers, so read the question. The flood fill can be BFS or DFS; on a large grid prefer the explicit queue or stack, because a recursive fill on a snake-shaped island can be a hundred thousand frames deep.\n\n## Topological Sort: Two Routes to the Same Order\n\nA topological order of a DAG lists every vertex before all of its dependents. Kahn's algorithm computes it with BFS machinery: count each vertex's in-degree, queue the zeros, and repeatedly remove a vertex and decrement its successors, queueing any that reach zero. If you emit fewer vertices than exist, the leftovers are exactly the part of the graph that contains a cycle, which makes this a cycle detector as well as a sorter.\n\nThe DFS route emits vertices in reverse finish order. A vertex finishes only after everything it can reach has finished, so reversing the finish sequence puts dependencies first. Both are linear. Kahn's is easier to make incremental and gives you the cycle for free; the DFS version is three lines shorter if you already have a DFS. Build systems, task schedulers and module bundlers are running one of these two on your code every day.\n\n## When Weights Are Only Zero or One\n\nThere is one weighted case breadth-first search can still handle, and it is worth knowing because it appears in disguise. If every edge costs either zero or one, replace the queue with a double-ended queue: push a zero-cost neighbour to the front and a one-cost neighbour to the back. The frontier then stays sorted by distance without any comparison, so the ring argument survives and the algorithm stays linear in vertices plus edges. This is called zero-one BFS, and it solves grid problems where entering some cells is free and others cost a move. The moment a third weight appears the trick dies, because a deque cannot keep three distance levels in order, and you need the heap from the next lesson.\n\n## Failure Mode: The Traversal That Looked Fine on Small Inputs\n\nSymptom: a traversal that is instant on a hundred vertices takes minutes on a hundred thousand. Diagnosis: either the representation is a matrix on a sparse graph, so every visit scans a full row of mostly absent edges, or the visited mark happens on pop, so the frontier grows with the edge count and vertices are expanded repeatedly. Fix: use a list for sparse graphs, mark on push, and assert that the number of expansions equals the number of reachable vertices. That assertion is one line and it catches both bugs immediately.\n\n## Honest Scope\n\nThe slot and operation counts here are a declared model with stated assumptions: a simple undirected graph, each edge stored twice in the list, average degree rounded up, and edge-existence queries priced at one average-degree scan for the list and one cell for the matrix. Real runtimes differ in constants, and a matrix of bits rather than words changes the memory arithmetic by a large factor without changing the class. The transferable content is the density rule, the two traversals and the marking rule, none of which depend on a language.\n\n## Check Yourself\n\nWithout scrolling: state the space cost of both representations and the density rule that chooses between them; explain why BFS gives shortest unweighted paths and DFS does not; say when to mark a vertex visited and what breaks if you mark later; describe how to count components in one pass; and name the two topological-sort routes and what each gives you for free.\n\n## Key Takeaways\n- Say the four adjectives first: directed, weighted, cyclic, connected. They decide which algorithms are legal.\n- Adjacency lists cost vertices plus edges; matrices cost vertices squared. Sparse gets a list, dense gets a matrix, grids need neither.\n- BFS sweeps in rings, so first arrival is a shortest unweighted path; DFS gives connectivity and the orderings other algorithms need.\n- Mark on push, not on pop, or the frontier grows with the edge count and vertices are expanded more than once.\n- Components are one outer loop over sources; topological order is Kahn's in-degree queue or reverse DFS finish time.",
+        "widgets": [
+          {
+            "id": "dsa-graph-traversal-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Choosing a graph traversal",
+                "nodes": [
+                  {
+                    "id": "ask",
+                    "label": "The question",
+                    "type": "input",
+                    "description": "Start from what the answer needs: reachability, fewest steps, an ordering, or a cheapest weighted route."
+                  },
+                  {
+                    "id": "weighted",
+                    "label": "Weighted edges?",
+                    "type": "decision",
+                    "description": "Do edges carry different costs? Ring order cannot compare a cheap long path with an expensive short one."
+                  },
+                  {
+                    "id": "sp",
+                    "label": "Use Dijkstra or BF",
+                    "type": "output",
+                    "description": "Weighted shortest paths need the next lesson: Dijkstra with a heap, or Bellman-Ford when weights can be negative."
+                  },
+                  {
+                    "id": "unw",
+                    "label": "Distance or order?",
+                    "type": "decision",
+                    "description": "Unweighted graphs split by the question: fewest steps, or connectivity and ordering."
+                  },
+                  {
+                    "id": "bfs",
+                    "label": "BFS with a queue",
+                    "type": "process",
+                    "description": "First in first out sweeps in rings, so the first arrival at a vertex is a shortest unweighted path."
+                  },
+                  {
+                    "id": "dfs",
+                    "label": "DFS with a stack",
+                    "type": "process",
+                    "description": "Last in first out goes deep, giving connectivity, finish order and the grey-vertex cycle test."
+                  },
+                  {
+                    "id": "mark",
+                    "label": "Mark when pushed",
+                    "type": "process",
+                    "description": "Mark on entry, not on exit, so every vertex enters the frontier once and is expanded once."
+                  },
+                  {
+                    "id": "out",
+                    "label": "Answer and costs",
+                    "type": "output",
+                    "description": "Report the answer with its bill: vertices plus edges for a list, vertices squared for a matrix."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "ask",
+                    "to": "weighted"
+                  },
+                  {
+                    "from": "weighted",
+                    "to": "sp",
+                    "label": "weighted"
+                  },
+                  {
+                    "from": "weighted",
+                    "to": "unw",
+                    "label": "unweighted"
+                  },
+                  {
+                    "from": "unw",
+                    "to": "bfs",
+                    "label": "distance"
+                  },
+                  {
+                    "from": "unw",
+                    "to": "dfs",
+                    "label": "order"
+                  },
+                  {
+                    "from": "bfs",
+                    "to": "mark"
+                  },
+                  {
+                    "from": "dfs",
+                    "to": "mark"
+                  },
+                  {
+                    "from": "mark",
+                    "to": "out"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "dsa-graph-traversal-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Representation and traversal cost lab",
+              "initialState": "n=1000 m=4000 q=1000 rep=list algo=bfs task=shortest budget=1000",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'm', 'q', 'rep', 'algo', 'task', 'budget'];\n  var DEF = { n: 1000, m: 4000, q: 1000, rep: 'list', algo: 'bfs', task: 'shortest', budget: 1000 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 1, 100000);\n  var m = num('m', 0, 5000000);\n  var q = num('q', 0, 1000000);\n  var budget = num('budget', 1, 1000000);\n  var rep = pick('rep', ['list', 'matrix']);\n  var algo = pick('algo', ['bfs', 'dfs']);\n  var task = pick('task', ['reach', 'shortest']);\n  var maxE = Math.floor(n * (n - 1) / 2);\n  if (m > maxE) { notes.push('guard: m cannot exceed n(n-1)/2'); m = maxE; }\n  var deg = Math.ceil(2 * m / n);\n  var listCells = n + 2 * m;\n  var matCells = n * n;\n  var listWork = listCells + q * deg;\n  var matWork = matCells + q;\n  var chosen = rep === 'list' ? listWork : matWork;\n  var best = Math.min(listWork, matWork);\n  var verdict;\n  if (task === 'shortest' && algo === 'dfs') verdict = 'WRONG TOOL';\n  else if (best > budget * 1000) verdict = 'OVER BUDGET';\n  else if (rep === 'matrix' && matWork > listWork) verdict = 'MATRIX WASTE';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config n=' + n + ' m=' + m + ' q=' + q + ' rep=' + rep + ' algo=' + algo + ' task=' + task + ' budget=' + budget + 'k');\n  lines.push('list slots=' + listCells + ' matrix cells=' + matCells + ' (average degree=' + deg + ')');\n  lines.push('list work=' + listWork + ' matrix work=' + matWork + ' chosen=' + chosen);\n  lines.push('frontier peak <= ' + n + ' slots for either traversal');\n  lines.push('guarantee: bfs gives shortest unweighted paths, dfs does not');\n  if (matWork < listWork) lines.push('dense graph: the matrix is cheaper here');\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-shortest-path",
+      "title": "Shortest Path Algorithms",
+      "description": "The three questions that select the algorithm; Dijkstra's exchange proof and the negative-edge counterexample; heap versus array and the duplicate-entry trick; Bellman-Ford and negative cycles; A* admissibility and consistency; linear-time DAG paths.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "dijkstra",
+          "bellman-ford",
+          "a-star",
+          "shortest-path",
+          "heuristic"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-graph-traversal",
+        "dsa-heaps"
+      ],
+      "content": {
+        "markdown": "Shortest path is the question graphs were invented to answer, and it has three different correct answers depending on three properties of your graph. Pick by the properties, not by which algorithm you remember best: a wrong pick here does not run slowly, it returns a confidently wrong number. This lesson derives each algorithm from the property that makes it valid, prices it, and shows the exact input where the popular choice silently breaks.\n\n## The Three Questions That Pick the Algorithm\n\nAsk three things before writing anything. Are any edge weights negative? If yes, Dijkstra and A* are invalid and Bellman-Ford is the tool. Is the graph acyclic and directed? If yes, one pass in topological order solves it in linear time, faster than any heap. Do you have a heuristic that never overestimates the remaining distance to a single target? If yes, A* expands a fraction of the vertices Dijkstra must.\n\nOnly if all three answers are no do you run plain Dijkstra, and even then you must decide between a heap and an array. That decision is worth a factor of about one hundred and nineteen at ten thousand vertices, so it is not a detail. The whole selection is a four-branch decision you should be able to recite, because the failure mode of getting it wrong is a wrong answer rather than a slow one.\n\n## Dijkstra: Greedy With a Proof\n\nDijkstra keeps a tentative distance per vertex, starts the source at zero and everything else at infinity, and repeatedly extracts the unvisited vertex with the smallest tentative distance. It then relaxes each outgoing edge: if going through the extracted vertex is cheaper than the neighbour's current tentative distance, lower it.\n\nWhy is extracting the minimum safe? Because with non-negative weights, any other route to that vertex must leave the settled set through some vertex whose tentative distance is already at least as large, and can only add more non-negative weight on the way. So no undiscovered route can be shorter. That one sentence is the entire correctness proof, and it is also exactly where negative weights break it: a later edge could subtract, so a settled vertex might still improve.\n\nNotice what the algorithm actually needs from its priority queue: extract-minimum and decrease-key. That is the same contract a binary heap with an index map provides, which is why the heap lesson is a prerequisite rather than a neighbour.\n\n## The Counterexample That Kills Dijkstra on Negative Edges\n\nThree vertices. A to B costs two, A to C costs five, C to B costs minus four. The true shortest distance from A to B is one, by going the long way through C. Dijkstra pops A, sets B to two and C to five, then pops B because two is smaller than five and settles it forever. When C is popped later it offers B a distance of one, but B is closed, so the improvement is discarded and the answer stays two.\n\nThe algorithm did not crash and did not warn you. It returned two where the answer is one. That is the reason the negative-weight question comes first, and the reason a library that silently accepts negative weights is more dangerous than one that throws.\n\n## The Heap, and the Duplicate-Entry Trick\n\nWith a binary heap and an index map, each extract and each decrease-key costs logarithmic in the vertex count, so the total is vertices plus edges times log vertices. At ten thousand vertices and fifty thousand edges that is eight hundred and forty thousand operations. With a plain array instead, finding the minimum scans every vertex on each of the ten thousand extracts, which is one hundred million operations: the same algorithm, two orders of magnitude slower.\n\nMany practical implementations skip the index map. They push a new entry whenever a distance improves and simply ignore an entry whose recorded distance is worse than the current best when it is popped. The heap grows to at most the edge count instead of the vertex count, so the log factor becomes log edges, but the code is much shorter and there is no map to keep consistent. Both are correct; know which one you are reading before you reason about its cost.\n\n{{widget:dsa-shortest-path-widget-1}}\n\n## Reading the Lab\n\nThe lab prices the choice under a declared model. The default is ten thousand vertices, fifty thousand edges, Dijkstra with a heap, no negative edges, a heuristic that focuses the search on twenty percent of the graph, and a five-million-operation budget: heap cost eight hundred and forty thousand, array cost one hundred million, Bellman-Ford five hundred million, A* one hundred and sixty-eight thousand, verdict GOOD FIT. Turn the heap off and the cost jumps by a factor of about one hundred and nineteen. Declare a negative edge and the verdict is WRONG TOOL, because the chosen algorithm is no longer valid at any speed. Drop the budget and the verdict is OVER BUDGET.\n\n## Bellman-Ford: Relax Everything, n Minus One Times\n\nBellman-Ford makes no greedy assumption. It simply relaxes every edge, in any order, and repeats that sweep vertices minus one times. The argument is a path-length argument: after k sweeps, every shortest path using at most k edges is correct, and a shortest path in a graph without negative cycles never needs more than vertices minus one edges, because it never repeats a vertex.\n\nThe cost is vertices times edges. At ten thousand vertices and fifty thousand edges that is five hundred million operations, about five hundred and ninety-five times the heap-based Dijkstra. You pay that only when you need what it buys: negative edges, and a negative-cycle verdict. It also has a practical optimisation worth keeping: if a full sweep changes nothing, stop early, because nothing later will change either.\n\n## Detecting a Negative Cycle\n\nRun one extra sweep after the vertices minus one passes. If any distance still improves, some path is getting shorter without bound, which means a negative cycle is reachable from the source. Report it rather than returning distances, because with a negative cycle the shortest distance to anything the cycle can reach is minus infinity and no finite answer is honest.\n\nThis is not an exotic case. Currency arbitrage is exactly a negative cycle after taking minus the log of each exchange rate, and detecting one is the whole point of the computation. Bellman-Ford is the right tool there, and Dijkstra is not merely slower, it is meaningless.\n\n## A*: The Heuristic and Admissibility\n\nA* is Dijkstra with a better ordering key. Instead of extracting the vertex with the smallest distance so far, it extracts the one with the smallest distance so far plus an estimate of the distance remaining. If that estimate never overestimates the true remaining cost, it is admissible, and the first time the target is extracted its distance is optimal. The proof is the same exchange argument as Dijkstra's, with the estimate standing in for a lower bound on the rest of the path.\n\nAdmissibility is a property you must establish, not assume. Manhattan distance on a four-neighbour grid with unit steps is admissible, because no path can be shorter than the coordinate gap. Straight-line distance on a road map is admissible for distance weights but not for travel-time weights unless you divide it by the maximum possible speed. An inadmissible heuristic makes A* fast and wrong, which is the worst combination.\n\n## Consistency, and Why It Lets You Close Nodes\n\nA stronger condition is consistency: for every edge, the estimate at the source is at most the edge weight plus the estimate at the target. A consistent heuristic is admissible, and it guarantees that the key values never decrease along a path, so a vertex can be closed permanently exactly as in Dijkstra. With an admissible but inconsistent heuristic you must allow reopening closed vertices, which costs extra work and is a common source of subtle bugs in hand-written implementations.\n\n## DAG Shortest Paths in Linear Time\n\nIf the graph is directed and acyclic, topologically sort it and relax each vertex's outgoing edges once, in that order. Every predecessor is processed before its successors, so one pass suffices: vertices plus edges, no heap, no log factor. This also handles negative weights, because the ordering argument never used non-negativity. Longest paths in a DAG are the same algorithm with the comparison flipped, which is how project scheduling computes a critical path.\n\n## A Worked Dijkstra by Hand\n\nFive vertices with edges A-B four, A-C one, C-B two, B-D five, C-D eight, D-E three. Start A at zero. Pop A: B becomes four, C becomes one. Pop C at one: B improves from four to three through C, and D becomes nine. Pop B at three: D improves from nine to eight. Pop D at eight: E becomes eleven. Pop E at eleven and stop. Final distances are A zero, C one, B three, D eight, E eleven.\n\nThe two improvements are the point. B was lowered after it was first discovered, and D was lowered twice. A heap with an index map performs those as decrease-key operations; the duplicate-entry version pushes a second record and ignores the stale one on pop. Either way, an implementation that never lowers a distance after first discovery is not Dijkstra.\n\n{{widget:dsa-shortest-path-widget-2}}\n\n## Bidirectional Search: Two Frontiers, One Meeting Point\n\nIf you know both the source and the target, you can search from both ends at once and stop when the frontiers touch. The reason it helps is geometric rather than clever: two searches of half the radius explore far less than one search of the full radius, because the explored area grows with the square of the distance in a road network. In practice bidirectional Dijkstra often expands a small fraction of the vertices of the one-directional version.\n\nThe subtlety is the stopping rule. You may not stop the instant the frontiers meet, because the first meeting point need not lie on a shortest path. You must keep the best complete path found so far and stop only when the sum of the two frontier minima is at least that best value. Implementations that stop at first contact are fast and occasionally wrong, which is the same failure shape as an inadmissible heuristic. On a directed graph the backward search must also run on the reversed edges, or it is searching a different graph entirely.\n\n## Failure Mode: The Queue Without Decrease-Key\n\nSymptom: routes are correct on small maps and slightly too long on large ones. Diagnosis: the implementation used a plain queue or a heap it never updated, so a vertex was expanded with its first, worse distance and its later improvement never propagated. Fix: either maintain the index map and decrease the key, or push duplicates and skip stale entries on pop, and add a test on the three-vertex negative-free counterexample where the direct edge is worse than the two-edge path. That test fails on the broken version and passes on both correct ones.\n\n## Honest Scope\n\nThe operation counts are a declared model: the heap version is priced at vertices plus edges times the ceiling of log base two of the vertex count, the array version at vertices squared, Bellman-Ford at vertices times edges, and A* at a stated fraction of vertices and edges expanded. That fraction is a property of the heuristic and the map, not a constant you can rely on; a perfect heuristic expands only the path, and a zero heuristic degenerates to Dijkstra. Bidirectional search, contraction hierarchies and landmark heuristics are named as awareness. The transferable content is the selection procedure, the correctness arguments and the counterexample.\n\n## Check Yourself\n\nWithout scrolling: state the three questions that select the algorithm; give the exchange argument that makes Dijkstra's greedy extract safe and say exactly where negative weights break it; reproduce the three-vertex counterexample and its wrong answer; state the admissibility condition and one heuristic that satisfies it; and name the case that beats every heap-based method in linear time.\n\n## Key Takeaways\n- Ask about negative weights, acyclicity and an admissible heuristic before choosing; a wrong choice returns a wrong number, not a slow one.\n- Dijkstra is safe because non-negative weights mean no later route can beat the smallest tentative distance.\n- Bellman-Ford costs vertices times edges and buys negative edges plus a negative-cycle verdict from one extra sweep.\n- A* is Dijkstra ordered by distance plus an admissible estimate; inadmissible heuristics are fast and wrong.\n- On a DAG, one topological pass is linear and handles negative weights; the heap is unnecessary.",
+        "widgets": [
+          {
+            "id": "dsa-shortest-path-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Shortest-path selection and cost lab",
+              "initialState": "n=10000 m=50000 algo=dijkstra heap=yes negative=no focus=20 budget=5000",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'm', 'algo', 'heap', 'negative', 'focus', 'budget'];\n  var DEF = { n: 10000, m: 50000, algo: 'dijkstra', heap: 'yes', negative: 'no', focus: 20, budget: 5000 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 1, 1000000);\n  var m = num('m', 0, 10000000);\n  var focus = num('focus', 1, 100);\n  var budget = num('budget', 1, 1000000);\n  var algo = pick('algo', ['dijkstra', 'bellman', 'astar']);\n  var heap = pick('heap', ['yes', 'no']);\n  var neg = pick('negative', ['yes', 'no']);\n  var lg = 0; var p = 1; while (p < n) { p = p * 2; lg++; } if (lg < 1) lg = 1;\n  var heapCost = (n + m) * lg;\n  var arrayCost = n * n;\n  var bell = n * m;\n  var ex = Math.ceil(n * focus / 100);\n  var em = Math.ceil(m * focus / 100);\n  var astar = (ex + em) * lg;\n  var dijk = heap === 'yes' ? heapCost : arrayCost;\n  var chosen = algo === 'dijkstra' ? dijk : (algo === 'bellman' ? bell : astar);\n  var verdict;\n  if (neg === 'yes' && algo !== 'bellman') verdict = 'WRONG TOOL';\n  else if (chosen > budget * 1000) verdict = 'OVER BUDGET';\n  else if (algo === 'dijkstra' && heap === 'no' && arrayCost > heapCost) verdict = 'USE A HEAP';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config n=' + n + ' m=' + m + ' algo=' + algo + ' heap=' + heap + ' negative=' + neg + ' focus=' + focus + '% budget=' + budget + 'k');\n  lines.push('dijkstra heap=' + heapCost + ' array=' + arrayCost + ' bellman=' + bell + ' astar=' + astar);\n  lines.push('astar expands ' + ex + ' vertices and ' + em + ' edges at focus ' + focus + '%');\n  lines.push('chosen=' + chosen + ' budget=' + budget * 1000);\n  lines.push('bellman needs one extra sweep to report a negative cycle');\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-shortest-path-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A navigation service routes on a road network of about 200,000 intersections and 500,000 segments. Every segment has a non-negative travel time. Users ask for one route from their current position to one destination, hundreds of times per second, and the answer must arrive in well under a second. Pick the shortest-path approach.",
+              "options": [
+                {
+                  "id": "dijkstra",
+                  "name": "Dijkstra with a binary heap",
+                  "description": "Single-source search ordered by distance so far, with an indexed heap for decrease-key.",
+                  "pros": [
+                    "Correct for any non-negative weights, with no heuristic to design or validate",
+                    "One run answers every destination from that source, which suits one-to-many dispatch"
+                  ],
+                  "cons": [
+                    "Explores outward in all directions, so a short trip still touches a large disc of the map",
+                    "About 12,600,000 operations per query at this size, which is a tenth of a second of pure compute"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 4,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "astar",
+                  "name": "A* with an admissible heuristic",
+                  "description": "Dijkstra ordered by distance so far plus a lower bound on the distance remaining to the one target.",
+                  "pros": [
+                    "Expands a fraction of the vertices: at five percent focus about 630,000 operations, roughly twenty times fewer",
+                    "Same optimal answer as Dijkstra whenever the estimate never overestimates"
+                  ],
+                  "cons": [
+                    "Needs a heuristic you must prove admissible; straight-line distance divided by maximum speed, not raw distance",
+                    "Point-to-point only, so it does not help one-to-many dispatch"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "bellman",
+                  "name": "Bellman-Ford",
+                  "description": "Relax every edge on every one of vertices minus one sweeps, then one extra sweep to detect a negative cycle.",
+                  "pros": [
+                    "Handles negative weights and reports negative cycles, which the other two cannot",
+                    "Trivial to implement and to reason about"
+                  ],
+                  "cons": [
+                    "100,000,000,000 operations per query here, five orders of magnitude beyond the budget",
+                    "Buys a capability this workload does not need, since travel times are non-negative"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 1,
+                    "complexity": 3,
+                    "scalability": 1
+                  }
+                },
+                {
+                  "id": "allpairs",
+                  "name": "Precomputed all-pairs table",
+                  "description": "Floyd-Warshall over every intersection, then constant-time lookups forever after.",
+                  "pros": [
+                    "Query time is a single table read",
+                    "Simple once the table exists"
+                  ],
+                  "cons": [
+                    "8,000,000,000,000,000 operations to build, about nine hundred and twenty-six days at a hundred million per second",
+                    "40,000,000,000 cells is about 160 gigabytes at four bytes each, and one closed road invalidates the table"
+                  ],
+                  "metrics": {
+                    "cost": 10,
+                    "performance": 10,
+                    "complexity": 2,
+                    "scalability": 1
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). Two facts decide this. The weights are non-negative, so Bellman-Ford buys nothing and costs a hundred billion operations per query. And the query is point-to-point with a known target, which is exactly the shape A* exploits: at a five percent focus it does about 630,000 operations against Dijkstra's 12,600,000, a factor of twenty, while returning the same optimal route. The all-pairs table is not a trade-off at this size but an impossibility, at eight quadrillion operations and about 160 gigabytes that one road closure invalidates. Choose A*, and spend the engineering effort on proving the heuristic admissible: divide straight-line distance by the maximum speed so the estimate is a lower bound on travel time. If the product later needs one-to-many dispatch, run Dijkstra for that endpoint instead; the two coexist.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-mst-unionfind",
+      "title": "MST & Union-Find",
+      "description": "Why a spanning tree has n-1 edges; the cut property and its exchange proof; Kruskal as a sort with a connectivity filter versus Prim as a frontier heap; union-find with path compression and union by rank, and the two bugs that return a plausible wrong total.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "mst",
+          "kruskal",
+          "prim",
+          "union-find",
+          "path-compression"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-shortest-path",
+        "dsa-sorting"
+      ],
+      "content": {
+        "markdown": "A minimum spanning tree is the cheapest set of edges that keeps every vertex reachable, and the algorithm that finds it is the cleanest example of greedy being provably correct. The structure that makes it fast, union-find, is even more useful than the tree itself: it answers is this connected to that in near-constant time, and it appears in image segmentation, network connectivity, and cycle detection long after you forget MST. This lesson derives the greedy proof, prices the two algorithms, and drills the two bugs that make a broken implementation return a plausible wrong number.\n\n## What a Spanning Tree Is, and Why n Minus One Edges\n\nA spanning tree of a connected undirected graph is a subset of edges that touches every vertex and contains no cycle. Any such tree has exactly vertices minus one edges, and the argument is short: start with no edges and vertices separate components; every edge you add that does not create a cycle merges exactly two components into one; to get from vertices components down to one you need exactly vertices minus one merges.\n\nTwo consequences follow immediately. If your algorithm has taken more than vertices minus one edges, it has taken a cycle. If it stops with fewer, the graph was disconnected and what you built is a spanning forest, not a tree. Both are cheap assertions and both catch real bugs, which is why the loop should count taken edges rather than trusting the input to be connected.\n\n## The Cut Property: Why Greedy Is Safe\n\nA cut is any split of the vertices into two non-empty groups. The cut property says that the cheapest edge crossing a cut belongs to some minimum spanning tree. The proof is an exchange: take a tree that omits that edge, add it, and you create exactly one cycle; that cycle must cross the cut at least twice, so it contains another crossing edge that is no cheaper; remove that one and you have a spanning tree that is no more expensive and now contains the cheap edge.\n\nBoth algorithms are just this property applied with different cuts. Kruskal considers edges globally cheapest first and uses the cut between a component and everything else. Prim grows one component and uses the cut between that component and the rest. Neither needs to reconsider a decision, which is why greedy works here when it fails on so many other problems.\n\n## Kruskal: Sort Once, Then Ask the Sets\n\nKruskal sorts every edge by weight, then walks the sorted list and keeps an edge exactly when its endpoints are in different components, merging them when it does. The whole algorithm is a sort plus a connectivity question asked twice per edge.\n\nThe cost is edges times log edges for the sort, plus two finds and at most one union per edge for the connectivity. With a good union-find those operations are effectively constant, so the sort dominates. That is the honest summary: Kruskal is a sorting algorithm with a cheap filter attached, and its performance is decided by how fast you can sort the edge list, not by the graph structure.\n\n## Prim: Grow One Tree\n\nPrim starts at any vertex and repeatedly adds the cheapest edge that leaves the growing tree. It needs a priority queue of frontier vertices keyed by their cheapest connecting edge, so its cost is vertices plus edges times log vertices, exactly the Dijkstra shape with a different key.\n\nThe choice between them is density and representation. Kruskal wants an edge list and pays for sorting it; on a sparse graph where the edge count is close to the vertex count, that sort is cheap and the union-find filter is nearly free. Prim wants adjacency lists and pays a log vertex factor per edge; on a dense graph the edge list is enormous and sorting it dominates, while Prim's heap operations stay tied to the vertex count. Neither is universally better, and the lab prices both on the same graph so you can watch the crossover.\n\n{{widget:dsa-mst-unionfind-widget-1}}\n\n## Reading the Lab\n\nThe lab prices an MST run under a declared model. The default is one million vertices, two million edges, Kruskal, union-find with both path compression and union by rank, against a hundred-million-operation budget: sorting forty-two million, union-find sixteen million, total fifty-eight million, against Prim at sixty million, verdict GOOD FIT. Shrink the graph to ten thousand vertices and twenty thousand edges and Prim becomes cheaper, verdict USE PRIM. Turn off path compression and the per-operation cost rises from four to twenty, verdict FIX UNION-FIND once the budget allows the run to finish at all. Turn off both heuristics and the per-operation cost becomes the vertex count, which is the chain cliff made visible.\n\n## Union-Find: Two Arrays and Two Heuristics\n\nA disjoint-set structure keeps a parent array and a rank array. Each set is a tree, and the representative of a set is the root of its tree. Find walks parent pointers to the root. Union finds both roots and attaches one under the other. That is the entire interface: make-set, find, union, and a connected test that is just find equals find.\n\nTwo heuristics turn this from potentially linear per operation into effectively constant. Union by rank attaches the shorter tree under the taller one, so a tree of rank r has at least two to the power r nodes and heights stay logarithmic. Path compression makes every find rewrite the nodes it walked to point directly at the root, so repeated queries on the same elements cost almost nothing.\n\n## Why Both Heuristics Together Are Near Constant\n\nEither heuristic alone gives logarithmic amortised cost. Together they give an amortised bound of the inverse Ackermann function, which is at most four for any input you will ever store, so treating it as constant is honest in practice rather than a simplification.\n\nThe reason both are needed is that they fix different failures. Rank alone keeps trees shallow but does nothing for a long chain that is queried repeatedly. Compression alone flattens whatever you query but allows an adversary to build a tall tree by always attaching the tall tree under the short one. Use both, and note that the lab's declared model charges four per operation with both, the ceiling of log vertices with only one, and the vertex count with neither.\n\n## A Worked Union-Find Trace\n\nSix elements, all singletons. Union zero and one: equal ranks, so one goes under zero and zero's rank becomes one. Union two and three: three goes under two, rank one. Union one and three: find one gives zero, find three gives two, both rank one, so two goes under zero and zero's rank becomes two. Union four and five: five under four, rank one.\n\nNow find three. It walks three to two to zero, and compression rewrites both three and two to point straight at zero. Union three and five then compares root zero at rank two with root four at rank one, and attaches four under zero without changing any rank. All six elements are in one set, and the tree has height two. Notice that the rank did not increase on the last union: ranks only grow when two equal-rank trees merge, which is why rank is an upper bound on height rather than the height itself.\n\n## A Worked Kruskal Trace\n\nFour vertices with weighted edges zero-one at one, one-two at two, zero-two at three, two-three at four, one-three at five. Sorted, the order is one, two, three, four, five. Take zero-one: different sets, total one, taken one. Take one-two: different sets, total three, taken two. Consider zero-two: both endpoints already in the same set, so skip it, because taking it would create a cycle. Take two-three: different sets, total seven, taken three, which is vertices minus one, so stop. The minimum spanning tree weighs seven.\n\nThe skipped edge is the whole algorithm. An implementation that forgets that check takes the three cheapest edges, total six, and returns a number that looks like a spanning tree weight but belongs to a subgraph with a cycle and an unreachable vertex.\n\n## The Drill: Two Bugs That Both Return a Plausible Number\n\nThe mutator ships a Kruskal implementation with two independent bugs. Find returns the immediate parent instead of walking to the root, so it reports a stale representative for any chain longer than one link. And the sort compares the first endpoint instead of the weight, so edges are considered in vertex order rather than cheapest first, which breaks the cut property the whole algorithm rests on.\n\nBoth bugs return a number rather than throwing, which is exactly why they survive casual testing. The tests separate them. On one graph the endpoint order happens to match the weight order, so only the find bug shows; on two others the unions stay shallow enough that the broken find is harmless and only the sort bug shows. Fix one line and watch which failures remain, because each remaining failure points at the other line.\n\n{{widget:dsa-mst-unionfind-widget-2}}\n\n## Where Union-Find Shows Up Outside MST\n\nOnce you can ask whether two things are connected in near-constant time, several unrelated problems collapse into the same loop. Counting connected components is a union per edge and a count of distinct roots. Detecting a cycle in an undirected graph is a union that finds both endpoints already joined. Labelling islands in an image is a union between adjacent similar pixels. Tracking which accounts share a device is a union per shared attribute. Offline dynamic connectivity, where all queries are known in advance, is union-find run backwards in time.\n\nThe common shape is that edges only ever arrive, never leave. Union-find cannot split a set, so if your problem deletes edges you need a different structure or an offline reversal trick. Saying that limitation out loud is the difference between using the tool and misusing it.\n\n## The Same Tree Answers Three Other Questions\n\nNegate every weight and the identical algorithm returns a maximum spanning tree, which is what you want when the edges are capacities rather than costs. The path between two vertices inside a minimum spanning tree also minimises the largest single edge on any route between them, so it answers bottleneck and minimax routing questions without a different algorithm. And cutting the k minus one heaviest edges of the tree splits the vertices into k clusters that are exactly single-linkage clustering, which is how the structure shows up in image segmentation and deduplication. Three extra use cases for one proof is a good return on the effort of learning it properly.\n\n## Failure Mode: The DSU That Became a Chain\n\nSymptom: a connectivity pass that should be near-linear takes minutes on a large input. Diagnosis: union attaches by index or by arrival order rather than by rank, and find does not compress, so an adversary who unions in sequence builds a chain of length n and every find walks it. Fix: attach the shorter tree under the taller and compress on every find, then assert that the maximum parent-chain length stays small on a synthetic sequential-union test. That test is ten lines and it fails loudly on the broken version.\n\n## Honest Scope\n\nThe operation counts are a declared model: sorting is priced at edges times the ceiling of log base two of the edge count, Prim at vertices plus edges times the ceiling of log base two of the vertex count, and union-find at four per operation with both heuristics, log vertices with one, and the vertex count with neither. Real union-find with both heuristics is better than four on most inputs; four is the standard practical bound, not a measurement. Fibonacci heaps improve Prim's theoretical bound and are awareness only. The transferable content is the cut property, the density choice, and the two heuristics.\n\n## Check Yourself\n\nWithout scrolling: prove a spanning tree has vertices minus one edges; state the cut property and the exchange argument; describe both algorithms and say which one is a sort with a filter; name the two union-find heuristics and the failure each one prevents; and explain why a one-level find produces a plausible wrong total rather than a crash.\n\n## Key Takeaways\n- A spanning tree has exactly vertices minus one edges; more means a cycle, fewer means the graph was disconnected.\n- The cut property makes greedy provably safe, and both algorithms are that property applied with different cuts.\n- Kruskal is a sort plus a connectivity filter and wins on sparse edge lists; Prim is a heap over frontier vertices and wins on dense graphs.\n- Union by rank keeps trees shallow, path compression flattens what you query, and only both together give the near-constant bound.\n- Union-find only merges; it cannot split, so problems that delete edges need a different tool.",
+        "widgets": [
+          {
+            "id": "dsa-mst-unionfind-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "MST and union-find cost lab",
+              "initialState": "n=1000000 m=2000000 algo=kruskal compress=yes rank=yes budget=100000",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'm', 'algo', 'compress', 'rank', 'budget'];\n  var DEF = { n: 1000000, m: 2000000, algo: 'kruskal', compress: 'yes', rank: 'yes', budget: 100000 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 2, 1000000);\n  var m = num('m', 0, 10000000);\n  var budget = num('budget', 1, 1000000);\n  var algo = pick('algo', ['kruskal', 'prim']);\n  var comp = pick('compress', ['yes', 'no']);\n  var rank = pick('rank', ['yes', 'no']);\n  var maxE = Math.floor(n * (n - 1) / 2);\n  if (m > maxE) { notes.push('guard: m cannot exceed n(n-1)/2'); m = maxE; }\n  if (m < n - 1) notes.push('guard: fewer than n-1 edges, so the result is a forest');\n  var lgm = 0; var p = 1; while (p < m) { p = p * 2; lgm++; } if (lgm < 1) lgm = 1;\n  var lgn = 0; var r = 1; while (r < n) { r = r * 2; lgn++; } if (lgn < 1) lgn = 1;\n  var uf = (comp === 'yes' && rank === 'yes') ? 4 : ((comp === 'yes' || rank === 'yes') ? lgn : n);\n  var sortC = m * lgm;\n  var ufC = 2 * m * uf;\n  var krus = sortC + ufC;\n  var prim = (n + m) * lgn;\n  var chosen = algo === 'kruskal' ? krus : prim;\n  var verdict;\n  if (chosen > budget * 1000) verdict = 'OVER BUDGET';\n  else if (algo === 'kruskal' && uf > 4) verdict = 'FIX UNION-FIND';\n  else if (algo === 'kruskal' && prim < krus) verdict = 'USE PRIM';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config n=' + n + ' m=' + m + ' algo=' + algo + ' compress=' + comp + ' rank=' + rank + ' budget=' + budget + 'k');\n  lines.push('union-find cost per operation=' + uf + ' (both=4, one=' + lgn + ', neither=' + n + ')');\n  lines.push('kruskal sort=' + sortC + ' unions=' + ufC + ' total=' + krus + ' prim=' + prim);\n  lines.push('chosen=' + chosen + ' budget=' + budget * 1000);\n  lines.push('spanning tree takes exactly ' + (n - 1) + ' edges');\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-mst-unionfind-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix Kruskal: find the root, sort by weight",
+              "brokenCode": "function kruskalCost(n, edges) {\n  var parent = [];\n  for (var i = 0; i < n; i++) parent[i] = i;\n  function find(x) {\n    return parent[x];\n  }\n  var sorted = edges.slice().sort(function (a, b) { return a[0] - b[0]; });\n  var total = 0;\n  var taken = 0;\n  for (var e = 0; e < sorted.length; e++) {\n    var u = sorted[e][0];\n    var v = sorted[e][1];\n    var a = find(u);\n    var b = find(v);\n    if (a === b) continue;\n    parent[a] = b;\n    total += sorted[e][2];\n    taken++;\n    if (taken === n - 1) break;\n  }\n  return total;\n}",
+              "hint": "Two independent bugs. Find stops at the immediate parent instead of walking to the root, so a chain longer than one link reports a stale representative. The comparator sorts by the first endpoint instead of the weight, so edges are considered in vertex order rather than cheapest first. Each failing test points at one of the two lines.",
+              "testCases": [
+                "kruskalCost(4, [[0,1,3],[0,2,4],[1,2,8],[2,3,7]]) => 14",
+                "kruskalCost(5, [[0,1,7],[0,2,4],[0,3,3],[2,3,5],[3,4,4]]) => 18",
+                "kruskalCost(4, [[0,1,9],[0,2,4],[1,2,1],[1,3,2]]) => 7",
+                "kruskalCost(4, [[0,1,2],[1,2,3],[1,3,5],[2,3,7]]) => 10",
+                "kruskalCost(4, [[0,1,7],[0,2,1],[1,2,4],[2,3,5]]) => 10",
+                "kruskalCost(4, [[0,2,6],[0,3,5],[1,2,1],[1,3,9]]) => 12"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
