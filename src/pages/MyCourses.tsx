@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getAllCustomCourses, deleteCustomCourse } from '@/engine/localCourses';
+import { downloadCourseShare, importCourseShare } from '@/engine/backup';
 import { openSettings } from '@/components/core/settingsGate';
 import { clearLessonHistory, pruneHistory, scopedLessonId } from '@/engine/generationHistory';
 import { clearConversationsMatching } from '@/engine/chatHistory';
@@ -14,10 +15,12 @@ import {
   AlertCircle,
   BookOpen,
   Clock,
+  Download,
   FolderOpen,
   PlayCircle,
   Plus,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -41,6 +44,8 @@ export function MyCourses() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pending, setPending] = useState<GenerationSession | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   const aliveRef = useRef(true);
   const completedLessons = useProgressStore((state) => state.completedLessons);
 
@@ -132,6 +137,35 @@ export function MyCourses() {
     }
   };
 
+  /** Share one course: content only, no progress/keys (see engine/backup.ts). */
+  const handleShare = (course: CustomCourse) => {
+    try {
+      const name = downloadCourseShare(course);
+      setNotice(`Saved ${name} — it carries the course only, never your progress or API keys.`);
+    } catch (err) {
+      console.error('Failed to export course:', err);
+      setLoadError('The course could not be exported. Try again.');
+    }
+  };
+
+  /** Import a shared course as a NEW course; existing courses/progress untouched. */
+  const handleImportFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const res = await importCourseShare(text);
+      const all = await getAllCustomCourses();
+      if (!aliveRef.current) return;
+      setCourses(all);
+      setLoadError(null);
+      setNotice(`Imported “${res.title}” — ${res.lessons} lesson(s), added as a new course.`);
+    } catch (err) {
+      if (!aliveRef.current) return;
+      setLoadError(
+        err instanceof Error ? err.message : 'That course file could not be imported.'
+      );
+    }
+  };
+
   if (loading) {
     return (
       <div className="max-w-6xl mx-auto p-4 sm:p-8">
@@ -158,11 +192,42 @@ export function MyCourses() {
             Courses you've generated from articles, documentation, and notes
           </p>
         </div>
-        <Button onClick={() => navigate('/generate')} className="gap-1.5 self-start sm:self-auto">
-          <Plus className="size-4" />
-          Generate New Course
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) void handleImportFile(file);
+            }}
+          />
+          <Button
+            variant="outline"
+            onClick={() => fileRef.current?.click()}
+            className="gap-1.5"
+            title="Import a course file someone shared with you"
+          >
+            <Upload className="size-4" />
+            Import course
+          </Button>
+          <Button onClick={() => navigate('/generate')} className="gap-1.5">
+            <Plus className="size-4" />
+            Generate New Course
+          </Button>
+        </div>
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          className="mb-6 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm text-foreground"
+        >
+          {notice}
+        </div>
+      )}
 
       {loadError && (
         <div
@@ -268,6 +333,15 @@ export function MyCourses() {
                     className="flex-1"
                   >
                     {done > 0 && done < course.lessons.length ? 'Continue' : 'Open Course'}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    onClick={() => handleShare(course)}
+                    aria-label={`Export ${course.title} as a shareable course file`}
+                    title="Export this course (content only)"
+                  >
+                    <Download className="size-4" />
                   </Button>
                   <Button
                     variant="destructive"
