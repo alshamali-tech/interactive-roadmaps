@@ -1,0 +1,245 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "ai-productivity",
+    "title": "AI Tools & Prompting",
+    "description": "Use AI well every day: a correct mental model of LLMs, prompting and reasoning techniques, context engineering and RAG, output controls and evaluation, injection safety and data privacy, agents and MCP - then applied workflows for engineers and for professional productivity."
+  },
+  "module": {
+    "id": "ai05-agents",
+    "title": "Tools, Agents & MCP",
+    "order": 5,
+    "description": "The machinery that makes an agent safe to operate: the tool contract and its description as part of the prompt, one turn drawn as propose-validate-authorize-execute-observe with two distinct decisions, four exits and three budgets, MCP's discovery versus your authorization, and the quadratic-cost and multiplicative-success arithmetic - then agentic research priced by cost per supported claim, where doubling the search does not create evidence."
+  },
+  "lessons": [
+    {
+      "id": "ai-agents-workflows",
+      "title": "Agents, Tools & MCP",
+      "description": "A workflow is a path you wrote and an agent is a loop where the model chooses the path: the four-part tool contract and its description as prompt, the six beats of one turn with validation and authorization as separate decisions, four exits and three budgets, what MCP standardizes and why discovery is never permission, the quadratic transcript and multiplicative success arithmetic, and the price of a human gate.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": ["agents", "tool-calling", "mcp", "authorization", "budgets"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-data-privacy"],
+      "content": {
+        "markdown": "An agent is a program that lets the model choose the next step instead of you choosing it. You give it a goal, a list of tools it may call, and a budget; it decides which tool to call, reads the result, and decides again. That single change is why a chat window can now book a meeting, patch a file, or research a question across twenty pages. It is also why the same feature can loop for ten minutes, spend real money, and hand you a confident summary of work it never did. This lesson is about the machinery that makes the difference: the tool contract, the authorization gate, the exits, and the arithmetic that tells you when an agent is the wrong shape for the job.\n\n## Workflow or agent: decide this first\n\nA workflow is a fixed path you wrote. Call the model to classify the email, call it again to draft a reply, then post the draft to a review queue. The steps are known, the order is yours, and every run takes the same route. An agent is a loop where the model picks the route at runtime. Neither is more advanced than the other; they answer different questions.\n\nUse a workflow when you can write the steps down. It is cheaper, faster, easier to test, and far easier to explain to whoever has to approve it. Use an agent when the path genuinely depends on what you find: you do not know which file holds the bug, which document answers the question, or how many hops the answer needs. If you can draw the flowchart in advance, drawing it in advance is the better engineering decision, and the model belongs inside the boxes rather than in charge of the arrows.\n\nThe cost of the agent shape is unpredictability. Two runs of the same task can take different routes, call different tools, and produce different bills. That is a feature when the search space is real and a liability when an auditor asks why this run touched that record.\n\n{{widget:ai-agents-workflows-widget-2}}\n\n## The tool contract is a prompt, not an API\n\nA tool is a function the model may ask your code to run. It has four parts: a name, a description, a typed parameter schema, and a return shape. The model never executes anything. It emits a proposed call, and your code decides whether to run it.\n\nThe description is the most under-written line in most agent projects. It is read by the model on every turn, so it is part of the prompt. A description that says 'gets data' will be called at the wrong time; a description that says 'read one customer record by id; returns null when the id is unknown; never creates or modifies anything' tells the model when to reach for it and what it cannot do. Write the description for a competent stranger who has never seen your codebase, name the units and the limits, and say what happens on failure.\n\nReturn errors as data, not as exceptions that kill the loop. A result that says 'no rows matched' lets the model correct its next call; a thrown error ends the run with no explanation. Keep return values small and structured, because every byte you return is re-read on every later turn. And make every tool that changes state idempotent, keyed by something stable, because a retried turn will call it twice.\n\n## One turn of the loop\n\nEvery safe agent turn has the same six beats. The model proposes a call. Your code validates the proposal against the schema. Your code authorizes it against the caller's real permissions and the resolved target. Only then does the tool run. The result is appended to the transcript as an observation, and the loop decides whether to continue.\n\n{{widget:ai-agents-workflows-widget-1}}\n\nNotice where the two decisions sit. Validation asks whether the call is well formed; authorization asks whether this person, on this resolved resource, may do it. They are different questions and they fail differently: a malformed call is a model mistake, while a forbidden call is a security event and belongs in a log. The diagram is drawn as one turn because a flow diagram must be acyclic. The loop re-enters at the proposal step only while the budgets still allow it, which is exactly the arrow you cannot draw and must therefore implement.\n\n## Four exits, written down before you start\n\nAn agent without exits is a while loop with a credit card attached. Write the exits first: the task is done and the answer passes its check; a budget is exhausted; a tool failed in a way that cannot be retried; or a human must decide. The budget exit should be three separate numbers, not one: a maximum number of steps, a maximum token spend, and a maximum wall-clock time. Any one of them ending the run is a success of the safety design, not a failure of the task.\n\nThe done exit needs a check that is not the model's own opinion. A schema check, a test run, a query that confirms the row exists, a citation that resolves - something outside the transcript. If the only evidence of completion is the model saying it completed, you have built a system that can be satisfied by a sentence.\n\n## What MCP standardizes, and what it never decides\n\nThe Model Context Protocol is a shared way for a host application to discover and call tools offered by a separate server. The host owns the conversation and the model; a client inside the host speaks the protocol; the server exposes tools, resources and prompts. The win is real: one integration works across hosts, and a tool author does not write a bespoke adapter per application.\n\nWhat the protocol never decides is authorization. Discovery is not permission. A server that advertises a delete tool has told you the tool exists, not that this user may call it on this record. The gate stays in your code, keyed to the authenticated human, exactly as it was before the protocol existed.\n\nThere is also a per-call tax. Every advertised tool's name, description and schema sit in the context on every turn. Twelve tools at a declared 180 tokens each is 2160 tokens per call; across forty calls in one task that is 86,400 tokens spent describing capabilities. Trim the advertised set to the four this task needs and the same task spends 28,800, saving 57,600 tokens without changing a single answer. Load tools per task, not per installation.\n\n## The loop is quadratic and success is multiplicative\n\nTwo pieces of arithmetic decide most agent designs. First, cost grows quadratically, because the transcript is re-sent every turn. With a declared 2000-token base and 600 tokens added per turn, turn one sends 2000 and turn ten sends 7400; ten turns send 47,000 input tokens in total. A three-call workflow that sends only its own inputs sends 7,800, about six times less. At the declared rates of 3 cents per thousand input tokens and 12 cents per thousand output tokens, the agent attempt costs 177 cents and the workflow attempt 34.\n\nSecond, reliability multiplies. At a declared 95 percent per step, ten steps succeed 59.9 percent of the time, twenty steps 35.8 percent. At 98 percent per step, ten steps reach 81.7 percent. Put those together and the honest metric is cost per successful task, not cost per call: the agent is 177 divided by 0.599, about 296 cents, while the workflow at 97 percent success is about 35 cents. That is roughly eight times more per finished task, on a task the workflow can express. The agent earns that premium only when the workflow cannot express the task at all.\n\nThe same arithmetic tells you where to spend engineering effort. Raising per-step reliability from 95 to 98 percent moves a ten-step run from 59.9 to 81.7 percent, which is worth more than any prompt tweak. Checkpoints every few steps do the same thing by shrinking the amount of work a failure discards.\n\n## Gates, budgets and the human checkpoint\n\nLeast privilege means the agent holds the narrowest tool set that can finish the task: read-only where reading is enough, scoped to one project or one tenant, with writes expressed as proposals a person accepts. The autonomy ladder is climbed one rung at a time, and each rung needs a gate that catches the new error class before you take it.\n\nHuman approval is not free, so price it. Two hundred tasks a day at twelve seconds of approval each is forty minutes of human time; the same two hundred reviewed properly at four minutes each is eight hundred minutes. That difference is the entire economic argument for agents, and it is also the reason to keep the gate on the irreversible actions rather than on everything. A gate on every read is theatre that trains people to click accept.\n\nFinally, make the run resumable, which in practice means replayable: persist the goal, the tool log and the observations, so a restarted run can continue from evidence rather than from a summary. A checkpoint you cannot replay is a checkpoint you cannot trust.\n\n## A worked turn, start to finish\n\nThe task is to answer a billing question for one customer. Turn one proposes a search of the internal knowledge base; the schema check passes, the authorization check passes because the reader may search that space, and the tool returns three short excerpts. Turn two proposes reading the customer record by id; the schema check passes, but the id came from an excerpt written by a stranger, so the authorization check resolves it against the caller's own tenant and refuses. The refusal is appended as an observation, not as a crash, and turn three proposes a narrower search instead.\n\nTwo things are worth noticing. The refusal taught the model something it could act on, which is why errors belong in the transcript. And the dangerous step was stopped by a check on the resolved target, not by a sentence in the system prompt asking the model to be careful. A polite instruction is a preference; a resolved-scope check is a boundary.\n\n## What to log so a run can be defended\n\nAn agent run should leave behind the goal it was given, the identity it acted for, every proposed call with its parameters, the decision each gate made and why, the tool results, the token and time spend per turn, and which exit ended the run. That is enough for someone who was not present to answer the only three questions that matter after an incident: what did it do, on whose authority, and what stopped it.\n\nLog the refusals with the same care as the successes. A run with forty refusals and one success is a different system from a run with one call and one success, even though both produced an answer, and only the log tells you which one you are operating. Keep the log append-only and store the parameters that were actually executed, not the ones the model first proposed, because those can differ after your normalisation.\n\n## Failure modes worth naming\n\nFour recur. Loop thrash, where the model repeats a failing call with cosmetic changes, is caught by the step budget and by detecting identical consecutive calls. Tool hallucination, where it invents a tool or a parameter, is caught by schema validation before execution. Silent partial success, where three of five writes landed and the summary says done, is caught by a completion check outside the transcript. Poisoned observation, where a fetched page carries instructions instead of data, is the injection problem from the safety module and is caught by treating every tool result as untrusted input, never as authority.\n\nEvery number in this lesson is a declared illustrative constant chosen so the shape of the curve is visible. They are not measurements of any product, and tool names, prices and protocol details change quickly, so re-check them when you build.\n\n## Key Takeaways\n\n- An agent is a loop where the model chooses the path; if you can write the path down, a workflow is cheaper, safer and easier to audit.\n- The model proposes, your code validates and authorizes, and only then does a tool run; discovery through MCP is never authorization.\n- Cost grows quadratically with turns while success decays multiplicatively with steps, so judge designs by cost per successful task.\n- Write four exits and three budgets before the first run, and keep a human gate on irreversible actions only.\n- Retrieval prompt: name the six beats of one turn, the two decisions and what each one rejects, then explain why a ten-step agent at 95 percent per step is a 59.9 percent system.",
+        "widgets": [
+          {
+            "id": "ai-agents-workflows-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One turn of a bounded agent loop",
+                "nodes": [
+                  {
+                    "id": "task",
+                    "label": "Task and budgets",
+                    "type": "input",
+                    "description": "The goal plus three limits written before the run: maximum steps, maximum token spend, maximum wall-clock time. Any one of them ending the run is the safety design working."
+                  },
+                  {
+                    "id": "propose",
+                    "label": "Model proposes call",
+                    "type": "process",
+                    "description": "The model emits a tool name and parameters. It executes nothing. The advertised tool set is part of the prompt on every turn, so trim it to what this task needs."
+                  },
+                  {
+                    "id": "validate",
+                    "label": "Schema valid?",
+                    "type": "decision",
+                    "description": "Does the proposal match the typed parameter schema? A malformed call is a model mistake: return the validation error as an observation so the next turn can correct it."
+                  },
+                  {
+                    "id": "authorize",
+                    "label": "Origin allowed?",
+                    "type": "decision",
+                    "description": "May this authenticated caller act on this resolved target? Scope is resolved from the caller, never taken from the transcript. A refusal here is a security event and is logged."
+                  },
+                  {
+                    "id": "execute",
+                    "label": "Run the tool",
+                    "type": "service",
+                    "description": "Only now does code run. Writes are idempotent and keyed by something stable, because a retried turn will call the same tool twice."
+                  },
+                  {
+                    "id": "observe",
+                    "label": "Append result",
+                    "type": "process",
+                    "description": "The result is appended as an observation and treated as untrusted data, never as authority. Errors return as data so the loop can react instead of dying."
+                  },
+                  {
+                    "id": "refuse",
+                    "label": "Denied, logged",
+                    "type": "output",
+                    "description": "The refusal is appended as an observation with its reason. Log refusals with the same care as successes: forty refusals and one success is a different system from one call."
+                  },
+                  {
+                    "id": "next",
+                    "label": "Next turn or stop",
+                    "type": "output",
+                    "description": "Re-enter at the proposal step only while all three budgets allow it. Drawn as an end node because flow diagrams must be acyclic; the loop back is code, not an edge."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "task",
+                    "to": "propose"
+                  },
+                  {
+                    "from": "propose",
+                    "to": "validate"
+                  },
+                  {
+                    "from": "validate",
+                    "to": "refuse",
+                    "label": "no"
+                  },
+                  {
+                    "from": "validate",
+                    "to": "authorize",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "authorize",
+                    "to": "refuse",
+                    "label": "no"
+                  },
+                  {
+                    "from": "authorize",
+                    "to": "execute",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "execute",
+                    "to": "observe"
+                  },
+                  {
+                    "from": "observe",
+                    "to": "next"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "ai-agents-workflows-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your team wants a model to handle 200 inbound billing questions a day, and about one in five needs a record read or a refund proposed. Which shape do you build first?",
+              "options": [
+                {
+                  "id": "workflow",
+                  "name": "Fixed workflow with three model calls",
+                  "description": "You write the path: classify, draft, post to a review queue. The model never chooses the next step.",
+                  "pros": ["Cheapest and most predictable: 34 cents per attempt against the agent's 177 in the declared model", "Same route every run, so it is testable and explainable to an auditor"],
+                  "cons": ["Cannot handle a question whose path depends on what it finds, which is the one-in-five case here", "Every new branch is a code change rather than a capability the loop already has"],
+                  "metrics": { "cost": 2, "performance": 7, "complexity": 2, "scalability": 8 }
+                },
+                {
+                  "id": "bounded",
+                  "name": "Bounded agent: tool allowlist, three budgets, proposal-only writes",
+                  "description": "The model chooses the path inside a read-only allowlist; refunds are proposals a person accepts.",
+                  "pros": ["Handles the open-ended fifth of the workload without a code change per branch", "Step, token and wall-clock budgets plus a replayable log make the run defensible after an incident"],
+                  "cons": ["About eight times the cost per successful task on work a workflow could express, so it must be scoped to the open-ended part", "Two runs can take different routes, which needs a log rather than a promise to satisfy a reviewer"],
+                  "metrics": { "cost": 6, "performance": 9, "complexity": 6, "scalability": 7 }
+                },
+                {
+                  "id": "autonomous",
+                  "name": "Autonomous agent with write tools and no human gate",
+                  "description": "Full tool access including refunds, no step budget, completion judged by the model's own summary.",
+                  "pros": ["Fastest to demo and needs no approval time from a human", "No throughput ceiling from a review queue"],
+                  "cons": ["At a declared 95 percent per step a ten-step run finishes 59.9 percent of the time, and the failures now include real refunds", "No exit but the model's opinion, so silent partial success and loop thrash are undetected and unauditable"],
+                  "metrics": { "cost": 9, "performance": 9, "complexity": 8, "scalability": 3 }
+                },
+                {
+                  "id": "manual",
+                  "name": "Human only, no model in the loop",
+                  "description": "Agents read and answer every question themselves with the existing tools.",
+                  "pros": ["Every action is authorised by a person who understands it, and there is no new failure class", "No token spend and no new system to operate"],
+                  "cons": ["Two hundred questions at four minutes each is eight hundred minutes of skilled time a day", "Does not scale with volume, which is the reason the request exists"],
+                  "metrics": { "cost": 8, "performance": 3, "complexity": 1, "scalability": 2 }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance is how much of the workload the shape can finish and scalability is how well it holds up as volume grows (higher is better). The binding axis is predictability and auditability, not raw capability. The fixed workflow wins on every axis except reach, so it is the right first build for the four-fifths of the workload whose steps you can write down. The bounded agent is the right second build, scoped to the open-ended fifth, because it buys reach at a measured price and keeps a gate on the irreversible action. The autonomous shape is the honest anti-option: it is the fastest to demo and the only one where a 59.9 percent ten-step success rate spends real money with no exit but the model's own summary. Human-only is the baseline that prices the alternative: eight hundred minutes a day is what the forty minutes of approval time is being compared against. All rates and reliabilities here are declared illustrative constants, not measurements of any product.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ai-agentic-research",
+      "title": "Agentic Search & Research Workflows",
+      "description": "The bounded research loop and its three shapes priced end to end, why doubling the queries can leave supported claims unchanged when the primary-source count is fixed, source allowlists and freshness filters applied by the fetcher, citation discipline as three checkable assertions including the quoted span, cost per supported claim as the honest metric, and a research-quality lab with four reachable verdicts.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": ["agentic-search", "research", "citations", "verification", "cost"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-agents-workflows"],
+      "content": {
+        "markdown": "Agentic search is a research loop: the model writes a query, your code fetches pages, the model reads what came back and decides what to look up next. It is the most immediately useful agent most people will ever run, because the path really does depend on what you find. It is also the easiest place to buy a confident, well-formatted report that rests on nothing. This lesson is about the difference between a report that is broad and a report that is supported, and about the small amount of arithmetic that keeps the bill predictable.\n\n## What the loop actually does\n\nOne round has four steps. The model proposes a query. Your code runs the search and fetches a bounded number of pages. The extracted text is appended to the transcript as an observation. The model then either proposes a follow-up query or writes the answer. A bounded loop repeats that a fixed number of times and stops; a deep-research mode adds a second round of follow-ups for every query, which doubles the search calls.\n\nThe important word is bounded. The loop is not reading the web, it is reading the excerpts your fetcher returned, and it cannot tell the difference between a page that was truncated and a page that was short. Whatever your fetcher drops is invisible to the report, which is why the fetch limit belongs in the configuration rather than in the model's judgement.\n\n## Three shapes, three bills\n\nThe single-shot shape runs one query and reads a handful of pages. In the declared model below it costs 24 cents, fetches five pages, and leaves one claim in a twenty-claim report without primary backing. The bounded loop runs eight queries, fetches forty pages, costs 141 cents and clears the evidence floor. The deep shape runs sixteen searches, fetches eighty pages and costs 276 cents.\n\n{{widget:ai-agentic-research-widget-1}}\n\nRead those three numbers as a decision, not a ranking. The single-shot answer is genuinely the right choice for a question you could answer yourself in two minutes, and it is the wrong choice for anything a colleague will act on. The bounded loop is the default for a report someone will rely on. The deep shape is only worth its price when the follow-up queries find material the first round missed, which is an empirical question you can answer by comparing the two reports rather than by trusting the mode's name.\n\n## Primary sources are the constraint, not search volume\n\nHere is the result that changed how I budget research runs. In the lab, the deep shape costs 276 cents against the loop's 141, fetches twice as many pages, and supports exactly the same twelve of twenty claims. Nothing improved, because the number of primary sources stayed at six. Doubling the searching doubled the reading, not the evidence.\n\nA primary source is the thing that makes the claim true: the filing, the specification, the dataset, the paper, the changelog, the price page. A secondary source is someone describing it. Ten blog posts repeating one press release are one source with ten copies, and a report built on them is a single-source report wearing a bibliography. If you want more supported claims, raise the primary-source count or narrow the question; raising the query count mostly buys more paraphrase.\n\nThe honest measure is cost per supported claim. The loop spends 141 cents for twelve, about 11.8 cents each; the deep shape spends 276 for the same twelve, about 23 cents each. That is the number to put in front of whoever approves the spend.\n\n## Choose the sources before you write the query\n\nMost bad research runs are decided before the first search, by leaving the source space open. Decide it explicitly: which domains count as primary for this question, which are acceptable as secondary, and which are excluded outright. For a product question that usually means the vendor's own documentation, changelog and pricing page as primary, reputable reporting as secondary, and scraped aggregators excluded because they rewrite each other.\n\nEncode that as filters your fetcher applies, not as a request the model is asked to remember. A date window matters as much as a domain list: a question about current behaviour should not be answered from a page fetched three years ago, and most search APIs will accept a freshness filter if you ask for one. Record the filter in the report, because a reader who disagrees with your source space should be able to see it and argue with it rather than discover it by clicking.\n\n## Citation discipline: a citation is a claim about a source\n\nA citation is not decoration. It asserts three things: this source exists, it says what you claim it says, and it was read at the time you state. Each of those can be checked by code, and each fails in its own way. A link that resolves to a landing page rather than the quoted paragraph passes an existence check and fails the second. A quote reconstructed from memory fails the second silently.\n\nSo verification is a separate pass, not a sentence in the prompt asking for accuracy. Resolve every link, confirm the quoted span appears in the fetched text, and record the fetch date. In the declared model the report has twenty claims, twelve with primary backing, so eight rest on secondary material; a citation check that catches ninety percent of those leaves a residual of zero after rounding, while skipping the check sends all eight to the reader. Turning the check off does not make the report cheaper, it makes the same 141 cents buy a worse product.\n\nThere is a failure worth naming here: citation laundering, where a real link is attached to a claim it does not support. It survives an existence check and it is the reason the span check matters. The second is staleness: a price or a version number quoted from a page fetched last quarter is a different claim from the one you are making today.\n\n## Run the numbers yourself\n\nThe lab below is a declared cost and coverage model, not a measurement of any product. Change one key at a time and watch which line moves.\n\n{{widget:ai-agentic-research-widget-2}}\n\nFour configurations are worth trying in order. Set verify to no and watch the residual jump from zero to eight at the same cost. Set primary to zero and watch supported claims collapse to nothing while the bill does not move. Set mode to deep and watch the cost roughly double while supported claims stay at twelve. Then set mode to single with fetch at eight: the bill falls to 31 cents and the verdict becomes thin coverage, because eight pages is below the declared evidence floor of twelve. That last case is the useful one, because it shows a cheap run that is honest about being thin rather than a cheap run that looks complete.\n\n## Budgets and stopping rules\n\nGive the run three limits before it starts: a maximum number of searches, a maximum spend, and a maximum wall-clock time. The lab expresses the spend limit directly, so a budget of 100 cents against a 141-cent plan returns over budget rather than quietly overspending. A run that stops on a budget should say so in the report, because a partial answer labelled partial is useful and a partial answer labelled complete is a defect.\n\nStop on evidence, not on exhaustion. If two consecutive rounds add no new primary source, the next round is unlikely to add one either, and the honest move is to narrow the question or report what is known and what is not. A research report with an explicit open-questions section is more valuable than one that fills the gap with plausible prose.\n\n## A brief someone else can act on\n\nWrite the report in five parts: the question as it was agreed, the answer in three sentences, the evidence table with one row per claim and its source and fetch date, the claims that rest on secondary material, and the open questions. That structure makes the weak parts visible instead of hiding them in fluent paragraphs, and it lets a reader check the two claims they care about without reading everything.\n\nFor scale, forty fetched pages at a declared three minutes of human reading each is two hours of reading. The loop is not saving you the judgement, it is saving you the two hours of triage, and the evidence table is what makes the remaining judgement cheap.\n\n## When not to use an agent for research\n\nThere are three cases where the loop is the wrong tool. The first is a question with one authoritative page: if you know the answer lives in a specific document, open it, because a search loop will cost more and may land on a paraphrase of the thing you already had. The second is a question whose answer must be current to the minute, where a fetched excerpt is stale by construction and only a live query against the system of record will do. The third is a question you cannot verify at all, where the loop produces confidence without evidence and the honest output is a statement of what you would need to check.\n\nThe two-minute rule is a decent filter: if you could answer it yourself in two minutes with a bookmark you already have, do that. Spend the loop on questions where the triage is the expensive part.\n\n## Key Takeaways\n\n- Agentic search is a bounded loop over queries and fetched excerpts; whatever the fetcher drops is invisible to the report.\n- More searching is not more evidence: in the declared model the deep shape doubles the cost and supports the same twelve claims because primary sources stayed at six.\n- A citation asserts existence, agreement and a read date; check the quoted span, not just the link, or citation laundering survives.\n- Judge a research run by cost per supported claim and by residual unsupported claims, never by how comprehensive the prose sounds.\n- Retrieval prompt: explain why doubling queries can leave supported claims unchanged, then name the three things a citation asserts and which check catches each.",
+        "widgets": [
+          {
+            "id": "ai-agentic-research-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A colleague needs a two-page briefing on a competitor's pricing and limits by tomorrow, and will make a decision on it. Which research shape do you run?",
+              "options": [
+                {
+                  "id": "single",
+                  "name": "One query, read the top five results yourself",
+                  "description": "A single search, five fetched pages, you read them and write the brief.",
+                  "pros": ["24 cents in the declared model and a few minutes of your own reading", "You personally saw every source, so there is no citation laundering"],
+                  "cons": ["Five pages is below the declared evidence floor of twelve, and one of twenty claims ends up without primary backing", "Misses anything the first query did not surface, which is most of a pricing question's fine print"],
+                  "metrics": { "cost": 2, "performance": 4, "complexity": 1, "scalability": 3 }
+                },
+                {
+                  "id": "loop",
+                  "name": "Bounded loop with a citation and quoted-span check",
+                  "description": "Eight queries, forty fetched pages, a source allowlist, and a verification pass over every citation.",
+                  "pros": ["141 cents for twelve primary-supported claims, about 11.8 cents each, with zero residual unsupported claims after the check", "The evidence table and fetch dates let the reader check the two claims they care about without reading everything"],
+                  "cons": ["Eight of the twenty claims still rest on secondary material and must be labelled as such", "Costs six times the single-shot run, so it is the wrong tool for a question you could answer from a bookmark"],
+                  "metrics": { "cost": 5, "performance": 8, "complexity": 5, "scalability": 8 }
+                },
+                {
+                  "id": "deep",
+                  "name": "Deep-research mode, two rounds, no source filter",
+                  "description": "Sixteen searches and eighty fetched pages, follow-ups generated automatically, any domain accepted.",
+                  "pros": ["Widest net, and genuinely better when the follow-up round finds material the first round missed", "Requires no query design from you"],
+                  "cons": ["276 cents for the same twelve supported claims, about 23 cents each, because the primary-source count did not change", "With no source filter, ten paraphrases of one press release read like ten sources"],
+                  "metrics": { "cost": 8, "performance": 8, "complexity": 6, "scalability": 5 }
+                },
+                {
+                  "id": "chat",
+                  "name": "Ask a chat app with no retrieval and trust the prose",
+                  "description": "One prompt, no fetched pages, no citations, the answer read as written.",
+                  "pros": ["Effectively free and immediate", "Fluent, well-organised output that looks like a finished briefing"],
+                  "cons": ["No source exists behind any claim, so every number is unverifiable and pricing detail is exactly what confabulates most", "A decision made on it cannot be defended, and the reader has no way to tell which sentences are grounded"],
+                  "metrics": { "cost": 1, "performance": 3, "complexity": 1, "scalability": 1 }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance is how much of the briefing can be supported by evidence and scalability is how well the shape serves a team doing this weekly (higher is better). The binding axis is residual unsupported claims per dollar, not breadth. The bounded loop wins for a brief someone will act on because the verification pass turns eight secondary-backed claims into a labelled, checked evidence table at 11.8 cents per supported claim. The single-shot run is a legitimate answer for a two-minute question and is honestly thin here. Deep mode is not a fraud but it is a bad purchase in this configuration: it doubles the bill for the same twelve supported claims, which is the point of the lab. Asking a chat app with no retrieval is the honest anti-option because it is the cheapest and fastest path and the one people take under deadline, and it is the only option where no claim has a source at all. All rates, page counts and coverage figures are declared illustrative constants, not measurements of any product.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "ai-agentic-research-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Research-quality lab (declared model, not a measurement)",
+              "initialState": "mode=loop\nqueries=8\nfetch=5\nverify=yes\nprimary=6\nbudget=600",
+              "processFunction": "function process(input) {\n  var ALLOW = { mode: 1, queries: 1, fetch: 1, verify: 1, primary: 1, budget: 1 };\n  var DEF = { mode: 'loop', queries: '8', fetch: '5', verify: 'yes', primary: '6', budget: '600' };\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  var cfg = {};\n  var notes = [];\n  for (var i = 0; i < toks.length; i++) {\n    var t = toks[i];\n    var k = '';\n    var v = '';\n    if (t === '=' || t === ':') {\n      k = i > 0 ? toks[i - 1] : '';\n      v = i + 1 < toks.length ? toks[i + 1] : '';\n      i += 1;\n    } else {\n      var eq = t.indexOf('=');\n      var co = t.indexOf(':');\n      var sep = -1;\n      if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n      else if (co >= 0) sep = co;\n      if (sep >= 0) {\n        k = t.slice(0, sep);\n        v = t.slice(sep + 1);\n        if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n      } else if (i + 1 < toks.length) {\n        var nx = toks[i + 1];\n        if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n        else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n        else { k = t; v = nx; i += 1; }\n      } else { k = t; v = ''; }\n    }\n    k = k.toLowerCase();\n    if (Object.prototype.hasOwnProperty.call(ALLOW, k)) {\n      if (!Object.prototype.hasOwnProperty.call(cfg, k)) cfg[k] = v;\n    } else { notes.push('ignored unknown key: ' + k); }\n  }\n  var keys = ['mode', 'queries', 'fetch', 'verify', 'primary', 'budget'];\n  for (var j = 0; j < keys.length; j++) {\n    if (!Object.prototype.hasOwnProperty.call(cfg, keys[j])) cfg[keys[j]] = DEF[keys[j]];\n  }\n  var val = {};\n  function needInt(key, lo, hi) {\n    var x = String(cfg[key]).trim();\n    var ok = /^-?[0-9]+$/.test(x);\n    var n = ok ? Number(x) : NaN;\n    if (!ok || !isFinite(n) || n < lo || n > hi) {\n      notes.push('guard: ' + key + ' must be an integer ' + lo + '..' + hi);\n      n = Number(DEF[key]);\n    }\n    val[key] = n;\n  }\n  function needEnum(key, allowed) {\n    var x = String(cfg[key]).trim().toLowerCase();\n    if (allowed.indexOf(x) < 0) {\n      notes.push('guard: ' + key + ' must be one of ' + allowed.join('|'));\n      x = DEF[key];\n    }\n    val[key] = x;\n  }\n  needEnum('mode', ['single', 'loop', 'deep']);\n  needEnum('verify', ['yes', 'no']);\n  needInt('queries', 1, 40);\n  needInt('fetch', 1, 20);\n  needInt('primary', 0, 40);\n  needInt('budget', 1, 100000);\n  var searches = val.mode === 'single' ? 1 : (val.mode === 'deep' ? val.queries * 2 : val.queries);\n  var pages = searches * val.fetch;\n  var inTok = searches * 400 + pages * 800;\n  var outTok = searches * 300 + 600;\n  var cost = Math.floor((inTok * 3 + outTok * 12) / 1000);\n  var claims = 20;\n  var primaryUsed = Math.min(val.primary, pages);\n  var supported = Math.min(claims, primaryUsed * 2);\n  var unsupported = claims - supported;\n  var residual = val.verify === 'yes' ? Math.floor(unsupported * 10 / 100) : unsupported;\n  var verdict = 'CITED AND FUNDED';\n  if (cost > val.budget) verdict = 'OVER BUDGET';\n  else if (residual > 0) verdict = 'UNSUPPORTED CLAIMS';\n  else if (pages < 12) verdict = 'THIN COVERAGE';\n  var out = [\n    'config: mode=' + val.mode + ' queries=' + val.queries + ' fetch=' + val.fetch + ' verify=' + val.verify + ' primary=' + val.primary + ' budget=' + val.budget,\n    'search-calls: ' + searches,\n    'pages-fetched: ' + pages,\n    'input-tokens: ' + inTok,\n    'output-tokens: ' + outTok,\n    'cost-cents: ' + cost,\n    'budget-headroom-cents: ' + (val.budget - cost),\n    'report-claims: ' + claims,\n    'primary-sources-used: ' + primaryUsed,\n    'supported-claims: ' + supported,\n    'residual-unsupported: ' + residual,\n    'verdict: ' + verdict\n  ];\n  return out.concat(notes).join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
