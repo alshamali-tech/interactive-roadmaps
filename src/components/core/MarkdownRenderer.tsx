@@ -16,6 +16,12 @@ interface MarkdownRendererProps {
   onAskAI?: (sectionTitle: string) => void;
   /** Callback when "Explain This Diagram" is clicked on a ContextDiagram widget */
   onExplainThisDiagram?: (diagram: Diagram) => void;
+  /**
+   * Owning lesson id (authored curriculum). When present, the executable widgets
+   * (sandbox / mutator / trade-off) record widget-activity signals scoped to it,
+   * which the capstone/project rubric reads. Generated courses omit it (no rubric).
+   */
+  lessonId?: string;
   className?: string;
 }
 
@@ -101,6 +107,7 @@ export function MarkdownRenderer({
   showAITutor,
   onAskAI,
   onExplainThisDiagram,
+  lessonId,
   className = '',
 }: MarkdownRendererProps) {
   const handleCopyCode = useCallback(async (code: string) => {
@@ -305,6 +312,18 @@ export function MarkdownRenderer({
                 ? { onExplainThisDiagram }
                 : {};
             if (segment.widget.type === 'sandbox') {
+              extraProps.widgetId = segment.widget.id;
+            }
+            // Scope widget-activity signals to the owning lesson for the three
+            // executable widget types. Without a lessonId (generated courses) the
+            // widgets simply do not record — the rubric only exists on authored ones.
+            if (
+              lessonId &&
+              (segment.widget.type === 'sandbox' ||
+                segment.widget.type === 'mutator' ||
+                segment.widget.type === 'trade-off')
+            ) {
+              extraProps.lessonId = lessonId;
               extraProps.widgetId = segment.widget.id;
             }
             return (

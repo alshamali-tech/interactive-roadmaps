@@ -28,16 +28,19 @@ import {
   Printer,
   RefreshCw,
   BookOpen,
+  BookMarked,
 } from 'lucide-react';
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import type { LessonStatus } from '@/engine/progress';
 import { track } from '@/engine/analytics';
 import type { Diagram } from '@/engine/generatorSchema';
 import { FloatingAITutor } from '@/components/core/FloatingAITutor';
 import { MarkdownRenderer } from '@/components/core/MarkdownRenderer';
+import { RubricPanel } from '@/components/core/RubricPanel';
 import { usePageMeta } from '@/hooks/usePageMeta';
 import { extractSectionTitles } from '@/engine/prompts';
 import { useLessonContent } from '@/curriculum/useLessonContent';
+import { termsInLesson } from '@/curriculum/glossary';
 
 export function Lesson() {
   const { lessonId } = useParams<{ lessonId: string }>();
@@ -96,10 +99,18 @@ export function Lesson() {
   // Depend on the markdown VALUE, not the lesson object: hydration fills content
   // in place (stable object identity), so a [lesson] dep would never recompute.
   const lessonMarkdown = lesson?.content.markdown ?? '';
-  const sectionTitles = useMemo(
-    () => (lessonMarkdown ? extractSectionTitles(lessonMarkdown) : []),
-    [lessonMarkdown]
-  );
+  // Plain derivation, not a manual useMemo: hydration fills lesson.content in place,
+  // so the React Compiler sees a [lessonMarkdown] memo dep as "may be modified later"
+  // and bails (preserve-manual-memoization). Letting the compiler own the memoization
+  // avoids that; the extraction is cheap regardless.
+  const sectionTitles = lessonMarkdown ? extractSectionTitles(lessonMarkdown) : [];
+
+  // ── Key terms (glossary cross-links) ─────────────────────────────────────
+  // Matched against prose + title + tags with code stripped; depends on the
+  // markdown VALUE for the same hydration reason as sectionTitles above.
+  const lessonTitle = lesson?.title ?? '';
+  const lessonTags = lesson?.metadata.tags.join(' ') ?? '';
+  const keyTerms = termsInLesson(lessonMarkdown, `${lessonTitle} ${lessonTags}`);
 
   // These callbacks are declared before the not-found return below: hooks must
   // run on every render, and the early return used to skip them.
@@ -341,6 +352,7 @@ export function Lesson() {
                   showAITutor
                   onAskAI={handleAskAI}
                   onExplainThisDiagram={handleExplainDiagram}
+                  lessonId={lesson.id}
                 />
                 {/* IntersectionObserver lives inside this component; it watches
                     rendered [data-section-title] elements and reports the
@@ -370,6 +382,42 @@ export function Lesson() {
               </div>
             )}
           </div>
+
+          {contentState === 'ready' && lesson.rubric && (
+            <RubricPanel
+              lessonId={lesson.id}
+              rubric={lesson.rubric}
+              widgets={lesson.content.widgets}
+            />
+          )}
+
+          {contentState === 'ready' && keyTerms.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-sm font-medium text-foreground flex items-center gap-1.5">
+                <BookMarked className="size-4 text-primary" />
+                Key terms in this lesson
+              </h3>
+              <div className="flex flex-wrap gap-1.5">
+                {keyTerms.map((t) => (
+                  <Link
+                    key={t.slug}
+                    to={`/glossary#${t.slug}`}
+                    title={t.definition}
+                    className="text-xs bg-muted/60 text-muted-foreground rounded-full px-2.5 py-1 hover:bg-muted hover:text-foreground transition-colors"
+                  >
+                    {t.term}
+                  </Link>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Plain-language definitions, each linked to the lessons that teach it.{' '}
+                <Link to="/glossary" className="text-primary hover:underline">
+                  Open the full glossary
+                </Link>
+                .
+              </p>
+            </div>
+          )}
 
           {lesson.prerequisites.length > 0 && (
             <div className="space-y-3">

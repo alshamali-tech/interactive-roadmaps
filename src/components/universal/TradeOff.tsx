@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { TradeOffProps } from '@/curriculum/schema';
 import { generateChatCompletion } from '@/engine/aiService';
+import { recordSignal } from '@/engine/signals';
 import { useSettingsStore } from '@/engine/settings';
 import {
   METRIC_KEYS,
@@ -109,6 +110,8 @@ export function TradeOff({
   options: rawOptions,
   explanation,
   requireJustification = false,
+  lessonId,
+  widgetId,
 }: TradeOffProps) {
   // Memoised: a fresh array every render made every callback below depend on a new
   // identity, which is what the React Compiler could not preserve.
@@ -189,6 +192,9 @@ export function TradeOff({
     const option = selectedOption;
     const seq = ++refineSeq.current;
     setJustificationSubmitted(true);
+    // Rubric evidence: a committed justification (not a skip). Scoped to authored
+    // lessons only; the offline assessment below still runs regardless.
+    if (lessonId && widgetId) recordSignal(lessonId, widgetId, 'justified');
 
     // The result is local and immediate. Connecting a model can only improve it.
     setFeedback(offlineJustificationFeedback(justification, option));
@@ -211,7 +217,7 @@ export function TradeOff({
     } finally {
       if (seq === refineSeq.current) setFeedbackLoading(false);
     }
-  }, [selectedOption, justification, isAIConnected, aiSettings, scenario]);
+  }, [selectedOption, justification, isAIConnected, aiSettings, scenario, lessonId, widgetId]);
 
   const handleWhatIf = useCallback((id: string) => {
     setActiveWhatIf((prev) => (prev === id ? null : id));

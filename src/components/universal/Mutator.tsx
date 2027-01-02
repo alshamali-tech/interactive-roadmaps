@@ -3,6 +3,7 @@ import Editor, { type OnMount } from '@monaco-editor/react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { track } from '@/engine/analytics';
+import { recordSignal } from '@/engine/signals';
 import { runMutatorIsolated, type TestCaseResult } from '@/engine/learnerRuntime';
 import type { MutatorProps } from '@/curriculum/schema';
 import {
@@ -44,6 +45,8 @@ export function Mutator({
   title = 'Fix the Bug',
   maxHints = 1,
   onNextLesson,
+  lessonId,
+  widgetId,
 }: MutatorProps) {
   const [code, setCode] = useState(brokenCode);
   const [results, setResults] = useState<TestCaseResult[] | null>(null);
@@ -132,12 +135,17 @@ export function Mutator({
         // already-solved drill stays silent so the number means what it says.
         track('widget_completed', { widget: 'mutator' });
       }
+      // Record the fix as rubric evidence (sticky: a later re-break does not undo
+      // it). Only when MarkdownRenderer scoped this widget to an authored lesson.
+      if (allPass && lessonId && widgetId) {
+        recordSignal(lessonId, widgetId, 'pass');
+      }
 
       setResults(testResults);
       setRunState('done');
       testTimeoutRef.current = null;
     }, 1200);
-  }, [code, testCases, runState, allPassed]);
+  }, [code, testCases, runState, allPassed, lessonId, widgetId]);
 
   const resetCode = useCallback(() => {
     if (testTimeoutRef.current !== null) {
