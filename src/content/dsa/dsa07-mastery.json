@@ -1,0 +1,340 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "dsa",
+    "title": "Data Structures & Algorithms",
+    "description": "From arrays and Big-O to graphs, dynamic programming and the interview pattern catalog - the problem-solving core, taught with live labs and broken-code drills. Reuses the backend complexity primer rather than re-teaching it."
+  },
+  "module": {
+    "id": "dsa07-mastery",
+    "title": "Interview & Retrieval",
+    "order": 7,
+    "description": "The exit of the track: a timed mock coding interview with an offline question bank and a practice protocol priced in hours, then a spaced retrieval pass that turns complexity facts and structure selection into answers you can produce cold."
+  },
+  "lessons": [
+    {
+      "id": "dsa-interview",
+      "title": "Mock Coding Interview",
+      "description": "Rehearse the forty-five minute round: the five scored axes, the clock budget, clarifying questions that change the algorithm, two worked reps with real operation counts, the duplicates failure mode, and a practice protocol priced against six weeks of hours.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 50,
+        "tags": [
+          "interview",
+          "mock",
+          "problem-solving",
+          "practice-protocol",
+          "complexity"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-indexing",
+        "be-interview-dsa"
+      ],
+      "content": {
+        "markdown": "A coding interview is a forty-five minute conversation in which another engineer watches you turn a vague problem into working code. It is not a knowledge quiz and it is not a speed contest. The interviewer is sampling a process: do you pin down the problem before you commit to an approach, can you say what your approach costs, does the code you write survive the inputs you did not demo, and can you narrate all of it while your hands are busy. This lesson rehearses that process end to end, prices the practice hours honestly, and gives you a protocol for the weeks before the loop.\n\n## What the round is actually scoring\n\nA useful rubric weights five axes. Correctness of the core algorithm is thirty-five points: does it solve the stated problem, including the cases the interviewer adds after your first demo. Approach and complexity justification is twenty-five: did you name a brute force, explain why it is too slow, and defend the cost of what you chose. Code quality is fifteen: named variables, one responsibility per helper, no cleverness that hides an invariant. Testing and edge cases is fifteen: empty input, one element, duplicates, the maximum size, and the boundary your loop is most likely to get wrong. Communication is ten: clarification, narration, and honest statements of what you left out. The weights sum to one hundred, and notice what is absent. Typing speed is not scored, and neither is memorising a solution you have seen before.\n\n## The forty-five minute protocol\n\nBudget the clock before you touch the keyboard. Five minutes to clarify the problem and agree the contract out loud. Five minutes to state a brute force and price it, which is what earns the right to optimise. Twenty minutes to choose the approach and write it. Ten minutes to test, including the edges you listed while clarifying. Five minutes to summarise complexity, name limitations, and answer follow-ups. Five plus five plus twenty plus ten plus five is forty-five. Candidates who skip the first ten minutes spend their twenty building the wrong thing, and no amount of clean code recovers that.\n\nIf the round is thirty minutes, compress rather than amputate: four to clarify, three to price a brute force, fourteen to build, six to test, three to wrap. The structure survives; only the slack disappears. The interview widget below runs the longer format with six questions at seven and a half minutes each, and its offline bank means the rehearsal works with no provider configured.\n\n{{widget:dsa-interview-widget-1}}\n\n## Clarify with questions that change the algorithm\n\nClarification is not politeness. Each good question removes a branch of the solution space. Is the input sorted, and may I sort it? That single answer decides whether two pointers is available. Are there duplicates, and does the answer need indices or values? Can I use extra memory proportional to the input, or is constant space required? What is the maximum size, and what is the value range? Is the input guaranteed non-empty, and what should an empty input return? May the same element be used twice?\n\nNotice that every one of those answers changes the code you are about to write. If the array is sorted and you need a pair summing to a target, two pointers gives linear time and constant space. If it is unsorted and you may use memory, a hash map gives linear time and linear space. If it is unsorted and constant space is required, you are back to sorting first, which costs n log n but keeps the pair search cheap. Asking is how you find out which of those three problems you were actually handed.\n\n## Brute force out loud, then price it\n\nSay the naive solution before the clever one. It proves you understood the problem, it gives you a correctness reference, and it makes the optimisation argument concrete rather than decorative. Then price it with the input bound the interviewer gave you.\n\nTake n equals one hundred thousand. A quadratic algorithm performs about ten billion operations, which at a declared one hundred million simple operations per second is one hundred seconds. An n log n algorithm performs about one million seven hundred thousand operations, which is seventeen thousandths of a second. The ratio is roughly five thousand eight hundred and eighty-two to one. That is not a tuning gap you could close with a faster language; it is a different complexity class, and saying so out loud is most of the twenty-five points on the approach axis.\n\n## Worked rep: a pair that sums to a target\n\nThe brute force checks every pair. For n equals one hundred thousand that is n times n minus one divided by two, which is four billion nine hundred ninety-nine million nine hundred fifty thousand pairs. The hash approach walks the array once and, for each value, asks whether target minus value has already been seen. That is one hundred thousand lookups. The ratio is forty-nine thousand nine hundred and ninety-nine to one.\n\nThe detail that separates a pass from a fail is the order of the two steps. Insert the current value after the lookup, not before, or a target that is exactly twice a value will match the element against itself. State that invariant while you write it: the map contains only elements strictly before the current index. Then the answer is correct for duplicates, and you have also named the test that proves it.\n\n## Worked rep: fixed-window sums\n\nThe naive version recomputes each window from scratch. With n equals one hundred thousand and a window of fifty there are ninety-nine thousand nine hundred fifty-one windows, each costing fifty additions, which is four million nine hundred ninety-seven thousand five hundred fifty additions. Sliding the window adds the entering element and subtracts the leaving one: one hundred thousand additions plus ninety-nine thousand nine hundred fifty subtractions, about one hundred ninety-nine thousand nine hundred fifty operations. The ratio is about twenty-five to one, exactly the window size, which is the honest way to say what sliding buys.\n\nThe variable-window form is the same idea with a condition instead of a fixed width: extend the right edge while the window is valid, shrink the left edge when it is not, and record the best window at each valid state. The bug to avoid is recording the answer before the window is valid, which produces an off-by-one that only shows on the smallest inputs.\n\n## When the answer itself is searchable\n\nSome problems have no obvious structure to exploit but do have a monotone predicate: if a candidate answer works, every larger candidate works too. Then you can binary search the answer space instead of the input. If the feasibility check is cheap and the answer range is up to one billion, thirty checks replace a billion trials. Say the predicate out loud, prove it is monotone, and only then write the loop. A binary search on a non-monotone predicate is not a slow correct algorithm; it is a wrong one, and interviewers probe exactly that.\n\n{{widget:dsa-interview-widget-2}}\n\n## Coding under the clock\n\nWrite the invariant as a comment before the loop. For a half-open binary search the invariant is that the answer, if it exists, lies in the range from lo inclusive to hi exclusive; every branch must preserve it, and the loop ends when the range is empty. For a sliding window it is that the window is valid at the top of each iteration. For a depth-first search it is that a node is marked when it is pushed, not when it is popped, or the same node enters the queue many times.\n\nThen write the smallest version that is correct, and resist the urge to generalise. Helper functions with one job read better than a single nested block, and they give the interviewer something to point at when they ask what happens if. Name variables for what they mean, not for their type.\n\n## Testing is a scored axis, not a formality\n\nRun the list you promised: empty input, one element, all elements equal, already sorted, reverse sorted, the maximum size, and the boundary your comparison operator sits on. Trace one small case by hand on the whiteboard rather than asserting it works. If you find a bug, say what the invariant violation was before you fix it; that reads as engineering, while silently editing reads as guessing.\n\n## Failure mode: the demo that passes and the answer that is wrong\n\nSymptom: your solution passes the sample and the interviewer's first two follow-ups, then fails on an input with duplicates. Diagnosis: the hash map was populated before the lookup, so an element could pair with itself, and the invariant you never stated was silently violated. Fix: look up first, insert second, and add the duplicates case to the test list you run every time. Prevention: state the map-contents invariant as a comment before the loop, because an invariant you have written down is one you can check, and an invariant in your head is one you will forget under pressure.\n\n## The practice protocol\n\nFive rules, and they are the difference between hours spent and skill gained. Pattern first, code second: name the pattern the problem hides before you write anything, because the pattern is the transferable part. Struggle before asking for help: twenty stuck minutes with a written record of what you tried is worth more than an immediate solution, because the struggle is what builds the retrieval path. Ask for hints, not solutions: a hint keeps you in the producing direction, while a full solution moves you back to recognising. Always debrief after solving: write three lines on what the pattern was, what blocked you, and what you would say out loud next time. Revisit cold after three days: solve it again from an empty file with no notes, because a solution you can follow is not a solution you can produce.\n\n## What six weeks actually buys\n\nBe honest about the budget. Six weeks at one hour a day, six days a week, is two thousand one hundred sixty minutes, or thirty-six hours. At twenty-five minutes to solve plus ten to debrief, that is sixty-one first passes. Add two cold revisits at ten minutes each and the same budget buys thirty-nine problems instead of sixty-one. Thirty-nine problems you can reproduce beats sixty-one you merely read, and the arithmetic is the argument: you are trading breadth for retrieval, deliberately.\n\nCoverage matters more than count. Twelve patterns at three problems each is thirty-six problems, which fits the thirty-nine-problem budget with room for one weak-area revisit. Grinding two hundred array problems trains one pattern deeply and leaves eleven untouched, which is why volume by tag feels productive and interviews badly.\n\n## Platforms, honestly\n\nLeetCode is the default because its problem set is organised by the patterns interviewers actually ask, and its discussion sections are where you go for a hint after you have struggled. Edabit and similar drill sites are useful earlier, for syntax fluency and small-function reps, when the language itself is still costing you working memory. Neither platform grades your reasoning. The rubric above does, and only a timed mock with a real clock and a spoken narration exercises it. Use the platforms for reps and the mock for evidence.\n\n## Honest scope\n\nThe rubric weights, the time budgets and the operation-cost figures in this lesson are declared rehearsal structure and a declared cost model, not measurements of any company's process or of a real machine. The interview widget's questions and model answers are authored, so the self-run form is a genuine rehearsal rather than a placeholder; a live provider, if you configure one, is a separate path and its behaviour is yours to verify. Nothing here runs a judge against your code.\n\n## Check yourself\n\nClose the page and answer aloud: what are the five scored axes and their weights, how does the forty-five minutes split, which clarifying question decides between two pointers and a hash map, why must the lookup precede the insert, and what does sliding a window actually save?\n\n## Key takeaways\n\n- The round scores process: clarify, price a brute force, choose, code, test, summarise.\n- Complexity justification is arithmetic, not vocabulary: ten billion operations is one hundred seconds at the declared rate.\n- State the invariant before the loop; it is your test plan and your defence against the duplicates bug.\n- Practise pattern first, struggle before help, hints not solutions, debrief every time, revisit cold after three days.\n- Thirty-nine reproducible problems beat sixty-one recognised ones; cover patterns, not tags.\n",
+        "widgets": [
+          {
+            "id": "dsa-interview-widget-1",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "interview",
+              "topic": "Data structures and algorithms coding interview",
+              "difficulty": "senior",
+              "timeLimit": 45,
+              "maxQuestions": 6,
+              "challengeQuestions": [
+                {
+                  "question": "You have forty-five minutes. Given an unsorted array of integers and a target, return the indices of two distinct elements summing to the target. Clarify, price a brute force, then build the best version and state its invariant.",
+                  "modelAnswer": "Clarify: may I use extra memory, are there duplicates, exactly one answer or any, may an element pair with itself, what is n. Brute force checks n times n minus one over two pairs, which at n equals one hundred thousand is about five billion pairs and roughly fifty seconds at a declared hundred million operations per second. Optimal walks once with a hash map from value to index: for each value look up target minus value, then insert the current value. Invariant: the map holds only elements strictly before the current index, which is what forbids self-pairing. Time O(n) expected, space O(n). If constant space is required, sort first and use two pointers for O(n log n) time and O(1) extra space, but indices are lost unless you carry them. Test empty, one element, duplicates, target equal to twice a value, and no solution."
+                },
+                {
+                  "question": "Given a string, find the length of the longest substring without repeating characters. Walk the window invariant and say what sliding actually saves.",
+                  "modelAnswer": "Clarify: alphabet and case sensitivity, may the string be empty, is the answer length or the substring. Brute force examines every substring and checks uniqueness, cubic in the worst case. Sliding window keeps a left and right edge and a last-seen map or a frequency table. Invariant: at the top of each iteration the window from left to right inclusive has no repeats. Extend right; while the new character breaks the invariant, advance left. When a last-seen map is used, jump left to one past the previous occurrence and never move left backwards. Each index enters and leaves once, so O(n) time and O(alphabet) space. Sliding saves recomputation of the overlap: for a fixed window of width k the saving factor is k. Test empty, single character, all identical, all distinct, and a repeat at the very end."
+                },
+                {
+                  "question": "Koko eats banana piles at a fixed integer speed and each hour eats from one pile only, finishing at most one pile per hour. Find the minimum speed that finishes all piles within h hours. Name the technique and prove it applies.",
+                  "modelAnswer": "Clarify: h relative to pile count, may speed be zero, upper bound on pile size. This is binary search on the answer, not on the input. Predicate feasible(speed) computes the sum of ceil(pile / speed) and compares to h. It is monotone: a faster speed never needs more hours, so once feasible every larger speed is feasible. Search speed from one to the maximum pile size with a half-open or closed invariant stated explicitly; about thirty iterations for a range up to one billion. Each check is O(number of piles), so total O(piles log maxPile). If h is less than the pile count there is no solution, because at most one pile finishes per hour. Test a single pile, h equal to pile count, all piles equal, and a pile of size one."
+                },
+                {
+                  "question": "Given course prerequisites, return an order to take all courses or report that none exists. Choose the traversal, state the invariant, and price it.",
+                  "modelAnswer": "Clarify: are cycles possible, may the graph be disconnected, is any valid order acceptable. Model courses as nodes and prerequisite pairs as directed edges. Topological sort by Kahn: compute in-degrees, push all zero in-degree nodes, pop one, append to the order, decrement its neighbours and push any that reach zero. Invariant: a node is emitted only after every prerequisite has been emitted. If the emitted count is less than the node count, a cycle exists. Time O(V plus E), space O(V plus E). The depth-first alternative marks nodes on entry, uses a finishing-time stack, and detects a cycle with a separate on-stack marker; marking only on exit is the classic bug. Test empty graph, single node, a two-node cycle, disconnected components, and a diamond dependency."
+                },
+                {
+                  "question": "Given an array of daily temperatures, return for each day how many days until a warmer one, or zero. Explain why the naive double loop is not needed.",
+                  "modelAnswer": "Clarify: strictly warmer or at least as warm, ties, may I mutate the input. Brute force is O(n squared), which at n equals one hundred thousand is ten billion comparisons and about one hundred seconds at the declared rate. A monotonic decreasing stack of indices solves it in one pass: for each day, while the stack top's temperature is lower than today's, pop it and set its answer to today minus that index; then push today. Invariant: temperatures at the stacked indices are non-increasing from bottom to top, so a popped index has found its first warmer day. Each index is pushed and popped once, so O(n) time and O(n) space. Test strictly increasing, strictly decreasing, all equal, and a single day."
+                },
+                {
+                  "question": "Given k sorted lists with about n total elements, merge them into one sorted list. Compare the two defensible approaches and their costs.",
+                  "modelAnswer": "Clarify: may lists be empty, is stability required, is the output a list or a stream, what is k relative to n. Approach one is a min-heap of size k holding one head per list: pop the smallest, emit it, push that list's next element. Time O(n log k), space O(k). Approach two is pairwise divide-and-conquer merging, also O(n log k) time but O(n) auxiliary space and no heap. Concatenating everything and sorting is O(n log n), which is worse whenever k is much smaller than n; at n equals one million and k equals ten the bounded-heap form is about five times cheaper. The naive repeated scan of all k heads is O(n k) and is the answer to avoid. Invariant: the heap always holds exactly the current head of every non-empty list. Test k equals one, empty lists among non-empty, duplicates across lists, and all lists exhausted at different times."
+                }
+              ]
+            }
+          },
+          {
+            "id": "dsa-interview-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Six weeks until a coding-interview loop, about one hour a day, six days a week: two thousand one hundred sixty minutes total. You have read this whole track. Choose the practice protocol you will actually run, and justify it against the budget.",
+              "options": [
+                {
+                  "id": "pattern-spaced",
+                  "name": "Pattern-first with cold revisits",
+                  "description": "Twelve patterns at three problems each. Twenty-five minutes to solve, ten to debrief, then two ten-minute cold revisits from an empty file three days apart.",
+                  "pros": [
+                    "Trains the producing direction, which is the direction the interview runs",
+                    "Thirty-nine problems fit the budget with room for one weak-area revisit",
+                    "Twelve patterns covered rather than one, so an unfamiliar prompt still maps to something",
+                    "The debrief log tells you where the next hour should go"
+                  ],
+                  "cons": [
+                    "Feels slower - fewer problems ticked off per week",
+                    "Cold revisits are uncomfortable and easy to skip",
+                    "Requires honest self-grading, which is the part people avoid"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 4,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "volume-tag",
+                  "name": "Volume grinding by tag",
+                  "description": "Two hundred array and string problems, solved once each, moving on as soon as the judge accepts.",
+                  "pros": [
+                    "High problem count and visible progress",
+                    "Deep fluency in the two most common tags",
+                    "No bookkeeping beyond the platform's own list"
+                  ],
+                  "cons": [
+                    "One pattern trained deeply, eleven left untouched",
+                    "No retrieval pass, so a solved problem is not a reproducible one",
+                    "Acceptance by a judge measures the sample cases, not your reasoning"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 5,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "contest",
+                  "name": "Timed contest training",
+                  "description": "Weekly rated contests plus upsolving, optimising for speed under a scoreboard.",
+                  "pros": [
+                    "Real clock pressure and genuine novelty",
+                    "Excellent for the speed component of a round",
+                    "Forces you to read an unfamiliar statement carefully"
+                  ],
+                  "cons": [
+                    "Contest problems skew to cleverness rather than the standard interview patterns",
+                    "Scoreboard feedback rewards speed over the narration interviewers score",
+                    "Little spacing, so early material fades while recent material is fresh"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 5,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "reread",
+                  "name": "Reread solutions and walkthroughs",
+                  "description": "Watch editorial videos and reread accepted solutions to cover as many problems as possible.",
+                  "pros": [
+                    "Fastest way to see many patterns and their names",
+                    "Low effort per problem, so coverage looks excellent",
+                    "Useful as a repair step after a genuine failed attempt"
+                  ],
+                  "cons": [
+                    "Trains recognition only - you agree with the answer instead of producing it",
+                    "No code written, so the coding and testing axes are never exercised",
+                    "Produces the confident-wrong miss, the most dangerous kind"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 2,
+                    "complexity": 1,
+                    "scalability": 4
+                  }
+                }
+              ],
+              "explanation": "The metrics are declared judgements, not measurements: performance is reproducible recall per hour invested (a gain), cost is hours and effort consumed (a penalty), complexity is setup and bookkeeping friction (a penalty), and scalability is coverage of the pattern space (a gain). The budget is the deciding input. Two thousand one hundred sixty minutes buys sixty-one first passes at thirty-five minutes each, or thirty-nine problems with two cold revisits at fifty-five minutes each. Twelve patterns at three problems is thirty-six, which fits the retrieval version. Volume grinding covers one tag; contests train speed on the wrong problem distribution; rereading trains the direction you will not be tested in and is only valuable as a repair after a real attempt.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-retrieval",
+      "title": "Retrieval: Structure & Algorithm Selection",
+      "description": "Convert the track into recall: an offline eight-question bank over complexity facts and selection rules, the amortised and growth arguments reproduced from memory, four worked selection decisions, and a leaderboard profile where exact rank eliminates three of four candidates.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "retrieval",
+          "spaced-repetition",
+          "selection",
+          "complexity",
+          "order-statistics"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-interview",
+        "dsa-complexity"
+      ],
+      "content": {
+        "markdown": "You can read every lesson in this track and still freeze when someone asks which structure to use. Reading builds recognition: given the answer, you agree with it. Interviews and incidents run the other direction: given only the question, you produce the answer with nothing to lean on. This lesson is the retrieval pass for the whole track. It puts the complexity facts and the selection rules under a clock, works four selection decisions with real numbers, and hands you a schedule for keeping them recallable.\n\n## Recognition is not recall\n\nRereading feels productive because every sentence looks familiar. That familiarity is a measurement of the page, not of you. The honest test is the blank page: close the lesson, face the question, attempt the answer in your own words, and only then compare. A failed attempt is not wasted time; it is the exact coordinate where the next review should aim. This is why the challenge widget below shows the question first and hides the model answer until you have committed to something.\n\n## How the challenge loop works\n\nThe widget runs entirely offline. Eight questions, twenty minutes, about two and a half minutes each. You write your answer, reveal the model answer, and grade yourself: full credit when your answer covers the substance, partial when you had the shape but missed the mechanism, zero when you blanked. There is no provider call and no automatic scoring, and the honesty is the point, because a generous self-grade simply moves the failure to the room where it costs you something. The bank spans complexity facts, amortised reasoning, and structure selection by operation profile.\n\n{{widget:dsa-retrieval-widget-1}}\n\n## The complexity facts you must recall cold\n\nThese are the answers you should produce without hesitation, because every selection argument is built from them. An unsorted array indexes in constant time, searches in linear time, appends in amortised constant time, and inserts at the front in linear time because every element shifts. A singly linked list prepends in constant time and indexes in linear time, which is the whole trade. A hash table gives expected constant time for insert, delete and lookup, and linear worst case when the keys collide, so a hash table is not a guarantee, it is an expectation with an adversary.\n\nA balanced search tree gives logarithmic search, insert and delete, plus ordered traversal and predecessor queries that a hash table cannot answer at all; the same tree degenerated into a chain gives linear time for everything. A binary heap peeks in constant time, pushes and pops in logarithmic time, and builds from an unsorted array in linear time. A trie walks a prefix in time proportional to the prefix length, independent of how many words are stored. A sorted array searches in logarithmic time and inserts in linear time, which is why it is superb for static data and poor for a live stream.\n\n## Amortised recall: why appending is cheap\n\nThe fact to reproduce is not the phrase amortised constant time but the argument behind it. A dynamic array doubles its capacity when full. Starting at capacity one and appending one thousand elements, the copies performed are one plus two plus four and so on up to five hundred twelve, which sums to one thousand twenty-three copies for one thousand pushes, or about one point zero two three copies per push. The geometric series is bounded by twice the final size, so the total copying is less than two n for any n. Contrast growing by one slot each time: that copies about n squared over two elements, which for one thousand pushes is four hundred ninety-nine thousand five hundred copies. The difference between the two growth policies is the difference between an amortised constant and a quadratic.\n\n## The growth ladder at a real input size\n\nAt n equals one million, with a declared one hundred million simple operations per second, an n log n algorithm performs about twenty million operations and finishes in about zero point two seconds. A quadratic algorithm performs one trillion operations and takes ten thousand seconds, which is about two point seven eight hours. Say those two numbers when you defend a choice. Constant factors and language speed move the second number by a small multiple; they do not move it into the same room as the first.\n\n## Selection by operation profile\n\nAsk five questions before naming a structure. What operations must be fast, and how often does each run? Do you need order, or only membership? Is the data static after building, or continuously updated? What is the worst case you must survive, not just the average? And what is the memory ceiling? Every structure in this track is an answer to a particular profile, and most wrong choices are a correct structure answering a question nobody asked.\n\n## Worked selection: the k largest of a million\n\nFull sorting costs n log n, about twenty million comparisons. A min-heap of size k costs n log k: with k equals ten that is about four million operations, five times cheaper, and it uses memory proportional to k rather than n. If you already hold the whole array and only need to reorganise it, building a heap bottom-up is linear, about two million operations, ten times cheaper than sorting. Three defensible answers, three different profiles: streaming input with a small k wants the bounded heap; a one-shot reorganisation wants the linear build; needing the full order for later queries wants the sort. The interviewer is listening for which profile you assumed.\n\n## Worked selection: prefix completions\n\nA hash set cannot answer which stored words begin with these letters without scanning every key. For two hundred thousand words and a three-letter prefix, the scan costs six hundred thousand character comparisons; the trie walk costs three. The ratio is two hundred thousand to one. The honest caveat is the memory bill and the enumeration: the walk is cheap, returning every match is not, so a real completion service caps the answer set. Recalling the caveat alongside the ratio is what separates a memorised fact from an engineering answer.\n\n## Worked selection: range sums with updates\n\nA prefix-sum array answers a range sum in constant time but rebuilds in linear time after any update. A Fenwick tree answers both in logarithmic time. With one hundred thousand queries and one hundred thousand updates over one hundred thousand elements, the prefix array costs about ten billion operations, dominated entirely by the rebuilds, while the Fenwick tree costs about three million four hundred thousand. The ratio is roughly two thousand nine hundred forty-one to one. If the data never changes, the prefix array wins on simplicity and constant-time reads. The update frequency is the deciding input, and it is a question you must ask rather than assume.\n\n{{widget:dsa-retrieval-widget-2}}\n\n## The leaderboard decision, worked end to end\n\nHere is the profile the trade-off widget asks about. Two hundred thousand active scores. Per second: twenty thousand score updates, two thousand top-ten reads, two hundred median reads, and fifty exact-rank reads. Four candidates, priced with the declared operation counts.\n\nA sorted array reads the top ten and the median for free, but every update shifts elements: twenty thousand updates times two hundred thousand moves is four billion operations per second. A hash map plus sort-on-read makes updates constant but sorts two hundred thousand elements for every ordered read, which is about eight billion one hundred million operations per second. A max-heap serves the top ten cheaply but has no order statistics, so the median and rank reads become full scans: about fifty million seven hundred twenty thousand operations per second, and structurally the wrong tool for rank.\n\nA balanced search tree augmented with subtree sizes answers all four operations logarithmically: three hundred sixty thousand operations for the updates, fifty-six thousand for the top-ten reads, three thousand six hundred for the medians, nine hundred for the ranks, total four hundred twenty thousand five hundred operations per second. That is about two hundred thirty-seven times inside the declared budget, and it is the only candidate that answers every question in the profile without a scan. The lesson is not that trees win; it is that the profile decides, and the profile here includes exact rank.\n\n## Failure mode: the right structure for the wrong question\n\nSymptom: a service uses a hash map for membership and is fast in every test, then a product request adds show me the next ten items after this one and the implementation becomes a full scan per request. Diagnosis: the structure was chosen for membership, and ordering was never in the profile; hashing deliberately destroys the locality the new question needs. Fix: keep the hash map for identity lookup and add an ordered index keyed by the sort attribute, or move to a tree that answers both. Prevention: write the operation profile down before choosing, and re-read it whenever a new query shape arrives, because a new question is a new profile even when the data is unchanged.\n\n## What a wrong answer tells you\n\nNot all misses are the same injury. A blank means the retrieval path was never built: reread the section once, then re-attempt the same question the same day, because the first successful recall is what lays the path down. A shape answer means the path exists but ends early, like saying a heap is logarithmic without saying that the build is linear; the repair is explaining the mechanism aloud in full sentences until it runs without hesitation. A confident wrong answer is the most dangerous of the three because nothing inside you flags it, which is precisely why the model answer must be revealed even when you feel sure. Keep a one-line log of each miss with its type; after a week the log is a map of where you only ever read.\n\n## A review week that fits a working week\n\nCompleting a lesson enrols it in the Review queue, and each successful recall pushes the next review out along a ladder of one, three, seven, sixteen and thirty-five days, sixty-two days from first pass to graduation. A failed recall pulls the card back to the start, which is the system working. Run the bank cold on day one and record the weak areas. Spend days two to four repairing one area each, ten to fifteen minutes of due cards per day. Run the bank again on day five and compare; the delta is your evidence, not your mood. Three spaced passes of one hour cost the same one hundred eighty minutes as a single three-hour cram, and intercept forgetting three separate times.\n\n## Second-layer questions\n\nThe bank asks the first layer; interviews pull the second. After the hash table's expected constant time, what makes the worst case linear and what would an adversary send? After the heap's linear build, why does bottom-up beat repeated insertion? After the trie's prefix walk, why is a hot one-letter prefix still slow? After the Fenwick tree's logarithmic update, what does a segment tree buy that it does not? After the balanced tree's order statistics, what does augmenting a node with subtree size cost on every rotation? If you can answer those five from memory, the first layer is certainly safe.\n\n## Honest scope\n\nEvery operation count in this lesson is a declared model with stated constants, chosen so the comparisons are reproducible by hand. Real machines have cache effects, allocation costs and constant factors that these counts deliberately ignore; the teaching claim is the shape of the costs and the direction of the trade, which hold for any reasonable implementation. The challenge widget grades nothing automatically. Your self-grade is the instrument, and its calibration is your responsibility.\n\n## Check yourself\n\nWithout looking back: which structure gives expected constant membership but no order, which gives logarithmic everything plus rank when augmented, why a dynamic array's total copying is under two n, what the linear-time heap build assumes, and which single question decides between a prefix-sum array and a Fenwick tree.\n\n## Key takeaways\n\n- Practise the direction you will be judged in: question first, answer produced, then checked.\n- Recall complexity as an argument, not a label; the doubling series and the bottom-up build are the arguments.\n- Write the operation profile before naming a structure: operations, frequencies, order, mutability, worst case, memory.\n- Exact rank is the requirement that eliminates heaps and hash maps and selects an augmented tree.\n- Log every miss by type; blanks, shapes and confident-wrongs need different repairs.\n",
+        "widgets": [
+          {
+            "id": "dsa-retrieval-widget-1",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "challenge",
+              "difficulty": "senior",
+              "timeLimit": 20,
+              "challengeQuestions": [
+                {
+                  "question": "A hash table is said to be constant time. State precisely what that promise is, and what an adversary can do to it.",
+                  "modelAnswer": "It is expected O(1) for insert, delete and lookup under a hash function that spreads keys, with resizing keeping the load factor bounded. The worst case is O(n) when every key lands in one bucket. An adversary who knows the hash can send colliding keys and turn every operation linear, which is a denial-of-service shape. Mitigations are a randomised or keyed hash, and tree-backed buckets so the worst case degrades to O(log n) rather than O(n)."
+                },
+                {
+                  "question": "Why is appending to a dynamic array amortised constant time rather than merely usually fast? Give the argument.",
+                  "modelAnswer": "Capacity doubles when full, so the copies form a geometric series one plus two plus four up to about n, bounded by two n. One thousand pushes from capacity one perform one thousand twenty-three copies, about one point zero two three per push. Total copying is therefore under two n for any n, so the average per operation is constant even though individual operations are linear. Growing by one slot instead makes the total about n squared over two, which is quadratic overall."
+                },
+                {
+                  "question": "Which structure gives logarithmic search, insert and delete AND ordered traversal AND exact rank? What must be added to get rank?",
+                  "modelAnswer": "A balanced binary search tree gives the logarithmic operations and in-order traversal; a hash table gives none of the ordering, and a heap gives only the extremum. Exact rank needs order statistics: augment every node with its subtree size and keep that field correct through every insertion, deletion and rotation. Then rank and select are logarithmic walks. Without the augmentation, rank is a full traversal."
+                },
+                {
+                  "question": "A binary heap peeks in constant time and pushes in logarithmic time. What is the cost of building a heap from an unsorted array, and why is it not n log n?",
+                  "modelAnswer": "Bottom-up heapify is linear, about two n operations. Most nodes are near the leaves and sift down only a short distance, so the sum over levels of nodes times their height converges to a linear bound, whereas n repeated insertions each sift up and cost n log n in the worst case. At n equals one million the build is about two million operations against about twenty million for repeated insertion or a full sort."
+                },
+                {
+                  "question": "You need the ten largest of a million streaming values. Name the structure, its cost, and why a full sort is the wrong default.",
+                  "modelAnswer": "A min-heap bounded at ten. For each value, if it beats the heap's minimum, replace the minimum and sift down; otherwise discard. Time O(n log k), about four million operations at n equals one million and k equals ten, against about twenty million for a full sort, and memory proportional to k rather than n. A full sort also cannot serve a stream, because it needs the whole input before it can answer."
+                },
+                {
+                  "question": "A service must answer range sums over an array that is also being updated. Which structure, and what single fact decides between the two candidates?",
+                  "modelAnswer": "If the data is static after building, a prefix-sum array answers a range sum in constant time and is simpler. If updates are frequent, a Fenwick tree or a segment tree answers both query and update in logarithmic time. The deciding fact is update frequency: with one hundred thousand queries and one hundred thousand updates over one hundred thousand elements, the prefix array costs about ten billion operations because every update rebuilds, against about three million four hundred thousand for the Fenwick tree."
+                },
+                {
+                  "question": "Why does a trie answer a prefix query in time independent of the number of stored words, and what is still slow about it?",
+                  "modelAnswer": "Each edge is a character, so walking the prefix takes one step per character and lands on the root of the answer subtree; no other stored word is touched. For two hundred thousand words and a three-letter prefix that is three steps against six hundred thousand character comparisons for a scan. What stays slow is enumeration and memory: a one-letter prefix can match thousands of words, and uncompressed nodes cost about n times average length, so real systems cap the answer set and compress single-child chains."
+                },
+                {
+                  "question": "Two pointers, sliding window, or hash map: what property of the problem selects each one?",
+                  "modelAnswer": "Two pointers needs a monotone structure, usually a sorted array or a monotone feasibility condition, and buys constant extra space. Sliding window needs a contiguous range whose validity is maintained incrementally as the edges move, so the overlap is never recomputed. A hash map is chosen when the question is membership or a complement lookup and extra memory proportional to the input is allowed. Ask whether the input is sorted, whether the answer is contiguous, and whether memory is permitted; those three answers pick the pattern."
+                }
+              ]
+            }
+          },
+          {
+            "id": "dsa-retrieval-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A live quiz leaderboard holds two hundred thousand active scores. Every second it must serve twenty thousand score updates, two thousand top-ten reads, two hundred median reads and fifty exact-rank reads. Pick the backing structure for all four operations.",
+              "options": [
+                {
+                  "id": "sorted-array",
+                  "name": "Sorted array kept in order",
+                  "description": "One array sorted by score; reads are index arithmetic, writes shift elements to keep order.",
+                  "pros": [
+                    "Top ten, median and rank are all constant-time index reads",
+                    "Cache-friendly contiguous memory and trivial to reason about",
+                    "No pointer overhead per element"
+                  ],
+                  "cons": [
+                    "Every update shifts elements: twenty thousand updates times two hundred thousand moves is four billion operations per second",
+                    "Roughly nine thousand five hundred times the work of the augmented tree on this profile",
+                    "Insert and delete are linear, so the write path collapses first"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 2,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "hash-sort",
+                  "name": "Hash map plus sort on read",
+                  "description": "Identity and score in a hash map; every ordered read sorts a snapshot of all scores.",
+                  "pros": [
+                    "Updates are expected constant time",
+                    "Simplest write path and easy to shard by player id",
+                    "No ordering bookkeeping to keep correct"
+                  ],
+                  "cons": [
+                    "About eight billion one hundred million operations per second, dominated by two thousand sorts of two hundred thousand elements",
+                    "Hashing destroys order, so no read can be answered without a full sort",
+                    "Latency spikes with the score count, not with the update rate"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 1,
+                    "complexity": 3,
+                    "scalability": 1
+                  }
+                },
+                {
+                  "id": "max-heap",
+                  "name": "Max-heap of scores",
+                  "description": "A binary heap ordered by score, popped for the top ten and re-pushed afterwards.",
+                  "pros": [
+                    "The extremum is constant time and the top ten is cheap",
+                    "Linear-time build from an unsorted snapshot",
+                    "Pointer-free array layout with excellent locality"
+                  ],
+                  "cons": [
+                    "No order statistics: median and exact rank become full scans, about fifty million seven hundred twenty thousand operations per second",
+                    "Serving the top ten destructively means re-inserting or copying the heap",
+                    "Updating an arbitrary player's score needs an index map and is still not a rank query"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 4,
+                    "complexity": 5,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "augmented-tree",
+                  "name": "Balanced tree with subtree sizes",
+                  "description": "A self-balancing search tree keyed by score and player id, every node carrying its subtree size.",
+                  "pros": [
+                    "All four operations are logarithmic: about four hundred twenty thousand five hundred operations per second in total",
+                    "Roughly two hundred thirty-seven times inside the declared hundred-million-operations budget",
+                    "Exact rank and select come free from the augmentation, and ordered range reads are a walk",
+                    "Cost grows with log n, so ten times the players is one extra level"
+                  ],
+                  "cons": [
+                    "Subtree sizes must stay correct through every insertion, deletion and rotation",
+                    "Pointer-heavy nodes cost more memory and more cache misses than an array",
+                    "The hardest of the four to implement correctly under time pressure"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 9,
+                    "complexity": 8,
+                    "scalability": 9
+                  }
+                }
+              ],
+              "explanation": "Metrics are declared judgements: performance is operations saved on this exact profile (a gain), cost is implementation and memory cost (a penalty), complexity is code and invariant burden (a penalty), and scalability is headroom as the score count grows (a gain). The profile is the deciding input, and the requirement that eliminates three candidates is exact rank. With ceil log2 of two hundred thousand equal to eighteen, the augmented tree spends three hundred sixty thousand operations on updates, fifty-six thousand on top-ten reads, three thousand six hundred on medians and nine hundred on ranks. The sorted array is four billion, the hash-plus-sort is eight billion one hundred million, and the heap is fifty million seven hundred twenty thousand because median and rank degrade to scans. A heap is the right answer when the profile asks only for the extremum or a bounded top k; it is the wrong answer the moment rank appears.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
