@@ -1,0 +1,508 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "react",
+    "title": "React",
+    "description": "Build modern React UIs: components and rendering, hooks in depth, client routing and state, styling and component libraries, data fetching and forms, types and testing, meta-frameworks and server APIs, animation and React Native - reusing the frontend/backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "re03-styling-ui",
+    "title": "Styling & Component Libraries",
+    "description": "Where the rules live and who may change them: utility-first versus scoped versus zero-runtime styles and the override contract that decides whether a caller wins, packaged versus copy-in component libraries with their theming layers and bundle arithmetic, and headless primitives that own behaviour and accessibility while you own the look.",
+    "order": 30
+  },
+  "lessons": [
+    {
+      "id": "re-styling-approaches",
+      "title": "Writing CSS: Tailwind, CSS Modules, Panda",
+      "description": "Three ways to attach rules to a component and what each costs, then the override contract: why a utility stylesheet is ordered by the framework rather than by your class attribute, and why conflict groups - not string order - decide whether a caller override actually applies.",
+      "prerequisites": [
+        "re-state-management",
+        "fe-tailwind"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "css",
+          "tailwind",
+          "css-modules",
+          "panda-css",
+          "styling"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Styling a React application looks like a taste question and is actually an ownership question. Every approach answers the same three things: where the rules live, who is allowed to change them, and what happens when a caller wants something slightly different. Pick an approach without answering those and you get a codebase where nobody can predict which rule wins. This lesson makes the three mainstream answers concrete, then spends most of its time on the override contract, because that is where real bugs live.\n\n## Three ways to attach rules to a component\n\nUtility-first means the component carries a list of single-purpose classes and the stylesheet is generated from that list. You write padding and colour and layout directly on the element, the framework has already emitted a rule for each of those names, and nothing is invented per component. The stylesheet stops growing once you have used most of the scale, which is why a large utility-first app can ship less CSS than a small hand-written one.\n\nScoped styles means each component owns a small stylesheet and the build rewrites the class names so they cannot collide. You write ordinary CSS with ordinary selectors, and the tool guarantees that a rule you wrote for a card cannot reach a button on another screen. The mental model is the one you already have from plain CSS; the guarantee is new.\n\nZero-runtime compiled styles means you write style objects or tagged templates in JavaScript, and a build step extracts them into a static stylesheet. You get the ergonomics of colocated styles and the runtime cost of plain CSS, because nothing evaluates styles in the browser. The trade is a build step that must understand your code, which means dynamic values have to be expressed as variables the compiler can see rather than arbitrary expressions.\n\nAll three produce the same thing at the end: class names on elements and rules in a stylesheet. The differences are where the authoring happens and what the build is allowed to assume.\n\n## What each one actually costs\n\nUtility-first costs you a vocabulary. Nobody reads a long class list fluently on the first day, and the list is noisy in review diffs. It pays you back in consistency, because you cannot invent a one-off spacing value without leaving the scale, and in deletion safety, because removing a component removes its classes and cannot orphan a rule somebody else was relying on.\n\nScoped styles cost you a file per component and a naming decision every time. They pay you back in readability for anyone who knows CSS, and in freedom, because a complex selector or a keyframe animation is just CSS rather than a framework escape hatch. The risk is drift: two components can define visually identical cards in two files and nothing tells you they have diverged.\n\nCompiled styles cost you a build dependency and a set of rules about what may be dynamic. They pay you back with typed style props and no runtime work. The risk is the boundary: the moment a value genuinely depends on runtime data, you must express it as a custom property or accept a runtime path, and pretending otherwise produces a build that silently bails out.\n\nThere is a fourth option worth naming honestly: one global stylesheet with a naming convention. It has no build cost and no vocabulary, and it works for a small site. It stops working when two teams edit the same file, because a convention is not a guarantee.\n\n## The override contract, and the bug it hides\n\nHere is the problem every component library and every internal design system eventually meets. A card component ships with padding. A caller wants less padding on one screen. How does the caller say so, and does it work?\n\nThe naive answer is to concatenate the caller classes after the component classes. That looks right because in ordinary CSS the later rule wins. But a utility framework does not emit rules in the order you typed the classes; it emits them in its own canonical order, usually ascending through the scale. So the winner is decided by the stylesheet, not by the class attribute. If the component ships the larger padding utility and the caller passes the smaller one, the larger rule still comes later in the file and still wins. The caller override silently does nothing.\n\nThe lab below lets you watch that happen. The default configuration works, which is the dangerous part: it works by luck, because the caller happened to ask for a bigger value than the component ships. Change the component to the largest padding and ask for a smaller one and the intent is lost. Then switch the mode to merge, which removes the conflicting base class before adding the caller class, and the intent is honoured every time.\n\n{{widget:re-styling-approaches-widget-2}}\n\nRead the numbers in the default run. The component ships p-4, which is sixteen pixels, and the caller asks for p-6, twenty-four pixels, so the larger rule wins and the intent is honoured by luck. Now ask for p-4 against a component that ships p-8: the caller wants sixteen pixels and gets thirty-two, exactly twice the padding they asked for, with their class sitting in the DOM looking correct.\n\nNotice the second dial in the lab. Raise the base weight above zero and the component stylesheet becomes more specific than the caller utility, so the base wins even when the scale order favours the caller. That is the same failure with a different cause, and it is why specificity is a budget you spend rather than a knob you turn freely. Merge mode is immune to both, because the conflicting class is not in the list at all.\n\nThe general rule: a component that accepts style overrides must resolve conflicts by group, not by string order. Padding is a group. Tone is a group. Two classes in the same group cannot both apply, so one must be removed. That is exactly what a merge helper does, and writing one by hand is a mistake because the group table is large and framework-specific.\n\n## Variants multiply, so keep them small\n\nA variant is a condition attached to a utility: this padding at a wider viewport, this background on hover, this opacity when disabled. Each variant multiplies the declarations behind one class name. Three properties with four variants each is twelve declarations for what reads like three words in the markup. That is fine, and it is the reason utility CSS compresses well, but it is also why an unbounded variant set becomes unreadable.\n\nThe discipline is to decide the variant axes once, at the design-system level, and expose them as component props rather than letting every call site invent its own. A button with a tone prop and a size prop has a small, testable surface. A button that accepts an arbitrary class string has an unbounded one, and every screen becomes a slightly different button.\n\n## Tokens are the shared vocabulary\n\nUnder all three approaches sits the same layer: named values for colour, spacing, radius, type and shadow. Tokens are what make a theme possible, because switching theme means rebinding names rather than rewriting components. If a component hard-codes a hex value, no theme can reach it; if it reads a token, one change moves every surface.\n\nThis is why the styling choice matters less than the token discipline. A utility-first codebase with hard-coded arbitrary values is harder to retheme than plain CSS with variables. Decide the scale, name it, and treat leaving it as a decision that needs a reason.\n\n## Failure mode: the override that does nothing\n\nSymptom: a caller passes a smaller padding class, the class appears in the DOM, and the spacing does not change. Diagnosis: the class is present, so the prop wiring is fine; the fault is in resolution. Inspect the computed style and find which rule won and from which file. If the winning rule is the component utility, you have a scale-order conflict; if it is a more specific selector, you have a specificity conflict. Fix: resolve conflicts by group before rendering, so the base class is removed when the caller supplies one, and add a test that asserts the final class list for a conflicting override. The test is the point, because this bug returns the moment somebody adds a new base utility.\n\n## Extraction: when a class list becomes a component\n\nA long class list repeated in three places is not a styling problem, it is a missing component. Extract it, give it a name and a small prop surface, and the repetition disappears. The rule of thumb is that duplication of intent should become a component, while duplication of a single value should become a token. Extracting too early produces a component with fifteen boolean props that nobody can use; extracting too late produces screens that drift. Three call sites with the same intent is a reasonable trigger.\n\n## Choosing in one paragraph\n\nIf the team already shares a design system and wants consistency enforced by the tooling, utility-first is the shortest path. If the team is CSS-fluent and the product has complex, one-off layout, scoped styles keep everyone productive. If you want colocated styles with no runtime cost and you accept a compiler in the build, compiled styles are a good bet. Whatever you choose, name your tokens, resolve overrides by group, and keep the variant axes small. Those three habits outlast the library.\n\nScore the four approaches against that situation rather than against a habit. The numbers on each option are relative judgements about cost, runtime performance, complexity and how well the approach scales with people, and the justification box is where you commit to a reason. A team of two building a marketing site and a team of twenty building a themed product will land in different places, and both can be right.\n\n{{widget:re-styling-approaches-widget-1}}\n\n## Retrieval prompt\n\nClose the page and answer aloud: why does class order in the attribute not decide the winner in a utility framework, what does merge mode do that concatenation cannot, and which layer makes theming possible in all three approaches?\n\n## Key takeaways\n\n- Utility-first, scoped and compiled styles differ in where authoring happens and what the build may assume, not in what reaches the browser.\n- A utility stylesheet is ordered by the framework, so a caller override can lose to a base class purely by scale order.\n- Resolve style overrides by conflict group; concatenation is not resolution.\n- Specificity is a budget: raising the base weight breaks caller overrides just as effectively as scale order.\n- Tokens, not the styling library, are what make a theme reachable.\n\nScope: the lab is a declared model of conflict resolution and specificity, not a CSS engine. The site does not run Tailwind, CSS Modules or Panda, and the pixel values it prints follow the stated scale rather than a measurement of your app.",
+        "widgets": [
+          {
+            "id": "re-styling-approaches-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Eight engineers share one design system across about 120 components. The product must support two brands from one codebase, render on the server, and callers routinely need to override spacing on individual screens. Which styling approach do you standardise on?",
+              "options": [
+                {
+                  "id": "utility",
+                  "name": "Utility-first (Tailwind)",
+                  "description": "Single-purpose classes on the element, generated from a shared scale, with a merge helper resolving caller overrides by conflict group.",
+                  "pros": [
+                    "Consistency is enforced by the scale, so one-off values are visible in review",
+                    "Deleting a component deletes its classes; no orphaned rules",
+                    "Themable through tokens, and the stylesheet stops growing once the scale is used"
+                  ],
+                  "cons": [
+                    "Long class lists are noisy in diffs and slow to read on day one",
+                    "Caller overrides silently lose unless conflicts are resolved by group",
+                    "A merge helper and a variant convention become required team knowledge"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "modules",
+                  "name": "Scoped CSS Modules",
+                  "description": "One stylesheet per component with build-rewritten class names, written as ordinary CSS.",
+                  "pros": [
+                    "Readable to anyone who already knows CSS; no new vocabulary",
+                    "Complex selectors, keyframes and media queries are just CSS",
+                    "Collision-free by construction, with no runtime cost"
+                  ],
+                  "cons": [
+                    "Two components can define the same card in two files and drift",
+                    "A file and a naming decision per component adds ceremony",
+                    "Cross-component overrides need explicit composition rather than a class"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 8,
+                    "complexity": 8,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "compiled",
+                  "name": "Zero-runtime compiled (Panda)",
+                  "description": "Colocated style objects extracted to a static stylesheet at build time, with typed style props.",
+                  "pros": [
+                    "Colocated authoring with no style evaluation in the browser",
+                    "Typed style props catch mistakes before runtime",
+                    "Tokens and variants are declared once and reused"
+                  ],
+                  "cons": [
+                    "A compiler in the build must understand your code",
+                    "Genuinely dynamic values must become custom properties",
+                    "The build can bail out to a runtime path if the boundary is crossed"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 9,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "global",
+                  "name": "One global stylesheet",
+                  "description": "A single stylesheet with a naming convention and no build step for styles.",
+                  "pros": [
+                    "No build dependency and nothing new to learn",
+                    "Cheapest possible setup for a small surface",
+                    "Every rule is in one place, which is easy to grep"
+                  ],
+                  "cons": [
+                    "A convention is not a guarantee; two teams will collide",
+                    "Specificity wars replace the override contract",
+                    "Retheming means editing rules rather than rebinding names"
+                  ],
+                  "metrics": {
+                    "cost": 10,
+                    "performance": 7,
+                    "complexity": 9,
+                    "scalability": 3
+                  }
+                }
+              ],
+              "explanation": "Score against the stated situation, not against habit. With eight engineers and 120 components, the expensive failure is drift and unresolvable overrides, which is why the utility option scores highest on scalability despite the noisiest markup. CSS Modules win on readability and cost, and lose exactly where two teams define the same card twice. Compiled styles buy the best runtime profile and pay for it with a compiler that must understand your code. A single global stylesheet is genuinely the right answer for a small site and genuinely the wrong one at this size, because a naming convention cannot enforce a boundary. Whichever you pick, the override contract and the token layer decide whether two brands are one edit or a rewrite.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "re-styling-approaches-widget-2",
+            "type": "sandbox",
+            "props": {
+              "label": "Class merge and specificity lab",
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "base=p4 over=p6 mode=concat tone=light skin=none weight=0",
+              "processFunction": "function process(input) {\n  var KEYS = ['base', 'over', 'mode', 'tone', 'skin', 'weight'];\n  var DEF = { base: 'p4', over: 'p6', mode: 'concat', tone: 'light', skin: 'none', weight: '0' };\n  var ENUM = { base: ['p2', 'p4', 'p8'], over: ['none', 'p4', 'p6'], mode: ['concat', 'merge'], tone: ['light', 'dark'], skin: ['none', 'dark'] };\n  var SCALE = { p2: 2, p4: 4, p6: 6, p8: 8 };\n  var text = String(input == null ? '' : input);\n  var toks = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var got = {};\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    if (t === '=' || t === ':') { i += 1; continue; }\n    var k = t;\n    var v = '';\n    var p = t.search(/[=:]/);\n    if (p > 0) {\n      k = t.slice(0, p);\n      v = t.slice(p + 1);\n      if (v === '') { i += 1; v = toks[i] || ''; }\n    } else {\n      i += 1;\n      v = toks[i] || '';\n      if (v === '=' || v === ':') { i += 1; v = toks[i] || ''; }\n    }\n    i += 1;\n    v = v.replace(/^[=:]+/, '');\n    k = k.toLowerCase();\n    if (KEYS.indexOf(k) >= 0 && got[k] === undefined) got[k] = v;\n  }\n  var notes = [];\n  var cfg = {};\n  for (var n = 0; n < KEYS.length; n += 1) {\n    var key = KEYS[n];\n    var val = got[key];\n    if (val === undefined) { cfg[key] = DEF[key]; continue; }\n    val = String(val).toLowerCase();\n    if (ENUM[key]) {\n      if (ENUM[key].indexOf(val) < 0) {\n        notes.push('guard: ' + key + ' must be ' + ENUM[key].join(' or '));\n        cfg[key] = DEF[key];\n      } else { cfg[key] = val; }\n    } else {\n      if (!/^[0-9]+$/.test(val) || Number(val) < 0 || Number(val) > 3) {\n        notes.push('guard: weight must be a whole number 0..3');\n        cfg[key] = DEF[key];\n      } else { cfg[key] = val; }\n    }\n  }\n  if (Object.keys(got).length === 0) notes.push('no recognised keys - showing the default configuration');\n  var padBase = SCALE[cfg.base];\n  var padOver = cfg.over === 'none' ? null : SCALE[cfg.over];\n  var toneOver = cfg.skin === 'none' ? null : cfg.skin;\n  var weight = Number(cfg.weight);\n  var winPad, winTone;\n  if (cfg.mode === 'merge') {\n    winPad = padOver === null ? padBase : padOver;\n    winTone = toneOver === null ? cfg.tone : toneOver;\n  } else {\n    if (padOver === null) winPad = padBase;\n    else if (weight > 0) winPad = padBase;\n    else winPad = Math.max(padBase, padOver);\n    if (toneOver === null) winTone = cfg.tone;\n    else if (weight > 0) winTone = cfg.tone;\n    else winTone = toneOver;\n  }\n  var wantPad = padOver === null ? padBase : padOver;\n  var wantTone = toneOver === null ? cfg.tone : toneOver;\n  var groups = (padOver === null ? 0 : 1) + (toneOver === null ? 0 : 1);\n  var removed = cfg.mode === 'merge' ? groups : 0;\n  var list = [];\n  if (cfg.mode === 'merge') {\n    list.push('p-' + winPad);\n    list.push('tone-' + winTone);\n  } else {\n    list.push('p-' + padBase);\n    if (padOver !== null) list.push('p-' + padOver);\n    list.push('tone-' + cfg.tone);\n    if (toneOver !== null) list.push('tone-' + toneOver);\n  }\n  var padCount = cfg.mode === 'merge' ? 1 : (padOver === null ? 1 : 2);\n  var honoured = winPad === wantPad && winTone === wantTone;\n  var verdict;\n  if (groups === 0) verdict = 'NO OVERRIDE';\n  else if (cfg.mode === 'merge') verdict = 'INTENT HONOURED';\n  else if (honoured) verdict = 'ORDER LUCKY';\n  else verdict = 'OVERRIDE LOST';\n  var lines = [];\n  lines.push('class list: ' + list.join(' '));\n  lines.push('padding classes emitted: ' + padCount);\n  lines.push('padding winner: p-' + winPad + ' (' + (winPad * 4) + 'px)');\n  lines.push('padding wanted: p-' + wantPad + ' (' + (wantPad * 4) + 'px)');\n  lines.push('tone winner: ' + winTone);\n  lines.push('conflict groups: ' + groups);\n  lines.push('base classes removed: ' + removed);\n  lines.push('intent honoured: ' + (honoured ? 'yes' : 'no'));\n  lines.push('verdict: ' + verdict);\n  for (var f = 0; f < notes.length; f += 1) lines.push(notes[f]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-component-libraries",
+      "title": "Component Libraries: MUI, Chakra, shadcn/ui",
+      "description": "What a library actually gives you, in order of replacement cost: behaviour, accessibility wiring, a theming system, then the look. Packaged versus copy-in distribution and how each one bills you, the token-theme-slot layers that make rebranding one edit, and a declared bundle-cost model.",
+      "prerequisites": [
+        "re-styling-approaches",
+        "fe-design-systems"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "component-libraries",
+          "material-ui",
+          "chakra-ui",
+          "shadcn-ui",
+          "theming"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A component library is not a pile of styled divs. What you are actually adopting is somebody else's decisions about behaviour, accessibility, theming and API shape, delivered either as a dependency you upgrade or as source you own. Once you see it that way, the choice stops being a popularity contest and becomes a question about which decisions you want to make yourself.\n\n## What a library really gives you\n\nFour things, in descending order of how hard they are to rebuild. First, behaviour: a menu that opens on click, closes on outside press, moves selection with the arrow keys, and returns focus where it came from. Second, accessibility wiring: the roles, states and relationships that make that behaviour legible to a screen reader. Third, a theming system: named values that reach every component so a brand change is one edit. Fourth, visual design: the actual look.\n\nMost teams evaluate libraries on the fourth item, which is the cheapest to replace, and ignore the first two, which are the expensive ones. A beautiful button is an afternoon. A correct combobox is a week, and a correct combobox that stays correct across browsers and assistive technologies is longer than that.\n\n## Two distribution models, and they change everything\n\nA packaged library is a dependency. You install it, import components, and configure them through props and a theme object. Upgrades arrive as version bumps. You do not own the source, so a bug in the library is a bug you report and wait for, and a behaviour you dislike is a behaviour you override or fork.\n\nA copy-in library hands you the source. You run a command, files land in your repository, and from that moment they are your code. You can change anything, which is the whole point, and you must maintain everything, which is the whole cost. There is no upgrade path in the dependency sense; improvements arrive as diffs you choose to apply.\n\nNeither model is better in the abstract. They price differently. Packaged libraries charge you in override friction and upgrade risk. Copy-in libraries charge you in maintenance and drift. The right question is which of those two bills your team is actually equipped to pay.\n\n## The three names you will meet\n\nMaterial UI is the mature packaged option: a very large component set, a deep theming system, and a strong opinion about how components look and behave. It is the fastest route to a complete internal tool, and the slowest route to a look that does not read as Material. Its escape hatches are real but layered, and fighting them is where teams lose weeks.\n\nChakra is also packaged, with the theme as the centre of the design rather than an overlay. Style props on components make small adjustments cheap, and the token system is explicit. It sits between the fully opinionated and the fully open, and it is a reasonable default when you want a coherent look without designing one from nothing.\n\nshadcn/ui is the copy-in model made popular. It is not a dependency; it is a collection of recipes built on headless primitives and a utility stylesheet. You add a component, the file appears in your project, and you edit it like any other component. The look is yours immediately. The cost is that when the upstream recipe improves, nothing updates itself.\n\n## Theming: tokens, theme, slots\n\nEvery serious library has the same three-layer shape. Tokens are the raw named values. The theme maps those values onto semantic roles: surface, border, accent, danger. Components read the semantic roles through slots, which are the named parts of a component: root, label, icon, indicator.\n\nThat indirection is what makes a brand change tractable. If a component reads a semantic role, rebinding the role moves every instance. If a component hard-codes a value, or a call site overrides a slot with a literal, the theme cannot reach it. Most theming complaints are really complaints about a hard-coded value somewhere in the middle layer.\n\nThe diagram below traces one button from tokens to the screen and branches on the distribution model, because that branch decides where you are allowed to intervene.\n\n{{widget:re-component-libraries-widget-2}}\n\nFollow the copy-in branch: you edit the component file, so the change is local, reviewable and permanent. Follow the packaged branch: you express the change through the theme or a slot override, which keeps you on the upgrade path but limits you to what the library exposes. When a required change is not expressible through either, you have found the real boundary of the packaged model, and the honest options are to fork, to wrap, or to pick a different library.\n\n## Bundle cost, priced honestly\n\nA packaged library ships every component; your bundle should ship only the ones you import. Whether it does depends on the package format and the bundler, not on the marketing. Modern packages are tree-shakeable, so importing six components from a sixty-component library should cost roughly six components worth of code, plus whatever shared runtime and theme machinery they all pull in.\n\nUse a declared model to reason about it before you measure. At fourteen kilobytes of source per component, sixty components is eight hundred and forty kilobytes, and a gzip factor of twenty-eight percent gives about two hundred and thirty-five kilobytes. Importing twelve gives one hundred and sixty-eight kilobytes of source and about forty-seven kilobytes compressed. The shared runtime is the part that does not shrink, and it is why the first component from a library costs more than the tenth.\n\nThose are model numbers, not measurements. The lesson is the shape: the marginal cost per component is small, the fixed cost is not, and a library adopted for one button pays the fixed cost alone.\n\n## Failure mode: the override that fights the library\n\nSymptom: a small visual change requires a selector with three levels of specificity, and it breaks on the next minor upgrade. Diagnosis: you are overriding an internal class name that the library never promised to keep. That is not an API, it is an implementation detail. Fix: express the change through the documented theme or slot API; if the change is not expressible, wrap the component in your own and own the wrapper, or move that component to copy-in source. Then write a visual or DOM assertion for the change so the next upgrade fails loudly rather than silently.\n\nThe deeper fix is to decide the boundary early. Adopting a packaged library and then customising thirty percent of it is the worst of both models: you pay upgrade risk and you also pay maintenance, without the freedom that owning the source would have given you.\n\n## Governance: the part nobody plans\n\nWhichever model you pick, write down three things on day one. Who may add a component, and against what criteria. How a breaking change is communicated and migrated. And what the escape hatch is when the library cannot do what a product needs. Teams that skip this end up with four button implementations and no idea which one is canonical.\n\nVersion pinning matters more than it sounds. A copy-in codebase drifts silently because nothing announces that upstream improved; schedule a periodic diff review. A packaged codebase drifts loudly at upgrade time; keep upgrades small and frequent so the diff is reviewable rather than a quarterly event.\n\n## Wrapping: the adapter that keeps you upgradeable\n\nThere is a middle path worth knowing before you commit. Instead of importing a library component directly into forty screens, wrap it once in your own component and import your wrapper everywhere. The wrapper is a thin adapter: it fixes the prop names your product uses, applies the defaults your design system requires, and forwards everything else.\n\nThe payoff is that the library becomes a swappable detail. When an upgrade renames a prop, you change one file. When a component needs a behaviour the library cannot express, you have one place to add it. And when you eventually replace the library, the diff is bounded by the number of wrappers rather than the number of screens.\n\nThe cost is a layer of indirection and the discipline to keep wrappers thin. A wrapper that grows its own state and its own styling has quietly become a fork, and you are back to paying both bills. Keep it to naming, defaults and forwarding, and review any wrapper that passes a hundred lines.\n\n## Choosing in one paragraph\n\nIf you need a complete, coherent interface quickly and can accept the library's look, take a packaged option and use its theme rather than fighting its internals. If your brand is the product and you have the capacity to maintain components, take copy-in source over headless primitives and own it deliberately. If you only need behaviour and already have a design system, skip both and use headless primitives directly, which is the next lesson. Score the options against your own team size, deadline and brand constraint, not against a star count.\n\n{{widget:re-component-libraries-widget-1}}\n\nWrite the wrapper rule down next to the adoption decision, because it is the cheapest insurance you can buy against a library you will eventually outgrow. It costs one file per component and it turns a migration from a project into a refactor.\n\n## Retrieval prompt\n\nWithout looking: name the four things a library gives you in order of replacement cost, explain how packaged and copy-in models price differently, and describe the three layers that make a theme reach a component.\n\n## Key takeaways\n\n- Behaviour and accessibility are the expensive parts of a library; the visual design is the cheap part.\n- Packaged libraries charge in override friction and upgrade risk; copy-in libraries charge in maintenance and drift.\n- Tokens, semantic theme roles and component slots are the three layers that make rebranding one edit.\n- Bundle cost has a fixed part and a marginal part; adopting a library for one component pays the fixed part alone.\n- Overriding an internal class name is not using an API, and it will break on upgrade.\n\nScope: the bundle figures are a declared model with a stated per-component size and compression factor, not a measurement of any real package. The site does not run Material UI, Chakra or shadcn/ui.",
+        "widgets": [
+          {
+            "id": "re-component-libraries-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A three-person team has six months to ship a product whose brand is the differentiator. Tokens already exist, every control must meet AA, and the team has capacity to maintain about a dozen components. Which library model do you adopt?",
+              "options": [
+                {
+                  "id": "mui",
+                  "name": "Material UI (packaged)",
+                  "description": "A large, mature packaged component set with a deep theme system and a strong opinion about look and behaviour.",
+                  "pros": [
+                    "Fastest route to a complete, coherent interface",
+                    "Behaviour and accessibility are already solved and maintained",
+                    "Upgrades arrive as version bumps rather than manual diffs"
+                  ],
+                  "cons": [
+                    "A look that does not read as Material takes real effort",
+                    "Overriding internals breaks on upgrade because they are not API",
+                    "The shared runtime is a fixed bundle cost paid even for one component"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "chakra",
+                  "name": "Chakra UI (packaged)",
+                  "description": "A packaged library with the theme at the centre and style props for small adjustments.",
+                  "pros": [
+                    "Token system is explicit, so branding is mostly rebinding roles",
+                    "Style props make small adjustments cheap without fighting internals",
+                    "Smaller surface to learn than the largest packaged option"
+                  ],
+                  "cons": [
+                    "Still a dependency, so unexposed changes need a wrapper or a fork",
+                    "Style props can spread design decisions across call sites",
+                    "Fixed runtime cost remains regardless of how few components you use"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 7,
+                    "complexity": 7,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "shadcn",
+                  "name": "shadcn/ui (copy-in)",
+                  "description": "Recipes over headless primitives and a utility stylesheet, added as source files you own.",
+                  "pros": [
+                    "The look is yours immediately, with no override friction",
+                    "Accessibility comes from the underlying headless primitives",
+                    "Bundle carries only the components you actually added"
+                  ],
+                  "cons": [
+                    "Nothing updates itself; upstream improvements arrive as diffs you apply",
+                    "You own every bug and every future migration",
+                    "Drift is silent unless you schedule a periodic upstream review"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "headless",
+                  "name": "Headless primitives + own styles",
+                  "description": "Radix, React Aria or Ark for behaviour, with your existing tokens and components for appearance.",
+                  "pros": [
+                    "Maximum brand freedom with correctness still handled for you",
+                    "Smallest dependency surface and the best marginal bundle cost",
+                    "Tests can assert behaviour without depending on class names"
+                  ],
+                  "cons": [
+                    "You build and maintain every visual component yourself",
+                    "Highest demands on design-system maturity and review discipline",
+                    "Composition escape hatches must be learned before adoption"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 9,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "The stated constraints decide this more than the feature lists. A distinct brand plus twelve components of maintenance capacity plus existing tokens points at copy-in or headless, because override friction is the bill a packaged library charges every time the brand disagrees with it. A packaged library is still the right answer when the deadline is the binding constraint and the look is negotiable. Price the bundle honestly: at fourteen kilobytes per component, sixty components is eight hundred and forty kilobytes of source and about two hundred and thirty-five compressed, while twelve components is one hundred and sixty-eight and about forty-seven. The fixed runtime does not shrink, so adopting a large library for one button pays the fixed cost alone.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "re-component-libraries-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One button, theme to pixel",
+                "nodes": [
+                  {
+                    "id": "tokens",
+                    "label": "Design tokens",
+                    "type": "input",
+                    "description": "Raw named values: palette, spacing scale, radii and type sizes. Nothing here knows about a button."
+                  },
+                  {
+                    "id": "theme",
+                    "label": "Theme object",
+                    "type": "process",
+                    "description": "Tokens are mapped onto semantic roles such as surface, border and accent, which is what components actually read."
+                  },
+                  {
+                    "id": "own",
+                    "label": "Source owned?",
+                    "type": "decision",
+                    "description": "Is the component source in your repository (copy-in) or inside a packaged dependency?"
+                  },
+                  {
+                    "id": "patch",
+                    "label": "Edit component",
+                    "type": "process",
+                    "description": "Copy-in branch: you change the component file itself, so the change is local, reviewable and permanent."
+                  },
+                  {
+                    "id": "override",
+                    "label": "Theme override",
+                    "type": "process",
+                    "description": "Packaged branch: you express the change through the theme or a documented slot, staying on the upgrade path."
+                  },
+                  {
+                    "id": "behavior",
+                    "label": "Behavior + ARIA",
+                    "type": "process",
+                    "description": "Roles, states, keyboard handling and focus are attached. This layer is the expensive part to rebuild."
+                  },
+                  {
+                    "id": "styles",
+                    "label": "Style layer",
+                    "type": "process",
+                    "description": "Class names or style objects are resolved for the current theme and variant, then applied to the elements."
+                  },
+                  {
+                    "id": "paint",
+                    "label": "Rendered UI",
+                    "type": "output",
+                    "description": "The button reaches the screen with its brand look and its accessibility contract intact."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "tokens",
+                    "to": "theme"
+                  },
+                  {
+                    "from": "theme",
+                    "to": "own"
+                  },
+                  {
+                    "from": "own",
+                    "to": "patch",
+                    "label": "copy-in"
+                  },
+                  {
+                    "from": "own",
+                    "to": "override",
+                    "label": "packaged"
+                  },
+                  {
+                    "from": "patch",
+                    "to": "behavior"
+                  },
+                  {
+                    "from": "override",
+                    "to": "behavior"
+                  },
+                  {
+                    "from": "behavior",
+                    "to": "styles"
+                  },
+                  {
+                    "from": "styles",
+                    "to": "paint"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-headless-ui",
+      "title": "Headless UI: Radix, React Aria, Ark",
+      "description": "Behaviour without styles: what a headless primitive owns, what you still own, the three wires that make a disclosure work, the four behaviours that make a dialog more than a div with a backdrop, and the composition escape hatch that decides whether the library fits your design system.",
+      "prerequisites": [
+        "re-component-libraries",
+        "fe-a11y-semantics"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "headless-ui",
+          "radix-ui",
+          "react-aria",
+          "ark-ui",
+          "accessibility"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A headless component library gives you the behaviour and the accessibility wiring and deliberately gives you no styles. That sounds like half a product. It is actually the half that is hard to get right, and the half you should not be rewriting for every brand. This lesson is about what headless primitives own, what you still own, and the small set of attributes that decide whether a control works for everybody.\n\n## What headless actually means\n\nA headless primitive ships a state machine and the browser wiring around it. For a disclosure that is: an open or closed state, a trigger that toggles it, a panel that is shown or hidden, and the relationship between the two expressed in attributes. For a dialog it adds focus management, scroll locking, dismissal on escape and outside press, and a portal so the overlay is not clipped by an ancestor. None of that is visual. All of it is behaviour that a user with a keyboard or a screen reader depends on.\n\nThe library returns props and refs rather than finished markup. You spread those props onto your own elements, so the DOM is yours, the classes are yours, and the look is entirely your design system. That is the deal: they own correctness, you own appearance.\n\n## The three names, and how they differ\n\nRadix Primitives is the widest catalogue of unstyled, accessible components, composed from small parts. You assemble a dialog from a root, a trigger, a portal, an overlay and content, which makes the structure explicit and lets you style each part independently. Its composition escape hatch lets you merge its props onto your own component instead of rendering an extra wrapper element.\n\nReact Aria comes from Adobe and is organised as hooks rather than components. You call a hook, it returns props for an element you render, and the behaviour is composed from those hooks. It has unusually deep coverage of internationalisation, touch behaviour and assistive technology quirks, and it is the most explicit about the fact that you are building the DOM yourself.\n\nArk UI is a state-machine layer exposed across frameworks, with React bindings among them. The interesting property is that the machine is the same across framework adapters, so a team shipping more than one framework can share behaviour definitions. The React API is parts-and-props in the same spirit as Radix.\n\nAll three implement the same underlying contracts. Learn the contract and the library becomes a preference, which is the same move you made with routers.\n\n## The disclosure contract, spelled out\n\nA disclosure is the smallest useful example and it is where most hand-rolled implementations fail. Three wires make it work. The trigger carries a boolean expanded state so a screen reader can announce whether the region is open. The trigger also carries a reference to the panel id, so the relationship is explicit rather than implied by proximity. The panel is hidden when closed, so it is removed from the accessibility tree and from tab order rather than merely being invisible.\n\nDrop any one of those and the control still looks correct. That is what makes the bug dangerous. A panel hidden with opacity alone is still focusable, so a keyboard user tabs into content they cannot see. A trigger without the expanded state announces nothing, so a screen reader user cannot tell whether the click did anything.\n\nThe drill below is exactly two of those failures. Run the tests before editing and read which ones fail: three fail, for two different reasons, and separating those reasons is the skill being practised.\n\n{{widget:re-headless-ui-widget-2}}\n\nThe first bug omits the expanded state when closed instead of reporting false. Missing and false are different answers, and only one of them tells the user anything. The second inverts the hidden flag, so the panel is hidden while open and visible while closed. Notice that a purely visual review would catch the second and miss the first entirely, which is why the contract needs assertions rather than eyes.\n\n## One interaction, end to end\n\nThe diagram below traces a single click through the state machine and the wiring. The branch matters: opening and closing do different work, and both must end with the attributes and the focus in a consistent place.\n\n{{widget:re-headless-ui-widget-1}}\n\nFollow the closing branch. Hiding the panel is not enough if focus was inside it, because focus would be left on a hidden element and the keyboard user would lose their position. A correct implementation returns focus to the trigger. That single sentence is the difference between a disclosure that works and one that strands people, and it is the kind of detail a headless library has already handled.\n\n## What you still own\n\nHeadless does not absolve you of design decisions. You own the visual affordance: a trigger must look interactive, and an expanded state must be visible, not just announced. You own the layout: a portal escapes clipping but also escapes your stacking context, so z-index and scroll behaviour become your problem. You own the content: an accessible name still has to be written by a human who knows what the control does. And you own the reduced-motion decision, because a library cannot know whether your animation is essential.\n\nThe most common mistake is assuming that using an accessible primitive makes the whole feature accessible. It makes the primitive accessible. A dialog with a correct focus trap and an unlabelled close button is still a failure, and the audit will find it.\n\n## Composition, and why the escape hatch matters\n\nHeadless libraries render behaviour onto elements, and sometimes you already have an element. If your design system has a Button component and the library wants to render its own trigger button, a naive integration nests two buttons, which is invalid markup and breaks the accessibility tree. Every serious library therefore offers a merge path: a render prop, a slot, or an as-child style flag that spreads the library props onto your element instead of adding a wrapper.\n\nLearn that mechanism before you adopt the library, because it decides whether the library composes with your design system or fights it. It is the single most practical difference between a pleasant integration and a week of wrapper components.\n\n## A worked example: the settings disclosure\n\nWalk one call by hand. The panel id is billing and the state is closed. The trigger receives an expanded state of false and a controls reference of billing; the panel receives the id billing and a hidden flag of true. A screen reader announces a collapsed button, the panel is absent from the tab order, and nothing is focusable inside it.\n\nNow the user clicks. The state becomes open, so the expanded state flips to true and the hidden flag flips to false. The panel enters the accessibility tree, the relationship is already declared, and focus stays on the trigger so the next tab moves into the newly revealed content. Closing reverses both flags and, if focus had moved inside, returns it to the trigger.\n\nThree values changed and nothing else did. That is the whole contract, and it is small enough to assert in a test.\n\n## Failure mode: the dialog that traps nobody\n\nSymptom: a modal opens, and a keyboard user tabs straight out of it into the page behind. Diagnosis: the overlay is visual only. Check whether focus moved into the dialog on open, whether tab cycles within it, whether escape closes it, and whether focus returns to the trigger on close. If any of those is missing, the dialog is a div with a backdrop. Fix: use a headless dialog primitive rather than repairing the four behaviours by hand, then assert them in a test that drives the keyboard. Write the assertion first; it is the only thing that keeps the behaviour from regressing when somebody restyles the component.\n\n## Testing behaviour, not pixels\n\nHeadless components are unusually testable because their contract is attributes and focus, not appearance. Query the trigger by its role and accessible name, assert the expanded state before and after a click, assert that the panel is not in the document when closed, and assert where focus lands after escape. Those four assertions cover most of what matters and none of them depend on a class name, so a restyle cannot break them.\n\nThat is the practical payoff of the split. When behaviour and appearance are separate, your tests can be stable against the thing that changes most often, which is the styling.\n\n## Choosing in one paragraph\n\nTake the widest catalogue if you want assembled parts and a large surface covered quickly. Take the hook-based option if you want maximum control of the DOM and deep assistive-technology coverage. Take the cross-framework machine layer if you ship more than one framework. In every case, verify the composition escape hatch first, keep your own tokens and visual affordances, and write the four keyboard assertions before you ship.\n\nOne last habit: keep the primitive's props and your own visual props in separate objects until the moment you spread them. Mixing them early is how a styling change ends up overwriting an accessibility attribute, and that failure is invisible until somebody uses a keyboard.\n\n## Retrieval prompt\n\nWithout looking: name the three wires that make a disclosure work, explain why missing and false are different answers for the expanded state, and list the four behaviours a dialog must have to be more than a div with a backdrop.\n\n## Key takeaways\n\n- Headless libraries own behaviour and accessibility wiring; you own appearance, layout, names and motion.\n- A disclosure needs an explicit expanded state, an explicit panel relationship, and a panel that is truly hidden when closed.\n- Missing and false are different: omitting a state attribute announces nothing.\n- Focus must move in, cycle, escape and return; a backdrop is not a focus trap.\n- Test the contract through roles, states and focus, so a restyle cannot break the test.\n\nScope: the drill models the attribute contract as plain data. The site does not run Radix, React Aria or Ark, and no real DOM or screen reader is involved; the four keyboard assertions described here are for your own test suite.",
+        "widgets": [
+          {
+            "id": "re-headless-ui-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One disclosure interaction",
+                "nodes": [
+                  {
+                    "id": "click",
+                    "label": "Click trigger",
+                    "type": "input",
+                    "description": "A pointer click, or Enter or Space on the focused trigger, asks the disclosure to change state."
+                  },
+                  {
+                    "id": "toggle",
+                    "label": "Toggle state",
+                    "type": "process",
+                    "description": "The state machine flips open to closed or closed to open. This is the only source of truth."
+                  },
+                  {
+                    "id": "open",
+                    "label": "Open now?",
+                    "type": "decision",
+                    "description": "The new state decides which work happens next; opening and closing are not symmetric."
+                  },
+                  {
+                    "id": "show",
+                    "label": "Reveal panel",
+                    "type": "process",
+                    "description": "The hidden flag clears, so the panel enters the accessibility tree and the tab order."
+                  },
+                  {
+                    "id": "hide",
+                    "label": "Hide panel",
+                    "type": "process",
+                    "description": "The hidden flag is set and, if focus was inside, focus is returned to the trigger first."
+                  },
+                  {
+                    "id": "aria",
+                    "label": "Wire attributes",
+                    "type": "process",
+                    "description": "The trigger reports the expanded state and keeps its reference to the panel id, so the relationship stays explicit."
+                  },
+                  {
+                    "id": "focus",
+                    "label": "Place focus",
+                    "type": "process",
+                    "description": "Focus stays on the trigger when opening and returns to it when closing, so the keyboard position is never lost."
+                  },
+                  {
+                    "id": "done",
+                    "label": "Accessible UI",
+                    "type": "output",
+                    "description": "The region is announced correctly and the next tab moves to the right element."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "click",
+                    "to": "toggle"
+                  },
+                  {
+                    "from": "toggle",
+                    "to": "open"
+                  },
+                  {
+                    "from": "open",
+                    "to": "show",
+                    "label": "open"
+                  },
+                  {
+                    "from": "open",
+                    "to": "hide",
+                    "label": "closed"
+                  },
+                  {
+                    "from": "show",
+                    "to": "aria"
+                  },
+                  {
+                    "from": "hide",
+                    "to": "aria"
+                  },
+                  {
+                    "from": "aria",
+                    "to": "focus"
+                  },
+                  {
+                    "from": "focus",
+                    "to": "done"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "re-headless-ui-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the disclosure: report the state, hide the panel",
+              "brokenCode": "function disclosure(open, id) {\n  return {\n    trigger: {\n      'aria-expanded': open ? true : undefined,\n      'aria-controls': id\n    },\n    panel: { id: id, hidden: open }\n  };\n}",
+              "hint": "Two independent bugs. One omits the expanded state when closed instead of reporting false; the other inverts the hidden flag. Test 1 isolates the panel, test 2 isolates the trigger, and test 5 fails on both.",
+              "testCases": [
+                "disclosure(true, 'p1') => { trigger: { 'aria-expanded': true, 'aria-controls': 'p1' }, panel: { id: 'p1', hidden: false } }",
+                "(function () { return disclosure(false, 'p1').trigger['aria-expanded']; })() => false",
+                "disclosure(true, 'menu').trigger['aria-controls'] => 'menu'",
+                "disclosure(false, 'nav').trigger['aria-controls'] => 'nav'",
+                "disclosure(false, 'p2') => { trigger: { 'aria-expanded': false, 'aria-controls': 'p2' }, panel: { id: 'p2', hidden: true } }",
+                "disclosure(false, 'x').panel.id => 'x'"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
