@@ -1,0 +1,355 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "spring-boot",
+    "title": "Spring Boot",
+    "description": "Enterprise Java with Spring: the IoC/DI container and AOP, Boot autoconfiguration and actuators, Spring MVC, Hibernate/JPA and Spring Data, Spring Security with OAuth2/JWT, Spring Cloud microservices, and testing - reusing the backend engineering fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "sb05-microservices-cloud",
+    "title": "Microservices & Spring Cloud",
+    "order": 50,
+    "description": "The fleet layer: Eureka's lease-and-cache discovery with a computed staleness budget, a gateway built from ordered predicates and filters on a reactive stack, and a config server whose fail-fast and refresh-scope decisions decide blast radius - then the call path, where Feign is still a network call, Resilience4j's decorator order decides what the breaker counts, and Micrometer turns the outcome into bounded-cardinality metrics and propagated traces."
+  },
+  "lessons": [
+    {
+      "id": "sb-cloud",
+      "title": "Spring Cloud: Gateway, Config, Eureka",
+      "description": "The three questions a fleet answers - discovery, entry and configuration - with Eureka's renewals, lease and self-preservation priced into a staleness budget, gateway predicates and filters in first-match order on a reactive stack, a worked lb route, the config server's fail-fast and refresh-scope traps, and what the platform already provides.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "spring-cloud",
+          "gateway",
+          "eureka",
+          "config-server",
+          "service-discovery"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-oauth-jwt",
+        "be-monolith-microservices",
+        "be-soa-mesh",
+        "be-deploy"
+      ],
+      "content": {
+        "markdown": "Spring Cloud is a toolbox for the questions a single Spring application never had to answer. When one jar held everything, a method call found its target by name, configuration sat in one file, and a failure was a stack trace in one log. Split that jar into twelve services and three new questions appear on day one: where is the service I need, how does outside traffic get in, and where does configuration live so twelve deployments do not drift apart. This lesson answers those three with the Spring Cloud pieces that answer them - a registry, a gateway, and a config server - and then asks the harder question of whether you need them at all on a platform that already provides the same things. The backend microservices and mesh lessons supply the concepts underneath; here they become concrete Spring machinery you can configure, price, and debug.\n\n## The Three Questions a Fleet Answers\n\nDiscovery answers where. A service instance starts, announces its address, and keeps announcing it; callers look the name up rather than hard-coding an address that a scheduler is free to change. Entry answers how traffic arrives. One public door terminates TLS, checks the token, applies a rate limit, and forwards to the right service, so twelve teams do not each write the same four filters. Configuration answers what settings apply. One versioned repository holds the values, each service reads its own slice at startup, and a change is a commit rather than twelve pull requests.\n\nNotice that none of these three is business logic. They are the tax a distributed system charges for giving up the single process, and the backend monolith lesson already priced that tax in latency and availability. Spring Cloud does not remove the tax; it makes the payments routine. The judgement you still owe is whether to pay it in libraries you operate yourself or in facilities your platform already runs, and that is the trade-off at the end of this lesson.\n\n## Eureka: A Registry, Not a Router\n\nEureka is a name-to-address registry with a deliberately simple contract. A client registers on startup with its service name, host, port, and metadata. It then renews a lease by sending a heartbeat; the default renewal interval is 30 seconds. The server expires a lease that has not been renewed for 90 seconds, which is three missed heartbeats. Clients do not ask the server per request: they fetch the whole registry on an interval, default 30 seconds, and cache it locally. A load balancer then picks an instance from that cached list.\n\nTwo consequences follow, and both surprise people. First, discovery is client-side: the caller chooses the instance, so there is no extra network hop through a discovery service on the request path. Second, the registry is eventually consistent by design. Eureka chose availability over consistency in the CAP sense - a partitioned registry keeps answering with what it has rather than refusing to answer at all. For service discovery that is usually the right dial, because a slightly stale address list beats no address list, but it means the registry is a hint, not an authority.\n\nEureka also has a self-preservation mode that is worth understanding before it confuses you at 03:00. The server computes an expected renewal rate from the number of registered instances and, if actual renewals fall below a threshold - 85 percent by default - it stops evicting leases. The reasoning is that a mass heartbeat failure is far more likely to be a network problem between the server and healthy instances than simultaneous death of most of the fleet. Evicting everything would turn a network blip into a total outage. The cost is that genuinely dead instances linger longer during such an event.\n\n## The Staleness Budget\n\nCompute the worst case rather than assuming discovery is instant. With 20 registered instances renewing every 30 seconds, the expected renewal count is 20 times 2, so 40 per minute, and the self-preservation threshold is 85 percent of that, which is 34 renewals per minute. Now price detection. An instance dies one second after its last heartbeat. The server waits the full 90-second lease, and its eviction task runs on a timer - 60 seconds by default - so eviction can take up to 150 seconds. A caller then waits up to another 30 seconds for its next registry fetch. The worst-case window from death to a caller stopping to use the dead address is therefore about 180 seconds.\n\nThat number is not a defect; it is the price of the intervals you chose. It also explains why discovery alone is not a resilience strategy. During those three minutes a caller will keep picking a dead instance, so the retry and circuit-breaker machinery in the next lesson is what actually keeps requests flowing. Tighten the intervals and you shrink the window while multiplying registry traffic; the honest move is to leave discovery coarse and make the call path tolerant.\n\n{{widget:sb-cloud-widget-1}}\n\n## The Gateway: Predicates, Filters, and Order\n\nSpring Cloud Gateway is built from three concepts. A route has an id, a target URI, a list of predicates, and a list of filters. A predicate decides whether this request belongs to the route - path, method, header, host, time window, and combinations of them. A filter mutates the request or the response - add a header, strip a path prefix, rewrite a path, retry, or apply a rate limiter. Routes are evaluated in order, and the first whose predicates all match wins, which is the same first-match discipline you met in the security filter chain and the MVC handler mapping.\n\nThe ordering trap is therefore familiar. A broad catch-all route declared before a specific one swallows it, and the specific route becomes dead configuration that starts fine and passes a smoke test. Global filters apply to every route and carry their own order values, so a security-style global filter must run before the routing decision that needs its output. Keep the mental model from the previous modules: an ordered list, first match wins, specific before general.\n\nOne architectural fact matters when you write code inside a gateway. Gateway is built on the reactive stack, so its request handling is non-blocking and a small number of event-loop threads serves many connections. A blocking call inside a filter - a JDBC query, a synchronous HTTP call, a Thread.sleep - occupies an event loop and stalls unrelated routes. The thread-pool arithmetic from the Boot lesson does not transfer directly here; the scarce resource is event-loop time, and the rule is to keep filters non-blocking or push the blocking work to a bounded scheduler.\n\n## Worked Example: One Route End to End\n\nA route definition reads as a sentence. Match requests whose path starts with the inventory prefix, strip that prefix, and forward to the service registered under the inventory name, load-balanced across its instances:\n\n    spring:\n      cloud:\n        gateway:\n          routes:\n            - id: inventory-route\n              uri: lb://inventory-service\n              predicates:\n                - Path=/inventory/**\n              filters:\n                - StripPrefix=1\n\nThe lb scheme is the interesting part. It tells the gateway to resolve the host through the load-balancer client, which reads the discovery cache, rather than through DNS. A request to the gateway at the inventory prefix with a sku path therefore becomes a call to a concrete instance with the prefix removed. Trace it once on paper: predicate match, filter chain, registry lookup, instance pick, forward, response filters, reply. The diagram above is that trace with the registry drawn as the side input it actually is.\n\n## Config Server and the Refresh Lifecycle\n\nA config server serves property sources from a backend - most often a Git repository - over HTTP, keyed by application name, profile, and label. A client imports it with a config-data import declaration, and the fetched values join the environment ahead of the local application file, so central values win. Two settings decide how a failure behaves. Fail-fast makes a client that cannot reach the server refuse to start, which is the right choice when running with stale or missing configuration would be worse than not running. Without it the client starts on local defaults, which is the silent-drift shape.\n\nRefresh is a separate lifecycle from startup. A refresh-scoped bean is rebuilt when a refresh event arrives, and the actuator refresh endpoint or a message on the Spring Cloud Bus is what delivers that event to a fleet. The trap is scope: values injected into ordinary singleton beans are read once at construction and do not change on refresh, so a property can be updated centrally, reported as updated, and still be stale in the object that uses it. Either annotate the consuming bean as refresh-scoped or bind through a configuration-properties bean that is rebound on refresh, and verify by reading the value back from a running instance rather than trusting the commit.\n\nSecrets deserve one more sentence. A config repository is a convenient place to put credentials and therefore a single high-value target. Use the server's encryption support or, better, keep secrets in a dedicated store and let the config server hold only non-secret settings, so a repository leak is an inconvenience rather than a breach.\n\n## What the Platform Already Gives You\n\nBefore adopting all three, check what your runtime provides. Kubernetes already runs a registry: a Service object with a stable DNS name and endpoints kept current by the control plane, which is discovery with a health-checked endpoint list and no client library. An Ingress or a Gateway API resource is an entry point with routing rules. ConfigMaps and Secrets are externalized configuration with a rollout story. Running Eureka beside those means two registries that can disagree, and the disagreement is the incident.\n\nThat does not make Spring Cloud wrong. It is genuinely valuable on virtual machines or bare hosts with no platform registry, in mixed estates where some services are outside the orchestrator, and for the gateway's rich filter library and the config server's versioned refresh semantics, which are richer than a plain ConfigMap. The decision is about where the fleet runs and which facility you want to be authoritative, not about which project has more features. The trade-off below prices exactly that choice for a twelve-service fleet.\n\n{{widget:sb-cloud-widget-2}}\n\n## Failure Mode: The Registry Outage That Was Not One\n\nThe incident worth rehearsing has two halves that teach opposite lessons. Half one: Eureka goes down and the on-call engineer braces for an outage that never comes, because every client still holds a cached registry and keeps routing happily. The registry is on the control plane, not the data plane, and its unavailability delays updates rather than stopping traffic. Half two: on the same night a service is redeployed while the config server is unreachable and fail-fast is on, so the new pod refuses to start and the rollout stalls. Same dependency class, opposite blast radius, decided entirely by whether the dependency is consulted at startup or during traffic.\n\nThe general rule to carry: for every infrastructure dependency, ask whether it is needed to start, needed to serve, or needed only to update. Then set fail-fast, caching, and timeouts to match that answer deliberately instead of inheriting a default.\n\n## Honest Scope\n\nThis lesson names the load-bearing pieces and their defaults as documented at the time of writing; exact property names, default intervals, and the supported filter catalogue drift between Spring Cloud release trains, so read the reference for your version before quoting a number in a design review. The gateway's reactive internals, the bus transport, and the load-balancer client's own caching layer are each deeper than a paragraph here. Service mesh sidecars, the Gateway API resource, and distributed tracing across the gateway belong to the backend mesh lesson and the next lesson respectively. Nothing here runs a JVM in your browser; the diagram is a model of the documented flow.\n\n## Check Yourself\n\nWithout scrolling: name the three questions Spring Cloud answers and the piece that answers each; compute the worst-case detection window from a 90-second lease, a 60-second eviction timer, and a 30-second client fetch; and explain why Eureka going down does not stop traffic while a config server going down can stop a rollout.\n\n## Key Takeaways\n\n- Discovery, entry, and configuration are the three taxes a fleet pays for leaving the single process; Spring Cloud makes them routine, not free.\n- Eureka is an eventually consistent, client-side registry: 30-second renewals, a 90-second lease, cached lists, and self-preservation that prefers stale entries to mass eviction.\n- Discovery staleness is a budget you compute - about 180 seconds worst case here - so the call path must tolerate dead instances rather than trust the registry.\n- Gateway routes are predicates plus filters evaluated first-match-wins; a broad route declared early shadows a specific one, and blocking code inside a reactive filter stalls unrelated routes.\n- Config server values join the environment ahead of local files; fail-fast decides whether an unreachable server stops a startup, and refresh scope decides whether a changed value actually reaches the bean that reads it.\n- On a platform that already provides discovery, ingress, and configuration, adding a second authority is a choice you must justify, not a default.\n",
+        "widgets": [
+          {
+            "id": "sb-cloud-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One Request Through the Gateway",
+                "nodes": [
+                  {
+                    "id": "req",
+                    "label": "Request at edge",
+                    "type": "input",
+                    "description": "A client request reaches the gateway, the one public door: TLS is terminated here and global filters run before any route is chosen."
+                  },
+                  {
+                    "id": "pred",
+                    "label": "Route matches?",
+                    "type": "decision",
+                    "description": "Routes are evaluated in declaration order; the first whose predicates all match wins. A broad route declared early shadows every later specific one."
+                  },
+                  {
+                    "id": "nf",
+                    "label": "404 no route",
+                    "type": "output",
+                    "description": "No route matched, so the gateway answers 404 itself. The request never reaches a service, which is why an unmatched path looks like a missing endpoint."
+                  },
+                  {
+                    "id": "filt",
+                    "label": "Gateway filters",
+                    "type": "process",
+                    "description": "The route's filter chain mutates the request: strip the path prefix, add or forward headers, apply the rate limiter. Filters must stay non-blocking on the reactive stack."
+                  },
+                  {
+                    "id": "reg",
+                    "label": "Eureka registry",
+                    "type": "storage",
+                    "description": "The registry holds service names to instance addresses. Clients fetch it on an interval and cache it, so this is a periodic side input, not a per-request hop."
+                  },
+                  {
+                    "id": "lb",
+                    "label": "Pick an instance",
+                    "type": "process",
+                    "description": "The lb scheme resolves the service name through the load-balancer client, which chooses one instance from the cached registry list."
+                  },
+                  {
+                    "id": "svc",
+                    "label": "Service instance",
+                    "type": "service",
+                    "description": "The chosen instance handles the call. Its own timeouts, breaker and fallback decide whether a slow dependency degrades this feature or the whole service."
+                  },
+                  {
+                    "id": "resp",
+                    "label": "Response",
+                    "type": "output",
+                    "description": "Response filters run on the way back and the gateway replies. One trace id should span gateway, controller and downstream call if context was propagated."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "req",
+                    "to": "pred"
+                  },
+                  {
+                    "from": "pred",
+                    "to": "nf",
+                    "label": "no"
+                  },
+                  {
+                    "from": "pred",
+                    "to": "filt",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "filt",
+                    "to": "lb",
+                    "label": "resolve"
+                  },
+                  {
+                    "from": "reg",
+                    "to": "lb",
+                    "label": "cached list"
+                  },
+                  {
+                    "from": "lb",
+                    "to": "svc",
+                    "label": "forward"
+                  },
+                  {
+                    "from": "svc",
+                    "to": "resp",
+                    "label": "reply"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sb-cloud-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A twelve-service Spring fleet needs service discovery, one public entry point, and configuration that does not drift across three environments. The fleet already runs on Kubernetes. Pick the discovery, entry and configuration stack. Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better).",
+              "options": [
+                {
+                  "id": "cloud",
+                  "name": "Eureka plus Gateway plus Config Server",
+                  "description": "The full Spring Cloud stack: a registry you operate, a reactive gateway with a rich filter library, and a versioned config server with fleet-wide refresh.",
+                  "pros": [
+                    "One coherent, well-documented stack across every service",
+                    "Gateway filters and refresh semantics are richer than plain platform primitives",
+                    "Works unchanged on virtual machines with no orchestrator"
+                  ],
+                  "cons": [
+                    "A second registry beside the platform's own, and the two can disagree",
+                    "Three more stateful components to run, secure and upgrade"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 6,
+                    "complexity": 8,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "platform",
+                  "name": "Platform-native discovery and ingress",
+                  "description": "Kubernetes Services for discovery, an Ingress or Gateway API resource for entry, ConfigMaps and Secrets for configuration; Spring reads them as ordinary properties.",
+                  "pros": [
+                    "No second authority: the control plane already keeps endpoints current",
+                    "Nothing extra to operate, and configuration rides the normal rollout"
+                  ],
+                  "cons": [
+                    "Ingress routing is less expressive than the gateway filter library",
+                    "ConfigMap changes need a rollout or a watcher rather than a refresh event"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "mesh",
+                  "name": "Service mesh with platform ingress",
+                  "description": "Sidecars handle discovery, retries, mTLS and telemetry; the platform ingress handles the public edge and configuration stays external.",
+                  "pros": [
+                    "Resilience and mTLS move out of application code entirely",
+                    "Uniform policy and telemetry across services in any language"
+                  ],
+                  "cons": [
+                    "A sidecar per pod and a control plane to operate and upgrade",
+                    "Per-hop latency and resource cost, plus a new debugging surface"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 6,
+                    "complexity": 9,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "static",
+                  "name": "Static URLs behind one reverse proxy",
+                  "description": "No registry: each caller is configured with fixed host names, one reverse proxy fronts everything, and settings are baked into each artifact.",
+                  "pros": [
+                    "Almost nothing to build or operate on day one",
+                    "Every address is readable in one file, so tracing a call is trivial"
+                  ],
+                  "cons": [
+                    "Autoscaling and rescheduling change addresses the config cannot follow",
+                    "Three environments times twelve services means hand-edited drift"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 7,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "Name the binding axis before scoring: it is where the fleet runs and which facility is authoritative, not which project has more features. The static option is the cheapest and simplest and is exactly the trap - it scores well on friction and fails the stated requirement, because a scheduler that moves pods invalidates hand-written addresses and twelve services across three environments drift. On Kubernetes the platform already provides a health-checked registry, an entry point and externalized configuration, so adding Eureka beside it creates two authorities that can disagree; that disagreement is the incident, not a feature gap. The full Spring Cloud stack is genuinely right on virtual machines, in mixed estates, or when you need the gateway filter library and versioned refresh; the mesh buys uniform policy and mTLS at the highest operational price. State which platform you run and which registry you want to be authoritative, and explain why the lowest-cost option is not automatically the right one.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sb-resilience-observability",
+      "title": "Resilience & Observability: Circuit Breaker, Feign, Micrometer",
+      "description": "Feign as a real network call with timeouts, an error decoder and context propagation; nested budgets and the unknown-outcome timeout; Resilience4j's documented decorator order and why every attempt is a recorded call; the breaker's numbers plus the slow-call threshold, priced by a retry-storm lab; and Micrometer meters, bounded tags, the Observation API and trace propagation.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "resilience4j",
+          "circuit-breaker",
+          "openfeign",
+          "micrometer",
+          "observability"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-cloud",
+        "be-resilience",
+        "be-timeouts-retries",
+        "be-observability",
+        "be-instrumentation"
+      ],
+      "content": {
+        "markdown": "A Spring service that calls another Spring service is a distributed system whether or not anyone used the word microservices. The call can be slow, it can fail, and it can fail in a way that leaves you unsure whether the work happened. Three libraries carry most of the weight in the Spring ecosystem: OpenFeign turns an HTTP API into a typed Java interface, Resilience4j wraps that call in timeouts, retries, and a circuit breaker, and Micrometer turns what happened into metrics and traces you can actually read. This lesson is about the order those pieces compose in, because the order is where the incidents live, and about the arithmetic that tells you whether your configuration protects the service or amplifies the outage. The backend resilience and observability lessons supply the theory; here it becomes annotations, numbers, and a lab you can steer.\n\n## Feign: A Declarative Client Is Still a Network Call\n\nOpenFeign lets you declare an interface and annotate it, and it generates the implementation:\n\n    @FeignClient(name = INVENTORY_SERVICE, path = INVENTORY_PATH)\n    interface InventoryClient {\n        @GetMapping(STOCK_PATH)\n        StockView stock(@PathVariable(SKU) String sku);\n    }\n\nThe constants stand for the service name and the paths; the shape is what matters. Inject that interface, call the method, and a real HTTP request goes over the wire, resolves through the load balancer and the discovery cache from the previous lesson, serializes arguments, and deserializes the response. The ergonomics are excellent and the danger is precisely that excellence: a method call that looks local has a network's failure modes, and the compiler will not remind you.\n\nThree things must be configured explicitly. Timeouts, because a client without a read timeout can wait indefinitely and hold a worker thread the whole time. An error decoder, because the default turns a non-2xx response into a generic exception and you usually want the status and body preserved so the caller can distinguish a 404 from a 503. And a request interceptor for cross-cutting headers, because the incoming authorization and trace context do not propagate to the outgoing call by themselves; forgetting that interceptor produces a service that works in isolation and returns 401 in the fleet.\n\n## Timeouts First: The Budget That Makes Everything Else Work\n\nA timeout is the only mechanism that converts an unbounded wait into a bounded failure, so it comes before every other resilience feature in importance. There are two distinct values: a connect timeout for establishing the connection and a read timeout for waiting on the response. They fail differently and you tune them differently; a connect timeout of a second is generous, while a read timeout must be derived from the dependency's actual latency distribution.\n\nThe rule from the backend timeouts lesson applies unchanged and is worth restating in Spring terms: budgets nest. If the edge promises 800 milliseconds and your controller calls two services sequentially, each call's budget must fit inside what remains, including your own work. A read timeout larger than the caller's budget is not protection; it is a guarantee that the caller gives up while your thread keeps waiting, doing work nobody will read. Set the innermost budget first and check the sum against the outermost promise.\n\nThere is also a subtlety that a timeout does not solve. When a read timeout fires, the request may still have been processed. The outcome is unknown, not failed. That is why retried writes need idempotency keys, and why a timeout on a payment call is a reconciliation problem rather than a simple retry.\n\n## Resilience4j: Decorators and Their Order\n\nResilience4j composes as decorators around a call. The annotations are convenient, but the mental model should be the wrapping order, because the order decides what counts as a failure and what gets retried. In the documented Spring Boot integration the order, outermost first, is Retry, then CircuitBreaker, then RateLimiter, then TimeLimiter, then Bulkhead, then your function. Read that from the inside out: the bulkhead limits concurrency, the time limiter bounds the wait, the rate limiter throttles, the breaker records the outcome, and the retry sits outside all of it.\n\nTwo consequences are load-bearing. Because retry is outside the breaker, every attempt is a separate call as far as the breaker is concerned, so a request with three attempts contributes three entries to the sliding window, not one. And because retry is outside, a retry re-enters the breaker: once the breaker is open, retries are rejected immediately rather than waiting, which is exactly what you want during an outage. Reverse that order in your head and you get the common wrong belief that the breaker counts requests, which leads to sizing the window against request volume and being surprised when it opens three times sooner.\n\nThe bulkhead deserves a sentence of its own. It caps concurrent calls to a dependency, which is Little's Law applied as a policy: concurrency equals arrival rate times latency, so if you allow 20 concurrent calls and each takes a second, you have implicitly capped that dependency at 20 requests per second. A semaphore bulkhead is cheap and does not add a thread; a thread-pool bulkhead isolates better but costs a pool. Either way, the bulkhead is what stops one slow dependency from consuming every worker thread in the container.\n\n## The Breaker's Four Numbers\n\nA circuit breaker has three states and four numbers you must choose. Closed means calls flow and outcomes are recorded in a sliding window, which may be count-based or time-based. When the failure rate over a full window reaches the failure-rate threshold - 50 percent by default - the breaker opens. Open means calls are rejected immediately without touching the dependency. After the wait duration in the open state - 60 seconds by default - the breaker moves to half-open and permits a limited number of trial calls, three by default, whose outcomes decide whether to close again or reopen.\n\nThere is a fifth number that people forget: the slow-call rate threshold. A dependency that answers just inside your timeout is failing your users while reporting success, and a breaker watching only exceptions will never open. Configuring a slow-call duration threshold and rate lets the breaker treat sustained slowness as failure, which is usually the condition that actually precedes an outage.\n\nSizing the window is a trade between noise and reaction time. A count-based window of 10 opens after 5 failures, which is fast but can trip on a short burst; a window of 100 needs 50 failures and reacts slowly but ignores noise. The lab below lets you move the window and watch the opening point move with it.\n\n{{widget:sb-resilience-observability-widget-1}}\n\n## Driving the Lab\n\nRun the defaults and read the story: a dependency that takes 2000 milliseconds against a 1000-millisecond budget, three attempts per request, a 100-request-per-second arrival rate, and a 200-thread worker pool. Every attempt times out, so a request costs 3000 milliseconds and the unprotected concurrency is 300 threads against a pool of 200 - the service is saturated before the dependency is even blamed. The breaker opens after a full window of 10 recorded calls, which at three attempts per request is four requests, and from then on calls are rejected in microseconds and the fallback answers.\n\nNow walk the switches. Set breaker=no and watch downstream-calls-per-min jump from 12 to 18000: that is the retry storm, a 1500-fold increase in load aimed at a service that is already dying, and the reason retries without a breaker make outages longer. Set fallback=no with the breaker on and the verdict becomes OPEN, NO FALLBACK - the dependency is protected but every caller still gets an error, which is an availability decision, not a resilience win. Set ms=800 so the call fits its budget and the verdict becomes HEALTHY PATH, with concurrency 80 and no rejections. Finally raise timeout above ms and watch the same slowness turn into a slow success - the trap the slow-call threshold exists to catch.\n\n## Worked Incident: The Retry Storm\n\nPrice it end to end so the numbers are yours. At 100 requests per second there are 6000 requests per minute. With three attempts each, that is 18000 downstream calls per minute, or 300 calls per second. Each call occupies the dependency for its full 2000 milliseconds, so the dependency needs 600 concurrent slots to absorb what you are sending - and it was already struggling. On your side, 18000 attempts at 1000 milliseconds each is 18000 thread-seconds per minute, which is 300 threads continuously occupied, against the 200 the container has. Requests queue, the accept queue fills, and the service starts refusing connections that have nothing to do with the slow dependency.\n\nWith the breaker on, four requests pay the full retry cost, contributing 12 downstream calls, and the remaining 5996 are rejected instantly and served by a fallback declared here at 5 milliseconds. Occupancy collapses from 300 threads to roughly one. Same outage, same code, one decorator: the difference between a degraded feature and a down service.\n\n## Micrometer: Meters, Tags, and Observations\n\nMicrometer is the facade that lets you instrument once and export to Prometheus, or another backend, the way SLF4J lets you log once. The meter types map to questions: a counter for how many, a timer for how many and how long, a gauge for a current level, and a distribution summary for sizes. Annotate a method with the timed annotation or, better, record explicitly at the boundary you care about, and tag the meter with the dimensions you will filter by - route, outcome, dependency.\n\nThe cardinality rule from the actuators lesson applies with full force and is the single most expensive mistake in this area. Every unique combination of tag values is a separate time series. Tagging by user id or by raw URL path turns a few thousand series into hundreds of thousands and melts the monitoring backend. Tag by bounded dimensions - the route template, not the resolved path; the outcome class, not the exception message - and put per-user questions in logs and traces where they belong.\n\nThe Observation API is the modern unification worth knowing. A single observation starts a timer and, when a tracing bridge is present, a span, so one instrumentation point produces both a metric and a trace without duplicating code. Micrometer Tracing then bridges to a tracer such as OpenTelemetry, and the trace context propagates across the wire in the standard traceparent header.\n\n## Tracing Across the Wire\n\nA trace is only useful if it survives the hop. The incoming request carries a trace context; your Feign call must carry it onward, which is what the tracing-aware client integration or an explicit interceptor does. Without propagation you get two disconnected spans and an incident where nobody can say which downstream call was slow. With it, one trace id connects the gateway span, your controller span, the Feign client span, and the dependency's own spans, and the latency breakdown reads directly off the waterfall.\n\nSampling is the other half. Head-based sampling decides at the start and is cheap; tail-based sampling decides after the trace completes and can keep every slow or failed trace, which is what you actually want during an incident, at the cost of buffering. The backend instrumentation lesson prices both; the Spring-specific point is that the decision is configuration on the tracer, not something your business code should know about.\n\n{{widget:sb-resilience-observability-widget-2}}\n\n## Failure Mode: The Fallback That Lied\n\nThe incident worth rehearsing is not the missing breaker but the dishonest fallback. A team wraps a pricing call in a fallback that returns a cached price, ships it, and feels safe. Months later the cache is cold after a deploy, the fallback returns a default of zero, and the storefront shows free products for eleven minutes. The breaker did its job; the fallback invented data. The rule is that a fallback must be honest about what it is: serve genuinely last-known data with a visible staleness marker, serve a reduced but correct feature, or fail loudly. Returning a plausible default for a value that has legal or financial meaning is worse than an error page, because nobody notices until reconciliation.\n\nThe prevention is a test that forces the fallback path and asserts what the user sees, plus a metric on fallback invocations so a silent dependency outage is visible on a dashboard rather than inferred from a support ticket.\n\n## Honest Scope\n\nThe lab is a declared model, not a JVM: the site cannot run Java, so the decorator arithmetic, the 50 percent threshold, the 5-millisecond fallback and the 200-thread pool are stated constants ported faithfully to JavaScript for you to steer. It prices the first minute of an outage and ignores half-open probes, so it is a comparison tool rather than a simulator. Real Resilience4j configuration names, defaults, and the annotation surface drift between versions; the composition order, the state machine, and the occupancy arithmetic are the stable parts. Reactive resilience, the rate limiter's algorithms, and the tracing backend's query language are each their own lesson.\n\n## Check Yourself\n\nWithout scrolling: state the documented decorator order from outermost to innermost and explain why a three-attempt request contributes three entries to the breaker window; compute the downstream calls per minute for 100 requests per second with three attempts, with and without a breaker that opens after four requests; and name the two tag choices that cause a cardinality incident.\n\n## Key Takeaways\n\n- A Feign interface is a real network call: configure connect and read timeouts, an error decoder that preserves status, and an interceptor that propagates auth and trace context.\n- Budgets nest; a read timeout larger than the caller's budget guarantees wasted work, and a fired timeout means unknown outcome, not failure.\n- Resilience4j wraps Retry outside CircuitBreaker outside RateLimiter outside TimeLimiter outside Bulkhead, so every attempt is a recorded call and retries are rejected fast once the breaker opens.\n- The breaker's numbers are the window, the failure-rate threshold, the open-state wait, and the half-open trial count - plus a slow-call threshold, because slow successes are failures your users can see.\n- Retries without a breaker turned 12 downstream calls per minute into 18000 and 300 occupied threads against a 200-thread pool; the breaker plus an honest fallback collapses that to about one.\n- Micrometer meters become one series per tag combination: tag by route template and outcome class, never by user or resolved path, and let the Observation API produce metrics and spans from one point.\n",
+        "widgets": [
+          {
+            "id": "sb-resilience-observability-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Retry, breaker and pool lab",
+              "initialState": "breaker=yes fallback=yes rps=100 ms=2000 timeout=1000 tries=3 window=10 pool=200",
+              "processFunction": "function process(input) {\n  var text = String(input == null ? '' : input);\n  var toks = text.split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  var cfg = { breaker: 'yes', fallback: 'yes', rps: 100, ms: 2000, timeout: 1000, tries: 3, window: 10, pool: 200 };\n  var KEYS = ['breaker', 'fallback', 'rps', 'ms', 'timeout', 'tries', 'window', 'pool'];\n  var NUMS = ['rps', 'ms', 'timeout', 'tries', 'window', 'pool'];\n  var RANGE = { rps: [1, 10000], ms: [1, 60000], timeout: [1, 60000], tries: [1, 5], window: [1, 100], pool: [1, 2000] };\n  var YESNO = ['yes', 'no'];\n  var ENUMS = {};\n  var notes = [];\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    var key = null; var val = null;\n    if (t === '=' || t === ':') { i++; continue; }\n    var eq = t.indexOf('='); var co = t.indexOf(':');\n    var cut = -1;\n    if (eq >= 0 && (co < 0 || eq < co)) cut = eq; else if (co >= 0) cut = co;\n    if (cut === 0) { i++; continue; }\n    if (cut > 0) {\n      key = t.slice(0, cut); val = t.slice(cut + 1); i++;\n      if (val.length === 0 && i < toks.length) { val = toks[i]; i++; }\n    } else if (i + 1 < toks.length) {\n      var nx = toks[i + 1];\n      if (nx === '=' || nx === ':') {\n        if (i + 2 < toks.length) { key = t; val = toks[i + 2]; i += 3; } else { i += 2; continue; }\n      } else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { key = t; val = nx.slice(1); i += 2; }\n      else { key = t; val = nx; i += 2; }\n    } else { i++; continue; }\n    key = key.toLowerCase();\n    if (KEYS.indexOf(key) < 0) { notes.push('unknown key: ' + key); continue; }\n    if (NUMS.indexOf(key) >= 0) {\n      if (!/^[0-9]+$/.test(val)) { notes.push('guard: ' + key + ' must be a whole number'); continue; }\n      var v = parseInt(val, 10);\n      var r = RANGE[key];\n      if (v < r[0] || v > r[1]) { notes.push('guard: ' + key + ' must be ' + r[0] + '..' + r[1]); continue; }\n      cfg[key] = v; continue;\n    }\n    var allowed = ENUMS[key] ? ENUMS[key] : YESNO;\n    if (allowed.indexOf(val) < 0) { notes.push('guard: ' + key + ' must be ' + allowed.join('|')); continue; }\n    cfg[key] = val;\n  }\n  var attemptMs = Math.min(cfg.ms, cfg.timeout);\n  var timedOut = cfg.ms > cfg.timeout;\n  var failurePct = timedOut ? 100 : 0;\n  var attempts = timedOut ? cfg.tries : 1;\n  var requestMs = attempts * attemptMs;\n  var rpm = cfg.rps * 60;\n  var opens = cfg.breaker === 'yes' && failurePct >= 50;\n  var callsToOpen = opens ? cfg.window : 0;\n  var reqUntilOpen = opens ? Math.ceil(cfg.window / attempts) : 0;\n  var slowReq = opens ? Math.min(rpm, reqUntilOpen) : rpm;\n  var rejected = rpm - slowReq;\n  var downstreamCalls = slowReq * attempts;\n  var unprotectedCalls = rpm * attempts;\n  var downstreamConc = Math.ceil(unprotectedCalls * cfg.ms / 60000);\n  var unprotectedConc = Math.ceil(cfg.rps * requestMs / 1000);\n  var fallbackConc = Math.ceil(cfg.rps * 5 / 1000);\n  var headroom = cfg.pool - unprotectedConc;\n  var fallbackServed = timedOut && cfg.fallback === 'yes' ? rpm : 0;\n  var errorsToCaller = timedOut && cfg.fallback === 'no' ? rpm : 0;\n  var verdict;\n  if (!timedOut) verdict = 'HEALTHY PATH';\n  else if (cfg.breaker === 'no') verdict = 'RETRY STORM';\n  else if (cfg.fallback === 'no') verdict = 'OPEN, NO FALLBACK';\n  else verdict = 'CONTAINED';\n  var lines = [];\n  lines.push('breaker=' + cfg.breaker + ' fallback=' + cfg.fallback + ' rps=' + cfg.rps + ' ms=' + cfg.ms + ' timeout=' + cfg.timeout + ' tries=' + cfg.tries + ' window=' + cfg.window + ' pool=' + cfg.pool);\n  lines.push('attempt-ms = ' + attemptMs);\n  lines.push('outcome: ' + (timedOut ? 'timeout' : 'within budget') + ' (downstream ' + cfg.ms + ' ms vs ' + cfg.timeout + ' ms budget)');\n  lines.push('failure-rate-pct = ' + failurePct);\n  lines.push('attempts-per-request = ' + attempts);\n  lines.push('request-ms = ' + requestMs);\n  lines.push('requests-per-min = ' + rpm);\n  lines.push('calls-to-open = ' + callsToOpen);\n  lines.push('requests-until-open = ' + reqUntilOpen);\n  lines.push('slow-requests = ' + slowReq);\n  lines.push('rejected-requests = ' + rejected);\n  lines.push('downstream-calls-per-min = ' + downstreamCalls);\n  lines.push('unprotected-calls-per-min = ' + unprotectedCalls);\n  lines.push('downstream-concurrency = ' + downstreamConc);\n  lines.push('unprotected-concurrency = ' + unprotectedConc);\n  lines.push('fallback-concurrency = ' + fallbackConc);\n  lines.push('pool-headroom = ' + headroom);\n  lines.push('pool-saturated = ' + (unprotectedConc > cfg.pool ? 'yes' : 'no'));\n  lines.push('fallback-served = ' + fallbackServed);\n  lines.push('errors-to-caller = ' + errorsToCaller);\n  lines.push('verdict: ' + verdict);\n  for (var z = 0; z < notes.length; z++) lines.push(notes[z]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "sb-resilience-observability-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "The product page calls the recommendations service synchronously. During a spike its latency climbs to four seconds while your read timeout is one second, and the container has 200 worker threads at 100 requests per second. The page must stay usable. Pick the degradation policy. Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better).",
+              "options": [
+                {
+                  "id": "raise",
+                  "name": "Raise the timeout so the call succeeds",
+                  "description": "Increase the read timeout to five seconds and keep the synchronous call, so recommendations always render with fresh data.",
+                  "pros": [
+                    "A one-line change with no new code paths to test",
+                    "Callers always see complete, current recommendations"
+                  ],
+                  "cons": [
+                    "Three attempts at four seconds occupies far more than 200 threads",
+                    "The page waits on the slowest dependency and the pool saturates"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 2,
+                    "complexity": 1,
+                    "scalability": 1
+                  }
+                },
+                {
+                  "id": "breaker",
+                  "name": "Breaker plus an honest cached fallback",
+                  "description": "Keep the one-second budget, wrap the call in a breaker, and serve genuinely last-known recommendations with a visible staleness marker when it is open.",
+                  "pros": [
+                    "Dependency load and thread occupancy collapse within a few requests",
+                    "The page keeps a useful, honestly labelled recommendations block"
+                  ],
+                  "cons": [
+                    "A cache to populate, invalidate and monitor for staleness",
+                    "A fallback path that must be tested, not just written"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "async",
+                  "name": "Render first, hydrate recommendations after",
+                  "description": "Return the page without recommendations and load them from the browser after paint, with a skeleton and a bounded client timeout.",
+                  "pros": [
+                    "Server threads are never held by the slow dependency",
+                    "Time to first paint is independent of recommendations latency"
+                  ],
+                  "cons": [
+                    "Client-side state, a second request and a layout shift to manage",
+                    "The product changes: recommendations arrive late or not at all"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 9,
+                    "complexity": 7,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "kill",
+                  "name": "Feature-flag the block off during spikes",
+                  "description": "A runtime flag removes the recommendations block entirely when the dependency is unhealthy, detected from the breaker's state or an operator switch.",
+                  "pros": [
+                    "Zero dependency load and no fallback data to get wrong",
+                    "A small, auditable switch rather than a new data path"
+                  ],
+                  "cons": [
+                    "Users lose the feature outright for the duration",
+                    "Flag debt and a decision rule someone must own and rehearse"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Name the binding axis: the page's latency budget and the 200-thread worker pool, not data completeness. Raising the timeout is the cheapest and simplest change and is precisely the trap - at three attempts of four seconds the unprotected concurrency is far past the pool, so the whole service refuses connections that have nothing to do with recommendations. The breaker with an honest cached fallback is the defensible default: it bounds dependency load and occupancy while keeping a useful block, and its cost is a cache and a tested fallback path. Rendering first and hydrating later wins latency outright but moves complexity to the client and changes the product. The kill switch is cheap and honest but removes the feature, so it needs an owner and a rehearsed rule. Whichever you pick, the fallback must not invent data - a plausible default for a price or a legal value is worse than an error, because nobody notices until reconciliation.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
