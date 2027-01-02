@@ -1,0 +1,428 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "react",
+    "title": "React",
+    "description": "Build modern React UIs: components and rendering, hooks in depth, client routing and state, styling and component libraries, data fetching and forms, types and testing, meta-frameworks and server APIs, animation and React Native - reusing the frontend/backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "re04-data-forms",
+    "title": "Data Fetching & Forms",
+    "description": "Server copies and the contract that writes them: a query cache with keys, fresh and stale windows, deduplication and three mutation strategies; a normalized GraphQL cache where one write reaches every view and identity is the price of admission; then forms, where ownership of a value decides render cost, validation timing decides feel, and two classic defects decide whether bad data gets through.",
+    "order": 40
+  },
+  "lessons": [
+    {
+      "id": "re-rest-data",
+      "title": "REST Data: Axios, SWR, TanStack Query, RTK Query",
+      "description": "A query library is a cache with subscriptions, not a fetch wrapper: the four request states, why the cache key is the whole design, how fresh and stale windows differ, and what deduplication and each mutation strategy actually cost.",
+      "prerequisites": [
+        "re-state-management",
+        "fe-data-fetching",
+        "be-http-caching"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "data-fetching",
+          "swr",
+          "tanstack-query",
+          "rtk-query",
+          "axios",
+          "caching"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Fetching data in React looks like one line of code and is actually a small distributed system. The moment a component asks the server for something, you own a copy of data that lives somewhere else, and copies go stale. Every library in this lesson exists because writing that copy machinery by hand produces the same four bugs in every codebase: a spinner that never resolves, a list that will not refresh after an edit, twelve identical requests when one screen mounts, and a form that submits twice. This lesson builds the model underneath the libraries, then prices it.\n\n## What you are actually building\n\nThe naive component holds three pieces of state - data, loading and error - and fetches in an effect. That works for one screen with one request. It stops working the moment two components need the same records, because each has its own copy, its own spinner and its own idea of freshness. Edit a record in one and the other shows the old value until a refresh.\n\nA query library replaces those scattered copies with one cache outside the component tree. Components do not fetch; they subscribe to a cache entry. The entry owns the request, the freshness rules and the error, and every subscriber reads the same value. That single change removes the duplicate-request problem and the disagreeing-copies problem at once, because there is only one copy to disagree with.\n\nThis is why the phrase server state matters. A list of orders is not your state; it is a photograph of somebody else's database, taken at a moment in time. Photographs need a timestamp and a policy for taking a new one. Client state - is this modal open - needs neither. Treating them as the same kind of thing is the root of most data-layer pain.\n\n## Four request states, not two\n\nBeginners model loading and loaded. Real interfaces need four, and the missing two are where the bugs live. There is fetching with no data yet, which is the first-load skeleton. There is fetching with data already present, which is a background refresh and must not blank the screen. There is success, and there is error - which itself splits into error with no data and error with stale data still available.\n\nThat second distinction is the one teams get wrong. If a refetch fails while you are holding a perfectly good previous result, throwing away the screen and showing a full-page error is a self-inflicted outage. Show the data, mark it stale, and surface a small retry affordance. The user keeps working; the truth about freshness stays visible.\n\nThe practical rule: a background refetch never removes content, and a first load never shows an empty list pretending to be a result. An empty list is a successful answer that happens to contain nothing, and it deserves its own designed state with a next action, not the same blank rectangle as a failure.\n\n## The cache key is the whole design\n\nA cache entry is identified by a key, and the key is a structured value - typically an array like orders, then the filter object - not a string you concatenate. Two subscribers share an entry only when their keys are deeply equal. Everything about sharing, deduplication and invalidation follows from that one rule.\n\nWhich means key design is not naming, it is semantics. If the key omits the filter, two different filtered views share one entry and one of them renders the wrong rows. If the key includes a value that changes on every render - a fresh object literal, a timestamp, an inline callback - nothing ever shares, and you have built a cache that never hits. Both failures look like library bugs and are actually key bugs.\n\nThe discipline is to include exactly the inputs that change the answer, in a stable serialised form, and nothing else. Sort object keys if your library compares by value rather than by structure. Keep the key derivation in one function per resource so two screens cannot drift into two spellings of the same question.\n\n## Fresh and stale are two different windows\n\nMost people meet one setting called cache time and assume it means how long data lives. Modern query libraries separate two ideas. The fresh window is how long a cached answer may be served without asking the server at all. The stale window - often called garbage collection time - is how long an unused entry is kept in memory before it is dropped.\n\nWhile an entry is fresh, a new subscriber gets the cached value instantly and no request goes out. Once it is stale, a new subscriber still gets the cached value instantly, and a background refetch fires. That is stale-while-revalidate, and it is why a well-configured app feels instant while staying current. The two windows answer different questions and setting one does not set the other.\n\nThe lab below makes the arithmetic visible. Twelve components mount in the same instant asking for the same resource. Without deduplication that is twelve requests; with it, one. Twenty remounts spread across a minute become two refetches when the fresh window is thirty seconds, because at most two of them can land outside a window. Add two refocus events and the total is five requests a minute instead of thirty-two.\n\n{{widget:re-rest-data-widget-1}}\n\nNow break it in the three ways real codebases break it. Set dedupe to no and the burst becomes twelve requests again - that is the stampede you see in the network panel when a dashboard opens. Set keys to three and the same twelve mounts split across three entries, so the burst is three, remount refetches scale to six and refocus costs six: fifteen requests for data that should have been one entry. That is key drift, and it usually comes from an inline object in the key. Set fresh to zero and every remount refetches, which is the setting people choose when they want always current and then wonder why the server is busy.\n\n## Mutations, and the three strategies\n\nReading is the easy half. Writing is where you decide what the user sees between the click and the server's answer. There are exactly three strategies and they are a spectrum of optimism.\n\nPessimistic waits. The button shows a pending state, nothing else changes until the server confirms, and then you invalidate the affected queries so they refetch. It is always correct and always feels slower. For money, permissions and anything irreversible, that slowness is the feature.\n\nOptimistic applies the change locally first, keeps a snapshot of the previous cache value, and rolls back if the request fails. It feels instant and it is genuinely harder: you need an inverse for every edit, and you need a rule for what happens when a second edit lands before the first answers. Cancel in-flight queries for the touched keys before applying, or a refetch that was already in the air will overwrite your optimistic value with the old server truth.\n\nInvalidation-only is the middle: apply nothing locally, but mark the affected keys stale so the next read refetches. The list updates a moment later without any rollback machinery. For most internal tools this is the right default, and reaching for optimistic updates before you need them is a common way to buy a reconciliation bug for a hundred milliseconds of perceived speed.\n\n## The field, honestly\n\nAxios is an HTTP client, not a cache. It gives you interceptors, cancellation and a consistent error shape, and it does nothing about freshness or sharing. Pairing it with a query library is normal; expecting it to solve this lesson's problems is a category error.\n\nSWR is the smallest cache that implements the model above: keys, stale-while-revalidate, refocus and reconnect revalidation, and a mutation helper. It is a good default when you want the behaviour without a large surface area.\n\nTanStack Query is the fullest implementation: explicit fresh and stale windows, query cancellation, structured devtools, dependent and parallel queries, and first-class optimistic updates with rollback context. The cost is a larger API to learn and more decisions to make explicit - which is also its benefit, because the decisions are visible rather than defaulted.\n\nRTK Query makes the opposite bet: you declare endpoints in one place and it generates hooks and cache behaviour from that declaration. If the application already uses Redux, this removes an entire category of boilerplate and keeps one store. If it does not, adopting Redux to get a data cache is a large trade for a small problem.\n\n{{widget:re-rest-data-widget-2}}\n\nScore those against the situation in the scenario rather than against habit. A two-person internal tool and a forty-screen product with offline requirements will land in different places, and the justification box is where you commit to a reason you can defend later.\n\n## Failure mode: the list that will not refresh\n\nSymptom: you create a record, the server accepts it, and the list still shows the old rows. Diagnosis: the mutation succeeded, so the network is fine; the fault is that nothing told the cache. Check whether the mutation invalidates the list's key, and whether the list's key is spelled the same way in both places. Fix: invalidate by a shared key prefix from one key factory, and add a test that asserts a refetch after the mutation. If the list refetches but shows stale rows, you have a server-side read replica lagging, which is a different problem with a different fix.\n\n## Testing the data layer\n\nMock at the network boundary, not at the hook. If you replace the query library in tests, you have tested your mock; if you intercept the request, you exercise the real cache, the real key comparison and the real error paths. Seed the cache directly for tests that only care about rendering a state, and use a real intercepted request for tests that care about transitions between states.\n\nTwo cases earn their keep every time. First, a failed background refetch while data is present must keep the data on screen. Second, two components asking for the same key must produce exactly one request. Both are cheap to write and both catch regressions that manual clicking never finds.\n\n## Retrieval prompt\n\nClose the page and answer aloud: what are the four request states, what is the difference between the fresh window and the stale window, why does an inline object in a cache key destroy sharing, and which mutation strategy needs an inverse?\n\n## Key takeaways\n\n- A query library is a cache with subscriptions, not a fetch wrapper; components read entries instead of owning copies.\n- Model four request states; a background refetch must never blank a screen that already has data.\n- The cache key is the design: include exactly the inputs that change the answer, in a stable form.\n- Fresh and stale are separate windows, and stale-while-revalidate is what makes an app feel instant and stay current.\n- Deduplication collapses a mount burst; key drift silently multiplies it back.\n- Choose pessimistic, invalidation-only or optimistic deliberately - optimism costs an inverse and a reconciliation rule.\n\nScope: the lab is a declared request-count model with evenly spaced remounts, not a profiler, and the site does not run Axios, SWR, TanStack Query or RTK Query. The arithmetic is exact for the model it states; your real numbers depend on your mount pattern and network.",
+        "widgets": [
+          {
+            "id": "re-rest-data-widget-1",
+            "type": "sandbox",
+            "props": {
+              "label": "Query cache economics lab",
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "mounts=12 keys=1 dedupe=yes fresh=30 remounts=20 focus=2",
+              "processFunction": "function process(input) {\n  var KEYS = ['mounts', 'keys', 'dedupe', 'fresh', 'remounts', 'focus'];\n  var DEF = { mounts: '12', keys: '1', dedupe: 'yes', fresh: '30', remounts: '20', focus: '2' };\n  var RANGE = { mounts: [1, 60], keys: [1, 6], fresh: [0, 120], remounts: [0, 60], focus: [0, 30] };\n  var text = String(input == null ? '' : input);\n  var toks = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var got = {};\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    if (t === '=' || t === ':') { i += 1; continue; }\n    var k = t;\n    var v = '';\n    var p = t.search(/[=:]/);\n    if (p > 0) {\n      k = t.slice(0, p);\n      v = t.slice(p + 1);\n      if (v === '') { i += 1; v = toks[i] || ''; }\n    } else {\n      i += 1;\n      v = toks[i] || '';\n      if (v === '=' || v === ':') { i += 1; v = toks[i] || ''; }\n    }\n    i += 1;\n    v = v.replace(/^[=:]+/, '');\n    k = k.toLowerCase();\n    if (KEYS.indexOf(k) >= 0 && got[k] === undefined) got[k] = v;\n  }\n  var notes = [];\n  var cfg = {};\n  for (var n = 0; n < KEYS.length; n += 1) {\n    var key = KEYS[n];\n    var val = got[key];\n    if (val === undefined) { cfg[key] = DEF[key]; continue; }\n    val = String(val).toLowerCase();\n    if (RANGE[key]) {\n      var lo = RANGE[key][0];\n      var hi = RANGE[key][1];\n      if (!/^[0-9]+$/.test(val) || Number(val) < lo || Number(val) > hi) {\n        notes.push('guard: ' + key + ' must be a whole number ' + lo + '..' + hi);\n        cfg[key] = DEF[key];\n      } else { cfg[key] = val; }\n    } else {\n      if (val !== 'yes' && val !== 'no') { notes.push('guard: dedupe must be yes or no'); cfg[key] = DEF[key]; }\n      else { cfg[key] = val; }\n    }\n  }\n  if (Object.keys(got).length === 0) notes.push('no recognised keys - showing the default configuration');\n  var mounts = Number(cfg.mounts);\n  var keys = Number(cfg.keys);\n  var fresh = Number(cfg.fresh);\n  var remounts = Number(cfg.remounts);\n  var focus = Number(cfg.focus);\n  var burst = cfg.dedupe === 'yes' ? keys : mounts;\n  var saved = mounts - burst;\n  var windows = fresh === 0 ? remounts : Math.ceil(60 / fresh) * keys;\n  var remountFetch = fresh === 0 ? remounts : Math.min(remounts, windows);\n  var focusFetch = focus * keys;\n  var total = burst + remountFetch + focusFetch;\n  var uncached = mounts + remounts;\n  var avoided = uncached - total;\n  var pct = uncached > 0 ? Math.floor(avoided * 100 / uncached) : 0;\n  var cover = Math.min(100, Math.floor(fresh * 100 / 60));\n  var verdict;\n  if (cfg.dedupe === 'no') verdict = 'BURST STAMPEDE';\n  else if (keys > 1) verdict = 'KEY DRIFT';\n  else if (fresh === 0) verdict = 'NO FRESH WINDOW';\n  else verdict = 'CACHE WINS';\n  var lines = [];\n  lines.push('mounts: ' + mounts + '   keys: ' + keys + '   dedupe: ' + cfg.dedupe + '   fresh: ' + fresh + 's   remounts/min: ' + remounts + '   refocus/min: ' + focus);\n  lines.push('fresh window covers: ' + cover + '% of the minute');\n  lines.push('burst requests without dedupe: ' + mounts);\n  lines.push('burst requests with dedupe: ' + burst);\n  lines.push('burst requests saved: ' + saved);\n  lines.push('remount refetches/min: ' + remountFetch);\n  lines.push('refocus refetches/min: ' + focusFetch);\n  lines.push('total requests/min: ' + total);\n  lines.push('uncached requests/min: ' + uncached);\n  lines.push('requests avoided/min: ' + avoided + ' (' + pct + '%)');\n  lines.push('verdict: ' + verdict);\n  for (var f = 0; f < notes.length; f += 1) lines.push(notes[f]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "re-rest-data-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A six-screen product reads the same orders from a REST API. Two engineers maintain it, the list must refresh after every edit, and one screen is a busy dashboard where a full-page spinner on a background refetch is unacceptable. Which data layer do you standardise on?",
+              "options": [
+                {
+                  "id": "axios",
+                  "name": "Axios alone",
+                  "description": "An HTTP client with interceptors and cancellation, plus hand-written state in each component.",
+                  "pros": [
+                    "Smallest dependency and nothing new to learn",
+                    "Full control over every request and error shape",
+                    "Interceptors centralise auth headers and logging"
+                  ],
+                  "cons": [
+                    "No cache, so two screens hold two copies that drift",
+                    "Every mount fetches again - twelve requests for one dashboard",
+                    "Freshness, dedupe and rollback must be written by hand"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 3,
+                    "complexity": 8,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "swr",
+                  "name": "SWR",
+                  "description": "A small key-based cache with stale-while-revalidate, refocus revalidation and a mutation helper.",
+                  "pros": [
+                    "Stale-while-revalidate keeps content on screen during refetch",
+                    "Deduplicates identical keys across a mount burst",
+                    "Very small API surface for two maintainers"
+                  ],
+                  "cons": [
+                    "Optimistic updates need more manual wiring than TanStack Query",
+                    "Fewer built-in tools for dependent and parallel queries",
+                    "Cache inspection relies on generic devtools"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 8,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "tanstack",
+                  "name": "TanStack Query",
+                  "description": "A full query cache with explicit fresh and stale windows, cancellation, devtools and rollback context.",
+                  "pros": [
+                    "Background refetch never blanks a screen that has data",
+                    "First-class optimistic updates with snapshot and rollback",
+                    "Structured devtools make cache keys and staleness visible"
+                  ],
+                  "cons": [
+                    "Larger API to learn and more decisions to make explicit",
+                    "Two windows to configure rather than one cache-time setting",
+                    "Easy to over-engineer a small app with its options"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "rtk",
+                  "name": "RTK Query",
+                  "description": "Declared endpoints that generate hooks and cache behaviour inside a Redux store.",
+                  "pros": [
+                    "One declaration generates hooks, cache keys and invalidation",
+                    "Removes boilerplate if the app already uses Redux",
+                    "Cache lives in one store with the rest of the app state"
+                  ],
+                  "cons": [
+                    "Adopting Redux just for data caching is a large trade",
+                    "Generated hooks hide behaviour from readers new to the pattern",
+                    "Redux devtools and conventions become required knowledge"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "Score against the stated workload. Twelve mounts of one resource cost twelve requests with no cache and one with dedupe; a thirty-second fresh window turns twenty remounts into two refetches. Axios alone cannot express either, so it scores well on cost and poorly on scalability. SWR and TanStack Query both implement the model; the difference is how much of the mutation and inspection machinery you want built in versus written. RTK Query wins when Redux is already present and loses when it is not. With two maintainers, the cost of an extra convention is a real line item.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-graphql-clients",
+      "title": "GraphQL Clients: Apollo, Relay, urql",
+      "description": "Normalization stores entities by type and id so one write reaches every view - which makes selecting id a correctness rule, fragments a local data contract, and a mutation that returns only success a guaranteed refetch.",
+      "prerequisites": [
+        "re-rest-data",
+        "fe-graphql-clients",
+        "be-graphql-depth"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "graphql",
+          "apollo",
+          "relay",
+          "urql",
+          "normalized-cache",
+          "fragments"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A GraphQL client is not a nicer way to send a POST request. One endpoint and one query language would be a server decision; the client exists to solve a problem the server cannot see - that the same record is on screen in five places, and an edit to it must reach all five without five refetches. This lesson is about that machinery: what a normalized cache is, why fragments are a correctness tool rather than a syntax preference, and what each of the three main clients actually asks of your team.\n\n## The problem a normalized cache solves\n\nImagine a request-keyed cache, the kind a REST query library uses. The orders list is one entry, the order detail is another, and the header badge is a third. They all contain the same order. You rename it in the detail panel and the list still shows the old name, because the list entry has no idea anything happened. You can fix that by invalidating the list, and the badge, and anything else you remember - which is exactly the bug factory this design creates.\n\nA normalized cache stores entities by identity instead of by request. The response is flattened into a table of records keyed by type and id, and each query becomes a list of references into that table. The list, the detail panel and the badge all point at the same record. Write that record once and every view that references it re-renders, with no invalidation list to maintain.\n\nThat is the whole idea, and it is worth stating precisely because it explains every rule that follows. Normalization is not an optimisation; it is a different definition of what a cache entry is. Everything else - fragments, the id requirement, the update function - is a consequence.\n\n## Identity is the price of admission\n\nNormalization only works if the client can recognise the same entity across responses. By default that means the response must carry an id, and the client combines it with the type name to form a cache key. A response without an id cannot be normalized: the client falls back to storing it under its query path, and you are back to request-keyed behaviour for that object.\n\nThis is the single most common GraphQL caching bug in real applications. The list query selects id and name; the detail query selects name and status but forgets id. The two responses describe the same record, the client cannot tell, and the edit does not propagate. The fix is not a workaround in the cache configuration; it is to select id everywhere, always, even when the component does not render it.\n\nSome types have no natural id - a settings singleton, a computed summary, a paginated connection. For those you either declare a custom key function or accept that they are embedded in their parent. Both are legitimate; the mistake is not deciding, and then being surprised when a value refuses to update.\n\n## Fragments make the data requirement local\n\nA fragment is a named set of fields that a component declares for itself. The component says which fields it needs, the parent spreads that fragment into its query, and the build composes one request. The component never receives a shape it did not ask for, and it never silently depends on a field the parent happened to select.\n\nThat is a correctness property, not tidiness. Without colocation, a child component reads a field that its parent's query selects today; somebody trims the parent query for payload size, and the child renders undefined. Nothing type-checks that relationship at runtime, and the failure appears as a blank cell in production. With a colocated fragment, removing the field is a compile-time or build-time error in the component that owns it.\n\nFragments also make the normalized cache predictable. Because each component's fields are declared next to the component, the set of fields stored for an entity is the union of the fragments that reference it - which you can inspect, rather than guess from whichever query ran last.\n\n## One mutation, end to end\n\nThe diagram below traces a single edit through the machinery. Follow the branch where the payload carries an id: the client writes the record into the normalized store, every watcher subscribed to that record is notified, and every view showing it updates from one write. No query is refetched.\n\n{{widget:re-graphql-clients-widget-1}}\n\nNow follow the other branch. If the mutation response omits the id, the client cannot find the record to update. The honest options are to refetch the affected queries - correct, slower, and the reason a mutation sometimes feels laggy - or to write the cache manually with an update function that knows where the record lives. The first is a default you can live with; the second is a maintenance liability that grows with every new view, because each one has to remember to update the same places.\n\nThe design lesson is upstream of the client: make every mutation return the entities it changed, with their ids and the fields the affected components read. A mutation that returns only a success boolean forces the client into refetching, and no amount of client configuration recovers the speed you gave away in the schema.\n\n## Queries, mutations and subscriptions\n\nA query reads and is cached. A mutation writes and updates the cache. A subscription is a long-lived stream that pushes changes the client did not ask for, and it is a different animal: it needs a transport that supports it, a reconnection policy, and a rule for what happens to events that arrived while the socket was down.\n\nThat last rule is the one teams skip. A subscription is not a durability mechanism. If the connection drops for ten seconds, those events are gone unless the server can replay from a cursor. The honest pattern is subscription as a hint - a signal that something changed - followed by a normal query refetch that reads the current truth. Treating the stream as the source of truth produces interfaces that silently diverge after a laptop wakes from sleep.\n\n## The three clients, and what they ask of you\n\nApollo Client is the broadest ecosystem: a normalized cache with configurable type policies, local-only fields, reactive variables, and devtools that show the store. It asks you to learn its cache configuration language, and it rewards that with the ability to express almost any caching rule without leaving the library.\n\nRelay is the most opinionated and the most compiled. Fragments are mandatory, queries are extracted at build time, and the store is designed around connections and pagination. It asks for a compiler in your build and a schema that follows its conventions, and it pays back with predictable payload sizes and the strongest guarantees about which component reads which field. Teams that adopt it usually do so at a scale where those guarantees are worth the ceremony.\n\nurql is the smallest of the three, with an exchange pipeline you compose to add caching, retries or persistence. Its normalized cache is an optional exchange rather than the core, so you can start with document caching and add normalization when the application actually needs it. It asks the least and defaults to the least.\n\nPlain fetch with a REST-style query cache is the fourth option and it is not a joke. If your GraphQL usage is a handful of queries with no shared entities, a normalized cache buys nothing and costs a dependency plus a set of conventions. The trigger for normalization is the same entity genuinely appearing in more than one view - not the fact that the endpoint speaks GraphQL.\n\n{{widget:re-graphql-clients-widget-2}}\n\n## Failure mode: the edit that reaches one screen\n\nSymptom: renaming a record updates the detail panel but not the list. Diagnosis: check the cache identity first, not the subscription wiring. Inspect the stored entity and see whether the list and the detail resolve to the same cache key. If they do not, one of the two queries is missing id, or a custom key function disagrees between types. Fix: select id in every fragment that touches the entity, and add a test that performs one mutation and asserts both views. If the keys match and the list still does not update, the list is reading a derived copy that was computed once and never recomputed - a selector problem, not a cache problem.\n\n## Pagination is where normalization earns its keep\n\nA paginated connection is not an entity; it is a list of references plus page metadata. The client stores the edges under the parent field and merges pages according to a policy you declare. Get that policy wrong and page two replaces page one, or scrolling back duplicates rows. Get it right and an edit to any record on any page updates everywhere, because the pages hold references rather than copies.\n\nThis is also where the cost of normalization becomes visible. You must declare a merge function for each paginated field, decide whether the cache key includes the filter arguments, and handle the case where a record moves between pages after an edit. Those are real decisions, and a team that has not made them will meet them as bugs rather than as design.\n\n## Retrieval prompt\n\nWithout looking: what does a normalized cache key on, why does a missing id break propagation, what does a colocated fragment prevent, and why is a subscription a hint rather than a source of truth?\n\n## Key takeaways\n\n- Normalization stores entities by type and id, so one write reaches every view that references the record.\n- Selecting id in every fragment is a correctness requirement, not a payload preference.\n- Colocated fragments make each component's data requirement local and prevent silent field removal.\n- A mutation should return the entities it changed; returning only success forces refetching.\n- Subscriptions are hints; reconnect and refetch rather than trusting a stream that can drop events.\n- Choose the client by how much ceremony your team can carry, and normalize only when entities are genuinely shared.\n\nScope: this lesson teaches the client model and names the three libraries. It does not run Apollo, Relay or urql, and the diagram is a model of the cache write path rather than a trace of a real client.",
+        "widgets": [
+          {
+            "id": "re-graphql-clients-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One mutation through a normalized cache",
+                "nodes": [
+                  {
+                    "id": "edit",
+                    "label": "User edit",
+                    "type": "input",
+                    "description": "A component submits a mutation with the changed fields."
+                  },
+                  {
+                    "id": "send",
+                    "label": "Send mutation",
+                    "type": "process",
+                    "description": "One POST to the single GraphQL endpoint; the optimistic copy, if any, is already on screen."
+                  },
+                  {
+                    "id": "reply",
+                    "label": "Server payload",
+                    "type": "process",
+                    "description": "The mutation resolves and returns the entities it changed."
+                  },
+                  {
+                    "id": "ident",
+                    "label": "Has id?",
+                    "type": "decision",
+                    "description": "Does the returned payload carry the id the cache keys on?"
+                  },
+                  {
+                    "id": "norm",
+                    "label": "Normalized store",
+                    "type": "storage",
+                    "description": "The record is written once under type plus id; every query holds a reference to it."
+                  },
+                  {
+                    "id": "refetch",
+                    "label": "Refetch queries",
+                    "type": "process",
+                    "description": "Without an identity the client cannot place the result, so affected queries are refetched."
+                  },
+                  {
+                    "id": "notify",
+                    "label": "Wake watchers",
+                    "type": "process",
+                    "description": "Every component subscribed to that record is notified of the new value."
+                  },
+                  {
+                    "id": "ui",
+                    "label": "Every view updates",
+                    "type": "output",
+                    "description": "List, detail and badge all re-render from the single write."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "edit",
+                    "to": "send"
+                  },
+                  {
+                    "from": "send",
+                    "to": "reply"
+                  },
+                  {
+                    "from": "reply",
+                    "to": "ident"
+                  },
+                  {
+                    "from": "ident",
+                    "to": "norm",
+                    "label": "identified"
+                  },
+                  {
+                    "from": "ident",
+                    "to": "refetch",
+                    "label": "no id"
+                  },
+                  {
+                    "from": "norm",
+                    "to": "notify"
+                  },
+                  {
+                    "from": "refetch",
+                    "to": "notify"
+                  },
+                  {
+                    "from": "notify",
+                    "to": "ui"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "re-graphql-clients-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A product shows the same customer record in a list, a detail panel and a header badge. The team of five already speaks GraphQL, uses a compiler in the build, and needs pagination plus one edit reaching every view. Which client do you choose?",
+              "options": [
+                {
+                  "id": "apollo",
+                  "name": "Apollo Client",
+                  "description": "A normalized cache with configurable type policies, reactive variables and store devtools.",
+                  "pros": [
+                    "Cache identity and merge rules are configurable per type",
+                    "Devtools show the normalized store and every watcher",
+                    "Broadest ecosystem and the most examples to copy"
+                  ],
+                  "cons": [
+                    "Type policies are a second language the team must learn",
+                    "Defaults are permissive, so a missing id fails quietly",
+                    "Bundle is larger than the minimal alternatives"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "relay",
+                  "name": "Relay",
+                  "description": "A compiled client with mandatory fragments, extracted queries and connection-aware pagination.",
+                  "pros": [
+                    "Fragments are enforced, so field removal is a build error",
+                    "Queries are extracted at build time and payloads are predictable",
+                    "Connections and pagination are first-class rather than hand-rolled"
+                  ],
+                  "cons": [
+                    "Requires a compiler in the build and schema conventions",
+                    "Steepest learning curve of the three",
+                    "Least forgiving when the schema does not follow its rules"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 4,
+                    "scalability": 10
+                  }
+                },
+                {
+                  "id": "urql",
+                  "name": "urql",
+                  "description": "A small core with a composable exchange pipeline; normalization is an optional exchange.",
+                  "pros": [
+                    "Start with document caching and add normalization when needed",
+                    "Exchanges compose retries, persistence and auth explicitly",
+                    "Smallest core of the three normalized-capable clients"
+                  ],
+                  "cons": [
+                    "Normalized caching is an add-on rather than the centre",
+                    "Fewer built-in answers for complex pagination merges",
+                    "Smaller ecosystem means more decisions land on the team"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 7,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "fetch",
+                  "name": "Plain fetch + query cache",
+                  "description": "Send the query over fetch and cache by request key with a REST-style query library.",
+                  "pros": [
+                    "No GraphQL-specific client or convention to adopt",
+                    "Reuses the query cache the team already knows",
+                    "Perfectly adequate when no entity is genuinely shared"
+                  ],
+                  "cons": [
+                    "Request-keyed cache cannot propagate one edit to three views",
+                    "Invalidation lists grow with every new screen",
+                    "Fragments and colocation are not enforced by anything"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 6,
+                    "complexity": 9,
+                    "scalability": 3
+                  }
+                }
+              ],
+              "explanation": "The scenario contains the trigger for normalization: one record genuinely appears in three views. That rules out a request-keyed cache, which would need an invalidation list maintained by hand. Among the normalized clients the choice is about ceremony. Relay gives the strongest guarantees and asks for a compiler and schema conventions - a good trade for a team that already has both. Apollo gives configurability and visibility with a permissive default that hides a missing id. urql asks the least and defaults to the least, so the pagination merge rules land on you. Score against what your team can carry, not against adoption counts.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-forms-validation",
+      "title": "Forms: React Hook Form, Formik, Formish",
+      "description": "Who owns the value decides the render bill, when validation runs decides the feel, and trimming plus the exact boundary decide whether bad data gets through - with a two-bug validation drill and a form-cost lab.",
+      "prerequisites": [
+        "re-graphql-clients",
+        "fe-react-state",
+        "fe-a11y-semantics"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "forms",
+          "react-hook-form",
+          "formik",
+          "validation",
+          "accessibility"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A form is the one place where your interface and your data contract meet in public. Every other screen reads; a form writes, and writing means a value can be wrong in a way that costs somebody money or locks them out of their account. React gives you two ways to hold a value while it is being typed, and the choice between them decides how often your form re-renders, when validation runs, and whether an error is announced to a screen reader or merely painted red. This lesson makes those mechanics concrete.\n\n## Controlled and uncontrolled are about ownership\n\nA controlled input takes its value from React state and reports every change back through a handler. React owns the value; the DOM mirrors it. An uncontrolled input keeps its own value in the DOM, and React reads it when it needs it - through a ref, or through a registration that the library wires up for you.\n\nThe difference is not syntax, it is who re-renders. In a controlled form, every keystroke sets state, and setting state re-renders the component that owns it. If that component renders the whole form, eight fields means eight inputs re-rendered on every character. In an uncontrolled form the DOM absorbs the keystroke and React renders nothing at all until something else changes.\n\nThat is the entire performance argument, and it is measurable. The lab below prices a form with eight fields at a hundred and twenty keystrokes a minute: nine hundred and sixty input renders a minute in controlled mode, zero in uncontrolled mode. Neither number is a recommendation on its own - it is a cost you may happily pay - but you should know you are paying it.\n\n## What controlled actually buys you\n\nControlled inputs are not a beginner mistake; they are the right answer whenever the value must be transformed or constrained as it is typed. Formatting a card number into groups, forcing uppercase on a code, masking a phone number, or keeping two fields in sync all require React to see and rewrite the value on every change. You cannot do that from the DOM without fighting the caret position.\n\nControlled also makes the value trivially observable. Conditional fields, a live preview, a submit button that enables only when the whole form is valid - all of these read state directly. With uncontrolled inputs you need a subscription to know the current values, which is exactly what a form library provides.\n\nSo the honest framing is: uncontrolled by default for plain text capture, controlled for fields whose value you must manipulate or continuously react to. A large form can mix both, and the good libraries let you do that per field rather than per form.\n\n## When validation runs is a product decision\n\nThere are three timings and each produces a different feel. Validate on submit is quiet: the user types uninterrupted and sees all errors at once when they try to proceed. Validate on blur is a compromise: a field is judged when the user leaves it, so a mistake is caught early without being shouted about mid-word. Validate on change is immediate and, for most fields, hostile - it tells someone their email is invalid while they are still typing the first three letters.\n\nThe rule that survives contact with users is: validate on blur for the first pass, then switch a field to on-change once it has already failed, so the user sees the error clear as they fix it. Never show an error for a field the user has not visited yet, and never clear the whole error list because one field changed.\n\nThe cost side is real too. Validating on change runs your rules on every keystroke. Eight fields with three rules each, at a hundred and twenty keystrokes a minute, is three hundred and sixty rule evaluations a minute - against forty-eight if you validate the whole form twice on submit. For synchronous rules that is cheap; for an async uniqueness check it is a request storm, and it needs debouncing plus cancellation of the superseded request.\n\n{{widget:re-forms-validation-widget-2}}\n\nTry the four combinations in the lab. Controlled with on-change validation is the render storm: nine hundred and sixty input renders plus three hundred and sixty rule runs. Uncontrolled with on-submit validation is forty-eight work units for the same form. Both are correct implementations; they are different products, and the second one is usually the better default for a long form.\n\n## Schema validation, and where it belongs\n\nA validation rule is a predicate over a value. A schema is a description of the whole shape - types, required fields, ranges, relationships between fields - that can produce a structured error list. Writing rules by hand means the client and the server each maintain their own copy of the contract, and those copies drift.\n\nSharing one schema between client and server fixes the drift, but it does not fix the trust boundary. Client validation is a user-experience feature: it saves a round trip and gives immediate feedback. It is not a security control, because anyone can send the request without your form. The server must validate again, always, and the client should be written so that a server-side error can be attached to the right field rather than dumped in a banner.\n\nThat last requirement is the one teams forget. Design your error shape as a mapping from field path to message, plus a list of form-level messages for problems that belong to no field. When the server returns a field error you have never seen client-side, it still lands in the right place.\n\n## The drill: two bugs that ship constantly\n\nThe function below decides which fields are invalid. It has two defects, and both are ones I have watched reach production. Read the tests before the code - the expected behaviour is the specification.\n\n{{widget:re-forms-validation-widget-1}}\n\nThe first bug is truthiness. Testing the name with a negation treats a string of spaces as a present value, so a user can submit a blank-looking name and the server rejects it with a message the form cannot place. Trim before testing presence, and treat an all-whitespace value as absent.\n\nThe second is an off-by-one on the boundary. The age rule rejects eighteen, which is exactly the value the rule is supposed to accept. Boundary values are where validation bugs live, so test the boundary explicitly: one below, exactly on it, one above. A test suite that only checks obviously valid and obviously invalid inputs will pass with this bug in it.\n\nFix both and all six tests pass. Notice that each bug is isolated by its own test - that is what makes the drill diagnosable rather than a guessing game.\n\n## Errors must be announced, not just coloured\n\nA red border is a visual signal and nothing else. A screen reader user needs the error text associated with the input through an aria-describedby relationship, the input marked invalid, and the message present in the DOM when it appears. A summary at the top that links to each failing field is the fastest way for a keyboard user to reach the problem, and moving focus to the first invalid field on submit is the behaviour people expect.\n\nTwo more details that separate a usable form from a technically valid one. Do not disable the submit button while the form is invalid - a disabled button gives no feedback about what is wrong and cannot be reached to trigger validation. Let the user press it and show the errors. And keep the error message stable while the user is fixing the field, rather than swapping it between three different phrasings as they type.\n\n## The libraries, honestly\n\nReact Hook Form is uncontrolled-first. You register inputs, the library subscribes to their values, and only the fields that need to re-render do so. It has a small core, a resolver interface for schema libraries, and a form-state object that tells you which fields are dirty, touched or errored. It is the default recommendation for most new forms because the performance profile is right without configuration.\n\nFormik is controlled-first and explicit: values, errors and touched live in React state and every change flows through handlers. That makes the data flow easy to follow and easy to debug, and it costs re-renders on large forms. It remains a reasonable choice for small forms and for teams already invested in it.\n\nFormish and the newer schema-first libraries take a different angle: the schema is the form definition, and fields are derived from it rather than declared twice. That removes a class of drift between the validation rules and the rendered inputs, at the cost of a more opinionated structure and a smaller ecosystem.\n\nWhatever you pick, the questions to ask are the same: does it keep untyped keystrokes out of React renders, can it attach a server error to a field, does it expose touched and dirty state, and does it work with the schema library you already use on the server?\n\n## Failure mode: the form that submits twice\n\nSymptom: one click creates two records. Diagnosis: the submit handler is async and nothing guards re-entry, so a second click - or an impatient double tap on a phone - starts a second request before the first resolves. Fix: disable submission through the library's isSubmitting flag for the duration of the handler, and make the server endpoint idempotent with a key so a retry cannot duplicate the effect. The client guard is the courtesy; the server key is the guarantee.\n\n## Retrieval prompt\n\nClose the page and answer aloud: who owns the value in each mode and what does that cost per keystroke, which validation timing is hostile and why, why is client validation not a security control, and which two boundary cases must every validation rule test?\n\n## Key takeaways\n\n- Controlled inputs re-render on every keystroke; uncontrolled inputs let the DOM hold the value and render nothing.\n- Use controlled where the value must be transformed or continuously observed, uncontrolled for plain capture.\n- Validate on blur first, then on change once a field has failed; never error on an unvisited field.\n- One shared schema removes drift, but the server must validate again - client validation is UX, not security.\n- Trim before testing presence and test the exact boundary; truthiness and off-by-one are the two classic defects.\n- Associate error text with the input, mark it invalid, and keep submit enabled so errors can be surfaced.\n\nScope: the lab is a declared render-and-rule-count model, not a profiler, and the site does not run React Hook Form, Formik or Formish. The drill runs plain JavaScript with the same semantics the widget uses.",
+        "widgets": [
+          {
+            "id": "re-forms-validation-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the signup validation",
+              "brokenCode": "function signupErrors(v) {\n  var errs = [];\n  if (!v.name) errs.push('name');\n  if (!/^[^@\\s]+@[^@\\s]+$/.test(v.email)) errs.push('email');\n  if (typeof v.age !== 'number' || v.age <= 18) errs.push('age');\n  return errs;\n}",
+              "hint": "Two defects. A string of spaces is truthy, so presence needs a trim first. And the age rule rejects the exact value it should accept - test the boundary, not just the obvious cases.",
+              "testCases": [
+                "signupErrors({ name: 'Ada', email: 'a@b.co', age: 30 }) => []",
+                "signupErrors({ name: '   ', email: 'a@b.co', age: 30 }) => ['name']",
+                "signupErrors({ name: 'Ada', email: 'bad', age: 30 }) => ['email']",
+                "signupErrors({ name: 'Ada', email: 'a@b.co', age: 18 }) => []",
+                "signupErrors({ name: '', email: 'a@b.co', age: 30 }) => ['name']",
+                "signupErrors({ name: '  ', email: 'x', age: 17 }) => ['name', 'email', 'age']"
+              ]
+            }
+          },
+          {
+            "id": "re-forms-validation-widget-2",
+            "type": "sandbox",
+            "props": {
+              "label": "Form render and validation cost lab",
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "fields=8 strokes=120 mode=controlled validate=change rules=3 submits=2",
+              "processFunction": "function process(input) {\n  var KEYS = ['fields', 'strokes', 'mode', 'validate', 'rules', 'submits'];\n  var DEF = { fields: '8', strokes: '120', mode: 'controlled', validate: 'change', rules: '3', submits: '2' };\n  var RANGE = { fields: [1, 20], strokes: [1, 600], rules: [1, 12], submits: [1, 10] };\n  var text = String(input == null ? '' : input);\n  var toks = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var got = {};\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    if (t === '=' || t === ':') { i += 1; continue; }\n    var k = t;\n    var v = '';\n    var p = t.search(/[=:]/);\n    if (p > 0) {\n      k = t.slice(0, p);\n      v = t.slice(p + 1);\n      if (v === '') { i += 1; v = toks[i] || ''; }\n    } else {\n      i += 1;\n      v = toks[i] || '';\n      if (v === '=' || v === ':') { i += 1; v = toks[i] || ''; }\n    }\n    i += 1;\n    v = v.replace(/^[=:]+/, '');\n    k = k.toLowerCase();\n    if (KEYS.indexOf(k) >= 0 && got[k] === undefined) got[k] = v;\n  }\n  var notes = [];\n  var cfg = {};\n  for (var n = 0; n < KEYS.length; n += 1) {\n    var key = KEYS[n];\n    var val = got[key];\n    if (val === undefined) { cfg[key] = DEF[key]; continue; }\n    val = String(val).toLowerCase();\n    if (RANGE[key]) {\n      var lo = RANGE[key][0];\n      var hi = RANGE[key][1];\n      if (!/^[0-9]+$/.test(val) || Number(val) < lo || Number(val) > hi) {\n        notes.push('guard: ' + key + ' must be a whole number ' + lo + '..' + hi);\n        cfg[key] = DEF[key];\n      } else { cfg[key] = val; }\n    } else if (key === 'mode') {\n      if (val !== 'controlled' && val !== 'uncontrolled') { notes.push('guard: mode must be controlled or uncontrolled'); cfg[key] = DEF[key]; }\n      else { cfg[key] = val; }\n    } else {\n      if (val !== 'submit' && val !== 'blur' && val !== 'change') { notes.push('guard: validate must be submit, blur or change'); cfg[key] = DEF[key]; }\n      else { cfg[key] = val; }\n    }\n  }\n  if (Object.keys(got).length === 0) notes.push('no recognised keys - showing the default configuration');\n  var fields = Number(cfg.fields);\n  var strokes = Number(cfg.strokes);\n  var rules = Number(cfg.rules);\n  var submits = Number(cfg.submits);\n  var renders = cfg.mode === 'controlled' ? strokes * fields : 0;\n  var runs;\n  if (cfg.validate === 'change') runs = strokes * rules;\n  else if (cfg.validate === 'blur') runs = fields * rules;\n  else runs = submits * fields * rules;\n  var total = renders + runs;\n  var verdict;\n  if (cfg.mode === 'controlled' && cfg.validate === 'change') verdict = 'RENDER STORM';\n  else if (cfg.mode === 'controlled') verdict = 'CONTROLLED COST';\n  else if (cfg.validate === 'change') verdict = 'VALIDATE TOO EARLY';\n  else verdict = 'LEAN FORM';\n  var lines = [];\n  lines.push('fields: ' + fields + '   keystrokes/min: ' + strokes + '   rules/field: ' + rules + '   submits/min: ' + submits);\n  lines.push('mode: ' + cfg.mode + '   validation timing: ' + cfg.validate);\n  lines.push('input renders/min: ' + renders);\n  lines.push('rule evaluations/min: ' + runs);\n  lines.push('total work units/min: ' + total);\n  lines.push('verdict: ' + verdict);\n  for (var f = 0; f < notes.length; f += 1) lines.push(notes[f]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
