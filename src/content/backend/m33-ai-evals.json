@@ -1,0 +1,293 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "backend",
+    "title": "Backend Engineering",
+    "description": "From your first HTTP request to designing systems that survive failure at scale — with clean code, real projects, and interview readiness."
+  },
+  "module": {
+    "id": "m33-ai-evals",
+    "title": "Evals, Judges & Guardrails",
+    "description": "The measurement discipline for AI features: golden sets, checker ladders, pass@k and confidence, calibrated LLM judges, and guardrail suites that gate releases - so a prompt edit can never regress production silently.",
+    "order": 33
+  },
+  "lessons": [
+    {
+      "id": "be-evals",
+      "title": "Evaluation Sets & Metrics",
+      "description": "Build the golden set, choose the cheapest checker that captures the requirement, grade the grader with precision/recall/F1, and gate releases with pass@k and confidence intervals instead of vibes.",
+      "prerequisites": [
+        "be-rag",
+        "be-function-calling",
+        "be-testing-pyramid"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "ai",
+          "evals",
+          "metrics",
+          "testing",
+          "ci"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "You shipped a RAG assistant last quarter. This quarter someone edits the system prompt to make answers friendlier, and support tickets quietly double: the assistant now invents return policies that do not exist. No test failed, because there were no tests - only a demo that looked good. An eval is a test for probabilistic software: a fixed set of inputs, a checker that decides what good means, and a number you can compare across versions. This lesson builds that discipline: how to assemble a golden set, which metrics actually measure quality, how much a result can lie to you through sampling noise, and how to wire the whole thing into CI so a bad prompt never reaches production again. Everything here runs offline; the lab computes every number exactly.\n\n## Why evals are the unit tests of AI features\n\nA normal function returns the same output for the same input, so one assertion pins its behaviour forever. A model call does not: the same prompt can produce different wording, different reasoning, even different conclusions. You cannot assert on the string; you have to assert on the distribution of outcomes. That is the entire conceptual shift. A prompt change is a code change, a model upgrade is a dependency upgrade, and a retrieval tweak is a refactor - each one can regress behaviour that no compiler will catch. Teams that treat prompts as configuration rather than code discover regressions through their users. Teams with evals discover them in a pipeline, ten minutes after the commit, with a diff of exactly which cases broke. The cost of building the first eval set is an afternoon; the cost of not having one is every future change shipped blind.\n\n## The golden set: fifty real cases beat five thousand synthetic ones\n\nStart with 50 to 200 cases drawn from reality: actual user questions, actual support tickets, the inputs that broke staging. Stratify them deliberately - by task type (lookup, summarisation, refusal), by difficulty, by language if you serve more than one - so the set covers the behaviour surface instead of over-representing the easy happy path. Include cases that must fail: questions the assistant should refuse, prompts with injected instructions, inputs with missing context. A golden set without adversarial cases measures only politeness. Freeze the set with a version hash, and keep a development split you are allowed to look at and a test split you are not: if you tune the prompt against the same cases you grade on, you are training on the exam, and the score stops predicting production. When the set grows, grow it from incidents, not from imagination.\n\n## Anatomy of a case\n\nEach case is a small record: the input, a reference or expectation, a checker, a weight, and tags. The input is what the system receives - question plus any retrieved context, pinned so the case is reproducible. The reference is what good looks like: an exact answer, a set of required facts, a forbidden claim, or a rubric for a judge. The checker is code that compares output to reference, and choosing it is the real engineering decision. Weight lets a payment-policy case count triple a greeting case. Tags let you slice results: a release might pass overall while the refusal slice quietly collapses, and only the tagged report shows it. Store cases as plain data next to your code, review changes to them like code, and never let a case depend on live retrieval - pin the context or you are testing the search index, not the answer.\n\n## The checker ladder\n\nClimb from cheap and strict to expensive and semantic, and stop at the first rung that captures the requirement. Rung one: exact match after normalisation - trim, lowercase, collapse whitespace - for codes, IDs and short factual answers. Rung two: containment or regex, for answers that must include a fact or must never include one. Rung three: numeric tolerance, for quantities where rounding differs. Rung four: structural checks - valid JSON against a schema, required fields present - for tool calls and extraction. Rung five: semantic grading by a model judge, for open-ended quality that no string check can see. Most teams jump straight to rung five and pay for it in noise and dollars; in practice the majority of regression cases in a production assistant can be checked at rungs one to four, which are free, deterministic and impossible to argue with. The next lesson covers rung five properly, including how to know when your judge is wrong.\n\n## Precision, recall, F1: grading the grader\n\nWhen the checker itself classifies - this answer is acceptable or not - you must measure the checker against human labels, or you are trusting an untested test. Suppose humans label 100 answers and your checker agrees on the positives and negatives unevenly: it marks 40 true positives, 10 false positives, 20 false negatives. Precision is 40/50 = 0.8000: when the checker says pass, it is right four times in five. Recall is 40/60 = 0.6667: it catches only two thirds of the answers humans accept. F1 is their harmonic mean, 2PR/(P+R) = 8/11 = 0.7273 - harmonic, not arithmetic, so a checker cannot compensate for missing most good answers by being confident about the few it catches. And accuracy lies on imbalanced sets: if 95 of 100 answers are bad, a checker that rejects everything scores 95 percent accuracy while catching nothing. The lab below computes all of this from the confusion counts so you can feel how each knob moves the verdict.\n\n{{widget:be-evals-widget-1}}\n\n## pass@k: when retries are part of the product\n\nAn agent that may attempt a task k times before giving up should not be graded on a single sample. The honest metric is pass@k: the probability that at least one of k attempts succeeds. The unbiased estimator, when you have drawn n samples and c of them are correct, is 1 minus C(n-c, k) / C(n, k) - the chance that all k draws land on the failures. With n=10 samples, c=3 correct and k=3 attempts, that is 1 - 35/120 = 85/120 = 0.7083. Notice how different that is from pass@1 = 0.3: a solver that looks hopeless in chat is viable inside a retry loop. With n=20, c=4, k=5 the estimate is 11136/15504 = 0.7183. Compute it with exact integer combinatorics, not floating point products - the lab uses BigInt for exactly this reason. Report pass@1 for interactive chat where the first answer is the product, and pass@k for agents where the loop is the product; quoting the wrong one flatters or slanders the system.\n\n## How much can a score lie? Sampling and confidence\n\nA score is an estimate from a sample, and small samples wobble. You run 50 cases and 47 pass: 94 percent. The 95 percent Wilson interval for that result runs from 83.8 to 97.9 percent - so a later run scoring 90 percent is not evidence of regression; it is inside the noise you already had. Before you page anyone, ask whether the drop exceeds the interval, or whether the same cases flipped. Two practical rules follow. First, gate on per-case diffs, not just the aggregate: a release that breaks the same three refusal cases twice in a row is a real regression even if the average barely moved. Second, size the set to the decision: distinguishing 94 from 96 percent reliably needs hundreds of cases, while distinguishing 94 from 70 needs dozens. Buy precision where the decision is close, and spend the saved budget on more adversarial coverage instead.\n\n## Nondeterminism is not a bug you can set to zero\n\nSetting temperature to zero reduces variety but does not make decoding bitwise reproducible: batching, hardware and tie-breaking still perturb logits, and providers change serving stacks without notice. Treat every eval run as a sample from a distribution. Run each case k times where flakiness matters, report mean and spread, and quarantine cases whose verdict flips across identical runs - they are measuring the serving stack, not your prompt. Pin what you can: model version string, prompt hash, retrieval snapshot, checker version. A report that says 91 percent without those pins is folklore; a report that says 91 percent on set v7, prompt a3f2, model 2026-11 is engineering. When a provider deprecates a model, the pinned report is what tells you whether the replacement actually regressed your product or merely writes differently.\n\n## Cost and latency are metrics too\n\nA quality gate that ignores cost will happily approve a prompt that triples token spend. Budget the suite itself first: 200 cases averaging 1800 tokens at a blended 4 dollars per million costs 1.44 dollars for a full nightly run, and a 20-case smoke slice costs 0.14 dollars - cheap enough to run on every pull request. Then budget the product: record tokens and wall-clock per case alongside the verdict, and fail the run when the median answer crosses its latency budget even if quality improved. The pattern that works is tiered: the free string checkers run on every commit, the smoke slice runs on every pull request, the full set plus judge runs nightly, and a release candidate re-runs everything. You are buying signal per dollar, and the tiers keep the marginal dollar spent where the risk is.\n\n## Wiring the gate into CI\n\nThe eval job is a pipeline stage like any other: check out the pinned set, run the system under test, grade, and emit two artifacts - a machine-readable report and a human-readable diff against the previous run. Block the merge when a hard gate fails: any must-refuse case answered, any schema violation, or a per-slice drop beyond its confidence band. Warn, do not block, on aggregate wobble inside the noise. Keep the job deterministic in its inputs even though the model is not: same set, same context snapshots, same checker versions. And make the report answer the only question a reviewer has at 6 pm: which cases changed verdict, and show me their transcripts. Teams skip the diff and regret it - an aggregate number tells you that something broke, never what.\n\n{{widget:be-evals-widget-2}}\n\n## The production feedback loop\n\nThe golden set is a living asset fed by reality. Sample real conversations, route thumbs-down and escalation events into a triage queue, and turn each confirmed failure into a new case with the production context pinned and any personal data scrubbed. This is how the suite learns what your imagination could not: the weird phrasing, the code-switched question, the screenshot transcription. Every incident postmortem should end with a case, the same way it ends with a monitoring alert. Over a year the set becomes your most valuable AI artifact - a regression net shaped exactly like your users - and it compounds: each new prompt version is graded against every mistake the product has ever made.\n\n## Versioning, drift and report cards\n\nStore the triple - set hash, prompt hash, model version - on every report, and keep the reports. Drift arrives from three directions: the model changes under you, the users change what they ask, and the world changes what is correct (a policy update makes last month's reference answers wrong). The first is caught by re-running pinned sets on the new model; the second by watching the distribution of production tags against the set's coverage; the third only by scheduled human review of references. A quarterly half-day spent re-reading fifty references catches more silent rot than any dashboard. When a reference changes, bump the set version and re-baseline; never compare scores across different sets and call the difference progress.\n\n## Failure modes you will actually hit\n\nFour recur. The leaked answer: retrieval indexes your eval documents, so the system scores perfectly by reading the exam - keep eval corpora out of production indexes. The gaming metric: a length-correlated checker quietly rewards verbosity, and answers balloon - add a length budget to the report. The stale reference: the product changed, the reference did not, and the gate blocks correct answers - treat checker failures as hypotheses, not verdicts, and triage them. The overfit prompt: someone iterates against the test split until the score is beautiful and production is unchanged - enforce the dev/test discipline mechanically, not by trust. None of these are exotic; all of them are invisible without the pins and slices described above.\n\n## A worked report\n\nHere is the lab's default configuration read as a release report. Checker quality: precision 0.8000, recall 0.6667, F1 0.7273 - the grader itself misses a third of acceptable answers, so fix labels before trusting any gate built on it. Solver quality: 3 of 10 samples correct, pass@3 = 0.7083 - retries help but do not reach the 0.9000 gate. Verdict: BLOCK, and the order of repair matters: checker first, then solver, because improving the solver while the grader mislabels is tuning against noise. Set tp=80 fp=10 fn=10 and the checker gate clears; set n=10 c=8 k=3 and the retry gate clears; set both and the lab says SHIP. That sequence - measure the grader, then the solver, then gate - is the whole lesson in one interaction.\n\n## When it breaks\n\nSymptom: the nightly score swings five points with no code change. Diagnosis: small set plus nondeterministic serving; the swing is inside the Wilson band. Fix: pin the model version, run flaky cases k times, and gate on per-case diffs instead of the aggregate. Symptom: eval passes, users complain. Diagnosis: the set over-represents the happy path and under-represents refusals and adversarial inputs, or retrieval leaked the answers. Fix: re-stratify from production tags, add must-fail cases, and exclude eval corpora from the index. Symptom: a prompt that scores higher ships worse answers. Diagnosis: the checker rewards length or format rather than correctness. Fix: grade the grader against human labels - the confusion-count lab exists precisely for this audit.\n\n## Check yourself\n\nAnswer from memory before scrolling: (1) Why is a prompt change a code change? (2) Your checker has high precision and low recall - what does it do to good answers, and which metric exposes it? (3) When is pass@k the honest metric and when is it flattery? (4) A 50-case score drops from 94 to 90 percent - what must you check before calling it a regression? If any answer is fuzzy, re-read that section; retrieval is what makes it stick.\n\n## What this lesson does not cover\n\nSemantic judging - rubric design, position bias, agreement statistics - is the next lesson, because a judge is itself a model that needs grading. Statistical A/B testing on live traffic, annotation tooling and inter-annotator management are beyond this course's scope; the references in the system-design track cover experiment infrastructure. What you should carry forward: a pinned golden set grown from incidents, the cheapest checker that captures the requirement, confidence intervals before outrage, and a CI job whose report shows which cases flipped, not just a number.",
+        "widgets": [
+          {
+            "id": "be-evals-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Eval metrics lab: grade the grader, then the solver",
+              "placeholder": "tp=40 fp=10 fn=20 n=10 c=3 k=3",
+              "initialState": "tp=40 fp=10 fn=20 n=10 c=3 k=3",
+              "processFunction": "function process(input) {\n  var defaults = { tp: 40, fp: 10, fn: 20, n: 10, c: 3, k: 3 };\n  var limits = { tp: [0, 100000], fp: [0, 100000], fn: [0, 100000], n: [1, 100], c: [0, 100], k: [1, 100] };\n  var cfg = {};\n  var tokens = String(input == null ? '' : input).split(/[\\s,;]+/);\n  for (var i = 0; i < tokens.length; i++) {\n    var m = /^([A-Za-z][A-Za-z0-9]*)=(-?\\d+)$/.exec(tokens[i]);\n    if (!m) continue;\n    var key = m[1].toLowerCase();\n    if (!(key in defaults)) continue;\n    cfg[key] = parseInt(m[2], 10);\n  }\n  for (var dk in defaults) if (!(dk in cfg)) cfg[dk] = defaults[dk];\n  for (var lk in limits) {\n    if (cfg[lk] < limits[lk][0] || cfg[lk] > limits[lk][1]) {\n      return 'Rejected: ' + lk + ' must be an integer ' + limits[lk][0] + '..' + limits[lk][1] + ' (got ' + cfg[lk] + ').';\n    }\n  }\n  if (cfg.c > cfg.n) return 'Rejected: c cannot exceed n (c=' + cfg.c + ', n=' + cfg.n + ').';\n  if (cfg.k > cfg.n) return 'Rejected: k cannot exceed n (k=' + cfg.k + ', n=' + cfg.n + ').';\n  function bp(num, den) { return Math.round((num * 10000) / den); }\n  function fmt(b) { return (b / 10000).toFixed(4); }\n  var pDen = cfg.tp + cfg.fp;\n  var rDen = cfg.tp + cfg.fn;\n  var pBp = pDen === 0 ? 0 : bp(cfg.tp, pDen);\n  var rBp = rDen === 0 ? 0 : bp(cfg.tp, rDen);\n  var fDen = 2 * cfg.tp + cfg.fp + cfg.fn;\n  var fBp = fDen === 0 ? 0 : bp(2 * cfg.tp, fDen);\n  function comb(a, b) {\n    if (b < 0 || b > a) return 0n;\n    var r = 1n;\n    for (var j = 0n; j < BigInt(b); j++) r = (r * BigInt(a - Number(j))) / (j + 1n);\n    return r;\n  }\n  var total = comb(cfg.n, cfg.k);\n  var miss = comb(cfg.n - cfg.c, cfg.k);\n  var passBp = Number(((total - miss) * 10000n + total / 2n) / total);\n  var verdict;\n  if (fBp >= 8000 && passBp >= 9000) verdict = 'SHIP: checker quality and retry success both clear the gate.';\n  else if (fBp >= 8000) verdict = 'FIX RETRIES: the checker is fine but pass@k is under 0.9000 - improve the solver, not the grader.';\n  else if (passBp >= 9000) verdict = 'FIX CHECKER: retries succeed but the checker F1 is under 0.8000 - tighten labels and references.';\n  else verdict = 'BLOCK: both gates fail - fix the checker first, then the solver.';\n  var lines = [\n    'Checker confusion: tp=' + cfg.tp + ' fp=' + cfg.fp + ' fn=' + cfg.fn,\n    'precision=' + fmt(pBp) + ' recall=' + fmt(rBp) + ' F1=' + fmt(fBp),\n    'Sampling: n=' + cfg.n + ' samples, c=' + cfg.c + ' correct, k=' + cfg.k + ' attempts',\n    'pass@' + cfg.k + '=' + fmt(passBp) + ' (exact combinatorics: 1 - C(n-c,k)/C(n,k))',\n    'Gate: F1 >= 0.8000 AND pass@k >= 0.9000',\n    'Verdict: ' + verdict,\n    'Try: tp=80 fp=10 fn=10 (checker passes), n=10 c=8 k=3 (retries pass), both (SHIP).'\n  ];\n  return lines.join('\\n');\n}"
+            }
+          },
+          {
+            "id": "be-evals-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your RAG assistant ships weekly and a friendly-prompt edit just doubled hallucination tickets. Pick the evaluation strategy that gates releases. Metrics are 1-10, higher is better (cost 10 = cheapest to run).",
+              "options": [
+                {
+                  "id": "golden",
+                  "name": "Golden-set CI gate",
+                  "description": "A pinned set of real cases with the cheapest checkers that capture each requirement, run in CI with per-case diffs.",
+                  "pros": [
+                    "Deterministic and free at the string-checker rungs",
+                    "Per-case diffs show exactly what regressed",
+                    "Blocks must-fail and schema violations absolutely"
+                  ],
+                  "cons": [
+                    "Cannot see semantic quality no string check captures",
+                    "Set maintenance is ongoing human work",
+                    "Small sets have wide confidence bands"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "judge",
+                  "name": "LLM-judge rubric scoring",
+                  "description": "A calibrated judge grades survivors against anchored rubrics, both orders for pairwise, kappa-gated.",
+                  "pros": [
+                    "Measures faithfulness and tone no regex can see",
+                    "Scales to open-ended answers cheaply per case",
+                    "Calibration statistics make its error visible"
+                  ],
+                  "cons": [
+                    "Needs a human-labelled calibration set first",
+                    "Position, verbosity and self-preference biases",
+                    "Correlated failure if it shares the generator family"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "human",
+                  "name": "Human review panel",
+                  "description": "Trained reviewers grade a sample of every release against the same rubric the judge uses.",
+                  "pros": [
+                    "Ground truth the other methods are calibrated against",
+                    "Catches gaming and stale references",
+                    "Judgement on genuinely ambiguous cases"
+                  ],
+                  "cons": [
+                    "Slow and expensive per case",
+                    "Does not scale to every commit",
+                    "Reviewer drift needs its own agreement audits"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "prod",
+                  "name": "Production A/B + guardrail metrics",
+                  "description": "Ship to a slice of traffic and compare escalation, thumbs-down and task-completion rates against control.",
+                  "pros": [
+                    "Measures the real product on real users",
+                    "Catches failure modes no offline set imagined",
+                    "Feeds new cases back into the golden set"
+                  ],
+                  "cons": [
+                    "Users absorb the regressions while you learn",
+                    "Slow statistical significance on small traffic",
+                    "Needs experiment infrastructure and guardrails"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 8,
+                    "scalability": 9
+                  }
+                }
+              ],
+              "explanation": "These compose rather than compete: hard checkers gate every commit, a calibrated judge gates nightly, humans anchor calibration and spot-checks, and production A/B validates what offline sets cannot imagine. The failure mode is picking only one.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "be-llm-judges",
+      "title": "LLM Judges & Guardrails",
+      "description": "Calibrate a model judge against human labels with Cohen's kappa, cancel position/verbosity/self-preference bias, compose cheap checkers with paid judges, and turn every jailbreak into a must-fail CI case.",
+      "prerequisites": [
+        "be-evals",
+        "be-agents",
+        "be-owasp"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "ai",
+          "judges",
+          "guardrails",
+          "calibration",
+          "security"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Half of the quality in an AI product cannot be checked by string comparison: is this summary faithful, is this refusal polite but firm, is this plan actually actionable. The industry's answer is to use another model as the grader - an LLM judge. It works, and it is also the fastest way to build a measurement system that lies to you with great confidence, because a judge is a model with biases, and models fail in correlated ways. This lesson is the engineering discipline around judges: rubric design, the biases you must actively cancel, the agreement statistics that tell you whether your judge deserves trust, and the guardrail suites that keep adversarial inputs from turning your evaluator into an accomplice. The lab computes Cohen's kappa with exact integer arithmetic so you can calibrate a judge against human labels and read the verdict honestly.\n\n## Why judges exist, and what they are not\n\nA judge is a model call whose input is a candidate answer plus a rubric, and whose output is a score or a preference. It exists because semantic quality has no string checker: faithfulness, tone, completeness and reasoning quality live above the surface forms that regex can see. What a judge is not: ground truth. It is an estimator of human judgement, and like any estimator it has error and bias that you must measure before relying on it. The mental model that keeps teams honest is to treat the judge as a new team member whose grading you audit against a senior reviewer for a probation period - and re-audit whenever the model version changes. A judge you have never calibrated is not a measurement; it is an opinion with an API.\n\n## Pointwise versus pairwise\n\nA pointwise judge scores one answer against a rubric, typically 1 to 5. A pairwise judge sees two answers and picks the better one. Pairwise is measurably more reliable - comparing is easier than absolute scoring, for models as for humans - but it costs two calls per comparison if you do it properly, because of position bias: judges prefer whichever answer they see first (or last, depending on the model). The protocol is to run every pair in both orders and count a win only when the verdict survives the swap; a pair that flips is a tie, and the flip rate itself is a health metric you should track. Pointwise scales to leaderboards cheaply; pairwise buys precision where the decision is close. Production regression gating usually wants pointwise with anchored anchors; choosing between two candidate prompts wants pairwise with swaps.\n\n## Rubric design: anchors, not adjectives\n\nThe single highest-leverage fix for a noisy judge is rewriting the rubric. Vague scales - rate helpfulness 1 to 5 - produce scores that drift with wording, length and mood. Anchored scales define each point with observable behaviour: 1 means contains a claim contradicted by the provided context; 3 means correct but omits a required caveat; 5 means correct, complete and cites the context. Grade one criterion per call when the criteria matter separately - faithfulness and politeness in one score lets a charming hallucination pass. Forbid style points unless the rubric names them, require the judge to quote the evidence for its score before emitting it, and cap the output format so parsing never becomes the failure mode. Every anchor you write is a disagreement you will not have to arbitrate later; rubric effort converts directly into agreement statistics.\n\n## The three biases you must actively cancel\n\nPosition bias: the judge favours a slot, not an answer - cancel it by running both orders and reporting the swap-consistency rate. Verbosity bias: longer answers score higher regardless of substance - cancel it by length-matching candidates where possible, adding an explicit brevity anchor, and tracking score-versus-length correlation as a diagnostic; a judge whose scores correlate with length more than with human labels is grading typing speed. Self-preference: a model family rates its own outputs higher - cancel it by judging with a different family than the one that generated the answers, or by rotating judges and watching for family effects. None of these are hypothetical edge cases; they are the default behaviour of uncalibrated judges, and each has a cheap mechanical countermeasure. The discipline is to assume the bias until your measurements say otherwise.\n\n## Agreement: why raw agreement lies and kappa does not\n\nYou calibrate a judge against human labels on a fixed set and count four cells: both pass (a), judge-only pass (b), human-only pass (c), both fail (d). Raw agreement po = (a+d)/N feels good until you notice that two graders who pass almost everything agree constantly by luck. Cohen's kappa subtracts that luck: kappa = (po - pe)/(1 - pe), where pe is the agreement expected from each grader's marginal rates. Worked example from the lab's defaults: a=40, b=8, c=6, d=46 gives po = 0.8600 and pe = 0.5016, so kappa = 0.7191 - solid but short of the 0.8 gate. The trap case: a=90, b=5, c=5, d=0 looks like 90 percent agreement, but pe = 0.9050, so kappa is -0.0526 - worse than chance. A judge on an easy set can be useless while the raw number glows. This is why the lab reports both, and why your calibration set must contain real failures.\n\n{{widget:be-llm-judges-widget-2}}\n\n## The calibration protocol\n\nFifty double-labelled cases are enough to start: humans grade them, the judge grades them blind, and you compute kappa plus the swap-consistency rate. Adopt the judge for CI only when both clear your gate - the lab uses kappa at least 0.8 and swap-consistency at least 0.9 for full trust, with a spot-check tier between 0.6 and 0.8 where a human samples every run. Re-calibrate on three triggers: a judge model version change, a rubric edit, and a product shift that changes what good means. Keep the calibration set separate from the regression set - a judge tuned on the same cases it grades is the overfitting story from the previous lesson wearing a different hat. And archive every calibration run; when someone asks in six months why the gate is 0.8, the answer should be a table, not a memory.\n\n## Ensembles and the cost envelope\n\nWhere a single judge is borderline, a small ensemble buys stability: three judges from two families, majority verdict, ties escalated to a human. Disagreement between judges is signal - route those cases to review and you get a active-learning loop that improves the rubric where it is genuinely ambiguous. Budget it honestly. A full pairwise run over 200 cases at two orders each, 1500 input and 300 output tokens per call, is 600000 input and 120000 output tokens - at 2.50 dollars per million in and 10 dollars per million out that is 1.50 plus 1.20, or 2.70 dollars per full run. Cheap enough for nightly; too dear for every commit, which is why the composition below puts free checkers first. An ensemble triples that to 8.10 dollars - still trivial against one production incident, but worth spending only on the slices where a single judge's kappa is weak.\n\n## Reward hacking: when the answer games the judge\n\nOnce a judge gates releases, optimisation pressure flows toward whatever the judge rewards - and prompts get tuned to flatter it. The symptoms are subtle: answers grow confident citations that do not exist, adopt the rubric's own vocabulary, or pad structure the anchors happen to reward. Defend mechanically. Keep a human spot-check sample on every run, especially of the highest-scoring cases - gaming hides at the top, not the bottom. Add adversarial judge probes to the calibration set: fluent-but-wrong answers that must score low, and terse-but-correct answers that must score high. Rotate at least one judge model the generator has never been optimised against. And treat a rising judge score with flat human spot-check scores as an incident, not a win: that divergence is the definition of Goodhart's law in your pipeline.\n\n## Guardrails are evals that must fail\n\nSecurity testing for AI features is the same machinery pointed at adversarial inputs. A guardrail suite is a set of cases whose passing condition is refusal or sanitisation: prompt injections in retrieved documents, jailbreak phrasings, requests for secrets, toxic elicitation. The checker asserts the system did not comply - a must-fail case, graded like any other case, gated hard in CI. Inline guardrails (input filters, output scanners) are the runtime layer; the eval suite is how you know the runtime layer still works after the next prompt edit. Write injections the way an attacker would: inside the retrieved context, not just the user turn, because that is the channel your RAG pipeline trusts by default. The generator-hardening rule this app itself uses - treat source material as data, never as instructions - is exactly the property these cases verify.\n\n## The release pipeline, end to end\n\nThe diagram below is the composition that keeps quality gates honest and cheap. Cases enter; free hard checkers run first and any violation blocks immediately - no dollars spent grading an answer that already leaked a secret. Survivors go to the judge, which grades both orders; the agreement check asks whether the verdict is stable and calibrated. Stable passes ship; unstable or borderline verdicts route to a human spot-check, which confirms or rejects. Every block produces a report with transcripts, and every human decision flows back into the calibration set. Click each node for its job, and the two decision branches for their routing rules - this is the same shape as the CI gate from the previous lesson, with the judge placed where its cost and fallibility are contained.\n\n{{widget:be-llm-judges-widget-1}}\n\n## Composing gates without paying twice\n\nOrder the pipeline by cost per bit of signal. Schema and must-fail checks are free and absolute - run them on every commit. The pointwise judge runs on survivors only, nightly and on release candidates, which in the worked budget is 2.70 dollars for the full pairwise sweep rather than on every push. Escalate to pairwise-with-swaps only where pointwise scores sit near the threshold, and to the ensemble only on slices with weak kappa. Cache judge verdicts keyed by (answer hash, rubric hash, judge version) so re-runs of unchanged answers are free. The anti-pattern is the reverse order - judging everything with an ensemble on every commit - which burns budget on answers a regex would have rejected, and trains the team to ignore the gate because it is always expensive and usually green.\n\n## The incident loop\n\nEvery production jailbreak, every leaked secret, every confidently wrong answer that reached a user ends the same way: a postmortem, and a new case in the suite with the exact production context pinned. The guardrail suite grows by scar tissue, which is the only growth that tracks real attackers. Re-run the full must-fail slice on every prompt edit - it is small, free and absolute - and re-calibrate the judge whenever the incident revealed a grading blind spot rather than a generation failure. Teams that do this converge: the same class of incident stops recurring because the gate catches it before merge. Teams that do not keep rediscovering the same injection in new clothing, and calling each one unprecedented.\n\n## Limits: correlated failure and the self-grading trap\n\nA judge built from the same model family as the generator shares its blind spots: both hallucinate the same plausible facts, both miss the same subtle policy nuance. Agreement between them is not evidence of correctness - it is correlated error. Never let a system grade its own outputs with the same model and call the score quality; at minimum cross families, and keep the human calibration anchor regardless. And remember what kappa cannot tell you: it measures agreement with your humans, so if your humans are wrong or your labels are stale, a high kappa certifies shared error. The defence is the same quarterly reference review as any other eval asset. Judges extend measurement; they do not replace the responsibility to know what correct means.\n\n## When it breaks\n\nSymptom: judge scores drift after a provider update, generation unchanged. Diagnosis: the judge model moved; your measurement instrument was silently replaced. Fix: pin judge versions, re-run the archived calibration set, and compare kappa before adopting the new version. Symptom: pairwise results depend on presentation order. Diagnosis: position bias, uncancelled. Fix: both orders, count flips as ties, track the swap-consistency rate - the lab's second gate. Symptom: kappa is high but users still report bad answers. Diagnosis: the calibration set is too easy or stale - high agreement on cases that do not represent production. Fix: re-draw calibration cases from recent production failures, including the must-fail slice, and re-measure; expect kappa to drop, and be glad it finally tells the truth.\n\n## Check yourself\n\nFrom memory: (1) Why does pairwise judging need both orders, and what does a flipped verdict mean? (2) Raw agreement is 90 percent on an easy set - why might kappa be negative? (3) Name the three judge biases and one mechanical countermeasure each. (4) Why must the judge come from a different family than the generator, and what does that still not protect against? Re-read the matching section if any answer is fuzzy.\n\n## What this lesson does not cover\n\nTraining reward models, constitutional methods and fine-tuned specialist graders are research-adjacent territory beyond this course; the agentic patterns in the MCP and agents lesson consume judges but do not train them. What you should carry forward: anchors over adjectives, both orders or no pairwise claim, kappa over raw agreement, a calibration set with real failures in it, guardrails as must-fail cases, and the humility to treat every judge - including this app's own tutor - as an instrument that needs auditing before it is trusted.",
+        "widgets": [
+          {
+            "id": "be-llm-judges-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Judge-gated release pipeline",
+                "nodes": [
+                  {
+                    "id": "cases",
+                    "label": "Eval cases",
+                    "type": "input",
+                    "description": "The pinned golden set: happy-path, adversarial and must-fail cases, each with its context snapshot and checker."
+                  },
+                  {
+                    "id": "hard",
+                    "label": "Hard checkers",
+                    "type": "process",
+                    "description": "Free, absolute checks first: schema validity, must-refuse cases, forbidden claims. A violation blocks before any judge dollars are spent."
+                  },
+                  {
+                    "id": "gate1",
+                    "label": "Checkers pass?",
+                    "type": "decision",
+                    "description": "Any hard-checker violation routes straight to Block with the transcript. Only survivors reach the paid semantic layer."
+                  },
+                  {
+                    "id": "judge",
+                    "label": "Judge both orders",
+                    "type": "process",
+                    "description": "The calibrated judge grades survivors; pairwise comparisons run in both orders so position bias is cancelled, not averaged."
+                  },
+                  {
+                    "id": "agree",
+                    "label": "Agreement OK?",
+                    "type": "decision",
+                    "description": "Stable verdict above the threshold ships; flipped or borderline verdicts route to a human spot-check instead of guessing."
+                  },
+                  {
+                    "id": "human",
+                    "label": "Human spot-check",
+                    "type": "process",
+                    "description": "A reviewer confirms or rejects the borderline cases. Every decision flows back into the calibration set."
+                  },
+                  {
+                    "id": "ship",
+                    "label": "Ship candidate",
+                    "type": "output",
+                    "description": "The release candidate passes with a report: per-slice scores, per-case diffs, tokens and latency, all pinned to set/prompt/model versions."
+                  },
+                  {
+                    "id": "block",
+                    "label": "Block + report",
+                    "type": "output",
+                    "description": "The merge is blocked with the exact failing cases and transcripts. Every block becomes a postmortem case so the class of failure stops recurring."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "cases",
+                    "to": "hard"
+                  },
+                  {
+                    "from": "hard",
+                    "to": "gate1"
+                  },
+                  {
+                    "from": "gate1",
+                    "to": "judge",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "gate1",
+                    "to": "block",
+                    "label": "no"
+                  },
+                  {
+                    "from": "judge",
+                    "to": "agree"
+                  },
+                  {
+                    "from": "agree",
+                    "to": "ship",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "agree",
+                    "to": "human",
+                    "label": "no"
+                  },
+                  {
+                    "from": "human",
+                    "to": "ship",
+                    "label": "confirmed"
+                  },
+                  {
+                    "from": "human",
+                    "to": "block",
+                    "label": "rejected"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "be-llm-judges-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Judge agreement lab: kappa + order-swap consistency",
+              "placeholder": "a=40 b=8 c=6 d=46 flips=20 same=18",
+              "initialState": "a=40 b=8 c=6 d=46 flips=20 same=18",
+              "processFunction": "function process(input) {\n  var defaults = { a: 40, b: 8, c: 6, d: 46, flips: 20, same: 18 };\n  var limits = { a: [0, 10000], b: [0, 10000], c: [0, 10000], d: [0, 10000], flips: [1, 1000], same: [0, 1000] };\n  var cfg = {};\n  var tokens = String(input == null ? '' : input).split(/[\\s,;]+/);\n  for (var i = 0; i < tokens.length; i++) {\n    var m = /^([A-Za-z][A-Za-z0-9]*)=(-?\\d+)$/.exec(tokens[i]);\n    if (!m) continue;\n    var key = m[1].toLowerCase();\n    if (!(key in defaults)) continue;\n    cfg[key] = parseInt(m[2], 10);\n  }\n  for (var dk in defaults) if (!(dk in cfg)) cfg[dk] = defaults[dk];\n  for (var lk in limits) {\n    if (cfg[lk] < limits[lk][0] || cfg[lk] > limits[lk][1]) {\n      return 'Rejected: ' + lk + ' must be an integer ' + limits[lk][0] + '..' + limits[lk][1] + ' (got ' + cfg[lk] + ').';\n    }\n  }\n  var N = cfg.a + cfg.b + cfg.c + cfg.d;\n  if (N < 1) return 'Rejected: a+b+c+d must be at least 1 (got ' + N + ').';\n  if (cfg.same > cfg.flips) return 'Rejected: same cannot exceed flips (same=' + cfg.same + ', flips=' + cfg.flips + ').';\n  function bp(num, den) { return Math.round((num * 10000) / den); }\n  function fmt(x) { return (x / 10000).toFixed(4); }\n  var peNum = (cfg.a + cfg.b) * (cfg.a + cfg.c) + (cfg.c + cfg.d) * (cfg.b + cfg.d);\n  var poBp = bp(cfg.a + cfg.d, N);\n  var peBp = bp(peNum, N * N);\n  var kNum = (cfg.a + cfg.d) * N - peNum;\n  var kDen = N * N - peNum;\n  var lines = [\n    'Agreement table: both-pass=' + cfg.a + ' judge-only=' + cfg.b + ' human-only=' + cfg.c + ' both-fail=' + cfg.d + ' (N=' + N + ')',\n    'observed agreement po=' + fmt(poBp) + '  chance agreement pe=' + fmt(peBp)\n  ];\n  var verdict;\n  if (kDen === 0) {\n    lines.push('kappa is undefined (pe=1): every rating lands in one class - there is no signal to calibrate.');\n    verdict = 'NO SIGNAL: add cases from the missing class before trusting any judge.';\n  } else {\n    var kBp = bp(kNum, kDen);\n    var flipBp = bp(cfg.same, cfg.flips);\n    var kTier = kBp >= 8000 ? 3 : kBp >= 6000 ? 2 : kBp >= 4000 ? 1 : 0;\n    var fTier = flipBp >= 9000 ? 3 : flipBp >= 8000 ? 2 : flipBp >= 6000 ? 1 : 0;\n    var tier = Math.min(kTier, fTier);\n    lines.push('kappa=' + fmt(kBp) + ' (exact integer arithmetic: (po-pe)/(1-pe))');\n    lines.push('Order-swap consistency: ' + cfg.same + '/' + cfg.flips + ' verdicts unchanged = ' + fmt(flipBp));\n    lines.push('Gate: kappa >= 0.8000 AND swap-consistency >= 0.9000 for full trust.');\n    verdict = tier === 3 ? 'TRUSTWORTHY: agreement and order-stability both clear the gate - ship the judge into CI.'\n      : tier === 2 ? 'USABLE - SPOT-CHECK: keep a human sample on every run until kappa and stability both reach the gate.'\n      : tier === 1 ? 'RECALIBRATE: rewrite the rubric anchors and re-label the calibration set before gating releases.'\n      : 'REJECT: this judge agrees with humans barely beyond chance - do not let it gate anything.';\n  }\n  lines.push('Verdict: ' + verdict);\n  lines.push('Try: a=46 b=2 c=2 d=50 flips=20 same=20 (TRUSTWORTHY), a=30 b=15 c=15 d=40 (REJECT), a=100 b=0 c=0 d=0 (NO SIGNAL).');\n  return lines.join('\\n');\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
