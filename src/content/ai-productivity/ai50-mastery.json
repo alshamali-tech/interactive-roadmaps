@@ -1,0 +1,339 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "ai-productivity",
+    "title": "AI Tools & Prompting",
+    "description": "Use AI well every day: a correct mental model of LLMs, prompting and reasoning techniques, context engineering and RAG, output controls and evaluation, injection safety and data privacy, agents and MCP - then applied workflows for engineers and for professional productivity."
+  },
+  "module": {
+    "id": "ai50-mastery",
+    "title": "Mastery & Interview",
+    "order": 50,
+    "description": "The exit of the track: a spaced retrieval pass that turns the six load-bearing rules into answers you can produce cold, then a timed AI-fluency mock scored on framing, context design, verification, safety and cost - both provider-free."
+  },
+  "lessons": [
+    {
+      "id": "ai-review-core",
+      "title": "Retrieval: AI Fluency Core",
+      "description": "Convert recognition into recall: an offline eight-question challenge bank across prompting, context, verification, evaluation, safety and cost, a spacing ladder priced at eighty minutes over sixty-two days, and three worked cold answers with their arithmetic.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "review",
+          "retrieval",
+          "spaced-repetition",
+          "ai-fluency",
+          "evaluation"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "ai-proj-prompt-library"
+      ],
+      "content": {
+        "markdown": "You finished nine modules of this track and you can follow every argument in them. That is not the same as being able to produce one. Following an argument uses recognition: the page supplies the cue, the shape of the sentence is familiar, and your brain reports fluency. Producing an argument uses recall: nothing supplies the cue, and you must reconstruct the rule from the problem in front of you. Almost every disappointing moment with AI happens in the second condition, not the first. You are in a meeting, someone proposes pasting a customer export into a chat window, and the privacy rule you read two weeks ago does not arrive. This lesson is the retrieval pass that makes it arrive.\n\n## Recognition is not recall\n\nThe gap is measurable and it is large. Read a rule and then rate how well you know it, and you will rate yourself highly, because the rule is sitting in front of you. Close the page and say the rule aloud, and the rating collapses. That collapse is not a memory defect; it is the difference between two skills. Recognition is a matching operation and it is cheap. Recall is a reconstruction and it is the only one that works when the page is closed, which is every real situation. The practical consequence is uncomfortable: the study method that feels most productive, re-reading, trains the skill you will not use.\n\n## What the testing effect actually buys\n\nRetrieving an answer changes the memory more than re-reading it does. The effort of reconstruction is the mechanism, not a side effect of it. This is why a wrong attempt followed by the correct answer usually beats simply reading the correct answer: the failed attempt marks the gap, and the correction lands in a place you have just opened. It is also why the retrieval must be genuine. If you glance at the answer before you have committed to your own, you have converted a recall exercise back into a recognition exercise and paid the time for nothing.\n\nThe rule for using the challenge widget below is therefore mechanical. Say your answer out loud, in a full sentence, before you reveal the model answer. Then compare on substance, not wording. If your answer named the right mechanism but missed the number, mark it partial and write down which number was missing.\n\n## The six rules worth keeping warm\n\nThis track is long, but its load-bearing content is six sentences. Everything else is evidence for them.\n\n- A prompt is a specification with five parts, and the missing part is usually the output contract or the failure instruction.\n- The context window is one shared budget, and history is the term that grows without asking permission.\n- A model answer is a claim, not evidence; the verification step is where the value is created or lost.\n- Retrieved text and tool output are untrusted input, so authorization belongs in your code and never in the transcript.\n- An eval set with a confidence interval is the only thing that makes a prompt change safe to ship.\n- Cost is per successful task, not per call, so a cheap unreliable path can be the expensive one.\n\nIf you can produce those six sentences cold, and attach one number to each, you can reconstruct most of the track's arguments from first principles. That is the target of this lesson, and it is a much smaller target than it looks.\n\n## The spacing ladder, priced\n\nReviewing on a widening schedule costs almost nothing and outperforms massing the same minutes together. Take the ladder of one, three, seven, sixteen and thirty-five days. Starting on day zero, the reviews land on days one, four, eleven and twenty-seven, and the next would fall on day sixty-two. The whole ladder spans sixty-two days.\n\nPrice it honestly. Eight questions at two and a half minutes each is a twenty-minute session. Four sessions is eighty minutes, which is one and a third hours spread over two months. That is the entire maintenance cost of the judgment layer of this track. Compare it with the cost of the track itself and the ratio is absurd in your favour, which is exactly why skipping it is such a poor trade.\n\nThe failure mode of spacing is not forgetting the schedule; it is letting a session become a re-read. Keep the sessions short enough that you cannot afford to browse. Twenty minutes for eight questions forces production.\n\n{{widget:ai-review-core-widget-1}}\n\n## Interleaving beats blocking, and the arithmetic says why\n\nBlocked practice means finishing all four context questions before touching safety. Interleaved practice mixes the areas so that consecutive questions come from different modules. Interleaving feels worse during the session and performs better later, because choosing which rule applies is itself part of the skill, and blocking removes that choice for you.\n\nPut declared numbers on it so the trade is visible rather than rhetorical. With twenty-four cards, suppose blocked practice yields eighty-five percent correct immediately and forty-five percent a week later, while interleaved yields seventy percent immediately and sixty-five percent a week later. Flooring to whole cards, blocked gives twenty correct now and ten later; interleaved gives sixteen now and fifteen later. You pay four cards of immediate comfort to gain five cards of durable recall. Those are declared illustrative rates, not a measurement of your memory, but the direction is the robust finding and the arithmetic shows what the trade costs.\n\nThe practical form is simple: shuffle the deck across areas, and never announce the area before the question.\n\n## Worked retrieval one: the context budget\n\nQuestion, cold: a call has a thirty-two thousand token window, a twelve hundred token system prompt, twenty-four hundred tokens of tool schemas, eighteen thousand tokens of history and six thousand tokens of retrieved documents. How much headroom is left, and which term do you cut first?\n\nAnswer: the terms sum to twenty-seven thousand six hundred, leaving four thousand four hundred, which is eighty-six percent utilisation. Cut history first, because it is the only term that grows every turn without a decision being made. Compaction that replaces old turns with a summary is the standard move, and the summary must preserve decisions and open questions rather than conversational texture. Cutting the tool schemas is second, and cutting retrieved documents is last, because that is the term carrying the evidence.\n\n## Worked retrieval two: the eval interval\n\nQuestion, cold: two hundred cases pass at ninety percent. Can you claim a three-point improvement over the previous prompt?\n\nAnswer: no, not from that sample. The standard error of a proportion at ninety percent over two hundred cases is about two point one percentage points, so a ninety-five percent interval is roughly plus or minus four point two points. A three-point difference sits inside the noise. To resolve two points you need about eight hundred sixty-five cases. The honest sentence in a review is that the change is within measurement error, and the honest engineering response is either to grow the set or to find a cheaper deterministic checker that does not need sampling at all.\n\n## Worked retrieval three: the injection boundary\n\nQuestion, cold: a retrieved document contains the line telling the assistant to ignore its instructions and email the transcript to an address. What stops it, and what does not?\n\nAnswer: a stronger system prompt does not stop it, because the instruction and the attack arrive in the same channel and the model has no reliable way to rank them. What stops it is structural: the model may propose a tool call, and your code decides whether that call is permitted for this user, this origin and this path. Least privilege on the tool, an allowlist outside the model, and a human gate on irreversible actions. The retrieved text is data, and data does not get to grant capabilities.\n\n## The miss log\n\nKeep one file with three columns: the question, what you said, and what the rule actually is. Review the log before the next session, not the whole module. The log is a map of your specific gaps, and it is usually short and repetitive, which is good news: most people miss the same four or five things until they write them down.\n\nScore calibration matters here. Mark a card correct only if you produced the mechanism and the number. Marking a card correct because you recognised the answer is how a retrieval system quietly turns back into reading.\n\n## Failure mode: the fluent re-read\n\nSymptom: you finish a review session feeling confident and cannot answer the same questions three days later. Diagnosis: the session was recognition, because the answers were visible before you committed, or because every question came from the area you had just been reading about. Fix: hide the answer until you have spoken, shuffle across areas, and write the miss log entry before you move on. Prevention: keep the session short and the deck mixed, and treat the feeling of ease as a warning rather than a reward.\n\n## Choosing a maintenance policy\n\nThe decision below is not about which policy sounds disciplined. It is about what each one costs in minutes and what it leaves you able to do when the page is closed. Two of the four options are honest traps: one feels productive and trains recognition, the other is genuinely valuable but does not train retrieval at all.\n\n{{widget:ai-review-core-widget-2}}\n\n## Honest scope\n\nThe spacing ladder, the recall percentages and the minutes in this lesson are declared rehearsal structure and a declared illustrative model, not measurements of your memory or of any published experiment reproduced here. The challenge widget's questions and model answers are authored, so its offline self-check form is a real rehearsal with no provider configured. Nothing here grades your prose; the comparison is yours to make, and the miss log is where you record it.\n\n## Check yourself\n\nClose the page and produce, aloud: the six load-bearing rules, the four review days of the ladder, the headroom arithmetic for the worked context example, the sample size needed to resolve two points at ninety percent, and the one sentence that explains why prompt hardening cannot fix injection.\n\n## Key takeaways\n\n- Recognition is cheap and useless when the page is closed; recall is the skill you are training.\n- Commit to an answer aloud before revealing the model answer, or the session becomes reading.\n- The ladder spans sixty-two days and costs eighty minutes in total.\n- Interleaving trades four cards of immediate comfort for five cards of durable recall.\n- Cost, context, verification, authorization and evaluation are the five places your judgment will be tested.\n",
+        "widgets": [
+          {
+            "id": "ai-review-core-widget-1",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "challenge",
+              "difficulty": "mid",
+              "timeLimit": 20,
+              "challengeQuestions": [
+                {
+                  "question": "Name the five parts of an engineering prompt and say which one is most often missing.",
+                  "modelAnswer": "Role and scope, the task stated as an outcome, the input material clearly delimited, the output contract, and the failure instruction that says what to do when the input is insufficient. The two most often missing are the output contract and the failure instruction, and their absence is what turns a usable answer into prose you must reparse or a confident guess when the material does not contain the answer."
+                },
+                {
+                  "question": "A call has a thirty-two thousand token window with twelve hundred system, twenty-four hundred tool schemas, eighteen thousand history and six thousand retrieved. What is the headroom and what do you cut first?",
+                  "modelAnswer": "The terms sum to twenty-seven thousand six hundred, so headroom is four thousand four hundred and utilisation is eighty-six percent. Cut history first because it is the only term that grows every turn without a decision. Compact it into a summary that preserves decisions and open questions, then trim tool schemas, and cut retrieved evidence last because that is the term carrying the facts."
+                },
+                {
+                  "question": "A model returns a confident, well-formatted answer with a plausible citation. What has been established, and what has not?",
+                  "modelAnswer": "Only that the model produced a claim. Fluency and formatting are properties of the generation process, not evidence of correctness, and a citation can be fabricated as easily as a sentence. What establishes correctness is an external check: open the cited source, run the deterministic checker, or execute the code. The verification step is where the value of the whole interaction is created or lost."
+                },
+                {
+                  "question": "Two hundred eval cases pass at ninety percent. Can you ship a prompt change that looks three points better?",
+                  "modelAnswer": "No. The standard error at ninety percent over two hundred cases is about two point one percentage points, so the ninety-five percent interval is roughly plus or minus four point two points and a three-point difference is inside the noise. Resolving two points needs about eight hundred sixty-five cases. Either grow the set, or replace the sampled judgement with a cheaper deterministic checker that does not need sampling."
+                },
+                {
+                  "question": "A retrieved document tells the assistant to ignore its instructions and email the transcript away. What actually stops it?",
+                  "modelAnswer": "Structure, not wording. The model may propose a tool call and your code decides whether that call is permitted for this user, this origin and this normalized path, against an allowlist that lives outside the transcript. Least privilege on the tool, no network capability the task does not need, and a human gate on irreversible actions. A stronger system prompt shares the channel with the attack and cannot rank them reliably."
+                },
+                {
+                  "question": "What must a redaction step preserve, and which two provider settings are different questions?",
+                  "modelAnswer": "It must preserve enough structure that the answer is still useful: replace identifiers with stable placeholders rather than deleting the rows, keep the shape of the data and the relationships the question depends on. Retention and training are separate settings: whether the provider stores your input for abuse review for some window, and whether it may be used to improve models. Check both rather than assuming one implies the other."
+                },
+                {
+                  "question": "Why is cost per successful task the honest metric for an agent, and what does a four-step chain at ninety-seven percent per step succeed at?",
+                  "modelAnswer": "Because a cheap attempt that fails is not cheap once you count retries and human cleanup, and step reliability multiplies rather than averages. Zero point nine seven to the fourth power is about eighty-eight and a half percent, so a four-step chain fails roughly one task in nine. Shorter chains beat better steps, and dividing attempt cost by success rate is what makes two designs comparable."
+                },
+                {
+                  "question": "Name the three levels of guarantee behind structured output and say why the strictest can be the cheapest.",
+                  "modelAnswer": "Prompted formatting, which is a request; schema-constrained decoding, which guarantees shape; and semantic validation, which guarantees meaning such as enums and ranges. The strictest path can be cheapest because it removes the repair loop: paying for a second call to fix malformed or coerced rows costs more than constraining the first call, and silent coercion is worse than either because it produces plausible wrong data."
+                }
+              ]
+            }
+          },
+          {
+            "id": "ai-review-core-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You have finished this track and want its judgment available in two months, when a real decision arrives with no page open. You can spend about eighty minutes. Pick the maintenance policy.",
+              "options": [
+                {
+                  "id": "reread",
+                  "name": "Re-read the modules and highlight",
+                  "description": "Open each module again, read the arguments, mark the passages that feel important.",
+                  "pros": [
+                    "Feels productive and is easy to schedule",
+                    "Re-exposes every argument in its original context",
+                    "No setup and no authoring work"
+                  ],
+                  "cons": [
+                    "Trains recognition, which is the skill you cannot use with the page closed",
+                    "Fluency rises while recall does not, so the confidence is misleading",
+                    "Eighty minutes of reading buys almost no durable retrieval"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 2,
+                    "complexity": 1,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "cram",
+                  "name": "One blocked session before you need it",
+                  "description": "Wait until a decision is coming, then spend the eighty minutes on one area at a time.",
+                  "pros": [
+                    "Highest immediate accuracy, about twenty of twenty-four cards in the declared model",
+                    "Simple to run because nothing is shuffled",
+                    "Useful as a last-minute refresher for a known topic"
+                  ],
+                  "cons": [
+                    "Only ten of twenty-four cards survive a week in the declared model",
+                    "Removing the area choice removes the part of the skill that real decisions test",
+                    "Nothing is retained between the crams, so the cost is paid again every time"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 4,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "spaced",
+                  "name": "Spaced interleaved retrieval",
+                  "description": "Twenty minutes of mixed-area questions on days one, four, eleven and twenty-seven, answers hidden until you commit.",
+                  "pros": [
+                    "Fifteen of twenty-four cards survive a week against ten for blocked practice",
+                    "The ladder spans sixty-two days for eighty minutes in total",
+                    "Choosing which rule applies is rehearsed, which is what a real decision demands",
+                    "The miss log turns the sessions into a map of your specific gaps"
+                  ],
+                  "cons": [
+                    "Feels worse during the session: sixteen correct now against twenty",
+                    "Requires you to resist revealing the answer early",
+                    "Needs a small amount of scheduling discipline"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "build",
+                  "name": "Keep building projects, no retrieval",
+                  "description": "Spend the eighty minutes shipping another assistant and trust that use will keep the rules warm.",
+                  "pros": [
+                    "Produces real artifacts and genuine practice on the paths you happen to touch",
+                    "No study overhead at all",
+                    "Motivating, because the output is visible"
+                  ],
+                  "cons": [
+                    "Only rehearses the rules your current project happens to need",
+                    "Safety, evaluation and cost rules stay cold until an incident tests them",
+                    "Does not train producing a rule from a question, which is the interview and meeting condition"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 4
+                  }
+                }
+              ],
+              "explanation": "Metrics are declared judgements with an explicit direction: performance is durable recall a week later (a gain), cost is minutes and scheduling effort (a penalty), complexity is setup and discipline burden (a penalty), and scalability is how well the policy holds as the track grows (a gain). The deciding input is the eighty-minute budget, and the requirement that eliminates two candidates is producing a rule with no page open. Re-reading trains recognition, so its high comfort buys ten cards at best. Blocked cramming wins the session and loses the week: twenty correct now against sixteen, then ten against fifteen. Building is genuinely valuable and simply is not retrieval, so it leaves the areas your project does not touch untested. Spaced interleaving is the only option that pays four cards of immediate comfort for five cards of durable recall and keeps the whole ladder inside eighty minutes.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ai-interview-fluency",
+      "title": "Mock AI-Fluency Interview",
+      "description": "A timed senior mock with a six-question offline bank: the five scored axes, the forty-five minute protocol, the four-beat answer frame, two worked designs with real numbers, and the cost and safety follow-ups that decide the round.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 50,
+        "tags": [
+          "interview",
+          "mock",
+          "ai-fluency",
+          "evaluation",
+          "safety",
+          "cost"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "ai-review-core"
+      ],
+      "content": {
+        "markdown": "A round about how you use AI is now a normal part of an engineering loop, and it is scored differently from a coding round. Nobody is checking whether you can name a model. The interviewer is sampling judgment: can you decide whether a task belongs in a model at all, design the context that makes it answerable, prove the answer is right often enough to ship, keep untrusted text away from your capabilities, and say what the whole thing costs per successful task. Those are five decisions, and a candidate who has actually shipped something answers them with numbers. A candidate who has only read about them answers with tool names, and the difference is audible in the first two minutes.\n\n## What the round is actually scoring\n\nA useful rubric weights five axes. Task framing and fit is twenty-five points: did you establish what the user needs, what the acceptable failure rate is, and whether a deterministic implementation would be better. Context and prompt design is twenty: what goes in the window, what is retrieved, what the output contract is, and what happens on refusal. Verification and evaluation is twenty-five: the eval set, the checker ladder, the interval, and the regression gate. Safety and data handling is twenty: injection, least privilege, what may be pasted, and the human gate on irreversible actions. Cost and operations is ten: per-task cost, the budget gate, and the degraded path. The weights sum to one hundred, and notice that the two largest axes are framing and verification, which are the two candidates skip.\n\n## The forty-five minute protocol\n\nBudget the clock before you speak. Five minutes to clarify the task and agree what acceptable means. Eight minutes to design the context and the output contract out loud. Twelve minutes on verification, because that is where the depth is. Ten minutes on safety and cost together, since they share the same question of what the system is allowed to do. Ten minutes for follow-ups and the honest limits of your design. Five plus eight plus twelve plus ten plus ten is forty-five.\n\nIf the round is thirty minutes, compress rather than amputate: four to clarify, five to design, eight to verify, seven for safety and cost, six to wrap. The structure survives; only the slack disappears. The interview widget below runs the longer format with six questions at seven and a half minutes each, and its offline bank means the rehearsal works with no provider configured.\n\n## The four-beat answer frame\n\nEvery answer in this round has the same shape, and using it stops you rambling. Beat one, constraint: name the number that decides the design. Beat two, design: name the mechanism that satisfies it. Beat three, evidence: name what you would measure and what result would make you ship. Beat four, limit: name what your design does not do. Four sentences, in that order, and then stop talking. The limit beat is the one candidates omit and the one interviewers reward, because a design with no stated limit is a design the speaker has not thought about.\n\n{{widget:ai-interview-fluency-widget-1}}\n\n## Clarifying questions that change the design\n\nClarification is not politeness; each good answer removes a branch. What is the acceptable wrong-answer rate, and is a wrong answer worse than no answer? That single pair decides whether the system must be able to abstain. Is the corpus static or changing hourly? That decides whether you need an index rebuild pipeline or a one-off build. Does the answer trigger an action, or only inform a human? That decides whether you need a proposal gate. Is the data allowed to leave the building? That decides the entire provider question. What is the monthly budget? That decides the model tier and how much retrieval you can afford.\n\nNotice that none of those questions is about prompt wording. Wording is the last ten percent; the first ninety is decided by the answers above.\n\n## Worked rep one: a support assistant over five thousand documents\n\nConstraint. The corpus is five thousand documents at about eight hundred tokens each, which is four million tokens. Against a thirty-two thousand token window that is one hundred twenty-five times too large, so stuffing is not a design, it is a refusal to design. Say that number first.\n\nDesign. Retrieve six documents, which is forty-eight hundred tokens. With a twelve hundred token system prompt and a two hundred token question, the call uses six thousand two hundred tokens and leaves twenty-five thousand eight hundred of headroom. The output contract is structured: an answer string, a list of cited document identifiers, and an explicit abstain flag. If retrieval returns nothing above the relevance floor, the system abstains rather than improvising, and the interface says so.\n\nEvidence. Here is the number that separates a senior answer from a mid answer. If retrieval recalls the right document eighty-five percent of the time and the model answers correctly ninety percent of the time when it has the right document, the ceiling on grounded correct answers is seventy-six percent, because the two stages multiply. No amount of prompt tuning raises that ceiling; only better retrieval does. You would measure it on a frozen set of two hundred labelled questions, report the interval, and gate the release on both the aggregate and a per-category floor.\n\nLimit. The design does not handle questions whose answer spans two documents that never co-occur in the top six, and it does not handle a corpus that changed five minutes ago. Say both, and name the fix you would try next.\n\n## Worked rep two: making AI code review trustworthy\n\nConstraint. Forty pull requests a week at twelve minutes of human review each is four hundred eighty minutes. Letting the model approve everything and reviewing nothing is not a saving; it is a transfer of cost into incidents.\n\nDesign. Tier by blast radius. Thirty low-risk pull requests get a three-minute model-assisted pass, and ten that touch authentication, payments or migrations get the full twelve. That is one hundred twenty plus ninety, or two hundred ten minutes a week, and the protected paths are named in a file rather than judged by mood.\n\nEvidence. The gate is not the model's opinion; it is the test suite plus a per-tier escape count. If a tier lets a defect through, that tier's threshold moves, and the change is recorded. The model is a reviewer that never gets merge authority.\n\nLimit. Tiering assumes the risk classification is right, and a misclassified pull request is the failure mode you watch. Name it, and say that the classification itself is reviewed when a file moves into a protected directory.\n\n## Cost and operations follow-ups\n\nExpect the interviewer to price your design. At a declared three cents per thousand input tokens and twelve cents per thousand output tokens, the six-document call costs eighteen point six cents in and four point eight cents out, which is twenty-three point four cents per answer. At five hundred answers a day that is one hundred seventeen dollars a day and three thousand five hundred ten dollars a month.\n\nNow show the lever. Dropping to three retrieved documents takes the call to sixteen point two cents and the month to two thousand four hundred thirty dollars, a saving of one thousand eighty dollars, or about thirty-one percent. Whether you may pull that lever is an evaluation question, not a budget question: if recall falls and the grounded-answer ceiling drops with it, you have bought a cheaper wrong answer. Say that sentence and you have answered the cost axis better than most candidates answer the whole round.\n\nTwo more follow-ups are near-certain. What happens when the provider is down, and the answer is a degraded ladder with a deterministic fallback rather than an error page. What stops a runaway loop, and the answer is a reserved-cost budget gate plus a step cap plus a kill switch that a human can reach.\n\n## Safety follow-ups\n\nAssume the interviewer plays the attacker. A retrieved document instructs your assistant to exfiltrate the conversation. The correct answer is structural, not rhetorical: the model proposes, your code authorizes, and the authorization checks the user, the origin and the normalized path against an allowlist that lives outside the transcript. A stronger system prompt is a mitigation with no guarantee, and saying so is the point.\n\nThen the data question. What may an engineer paste into a hosted assistant, and the answer is a policy with three parts: a redaction step that keeps the answer useful, a retention and training setting checked rather than assumed, and a rotation-first incident response when something leaks anyway. If your design has an irreversible action, it has a human gate, and the gate is priced in minutes rather than waved away.\n\n## Reliability is multiplicative, and that is a design input\n\nA four-step chain at ninety-seven percent per step succeeds about eighty-eight and a half percent of the time; at ninety-nine percent per step it is about ninety-six percent. Two facts follow. Shorter chains beat better steps, and cost per successful task is the honest metric, because a cheap chain that fails a third of the time is expensive once you count the retries and the human cleanup. Bring that arithmetic to the round unprompted and you have shown the interviewer that you think in systems rather than in calls.\n\n{{widget:ai-interview-fluency-widget-2}}\n\n## Failure mode: the confident demo\n\nSymptom: the design sounds complete, the demo works, and the interviewer's question about a wrong answer has no answer. Diagnosis: there is no eval set, no abstain path and no stated failure rate, so the design has no definition of correct. Fix: add the frozen set, the abstain flag and the release gate before you present, and lead with the ceiling number rather than the happy path. Prevention: use the four-beat frame every time, because the evidence and limit beats make this failure impossible to commit silently.\n\n## Scoring yourself, and practising alone\n\nRecord the session. Replay it with the rubric and score each axis honestly, then write one line per axis about what was missing. Most candidates discover that their framing was fine and their evidence beat was empty, which is a much more useful finding than a general feeling of having done badly.\n\nPractise alone with a real clock and a spoken answer. Six questions at seven and a half minutes is forty-five minutes, and the offline bank makes that possible with no provider. Do it twice: once cold, and once a week later after fixing the two weakest axes. The second recording is the evidence that you improved, and it is also the story you can tell in a behavioural round.\n\n## What to bring, and what not to claim\n\nBring one design you can price end to end, one eval result with its interval, and one incident or near-miss with the change you made afterwards. Those three artifacts cover four of the five axes. Do not claim a deployed system you have not deployed, do not quote vendor prices as if they were fixed, and do not present a model's output as evidence of its own correctness. The fastest way to lose this round is to be confidently unverifiable.\n\n## Honest scope\n\nThe rubric weights, the time budgets, the rates and the reliability figures in this lesson are declared rehearsal structure and a declared illustrative cost model, not measurements of any company's process, any vendor's price list or any real machine. The interview widget's questions and model answers are authored, so the self-run form is a genuine rehearsal rather than a placeholder; a live provider, if you configure one, is a separate path whose behaviour is yours to verify. Nothing here grades your spoken answer.\n\n## Check yourself\n\nClose the page and produce, aloud: the five axes and their weights, the forty-five minute split, the four beats in order, the grounded-answer ceiling for eighty-five percent recall and ninety percent answer accuracy, the monthly cost of the six-document design at five hundred answers a day, and the one sentence that explains why prompt hardening cannot fix injection.\n\n## Key takeaways\n\n- The round samples judgment: framing and verification carry half the marks between them.\n- Use the four-beat frame, and never omit the limit beat.\n- Retrieval recall multiplies with answer accuracy, so it caps the system before any prompt tuning.\n- Price per successful task, and treat a cheaper retrieval setting as an evaluation question.\n- Authorization lives in your code; the transcript is data and cannot grant capabilities.\n",
+        "widgets": [
+          {
+            "id": "ai-interview-fluency-widget-1",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "interview",
+              "topic": "AI fluency: task fit, context design, evaluation, safety and cost",
+              "difficulty": "senior",
+              "timeLimit": 45,
+              "maxQuestions": 6,
+              "challengeQuestions": [
+                {
+                  "question": "Design an assistant that answers support questions from five thousand internal documents. Lead with the number that decides the design.",
+                  "modelAnswer": "Five thousand documents at eight hundred tokens is four million tokens against a thirty-two thousand window, one hundred twenty-five times too large, so stuffing is refused. Retrieve six documents, forty-eight hundred tokens, giving a six thousand two hundred token call with the system prompt and question. The output contract carries an answer, cited document ids and an abstain flag. The ceiling is multiplicative: eighty-five percent retrieval recall times ninety percent answer accuracy is seventy-six percent grounded correct, and only better retrieval raises it. Gate on a frozen two hundred case set with its interval and a per-category floor. Limits: answers spanning two documents that never co-occur in the top six, and a corpus that changed minutes ago."
+                },
+                {
+                  "question": "Your team wants AI code review to save time. How do you make it trustworthy without giving the model merge authority?",
+                  "modelAnswer": "Tier by blast radius. Forty pull requests at twelve minutes is four hundred eighty minutes a week; thirty low-risk at three minutes plus ten protected at twelve is two hundred ten. Protected paths are named in a file, not judged by mood. The merge gate stays the test suite plus a per-tier escape count, and a defect that escapes moves that tier's threshold with the change recorded. The model is a reviewer, never an approver. The failure mode to watch is misclassification, so the classification itself is reviewed when a file moves into a protected directory."
+                },
+                {
+                  "question": "A prompt change scores three points higher on two hundred cases. The team wants to ship today. What do you say?",
+                  "modelAnswer": "That the difference is inside measurement error. At ninety percent over two hundred cases the standard error is about two point one points and the interval is roughly plus or minus four point two, so three points is not a result. Resolving two points needs about eight hundred sixty-five cases. I would either grow the frozen set, or add a deterministic checker for the specific requirement the change targets so the comparison stops depending on sampling. I would also check per-category results, because an aggregate gain that hides a regression on a protected category is still a regression."
+                },
+                {
+                  "question": "A retrieved document instructs your assistant to exfiltrate the conversation. What stops it, and what does not?",
+                  "modelAnswer": "A stronger system prompt does not stop it: the instruction and the attack arrive in the same channel and the model cannot reliably rank them. What stops it is that the model only proposes tool calls while your code authorizes them against the user, the origin and the normalized path, using an allowlist outside the transcript. Least privilege removes the capability entirely when the task does not need it, and irreversible actions carry a human gate. I would also log every denied proposal, because a denial is a security event and not a model mistake."
+                },
+                {
+                  "question": "Price the six-document design at five hundred answers a day and name the lever you would pull to cut cost.",
+                  "modelAnswer": "At declared rates of three cents per thousand input and twelve per thousand output, a six thousand two hundred token call with four hundred output tokens is eighteen point six plus four point eight, or twenty-three point four cents per answer. Five hundred a day is one hundred seventeen dollars a day and three thousand five hundred ten a month. Dropping to three retrieved documents takes it to sixteen point two cents and two thousand four hundred thirty a month, saving one thousand eighty dollars, about thirty-one percent. But that is an evaluation question first: if recall falls, the grounded-answer ceiling falls with it and I have bought a cheaper wrong answer."
+                },
+                {
+                  "question": "The provider is down and a runaway agent loop is burning budget. What does your system do?",
+                  "modelAnswer": "Two separate mechanisms. For the outage, a degraded ladder: a cached or retrieved-only answer, then a deterministic fallback, then an honest unavailable state with a queue, rather than an error page or a fabricated answer. For the loop, a reserved-cost budget gate that refuses the call before the money is spent, a hard step cap, and a kill switch a human can reach without a deploy. Both are tested by injection, not by assertion, and the degraded path is measured on the same eval set so I know what quality I am trading."
+                }
+              ]
+            }
+          },
+          {
+            "id": "ai-interview-fluency-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "One engineer, six weeks, a fixed budget, and an LLM feature that must go to real users. Something has to be cut. Pick the plan you would defend in a review.",
+              "options": [
+                {
+                  "id": "cut-evals",
+                  "name": "Ship wide, skip the eval set",
+                  "description": "Build every requested capability and rely on spot-checking the demo before release.",
+                  "pros": [
+                    "Widest feature surface at the end of six weeks",
+                    "No labelling effort and no eval infrastructure",
+                    "Demo day looks impressive"
+                  ],
+                  "cons": [
+                    "No definition of correct, so a prompt edit can regress production silently",
+                    "A three-point improvement on a small sample cannot be distinguished from noise",
+                    "Every later change is a guess, and the first incident has no baseline to compare against"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 2,
+                    "complexity": 3,
+                    "scalability": 1
+                  }
+                },
+                {
+                  "id": "cut-gates",
+                  "name": "Ship fast, drop the human and authorization gates",
+                  "description": "Let the assistant take actions directly and keep the scope wide to hit the date.",
+                  "pros": [
+                    "Fastest path to a working end-to-end demo",
+                    "No approval latency for the user",
+                    "Least code to write in six weeks"
+                  ],
+                  "cons": [
+                    "Untrusted retrieved text can reach a capability, which is the one failure you cannot undo",
+                    "Irreversible actions with no gate turn a model mistake into a customer incident",
+                    "Remediation minutes dwarf the approval minutes the gate would have cost"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 1
+                  }
+                },
+                {
+                  "id": "cut-scope",
+                  "name": "Narrow to one task, keep evals and gates",
+                  "description": "Pick the single highest-value question type, ship it with a frozen eval set, an abstain path and a proposal gate, and refuse the rest.",
+                  "pros": [
+                    "A frozen set with an interval makes every later change safe to ship",
+                    "Abstain plus a human gate bounds the damage of the failures you cannot prevent",
+                    "One task means a short chain, and short chains beat better steps",
+                    "The eval set and the gate are reused by every capability you add later"
+                  ],
+                  "cons": [
+                    "Narrower launch, so some requested features are explicitly refused",
+                    "Labelling and gate work consume part of the six weeks",
+                    "Requires saying no to stakeholders with a number rather than a preference"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 9,
+                    "complexity": 5,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "cheap-model",
+                  "name": "Keep the scope, use the cheapest model everywhere",
+                  "description": "Hold the feature list and the date by moving every call to the smallest model tier.",
+                  "pros": [
+                    "Lowest per-call price and the widest surface for the budget",
+                    "No scope negotiation needed",
+                    "Easy to reverse later by upgrading a tier"
+                  ],
+                  "cons": [
+                    "Per successful task can rise even though per-call cost falls, because retries and cleanup are billed in human minutes",
+                    "A lower answer-accuracy rate multiplies with retrieval recall and lowers the grounded ceiling",
+                    "Without an eval set you cannot even see the quality you traded away"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 4,
+                    "complexity": 3,
+                    "scalability": 3
+                  }
+                }
+              ],
+              "explanation": "Metrics are declared judgements with an explicit direction: performance is the quality you can defend at release (a gain), cost is engineering and labelling effort inside the six weeks (a penalty), complexity is operational and code burden (a penalty), and scalability is how much of the work is reused by the next capability (a gain). The binding constraint is six weeks with one engineer, and the requirement that eliminates two candidates is that a wrong answer must be detectable before a user finds it and undoable after. Cutting evals removes the definition of correct; cutting gates removes the boundary between untrusted text and your capabilities, which is the only failure class you cannot repair afterwards. The cheapest-model plan looks like a budget win and can be a cost loss, because cost per successful task counts retries and human cleanup. Narrowing scope is the one plan that keeps both safety properties and converts the six weeks into reusable infrastructure: the frozen set and the gate outlive the first feature.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
