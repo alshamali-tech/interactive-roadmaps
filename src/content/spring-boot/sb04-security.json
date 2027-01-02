@@ -1,0 +1,371 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "spring-boot",
+    "title": "Spring Boot",
+    "description": "Enterprise Java with Spring: the IoC/DI container and AOP, Boot autoconfiguration and actuators, Spring MVC, Hibernate/JPA and Spring Data, Spring Security with OAuth2/JWT, Spring Cloud microservices, and testing - reusing the backend engineering fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "sb04-security",
+    "title": "Spring Security: AuthN, AuthZ, OAuth2, JWT",
+    "order": 40,
+    "description": "The security layer in front of every Spring endpoint: the ordered filter chain and its first-match rules, authentication versus authorization with the two exceptions and their translators, method security and password encoding - then OAuth2 resource-server validation of JWTs, the claim-to-authority mapping, and the priced choice between local verification and revocable tokens."
+  },
+  "lessons": [
+    {
+      "id": "sb-security",
+      "title": "Spring Security: Filter Chain, AuthN & AuthZ",
+      "description": "The three delegation layers and the first-matching SecurityFilterChain, authentication versus authorization with the SecurityContextHolder, the filter order and the 401/403 translators, first-match URL rules with a chain-order drill, method security and the ROLE_ prefix, password encoding, and the CSRF/session decision.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "spring-security",
+          "filter-chain",
+          "authentication",
+          "authorization",
+          "csrf"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-spring-data",
+        "be-auth-basics",
+        "be-sessions-jwt",
+        "be-hashing",
+        "be-vulnerabilities"
+      ],
+      "content": {
+        "markdown": "Every Spring service that remembers something eventually has to decide who may read it and who may change it. The moment you add spring-boot-starter-security, a wall of filters appears in front of your controllers, and the common complaint is that Spring Security feels like magic: a request is rejected and you cannot say which line rejected it. It is not magic. It is an ordered list of servlet filters with documented jobs, and once you can name the filter that ran, every surprise becomes a configuration you can read. This lesson gives you that list, the two questions it answers, and the ordering rules that decide the outcome. The backend auth lessons supply the concepts underneath: identity versus permission, password hashing, and the session-versus-token choice.\n\n## Three Layers of Delegation\n\nA request does not meet Spring Security directly. The servlet container knows one filter, DelegatingFilterProxy, which is a bridge from the container into the Spring application context. It delegates to a bean named springSecurityFilterChain, which is a FilterChainProxy. That proxy holds an ordered list of SecurityFilterChain objects, and each chain pairs a RequestMatcher with its own list of filters. For an incoming request the proxy walks the list in order and hands the request to the FIRST chain whose matcher matches. The rest are never consulted.\n\nThat first-match rule is the single most important fact in this lesson, and it is where most misconfiguration lives. If you declare a chain that matches any request and register it before a chain that matches only your admin paths, the admin chain is dead code: the broad chain swallowed every request before the specific one was ever asked. Order is declared with @Order on the chain bean, lower values first. The fix is always the same shape: specific matchers before general ones, and a catch-all last. The diagram below traces one request through a single chain so you can see where each decision happens.\n\n{{widget:sb-security-widget-1}}\n\n## Authentication and Authorization Are Two Questions\n\nAuthentication asks who you are; authorization asks what you may do. Spring models the answer to the first as an Authentication object holding a principal, credentials, and a collection of granted authorities, plus a flag for whether it was authenticated. An authentication filter - form login, HTTP Basic, or a bearer token filter - extracts credentials from the request and hands them to an AuthenticationManager, which delegates to one or more AuthenticationProviders until one succeeds. On success the Authentication is stored in the SecurityContextHolder, which by default is a ThreadLocal: the identity travels with the request thread and is cleared when the request ends.\n\nTwo consequences follow from the ThreadLocal. Code you run on another thread - an @Async method, a CompletableFuture, a parallel stream - does not inherit the identity unless you explicitly propagate it. And because the holder is cleared after each request, a stateless API re-authenticates on every call; there is no remembered login unless a session is configured. Authorization is the second question, answered later in the chain by the AuthorizationFilter and, optionally, again at the method boundary.\n\n## The Filter Order That Matters\n\nYou do not memorize all fifteen default filters, but you must know the relative order of a few. The authentication filters run early, because everything downstream needs an identity. ExceptionTranslationFilter runs after them and before the AuthorizationFilter; its whole job is to catch the two security exceptions and turn them into responses. An AuthenticationException - no identity, or a bad one - becomes a 401 through an AuthenticationEntryPoint. An AccessDeniedException - a valid identity that lacks permission - becomes a 403 through an AccessDeniedHandler. The AuthorizationFilter runs last, immediately before the request would reach your controller, and it is the gate that actually enforces your URL rules.\n\nThere is a nuance worth internalizing: an anonymous request is not an exception by itself. Spring installs an AnonymousAuthenticationFilter so that an unauthenticated request still carries an anonymous Authentication. When such a request hits a protected URL, the AuthorizationFilter denies it, and ExceptionTranslationFilter notices the principal is anonymous and routes to the entry point for a 401 rather than a 403. That is why an unauthenticated call to a protected endpoint returns 401, while an authenticated-but-forbidden call returns 403 - the same filter, two different translators, decided by whether an identity exists.\n\n## Authorization Rules: First Match Wins\n\nThe URL rules you write in authorizeHttpRequestMatchers are evaluated in declaration order, and the first matching rule decides. This is the same first-match discipline as the chain list, one level down. Write requestMatchers for your public paths with permitAll, then your admin paths with hasRole, then anyRequest as the final catch-all. If you put anyRequest().permitAll() first, every later rule is unreachable and your entire application is public - a mistake that compiles, starts, and passes a smoke test because the happy path works.\n\nThe drill below models exactly this matcher in plain JavaScript, because the site runs no JVM. A rule applies only when both its path pattern and its HTTP method match, the first applicable rule wins, and an unmatched request falls through to a secure default. Two bugs are planted: the method condition is ignored, and the fall-through permits instead of denying. Six tests, three failing. Fix both and the matcher behaves like the real one.\n\n{{widget:sb-security-widget-2}}\n\n## Method Security and the ROLE_ Prefix\n\nURL rules are coarse; sometimes the permission depends on the arguments or the returned object. @EnableMethodSecurity turns on @PreAuthorize and @PostAuthorize, evaluated with Spring Expression Language before and after a method call. hasRole('ADMIN') and hasAuthority('ROLE_ADMIN') are the same check: hasRole adds the ROLE_ prefix for you, while hasAuthority expects the exact string. Mixing the two is a classic bug - granting ROLE_ADMIN but checking hasAuthority('ADMIN') denies a user who genuinely has the role. Pick one convention and keep it.\n\nMethod security is implemented with the same proxy machinery you met in the AOP lesson, so it inherits the same boundary: a self-invocation bypasses the proxy and the annotation never runs, and a private or final method cannot be advised at all. The protection is real only when the call crosses the proxy.\n\n## Passwords: DelegatingPasswordEncoder\n\nStored passwords must be slow salted hashes, as the backend hashing lesson prices. Spring's DelegatingPasswordEncoder makes the algorithm explicit by prefixing each stored hash with an identifier in curly braces, such as a bcrypt marker, so the encoder knows which algorithm to use when verifying. This is what lets you migrate algorithms without forcing every user to reset: new passwords use the current default, old hashes keep their marker and still verify, and you can re-encode on successful login. A raw password stored without a marker fails to match any encoder, which is the correct, loud failure rather than a silent accept.\n\n## CSRF, Sessions, and the Stateless Choice\n\nCross-site request forgery exploits the fact that a browser attaches cookies automatically. If your application authenticates with a session cookie, a state-changing request can be forged from another site, so Spring enables CSRF protection by default and expects a token on unsafe methods. A pure API that authenticates with a bearer token in an Authorization header is not vulnerable to this particular attack, because the browser does not attach that header automatically - so for a stateless token API you disable CSRF and set the session creation policy to STATELESS. Disabling CSRF for a cookie-session application, by contrast, removes a real defense. The decision is about how the credential travels, not about convenience. Remember that the CORS filter, when present, must run before authentication so a preflight request is answered before the security chain rejects it; Spring integrates CORS into the chain when you configure it, which is why a standalone CORS filter placed after security is a recurring source of blocked preflights. CORS is a separate door entirely - it governs cross-origin reads in the browser - and the backend CORS lesson covers it; do not confuse the two.\n\n## Two Chains: API and Admin\n\nReal applications rarely run one chain. A JSON API and a server-rendered admin console want different authentication mechanisms, different session policies, and different CSRF decisions, so you declare two SecurityFilterChain beans with distinct matchers and orders. The API chain matches your API paths, authenticates with a bearer token, creates no session, and disables CSRF; the admin chain matches the console paths, uses form login with a session, and keeps CSRF on. The API chain gets the lower order value so it is consulted first for API paths, and the admin chain catches the rest.\n\n    @Bean\n    @Order(1)\n    SecurityFilterChain apiChain(HttpSecurity http) throws Exception {\n        http.securityMatcher(API_PATHS)\n            .authorizeHttpRequests(a -> a\n                .requestMatchers(PUBLIC_PATHS).permitAll()\n                .anyRequest().authenticated())\n            .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))\n            .sessionManagement(s -> s.sessionCreationPolicy(STATELESS))\n            .csrf(AbstractHttpConfigurer::disable);\n        return http.build();\n    }\n\nThe constants stand for path patterns and the stateless policy enum; the shape is what matters. Notice that each chain is a complete, self-contained security policy. A request matched by the API chain never sees the admin chain's form login, which is exactly why a broad matcher on the first chain is so destructive: it does not merely add a rule, it removes every other chain from consideration for those paths.\n\n## Session Management and Logout\n\nWhen you do use sessions, Spring adds protections you should know are there. Session fixation protection issues a new session id at login so an attacker who planted a known id cannot ride it into an authenticated session. Concurrent-session control can cap how many sessions one user holds and either block a new login or expire the oldest. Logout is a filter, not a controller you write: it invalidates the session, clears the SecurityContextHolder, removes the remember-me cookie, and redirects. Remember-me itself is a separate, opt-in mechanism that trades a longer-lived cookie for convenience, and it deserves the same scrutiny as any persistent credential. For a stateless API none of this applies, because there is no session to fix, cap, or invalidate - which is a genuine simplification and one of the reasons teams choose tokens.\n\n## Testing the Wall\n\nSecurity configuration is code, so it gets tests. MockMvc drives the filter chain without a running server, and @WithMockUser installs a synthetic Authentication with chosen authorities so you can assert both sides of every rule: an anonymous request to a protected path returns 401, an authenticated user without the role returns 403, and a user with the role succeeds. The test that catches the shadowed-rule incident is the forbidden one - assert that a request you expect to be denied actually is. A suite that only tests the happy path will pass against a configuration that permits everything, which is precisely the failure this lesson keeps returning to.\n\n## Failure Mode: The Rule That Shadowed the Rest\n\nThe incident worth rehearsing: an admin endpoint is public in production. The rules read anyRequest().permitAll() declared before the admin matcher, so the catch-all matched first and the admin rule never ran. Nothing errored; the configuration was simply ordered wrong. The prevention is a test that asserts a forbidden request is actually forbidden, plus the habit of reading rules top to bottom as a first-match list. The same triage answers the 401-versus-403 question: ask whether an identity existed, then ask which rule matched, in that order.\n\n## Honest Scope\n\nThe drill is a declared model of the URL matcher, not Spring Security itself: real Ant and MVC path matching handle more patterns, and real chains carry many more filters. Version-specific defaults - the exact filter list, the lambda DSL surface, session policy names - drift between releases; the delegation model, first-match ordering, the two exceptions and their translators, and the proxy boundary are the stable parts. Reactive security, ACLs, and SAML are real topics this lesson does not cover.\n\n## Check Yourself\n\nWithout scrolling: name the three delegation layers from the container to a chain; state which exception becomes 401 and which becomes 403, and which filter translates them; and explain why anyRequest().permitAll() declared first makes an admin rule unreachable.\n\n## Key Takeaways\n\n- DelegatingFilterProxy to FilterChainProxy to the first matching SecurityFilterChain: order decides, so specific matchers come before general ones.\n- Authentication is who you are, stored in a ThreadLocal SecurityContextHolder; authorization is what you may do, enforced last by the AuthorizationFilter.\n- ExceptionTranslationFilter turns AuthenticationException into 401 and AccessDeniedException into 403; anonymous requests route to the 401 entry point.\n- URL rules are first-match-wins; a catch-all declared early swallows every later rule. Method security uses the same proxy boundary as AOP.\n- CSRF protects cookie-session apps; a stateless bearer API disables it and goes STATELESS. Passwords use a delegating encoder with an algorithm marker.\n",
+        "widgets": [
+          {
+            "id": "sb-security-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One Request Through the Filter Chain",
+                "nodes": [
+                  {
+                    "id": "req",
+                    "label": "Request arrives",
+                    "type": "input",
+                    "description": "The servlet container hands the request to DelegatingFilterProxy, which delegates to the FilterChainProxy bean in the Spring context."
+                  },
+                  {
+                    "id": "match",
+                    "label": "First matching chain",
+                    "type": "process",
+                    "description": "FilterChainProxy walks its ordered SecurityFilterChain list and hands the request to the first chain whose RequestMatcher matches; later chains are never consulted."
+                  },
+                  {
+                    "id": "auth",
+                    "label": "Credentials valid?",
+                    "type": "decision",
+                    "description": "The authentication filter extracts credentials and the AuthenticationManager validates them through its providers; success produces an Authentication, failure raises AuthenticationException."
+                  },
+                  {
+                    "id": "entry",
+                    "label": "401 entry point",
+                    "type": "output",
+                    "description": "ExceptionTranslationFilter catches AuthenticationException or an anonymous denial and invokes the AuthenticationEntryPoint, which sends 401 with a challenge."
+                  },
+                  {
+                    "id": "ctx",
+                    "label": "SecurityContext set",
+                    "type": "process",
+                    "description": "The authenticated Authentication is stored in the SecurityContextHolder ThreadLocal for this request; it is cleared when the request ends."
+                  },
+                  {
+                    "id": "authz",
+                    "label": "Rule allows?",
+                    "type": "decision",
+                    "description": "The AuthorizationFilter evaluates the URL rules in declaration order; the first matching rule decides permit, deny, or require a role."
+                  },
+                  {
+                    "id": "denied",
+                    "label": "403 denied",
+                    "type": "output",
+                    "description": "An authenticated identity that lacks permission raises AccessDeniedException, which ExceptionTranslationFilter routes to the AccessDeniedHandler for a 403."
+                  },
+                  {
+                    "id": "mvc",
+                    "label": "Controller responds",
+                    "type": "output",
+                    "description": "With authorization passed the request reaches the DispatcherServlet and controller; method security may re-check at the proxy boundary."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "req",
+                    "to": "match",
+                    "label": "delegate"
+                  },
+                  {
+                    "from": "match",
+                    "to": "auth",
+                    "label": "match"
+                  },
+                  {
+                    "from": "auth",
+                    "to": "entry",
+                    "label": "no"
+                  },
+                  {
+                    "from": "auth",
+                    "to": "ctx",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "ctx",
+                    "to": "authz",
+                    "label": "authorize"
+                  },
+                  {
+                    "from": "authz",
+                    "to": "denied",
+                    "label": "no"
+                  },
+                  {
+                    "from": "authz",
+                    "to": "mvc",
+                    "label": "yes"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sb-security-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "const pickRule = (rules, path, method) => {\n  for (const r of rules) {\n    const hit = r.pattern.endsWith('/**')\n      ? path.startsWith(r.pattern.slice(0, -3))\n      : path === r.pattern;\n    if (hit) return r.decision;\n  }\n  return 'permit';\n};",
+              "hint": "Two rules of the matcher. A rule applies only when BOTH its path pattern and its HTTP method match (method ANY matches every method), and the first applicable rule wins - a GET-only permit must not decide a POST. And when no rule matches, a secure default denies; it never permits. The function gets both wrong.",
+              "testCases": [
+                "pickRule([{pattern:'/public/**',method:'GET',decision:'permit'}],'/public/docs','GET' => 'permit'",
+                "pickRule([{pattern:'/public/**',method:'GET',decision:'permit'},{pattern:'/public/**',method:'ANY',decision:'authenticated'}],'/public/docs','POST' => 'authenticated'",
+                "pickRule([{pattern:'/orders',method:'ANY',decision:'authenticated'}],'/orders','POST' => 'authenticated'",
+                "pickRule([{pattern:'/orders',method:'ANY',decision:'authenticated'}],'/secret','GET' => 'deny'",
+                "pickRule([{pattern:'/admin/**',method:'GET',decision:'permit'},{pattern:'/admin/**',method:'ANY',decision:'role:ADMIN'}],'/admin/users','DELETE' => 'role:ADMIN'",
+                "pickRule([{pattern:'/admin/**',method:'ANY',decision:'role:ADMIN'}],'/admin/users','GET' => 'role:ADMIN'"
+              ],
+              "title": "Fix the Rule Matcher"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sb-oauth-jwt",
+      "title": "OAuth2 & JWT Authentication",
+      "description": "The resource-server versus client starters, what the JWT decoder wires and validates, JWT anatomy and the signature-not-encryption rule, the validation checklist and clock skew, the claim-to-authority converter, refresh and revocation, and the priced sessions-versus-JWT choice for a payments API.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "oauth2",
+          "jwt",
+          "resource-server",
+          "jwks",
+          "token-validation"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-security",
+        "be-oauth-oidc",
+        "be-sessions-jwt"
+      ],
+      "content": {
+        "markdown": "The previous lesson secured a service that owns its own login. Most real systems do not: they accept tokens issued by a separate authorization server, and they must decide what those tokens prove. Spring Boot ships two different starters for the two different jobs, and confusing them is the most common OAuth2 mistake in the Spring world. A resource server validates tokens on incoming requests; a client obtains tokens and calls other services on someone's behalf. This lesson is mostly about the resource server, because that is what an API is, and it prices the decision that the backend sessions-versus-JWT lesson introduces: where the truth about a token lives, and what you pay to check it.\n\n## Three Roles, Two Starters\n\nOAuth2 names three parties. The authorization server issues tokens after authenticating a user or a client. The client is an application that wants to call an API, and it obtains a token - through the authorization code flow with PKCE for a human, or client credentials for a service. The resource server is the API itself: it never issues tokens, it only validates them and maps them to authorities. spring-boot-starter-oauth2-resource-server wires the validation side; spring-boot-starter-oauth2-client wires the obtaining side. A backend-for-frontend that both logs users in and calls downstream APIs needs both. A pure API needs only the resource server, and adding the client starter to it is a smell that someone confused the roles.\n\n## What the Resource Server Wires\n\nAdd the resource server starter and point it at an issuer, and Boot configures a BearerTokenAuthenticationFilter plus a JwtDecoder. The filter extracts the token from the Authorization header and passes it to the decoder. With an issuer-uri property, the decoder fetches the provider's OpenID configuration, discovers the JSON Web Key Set endpoint, and caches the public keys. From then on, validation is local: the signature is checked against a cached key, and the claims are checked against the configured issuer and audience. No network call happens per request, which is the entire performance argument for JWTs. The diagram traces one bearer request through this path, including the two places it can be rejected.\n\n{{widget:sb-oauth-jwt-widget-1}}\n\n## JWT Anatomy, and What It Is Not\n\nA JWT is three base64url segments joined by dots: a header naming the algorithm and key id, a payload of claims, and a signature over the first two. Base64url is encoding, not encryption - anyone holding the token can read the payload, so a JWT must never carry a secret. The signature is what makes it trustworthy. With RS256 the authorization server signs with a private key and every resource server verifies with the public key from the JWKS; the private key never leaves the issuer. HS256 instead uses a shared secret, which means every verifier can also forge - acceptable inside one trusted service, dangerous across many. Two historical attacks are worth naming: accepting alg=none, and letting a token switch RS256 to HS256 so the public key is treated as a shared secret. A correct decoder pins the expected algorithms and rejects both. The key id in the header lets the issuer rotate keys: a verifier that meets an unknown kid refetches the JWKS once, rather than failing every request.\n\n## The Validation Checklist\n\nA token is accepted only when every check passes. The signature must verify against a trusted key. The exp claim must be in the future and nbf in the past, with a small clock-skew allowance - Spring defaults to sixty seconds - because clocks on different machines disagree. The iss claim must equal the configured issuer, so a token from a different provider is rejected. The aud claim must include this API, so a token minted for another service cannot be replayed here. Skipping the audience check is a real vulnerability: a token issued for a low-privilege API would be accepted by a high-privilege one that shares the issuer. Each failed check produces a 401 with a WWW-Authenticate header describing the error, which is the resource server's entry point doing its job.\n\n## From Claims to Authorities\n\nA validated JWT becomes a JwtAuthenticationToken, but the raw claims are not yet Spring authorities. A JwtAuthenticationConverter maps them: by default the scope or scp claim becomes authorities prefixed with SCOPE_, so a token with scope orders.read grants SCOPE_orders.read. If your issuer puts roles in a custom claim, you supply a converter that reads that claim and prefixes ROLE_ so hasRole works as in the previous lesson. This is where the two lessons meet: the URL rules and @PreAuthorize expressions you already wrote now evaluate against authorities that came from a token instead of a local login. Forgetting the converter is why a perfectly valid token still gets 403 - the identity is present, but no authority matches the rule.\n\n## The Client Starter, Briefly\n\nWhen your application must call another API, the client starter manages the token lifecycle through an OAuth2AuthorizedClientManager: it obtains a token, attaches it to outgoing requests, and refreshes it when it expires. A token-relay filter forwards the incoming bearer token to a downstream call; a client-credentials manager fetches a fresh token for service-to-service work. The point for this lesson is the boundary: the client starter is about obtaining and refreshing, the resource server about validating. Keep them separate in your head and the configuration stops being confusing.\n\n## Configuring the Resource Server\n\nThe whole validation side is a few lines. You declare a chain that requires authentication for your paths and enables the JWT resource server; the issuer-uri property does the discovery.\n\n    @Bean\n    SecurityFilterChain api(HttpSecurity http) throws Exception {\n        http.authorizeHttpRequests(a -> a\n                .requestMatchers(PUBLIC_PATHS).permitAll()\n                .anyRequest().authenticated())\n            .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))\n            .sessionManagement(s -> s.sessionCreationPolicy(STATELESS));\n        return http.build();\n    }\n\nWith the issuer configured, Boot builds a JwtDecoder that fetches the provider metadata, caches the JWKS, and validates signature, expiry, issuer and audience. To require a specific audience you add a validator to the decoder rather than trusting the default, because the default checks the issuer but not necessarily the audience your API needs. That one addition is the difference between accepting any token from the issuer and accepting only tokens minted for this service.\n\n## Key Rotation and the JWKS Cache\n\nThe issuer signs with a private key and publishes the matching public key in the JWKS, identified by a key id. When the issuer rotates keys it publishes the new key alongside the old one for a grace period, so tokens signed before the rotation still verify. A resource server caches the key set and, on meeting an unknown key id, refetches once. Two failure modes follow. If the issuer removes the old key too early, in-flight tokens signed with it start failing - the grace period must outlive the token lifetime. And if every resource server refetches on every request because caching is misconfigured, the JWKS endpoint becomes a hot dependency; the cache is what keeps validation local and cheap.\n\n## Refresh Tokens and Reuse Detection\n\nShort access-token expiry only works if clients can renew without re-prompting the user, which is what refresh tokens are for. A refresh token is long-lived and sent only to the authorization server, never to the resource server. Rotation means each refresh issues a new refresh token and invalidates the old one; reuse detection means that if an old, already-rotated refresh token is presented again, the server treats it as a stolen-token signal and revokes the whole family. This is how a system narrows the access-token window to minutes while keeping users logged in for days, and it is the honest answer to the revocation gap: you cannot revoke a JWT mid-flight, but you can stop renewing it and let it expire quickly.\n\n## The Backend-for-Frontend Shape\n\nA single-page app that talks to several APIs faces a choice: hold tokens in the browser, or keep them server-side. The backend-for-frontend pattern puts a thin server between the browser and the APIs; that server is an OAuth2 client, holds the tokens, and gives the browser only a session cookie. The browser never sees an access token, which removes the token-theft surface that the frontend security lesson prices, at the cost of running one more service and reintroducing sessions and CSRF at that edge. It is the shape to reach for when the client is a browser and the threat model includes cross-site scripting; a pure machine-to-machine API has no browser and needs none of it.\n\n## Sessions Versus JWT, Priced\n\nThe backend sessions lesson frames the trade-off; here it is as arithmetic. A server-side session is a lookup you control: revoking it is deleting a row, effective immediately, at the cost of a shared store and a lookup per request. A JWT is a signed statement that is valid until it expires, verified locally with no lookup - and that local verification is exactly why you cannot easily revoke it. A stolen JWT with a twenty-four-hour expiry is usable for up to twenty-four hours, averaging twelve; the same token with a fifteen-minute expiry is usable for at most fifteen minutes, averaging seven and a half. Short expiry plus refresh tokens narrows the window but does not close it. At a declared thousand requests per second, local RS256 verification at a tenth of a millisecond costs about a hundred milliseconds of CPU per second - a tenth of one core - while opaque-token introspection adds a network round trip per request, say eight milliseconds, and a thousand introspection calls per second against the issuer, which becomes a dependency you must keep alive. The trade-off below asks you to choose for a payments API that must honor logout within a bounded window.\n\n{{widget:sb-oauth-jwt-widget-2}}\n\n## Opaque Tokens and Introspection\n\nNot every token is a JWT. An opaque token is a random string with no readable claims, and the resource server validates it by calling the authorization server's introspection endpoint, which answers whether the token is active and which scopes it carries. Spring's resource server supports this through an opaque-token decoder in place of the JWT decoder. The trade is exact: you gain instant revocation, because the issuer can mark a token inactive and the next introspection sees it, and you pay a network round trip on every request plus a hard dependency on the issuer's availability. Teams that must honor logout immediately often choose this, or a hybrid that verifies a short JWT locally but consults a small revocation list for the exceptions. The mechanism is a dial between local-and-cheap and revocable, not a binary choice, and the right setting depends on the window your product promises.\n\n## Failure Mode: The Expired-Token Storm\n\nThe incident worth rehearsing: after a deploy, every request returns 401. The cause is rarely the signature. It is clock skew - a resource server whose clock runs ahead rejects tokens as not-yet-valid or already-expired - or an audience mismatch introduced by a configuration change, or a JWKS refetch that fails because the issuer endpoint moved. The triage reads the WWW-Authenticate header first, because it names the failed check, then compares the token's iss and aud claims against the configured values, then checks the clock. A second, quieter failure is the missing converter: tokens validate, authorities are empty, and every protected route returns 403 while public routes work - a pattern that points straight at the claim-to-authority mapping rather than at validation.\n\n## Honest Scope\n\nThe numbers are a declared cost model for comparing shapes, not measurements of any provider: verification time, introspection latency and token size vary by algorithm, network and issuer. Exact property names and converter APIs drift between Spring Security versions; the roles, the validation checklist, the local-verification-versus-revocation tension and the claim-to-authority mapping are stable. Token encryption, DPoP, mutual TLS binding and the full set of OAuth2 flows are real topics this lesson does not cover.\n\n## Check Yourself\n\nWithout scrolling: name the two starters and which job each does; list the four checks a JWT must pass and the default clock-skew allowance; and explain why a fifteen-minute expiry narrows but does not close the revocation window.\n\n## Key Takeaways\n\n- Resource server validates incoming tokens; client obtains and refreshes them. Different starters, different jobs - a pure API needs only the resource server.\n- A JWT is signed, not encrypted: read the payload freely, trust only the signature, pin the algorithms, and let the key id drive JWKS rotation.\n- Accept a token only when signature, exp/nbf, iss and aud all pass; skipping aud lets another service's token replay here.\n- A JwtAuthenticationConverter turns scope and role claims into SCOPE_ and ROLE_ authorities; a missing converter is a valid token with 403 everywhere.\n- Local JWT verification scales but cannot revoke before expiry; introspection revokes instantly but adds a round trip and a dependency. Choose by the revocation window you must honor.\n",
+        "widgets": [
+          {
+            "id": "sb-oauth-jwt-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One Bearer Request, Validated",
+                "nodes": [
+                  {
+                    "id": "req",
+                    "label": "Bearer request",
+                    "type": "input",
+                    "description": "An API request arrives with an Authorization Bearer header; the resource server never issues tokens, it only validates them."
+                  },
+                  {
+                    "id": "extract",
+                    "label": "BearerToken filter",
+                    "type": "process",
+                    "description": "BearerTokenAuthenticationFilter extracts the token from the header and passes it to the configured decoder as an authentication request."
+                  },
+                  {
+                    "id": "decode",
+                    "label": "Token valid?",
+                    "type": "decision",
+                    "description": "The JwtDecoder verifies the signature against a cached JWKS key and checks exp, nbf, iss and aud; any failed check raises an authentication exception."
+                  },
+                  {
+                    "id": "reject",
+                    "label": "401 invalid_token",
+                    "type": "output",
+                    "description": "A failed validation becomes a 401 with a WWW-Authenticate header naming the error; this is the resource server's entry point."
+                  },
+                  {
+                    "id": "convert",
+                    "label": "Map authorities",
+                    "type": "process",
+                    "description": "A JwtAuthenticationConverter turns scope and role claims into SCOPE_ and ROLE_ authorities on a JwtAuthenticationToken."
+                  },
+                  {
+                    "id": "authz",
+                    "label": "Authority allows?",
+                    "type": "decision",
+                    "description": "The AuthorizationFilter and any PreAuthorize expression evaluate the mapped authorities against the rule for this path or method."
+                  },
+                  {
+                    "id": "forbidden",
+                    "label": "403 insufficient",
+                    "type": "output",
+                    "description": "A valid identity without the required authority is denied with 403, often insufficient_scope; the token was fine, the permission was not."
+                  },
+                  {
+                    "id": "api",
+                    "label": "Resource served",
+                    "type": "output",
+                    "description": "With authorities satisfied the controller runs and returns the resource; no session is created, so the next request re-validates its token."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "req",
+                    "to": "extract",
+                    "label": "bearer"
+                  },
+                  {
+                    "from": "extract",
+                    "to": "decode",
+                    "label": "decode"
+                  },
+                  {
+                    "from": "decode",
+                    "to": "reject",
+                    "label": "no"
+                  },
+                  {
+                    "from": "decode",
+                    "to": "convert",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "convert",
+                    "to": "authz",
+                    "label": "convert"
+                  },
+                  {
+                    "from": "authz",
+                    "to": "forbidden",
+                    "label": "no"
+                  },
+                  {
+                    "from": "authz",
+                    "to": "api",
+                    "label": "yes"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sb-oauth-jwt-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A payments API accepts tokens from a central authorization server and must honor logout and revocation within a bounded window, at a declared thousand requests per second. Pick the token strategy. Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better).",
+              "options": [
+                {
+                  "id": "jwt",
+                  "name": "Stateless JWT resource server",
+                  "description": "Short-lived RS256 JWTs (fifteen-minute expiry) verified locally against a cached JWKS; no per-request network call.",
+                  "pros": [
+                    "Local verification scales horizontally with no issuer round trip",
+                    "No shared session store to operate"
+                  ],
+                  "cons": [
+                    "Valid until expiry, so revocation has a gap up to the TTL",
+                    "A readable payload travels on every request"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 4,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "opaque",
+                  "name": "Opaque tokens plus introspection",
+                  "description": "Random tokens validated by calling the issuer's introspection endpoint on each request.",
+                  "pros": [
+                    "Instant revocation: the next introspection sees an inactive token",
+                    "Small tokens with no readable claims"
+                  ],
+                  "cons": [
+                    "A network round trip on every request",
+                    "The issuer becomes a hard runtime dependency"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 5,
+                    "complexity": 5,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "session",
+                  "name": "Server-side sessions",
+                  "description": "A session cookie backed by a shared store the API controls directly.",
+                  "pros": [
+                    "Revocation is deleting a row, effective immediately",
+                    "Mature, well-understood logout and fixation protection"
+                  ],
+                  "cons": [
+                    "A shared session store and a lookup per request",
+                    "CSRF surface and poor fit for cross-domain callers"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 4,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "hybrid",
+                  "name": "Short JWT plus a revocation list",
+                  "description": "Verify a short JWT locally but consult a small distributed deny-list for revoked ids before honoring it.",
+                  "pros": [
+                    "Mostly local verification with a bounded revocation window",
+                    "Revocation without a full introspection round trip"
+                  ],
+                  "cons": [
+                    "Two mechanisms to build and keep consistent",
+                    "The list must propagate fast enough to honor the window"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 7,
+                    "complexity": 8,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Name the binding axis before scoring: it is the revocation window the product promises, not raw throughput. Pure JWT wins performance and scalability because verification is local, and that is exactly its trap here - a stolen or logged-out token stays valid until expiry, so it only fits when a fifteen-minute window is acceptable. Opaque introspection and server-side sessions revoke immediately and pay a per-request lookup or round trip plus a dependency; for a payments API with a strict logout SLA one of these is the defensible default. The hybrid buys a bounded window with mostly-local verification but is the most complex to operate and only worth it at scale. State which window you must honor and why the highest-scoring option is not automatically the right one.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
