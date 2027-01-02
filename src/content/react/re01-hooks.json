@@ -1,0 +1,381 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "react",
+    "title": "React",
+    "description": "Build modern React UIs: components and rendering, hooks in depth, client routing and state, styling and component libraries, data fetching and forms, types and testing, meta-frameworks and server APIs, animation and React Native - reusing the frontend/backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "re01-hooks",
+    "title": "Hooks In Depth",
+    "description": "State as a snapshot and effects as synchronization, context propagation and reducer state machines, the real cost of memoisation and the difference between a ref and state, and extracting behaviour into custom hooks with honest dependencies.",
+    "order": 10
+  },
+  "lessons": [
+    {
+      "id": "re-state-effects",
+      "title": "useState & useEffect: State and Synchronization",
+      "description": "A state value is a snapshot for one render, batching means one render per event, and an effect synchronises an external system rather than reacting to a click - with a lost-increments drill and an effect-lifecycle lab.",
+      "prerequisites": [
+        "re-tooling-vite",
+        "fe-react-state"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "hooks",
+          "usestate",
+          "useeffect",
+          "cleanup"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "State looks like a variable and behaves like a photograph. That single sentence explains most of the confusion people have with the two hooks in this lesson. A state value is a snapshot taken when the component rendered, and it does not change while that render is running. An effect is not a lifecycle event you hook into; it is a way to keep something outside React in step with what is on screen. Once those two ideas are solid, the dependency array stops being a mystery and the rules of hooks stop feeling arbitrary.\n\n## A State Value Is a Snapshot\n\nWhen React calls your component, it hands you the state values for that particular render. Inside that call, the number you read is fixed. Calling the setter does not rewrite the number in your hand; it asks React to render again with a new one. This is why reading state immediately after setting it shows the old value, and why a timeout created during a render still sees the values from that render even if the state has moved on by the time it fires. Nothing is stale in the sense of being broken. The function is simply holding a photograph of a moment that has passed.\n\n## Batching Means One Render Per Event\n\nReact collects the updates that happen during one event and renders once at the end. Three setters in a single click produce one render, not three. That is good for performance and surprising for arithmetic. If you write three increments as a plain value computed from the snapshot, all three compute the same number from the same photograph, and the result is one increment. If you write them as updater functions, each receives the result of the one before it, and the result is three. The drill below is exactly this distinction, expressed as data so you can watch the queue drain.\n\n{{widget:re-state-effects-widget-1}}\n\n## The Failure Mode: Lost Increments\n\nSymptom: a counter wired to a plus-three button only ever advances by one, and a second button that doubles the value appears to ignore whatever the first button just did. Diagnosis: the value form of the setter was used where the updater form was needed, so every queued update computed from the same render snapshot; and the updater functions were handed the original snapshot instead of the running value, so they too ignored the queue. Fix: use the value form when the next state does not depend on the previous one, and the updater form when it does. Three of the six tests fail, and they fail for two different reasons. Separating those reasons is the exercise.\n\n## Effects Synchronize, They Do Not React\n\nThe mental model that causes the most damage is thinking of an effect as a handler that runs when something happens. It is not. An effect runs after the screen has been updated, and its job is to make an external system agree with what was just rendered: open a socket, subscribe to a store, set a document title, start an animation. If the work is a response to a user action rather than a consequence of being on screen, it belongs in the event handler, not in an effect. Putting a click's work into an effect means it also runs on mount, on unrelated re-renders, and in development twice, which is how a form ends up submitting itself.\n\n## The Dependency Array Is a Contract\n\nThe array is not a tuning knob. It is a list of every value from the component that the effect reads and that can change over time. If you list them honestly, React can decide correctly whether the outside world needs resynchronising. If you omit one, the effect keeps using the photograph from the render where it last ran, which is the stale-closure bug in its purest form. The lint rule that asks for a missing dependency is not being pedantic; it has noticed that your effect reads a value it did not declare. The right response is almost never to silence the rule. It is to remove the dependency by moving the value inside the effect, or to accept it and let the effect resynchronise.\n\n{{widget:re-state-effects-widget-2}}\n\n## Cleanup Runs Before the Next Setup\n\nAn effect may return a function, and React calls it before running the effect again and once more when the component goes away. That ordering is the whole reason subscriptions do not pile up. Without cleanup, every re-run leaves the previous subscription alive, and after four renders you have four listeners delivering the same event to a component that only wanted one. The lab counts those leftovers explicitly. Turn cleanup on and the stale count drops to zero; turn it off and it climbs with the number of runs. This is not a subtle memory concern; it is duplicate side effects, which usually shows up as duplicated network traffic or a notification appearing twice.\n\n## Why Development Runs It Twice\n\nIn development React mounts, unmounts and remounts a component to check that your effects are symmetric. Setup runs, cleanup runs, setup runs again. If your effect is written correctly the second setup produces the same world as the first and nothing is duplicated. If it is not, you see the symptom immediately instead of months later when a user navigates back and forth. The lab models this with a strict switch so the extra setup and one teardown are visible as numbers rather than as a confusing log line. The lesson is not to suppress the double invocation but to make the effect survivable.\n\n## What Does Not Belong in an Effect\n\nDeriving data does not belong in an effect. If a filtered list can be computed from the query and the items during render, computing it in an effect and storing it in state adds a render, a moment where the two disagree, and a dependency array to maintain. Resetting state when a prop changes usually does not belong either; a key on the component expresses it more honestly. Telling a parent about something that just happened belongs in the handler that caused it. A useful test is to ask what external system is being synchronised. If the answer is nothing, the effect is probably a computation in disguise.\n\n## The Rules of Hooks and Why They Exist\n\nCall hooks at the top level of the component, never inside a condition, a loop or a nested function, and call them only from components or other hooks. The reason is mechanical rather than stylistic: React stores hook state in a list indexed by call order. If a condition skips a hook on one render, every later hook reads the slot belonging to its neighbour, and the component starts reading somebody else's memory. That is why the failure is so bizarre when it happens, and why the rule is absolute. If you need a conditional behaviour, put the condition inside the hook's body or inside the effect, not around the call.\n\n## A Worked Pass Through the Lab\n\nTake the default configuration: four renders, no dependency array, no cleanup, strict mode off. With no array the effect runs after every render, so four runs. Each run subscribes. Nothing ever unsubscribes, so three subscriptions are stale by the end and the verdict is a leak. Now add cleanup: the same four runs happen, but each is torn down before the next, so the stale count is zero and the verdict changes to resubscribing every render, which is correct but wasteful. Finally give the effect a stable dependency list: one run, one subscription, nothing stale. Three configurations, three different verdicts, and the difference between them is two lines of code.\n\n## Reading the Numbers Honestly\n\nThe lab is a declared model of the effect lifecycle, not React running in this page. The counts follow the rules described above exactly, but real components have more moving parts: a parent re-render, a context change, a suspense boundary. What the model is for is making the shape of the cost visible. Runs grow with renders when the array is missing or unstable. Leftovers grow with runs when cleanup is missing. Strict mode adds one setup and one teardown at mount and nothing else. Those three sentences are the transferable part.\n\n## Effects and the Server Boundary\n\nAn effect that fetches is the most common and the most misshapen use of the pattern. It is legitimate for a first load, but it arrives without deduplication, without cancellation by default, without a cache and without a retry policy, so every team that writes it ends up writing those four things by hand. The data module later in this track replaces that hand-rolled machinery with a query cache. Until then, the minimum honest version has a cleanup that marks the request as superseded, a dependency list containing every input to the request, and a state machine that clears the previous error when a new request starts. Anything less produces a screen that can show a spinner, an error and stale rows simultaneously.\n\n## A Second Worked Case: The Document Title\n\nSetting the document title is the cleanest possible effect, and it is worth walking because nothing else is involved. The external system is the browser tab. The value it must agree with is the current page name. The effect reads the name, assigns the title, and needs no cleanup because there is nothing to undo. Its dependency list contains exactly the name. Change the name and the tab updates; re-render for an unrelated reason and the effect does not run, because the declared dependency did not change. If you can explain why that effect has no cleanup and why its array has one entry, you understand the pattern.\n\n## Key Takeaways\n\n- A state value is a snapshot for one render; the setter schedules the next render rather than editing the current one.\n- Use the updater form whenever the next value depends on the previous one, because batching means one render per event.\n- An effect synchronises an external system with what was rendered; work caused by a user action belongs in the handler.\n- The dependency array is a complete list of reactive values the effect reads, not a performance dial.\n- Retrieval prompt: without looking, say why three plain increments in one click produce one, and what cleanup prevents.",
+        "widgets": [
+          {
+            "id": "re-state-effects-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the batch: value form versus updater form",
+              "brokenCode": "function applyBatch(start, updates) {\n  var value = start;\n  for (var i = 0; i < updates.length; i++) {\n    var u = updates[i];\n    if (u.fn) value = u.fn(start);\n    else value = value + u.value;\n  }\n  return value;\n}",
+              "hint": "Two independent bugs. Value-form updates accumulate instead of replacing, and updater functions receive the original snapshot instead of the running value. Test 2 isolates the first; tests 4 and 5 isolate the second.",
+              "testCases": [
+                "applyBatch(0, [{ value: 5 }]) => 5",
+                "applyBatch(0, [{ value: 5 }, { value: 9 }]) => 9",
+                "applyBatch(2, [{ fn: function (n) { return n + 1; } }]) => 3",
+                "applyBatch(0, [{ fn: function (n) { return n + 1; } }, { fn: function (n) { return n + 1; } }]) => 2",
+                "applyBatch(0, [{ value: 5 }, { fn: function (n) { return n * 2; } }]) => 10",
+                "applyBatch(7, []) => 7"
+              ]
+            }
+          },
+          {
+            "id": "re-state-effects-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Effect lifecycle lab (declared model)",
+              "initialState": "renders=4\ndeps=none\ncleanup=no\nstrict=no",
+              "processFunction": "function process(input) {\n  var KEYS = ['renders', 'deps', 'cleanup', 'strict'];\n  var cfg = { renders: 4, deps: 'none', cleanup: 'no', strict: 'no' };\n  var notes = [];\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  for (var i = 0; i < toks.length; i++) {\n    var t = toks[i];\n    var k = '';\n    var v = '';\n    if (t === '=' || t === ':') {\n      k = i > 0 ? toks[i - 1] : '';\n      v = i + 1 < toks.length ? toks[i + 1] : '';\n      i += 1;\n    } else {\n      var eq = t.indexOf('=');\n      var co = t.indexOf(':');\n      var sep = -1;\n      if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n      else if (co >= 0) sep = co;\n      if (sep >= 0) {\n        k = t.slice(0, sep);\n        v = t.slice(sep + 1);\n        if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n      } else if (i + 1 < toks.length) {\n        var nx = toks[i + 1];\n        if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n        else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n        else { k = t; v = nx; i += 1; }\n      } else {\n        k = t;\n        v = '';\n      }\n    }\n    k = k.toLowerCase();\n    if (KEYS.indexOf(k) < 0) { notes.push('guard: unknown key ' + k); continue; }\n    if (k === 'deps') {\n      var lv = v.toLowerCase();\n      if (lv !== 'none' && lv !== 'all' && lv !== 'stable') { notes.push('guard: deps must be none or all or stable'); continue; }\n      cfg[k] = lv;\n      continue;\n    }\n    if (k === 'cleanup' || k === 'strict') {\n      var lv2 = v.toLowerCase();\n      if (lv2 !== 'yes' && lv2 !== 'no') { notes.push('guard: ' + k + ' must be yes or no'); continue; }\n      cfg[k] = lv2;\n      continue;\n    }\n    if (k === 'renders') {\n      var n = Number(v);\n      if (!isFinite(n) || Math.floor(n) !== n || n < 1 || n > 20) { notes.push('guard: renders must be an integer 1..20'); continue; }\n      cfg[k] = n;\n      continue;\n    }\n  }\n  var runs = cfg.deps === 'stable' ? 1 : cfg.renders;\n  var extra = cfg.strict === 'yes' ? 1 : 0;\n  var setups = runs + extra;\n  var teardowns = cfg.cleanup === 'yes' ? setups : 0;\n  var stale = cfg.cleanup === 'yes' ? 0 : setups - 1;\n  var verdict;\n  if (stale > 0) verdict = 'STALE SUBSCRIPTIONS';\n  else if (cfg.deps !== 'stable' && runs > 1) verdict = 'RESUBSCRIBING EVERY RENDER';\n  else if (extra > 0) verdict = 'STRICT DOUBLE INVOKE';\n  else verdict = 'ONE STABLE SUBSCRIPTION';\n  var out = [];\n  out.push('renders: ' + cfg.renders);\n  out.push('dependency list: ' + cfg.deps);\n  out.push('effect runs: ' + runs);\n  out.push('setups: ' + setups);\n  out.push('teardowns: ' + teardowns);\n  out.push('stale subscriptions: ' + stale);\n  out.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) out.push(notes[j]);\n  return out.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-context-reducer",
+      "title": "useContext & useReducer",
+      "description": "Context passes a value down without naming it at every level, every reader re-renders when it changes, and a reducer centralises the transitions - with a propagation-cost lab and a where-should-state-live trade-off.",
+      "prerequisites": [
+        "re-state-effects"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "hooks",
+          "usecontext",
+          "usereducer",
+          "state-machine"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Two hooks solve the same problem from opposite ends. Context removes the need to pass a value through every level of a tree. A reducer removes the need to scatter the rules for changing a value across every place that changes it. Used together they give you one owner for a piece of shared state and one place where its transitions are written down. Used carelessly they give you a tree where every keystroke re-renders forty components. This lesson is about getting the first without the second.\n\n## What Context Actually Does\n\nContext is a way to make a value available to any descendant without naming it in every intermediate component. A provider somewhere above supplies a value; a consumer below reads it. The intermediate components do not need to know it exists. That is the entire feature. It is not a state manager, it does not batch anything, and it does not decide who re-renders. Those are separate concerns, and conflating them with context is the source of most performance complaints about it.\n\n## The Propagation Rule That Costs You\n\nWhen the value a provider supplies changes, every component that reads that context re-renders. Not every component in the tree, and not only the ones that use the field that changed: every reader. There is no built-in selector. If your value is an object holding a cart, a theme and a user, then changing the theme re-renders the cart badge, because the cart badge reads the same context. The lab below models this as arithmetic so the cost is a number you can argue with rather than a vague worry.\n\n{{widget:re-context-reducer-widget-1}}\n\n## Splitting and Selecting Are the Two Levers\n\nThere are two honest ways to reduce that cost. Split the provider so that unrelated values live in different contexts, which means a theme change no longer notifies cart readers at all. Or give consumers a way to subscribe to a slice, which is what an external store with selectors does and what a memoised consumer component approximates. Splitting is free and structural; selecting requires either a library or discipline. The lab exposes both as switches so you can see that splitting halves the notified set and selecting halves it again, and that neither is magic.\n\n## A Reducer Is a Written-Down State Machine\n\nA reducer takes the current state and an action and returns the next state. It is a plain function with no hooks, no effects and no rendering, which makes it the easiest thing in a React application to test. The value is not the function itself; it is that every legal transition now lives in one file. When a bug report says the cart total went negative, you read one switch statement instead of hunting through six components for the line that subtracted. That is the whole argument, and it is a maintenance argument rather than a performance one.\n\n## Actions Describe Intent, Not Assignment\n\nThe point of dispatching an action is that the caller says what happened, not what the new state should be. Dispatch an intent like item-added with a quantity, and let the reducer decide how the total, the count and the empty flag move together. If callers compute the next state themselves, you have re-scattered the rules and gained nothing. A useful smell test: if two different components can put the state into an inconsistent combination, the transitions are in the wrong place.\n\n## The Failure Mode: A Broadcast Nobody Meant\n\nSymptom: typing in a search field makes an unrelated sidebar flicker, and a profiler shows forty renders per keystroke. Diagnosis: one provider holds everything, its value object is rebuilt on every render of the owner, and every reader therefore sees a new reference each time even when the fields they care about are identical. Fix, in order: split unrelated values into separate providers, construct the value only from the pieces that actually changed, and only then reach for a selector-based store. The first two steps are structural and cost nothing at runtime.\n\n{{widget:re-context-reducer-widget-2}}\n\n## Where the Value Object Comes From Matters\n\nA provider value written as an inline object literal is a new object on every render of the component that owns it. Every reader then re-renders even if nothing meaningful changed, because the reference differs. Building the value from the actual state pieces, and keeping handlers stable, removes that class of phantom update. This is the same referential-equality conversation the next lesson has about memoisation, arriving early because context is where it bites hardest.\n\n## Context Is Not a Cache\n\nIt is tempting to put server data in context so every screen can read it. That works until you need freshness, retries, deduplication of simultaneous requests, or a mutation that should update three screens at once. Those are cache problems, and a context provider does not solve any of them. The data module later in this track covers query caches properly. The honest split is: context for tree-wide configuration and identity, a cache for anything that came from a server.\n\n## Choosing Between the Four Shapes\n\nThe trade-off below compares context with a reducer, context with plain state, an external store with selectors, and simply lifting state to the nearest common parent. None of them is universally right. Lifting state is the smallest thing that works when only two siblings need it. Context with a reducer is the smallest thing that works when the tree is deep and the transitions are non-trivial. An external store earns its dependency when the notified set is large and the update rate is high. Score them against the situation, not against fashion.\n\n## A Worked Example: The Cart\n\nTake a cart shared by a header badge, a product page button and a checkout summary. The transitions are add, remove, change quantity and clear, and the invariants are that quantities are positive integers and the total is the sum of line totals. Put those in a reducer. Provide state and dispatch through two contexts so that components which only dispatch never re-render when state changes. Two state readers at twenty updates a minute is forty renders a minute, and the dispatch-only buttons contribute zero. That is the design the arithmetic points at.\n\n## Testing the Reducer Without React\n\nBecause the reducer is a pure function, its tests are ordinary assertions: give it a state and an action, compare the returned object. You can cover every transition and every illegal input without rendering anything, which is why this shape is worth choosing even in a small application. The component tests then only need to prove that the right action is dispatched on the right interaction, which is a much smaller surface than proving the arithmetic in six places.\n\n## Dispatch Is Stable and That Is Useful\n\nThe dispatch function returned by a reducer keeps the same identity for the life of the component. That is a small fact with a large consequence: a component that only dispatches never needs to re-render when the state changes, and a handler passed down from it does not invalidate anybody's memoisation. This is why providing state and dispatch through two separate contexts is a real optimisation rather than a ceremony. Buttons that only fire actions become free. Readers still pay, and rightly so, because their output depends on the value.\n\n## Reducers and Immutability\n\nA reducer must return a new object rather than edit the one it was given, for the same reason a component must not edit its props: the comparison that decides whether to render is a comparison of references. Editing the state in place and returning it produces the worst outcome, where the data has changed and the screen has not. Spread the fields you keep, replace the fields you change, and build new arrays with map and filter rather than sort and splice. If a transition feels awkward to write immutably, that is usually a sign the state shape is wrong rather than that immutability is unreasonable.\n\n## A Worked Provider Split\n\nTake the cart again and split it deliberately. One provider holds the cart state and is read by the header badge and the checkout summary. A second provider holds only dispatch and is read by every add-to-cart button. A third holds the theme and is read by the shell. A theme change now notifies the shell alone. Adding an item notifies two readers, not the twelve buttons. The buttons never re-render for state at all, because dispatch is stable and that is the only value they read. Three providers, each with a reason to exist, and the notified set for each change is now the set of components whose output actually depends on it.\n\n## When a Reducer Is Overkill\n\nIf a piece of state has one transition, a reducer adds a file and an action vocabulary for no benefit. A boolean toggle does not need a state machine. The pattern earns its keep when there are several transitions, when fields must move together, or when an illegal combination is possible and should be impossible by construction. Below that threshold, plain state is clearer, and clarity is the thing you are optimising for.\n\n## Reading the Lab Numbers\n\nThe lab is a declared model of propagation, not a profiler attached to a running tree. Its unit is one consumer render, and its arithmetic is the rule stated above: every reader is notified, splitting halves the notified set, selecting halves it again. Twelve readers at twenty updates a minute is two hundred and forty renders a minute before any lever is pulled. That number is small enough to be fine and large enough to explain a flicker, which is exactly why it is worth computing before reaching for a library.\n\n## Key Takeaways\n\n- Context passes a value down without naming it at every level; it does not manage state or decide who re-renders.\n- Every reader of a context re-renders when the provided value changes, with no built-in selector.\n- Split unrelated values into separate providers, and keep the value object built from the pieces that actually changed.\n- A reducer centralises transitions and is testable as a plain function; actions should describe intent.\n- Retrieval prompt: name the two structural levers that reduce context re-render cost, and say which one is free.",
+        "widgets": [
+          {
+            "id": "re-context-reducer-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Context propagation cost lab (declared model)",
+              "initialState": "readers=12\nupdates=20\nsplit=no\nselect=no",
+              "processFunction": "function process(input) {\n  var KEYS = ['readers', 'updates', 'split', 'select'];\n  var cfg = { readers: 12, updates: 20, split: 'no', select: 'no' };\n  var notes = [];\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  for (var i = 0; i < toks.length; i++) {\n    var t = toks[i];\n    var k = '';\n    var v = '';\n    if (t === '=' || t === ':') {\n      k = i > 0 ? toks[i - 1] : '';\n      v = i + 1 < toks.length ? toks[i + 1] : '';\n      i += 1;\n    } else {\n      var eq = t.indexOf('=');\n      var co = t.indexOf(':');\n      var sep = -1;\n      if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n      else if (co >= 0) sep = co;\n      if (sep >= 0) {\n        k = t.slice(0, sep);\n        v = t.slice(sep + 1);\n        if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n      } else if (i + 1 < toks.length) {\n        var nx = toks[i + 1];\n        if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n        else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n        else { k = t; v = nx; i += 1; }\n      } else {\n        k = t;\n        v = '';\n      }\n    }\n    k = k.toLowerCase();\n    if (KEYS.indexOf(k) < 0) { notes.push('guard: unknown key ' + k); continue; }\n    if (k === 'split' || k === 'select') {\n      var lv = v.toLowerCase();\n      if (lv !== 'yes' && lv !== 'no') { notes.push('guard: ' + k + ' must be yes or no'); continue; }\n      cfg[k] = lv;\n      continue;\n    }\n    var n = Number(v);\n    var hi = k === 'readers' ? 40 : 60;\n    if (!isFinite(n) || Math.floor(n) !== n || n < 1 || n > hi) {\n      notes.push('guard: ' + k + ' must be an integer 1..' + hi);\n      continue;\n    }\n    cfg[k] = n;\n  }\n  var notified = cfg.split === 'yes' ? Math.ceil(cfg.readers / 2) : cfg.readers;\n  var eff = cfg.select === 'yes' ? Math.ceil(notified / 2) : notified;\n  var renders = eff * cfg.updates;\n  var naive = cfg.readers * cfg.updates;\n  var verdict;\n  if (renders > 400) verdict = 'RENDER STORM';\n  else if (cfg.split === 'no' && cfg.select === 'no') verdict = 'EVERY READER NOTIFIED';\n  else if (renders > 100) verdict = 'PARTIAL RELIEF';\n  else verdict = 'SCOPED UPDATES';\n  var out = [];\n  out.push('context readers: ' + cfg.readers);\n  out.push('value changes per minute: ' + cfg.updates);\n  out.push('notified per change: ' + notified);\n  out.push('rendering per change: ' + eff);\n  out.push('reader renders per minute: ' + renders);\n  out.push('unsplit baseline: ' + naive);\n  out.push('renders avoided: ' + (naive - renders));\n  out.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) out.push(notes[j]);\n  return out.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "re-context-reducer-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A cart is shared by a header badge, a checkout summary and twelve add-to-cart buttons scattered through a deep tree. Transitions are add, remove, change quantity and clear; quantities must stay positive integers and the total must equal the sum of line totals. Updates arrive about twenty times a minute. Pick where the state lives.",
+              "options": [
+                {
+                  "id": "ctxreducer",
+                  "name": "Context plus useReducer",
+                  "description": "One reducer owns the transitions; two providers supply state and dispatch separately so dispatch-only buttons never re-render.",
+                  "pros": [
+                    "Every transition written down in one testable function",
+                    "Dispatch identity is stable, so buttons are free",
+                    "No dependency to install"
+                  ],
+                  "cons": [
+                    "State readers all re-render on any state change",
+                    "The value object must be built from the pieces that changed"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 6,
+                    "complexity": 4,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "ctxstate",
+                  "name": "Context plus useState",
+                  "description": "The same providers, but each caller computes the next cart itself and calls a setter.",
+                  "pros": [
+                    "Least machinery for a very small cart",
+                    "No action vocabulary to learn"
+                  ],
+                  "cons": [
+                    "Transition rules scatter across twelve call sites",
+                    "Two callers can produce an inconsistent combination",
+                    "Testing the arithmetic means rendering components"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "store",
+                  "name": "External store with selectors",
+                  "description": "A small store holds the cart; each component subscribes to the slice it renders.",
+                  "pros": [
+                    "Only the components whose slice changed re-render",
+                    "Selectors make the notified set explicit",
+                    "Works outside the React tree too"
+                  ],
+                  "cons": [
+                    "A dependency and a second mental model",
+                    "Overkill when the notified set is already tiny"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "lift",
+                  "name": "Lift to the nearest common parent",
+                  "description": "Put the cart in the closest ancestor of all readers and pass it down as props.",
+                  "pros": [
+                    "No context and no library at all",
+                    "Data flow is completely explicit"
+                  ],
+                  "cons": [
+                    "Twelve buttons across a deep tree means long prop chains",
+                    "Every intermediate component re-renders and forwards props"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 4,
+                    "complexity": 5,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "Score the situation, not the fashion. The transitions have invariants and four legal actions, which is exactly what a reducer is for, so plain state is out. The tree is deep and the readers are scattered, which rules out prop chains. That leaves context plus a reducer against an external store. With two state readers at twenty updates a minute the notified set is already tiny, so selectors would buy almost nothing while adding a dependency. Choose context plus a reducer, split state from dispatch, and revisit the store only when the reader count or the update rate grows enough for the arithmetic to change.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-memoization-refs",
+      "title": "useMemo, useCallback, useRef",
+      "description": "Reference equality decides everything: memoisation pays only when the work costs more than the comparison, callback identity only matters where it is compared, and a ref is machinery rather than state - with a cost lab and a dependency-comparison drill.",
+      "prerequisites": [
+        "re-context-reducer"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "hooks",
+          "usememo",
+          "usecallback",
+          "useref"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Three hooks that are routinely reached for at the wrong time. Two of them are performance tools that cost something and only pay off under specific conditions. The third is not a performance tool at all, and treating it as one is how people end up with a value that changes but a screen that does not. This lesson makes the conditions explicit, with arithmetic for the first two and a comparison drill for the third.\n\n## Referential Equality Is the Whole Story\n\nReact compares dependencies with the same rule it uses everywhere else: is this the same value as last time. For numbers and strings that means the obvious thing. For objects, arrays and functions it means the same reference, not the same contents. A new array with identical items is a different value. A function defined during render is a new function every render, even though its body is unchanged. Almost every memoisation disappointment traces back to this one rule, so it is worth stating before any hook is introduced.\n\n## What useMemo Actually Buys\n\nuseMemo keeps the result of a computation and returns the stored result while its dependencies stay the same. It does not make the computation faster; it avoids repeating it. That means it only pays when the computation costs more than the comparison plus the memory it occupies. For a sum over ten items it does not pay. For a derivation over two thousand items repeated thirty times it pays enormously. The lab below prices both sides so the decision is a number.\n\n{{widget:re-memoization-refs-widget-1}}\n\n## Reading the Cost Model Honestly\n\nThe lab is a declared model with stated unit costs, not a benchmark of your machine. Its purpose is to show the shape. With two thousand items and thirty renders, recomputing every render costs sixty thousand units. Memoising with stable dependencies costs two thousand one hundred and sixteen, because the derivation happens once and every later render pays only a small comparison. Memoising with dependencies that change every render costs sixty thousand one hundred and twenty, which is worse than not memoising at all, because you now pay for the comparison as well. That last case is the one people ship.\n\n## useCallback Is the Same Trade for Functions\n\nuseCallback keeps a function reference stable while its dependencies stay the same. On its own that buys nothing at all, because calling a function is not expensive. It pays only when the identity of the function matters to somebody else: a child wrapped in memo, a dependency array of an effect, a subscription that would otherwise resubscribe. Wrapping every handler in useCallback on spec adds comparisons and noise for no benefit. Wrap the ones that cross a boundary where identity is compared.\n\n## The Comparison Drill\n\nThe drill below is the comparison itself, written as a function. It has two bugs that mirror the two mistakes people make with dependency arrays. It treats not-a-number as different from itself, so an effect keyed on a computed number resubscribes forever. And it treats a missing array as no change, so an effect that should run after every render never runs again. Three of the six tests fail. Fixing them is a two-line change; knowing which two lines is the skill.\n\n{{widget:re-memoization-refs-widget-2}}\n\n## useRef Is a Box, Not a Performance Tool\n\nA ref is a mutable container whose identity never changes across renders. Writing to it does not schedule a render, and reading it during render gives you whatever is in the box right now rather than a snapshot. That makes it right for three jobs: holding a DOM node, holding a value that must survive renders without causing them such as a timer handle, and holding the latest value for a callback that must not be recreated. It is wrong for anything the screen displays, because the screen will not update when the box changes.\n\n## The Failure Mode: A Value That Changes Silently\n\nSymptom: a component computes a running total, stores it in a ref, and the displayed number never moves even though logging shows the ref updating. Diagnosis: the ref was used as state. Mutating it changed the data and scheduled nothing, so React never re-rendered and the photograph on screen stayed the same. Fix: if the value appears in the output, it is state; if it is only machinery, it is a ref. The two are not interchangeable, and the choice is decided by whether the screen depends on it.\n\n## Measure Before You Memoise\n\nThe honest order of operations is to render the thing, profile it, find the component or derivation that actually costs time, and then apply the tool that addresses that cost. Memoising speculatively spreads comparisons and dependency arrays through the codebase, makes the code harder to read, and frequently does nothing because a parent still re-renders and the props are new objects anyway. A memoised child with an unmemoised object prop is not memoised in any useful sense.\n\n## What memo Cannot Fix\n\nWrapping a component in memo stops the re-render only when its props compare equal. If the parent passes an inline object, an inline array or an inline function, the comparison fails every time and the wrapper is pure overhead. This is why memoisation is a chain: it works when every link keeps identity stable, and breaks at the first inline literal. Fixing one link and leaving the others is the most common reason a team concludes that memoisation does not work in their codebase.\n\n## A Worked Decision\n\nA table derives a sorted, filtered view from two thousand rows and the user types into a filter box. Thirty renders per second while typing. Deriving costs two thousand units and each comparison costs four. Without memoisation the session costs sixty thousand units. With memoisation keyed on the rows and the query, the derivation runs once and the twenty nine later renders pay four units each, so the session costs two thousand one hundred and sixteen. The decision is obvious once the numbers are on the page, and it would have been obvious without the numbers only because this example is extreme.\n\n## Refs for the Latest Value\n\nA common legitimate pattern is an event subscription that must not be recreated on every render but must call the latest handler. Keep the handler in a ref, update the ref during render or in an effect, and have the stable subscription read the ref when it fires. The subscription stays put and the behaviour stays current. This is the one place where reading a mutable box during a callback is exactly right, and it is worth knowing as a named pattern rather than rediscovering it under pressure.\n\n## The Three Places Identity Is Compared\n\nIt helps to know exactly where reference comparison happens, because those are the only places where keeping identity stable pays. A child wrapped in memo compares its props. An effect compares its dependency array. A subscription created inside an effect is recreated whenever that effect re-runs, which is decided by the same array. Outside those three places, a new function or object per render costs an allocation and nothing else. That is why blanket memoisation is noise: most handlers never cross any of those boundaries.\n\n## A Worked Ref: The Interval\n\nAn interval that calls the latest callback is the canonical ref example. Creating the interval in an effect keyed on the callback means every new callback identity clears and recreates the timer, which drifts the schedule and can starve it entirely under frequent renders. Instead, keep the callback in a ref, update the ref on every render, and create the interval once with an empty dependency list, reading the ref when it fires. The timer is created once, the behaviour is always current, and the effect honestly declares that it depends on nothing that changes. This is not a trick around the rules; it is the correct decomposition of a stable machine and a changing payload.\n\n## Profiling Before Optimising\n\nThe profiler in the browser developer tools shows which components rendered and how long each took. That is the evidence you need before adding a single memo. Look for a component that renders often and costs milliseconds, not one that renders often and costs microseconds. A long list where every row re-renders is a different problem from an expensive derivation, and the tools for them are different: virtualisation or keyed rows for the first, memoisation for the second. Applying the second tool to the first problem is why teams conclude that memoisation did not help.\n\n## The Cost Nobody Prices\n\nEvery memoised value occupies memory for as long as the component is mounted, and every dependency array is compared on every render. In a list of a thousand rows, a thousand memo hooks with three dependencies each is three thousand comparisons per render plus a thousand retained objects. That can exceed the cost of the work being avoided. The lab prices one derivation; a real screen has many, and they add up. This is the honest reason to be selective rather than thorough.\n\n## A Second Worked Case: The Stable Handler\n\nA parent renders a list and passes an on-select handler to each row. The rows are wrapped in memo. Because the handler is defined inline, every parent render hands each row a new function, every comparison fails, and all rows re-render. Wrapping the handler so its identity survives fixes the chain in one line, and the profiler shows the rows stopping. The lesson is not that handlers should always be wrapped; it is that the wrapper on the row was worthless until the identity crossing the boundary was stable too.\n\n## Key Takeaways\n\n- Objects, arrays and functions are compared by reference, so an inline literal is a new value every render.\n- useMemo pays only when the computation costs more than the comparison; with churning dependencies it costs extra.\n- useCallback buys nothing on its own; it pays where a function identity is compared by a child, an effect or a subscription.\n- A ref survives renders without causing them, so it is machinery, never something the screen displays.\n- Retrieval prompt: state the condition under which memoising a derivation makes performance worse, and why.",
+        "widgets": [
+          {
+            "id": "re-memoization-refs-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Memoisation cost lab (declared model)",
+              "initialState": "items=2000\nrenders=30\ndeps=stable\nmemo=no",
+              "processFunction": "function process(input) {\n  var KEYS = ['items', 'renders', 'deps', 'memo'];\n  var cfg = { items: 2000, renders: 30, deps: 'stable', memo: 'no' };\n  var notes = [];\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  for (var i = 0; i < toks.length; i++) {\n    var t = toks[i];\n    var k = '';\n    var v = '';\n    if (t === '=' || t === ':') {\n      k = i > 0 ? toks[i - 1] : '';\n      v = i + 1 < toks.length ? toks[i + 1] : '';\n      i += 1;\n    } else {\n      var eq = t.indexOf('=');\n      var co = t.indexOf(':');\n      var sep = -1;\n      if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n      else if (co >= 0) sep = co;\n      if (sep >= 0) {\n        k = t.slice(0, sep);\n        v = t.slice(sep + 1);\n        if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n      } else if (i + 1 < toks.length) {\n        var nx = toks[i + 1];\n        if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n        else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n        else { k = t; v = nx; i += 1; }\n      } else {\n        k = t;\n        v = '';\n      }\n    }\n    k = k.toLowerCase();\n    if (KEYS.indexOf(k) < 0) { notes.push('guard: unknown key ' + k); continue; }\n    if (k === 'deps') {\n      var lv = v.toLowerCase();\n      if (lv !== 'stable' && lv !== 'churn') { notes.push('guard: deps must be stable or churn'); continue; }\n      cfg[k] = lv;\n      continue;\n    }\n    if (k === 'memo') {\n      var lv2 = v.toLowerCase();\n      if (lv2 !== 'yes' && lv2 !== 'no') { notes.push('guard: memo must be yes or no'); continue; }\n      cfg[k] = lv2;\n      continue;\n    }\n    var n = Number(v);\n    var hi = k === 'items' ? 5000 : 60;\n    if (!isFinite(n) || Math.floor(n) !== n || n < 1 || n > hi) {\n      notes.push('guard: ' + k + ' must be an integer 1..' + hi);\n      continue;\n    }\n    cfg[k] = n;\n  }\n  var derive = cfg.items;\n  var naive = derive * cfg.renders;\n  var total;\n  if (cfg.memo === 'no') total = naive;\n  else if (cfg.deps === 'churn') total = naive + 4 * cfg.renders;\n  else total = derive + 4 * (cfg.renders - 1);\n  var saved = naive - total;\n  var verdict;\n  if (cfg.memo === 'yes' && cfg.deps === 'churn') verdict = 'MEMO COSTS EXTRA';\n  else if (cfg.memo === 'no') verdict = 'RECOMPUTING EVERY RENDER';\n  else if (saved > 0) verdict = 'MEMO PAYS OFF';\n  else verdict = 'WORK TOO CHEAP TO MATTER';\n  var out = [];\n  out.push('items derived: ' + cfg.items);\n  out.push('renders: ' + cfg.renders);\n  out.push('dependency identity: ' + cfg.deps);\n  out.push('derive cost: ' + derive);\n  out.push('without memo: ' + naive);\n  out.push('with this setting: ' + total);\n  out.push('work saved: ' + saved);\n  out.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) out.push(notes[j]);\n  return out.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "re-memoization-refs-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the dependency comparison",
+              "brokenCode": "function depsChanged(prev, next) {\n  if (prev === null || next === null) return false;\n  if (prev.length !== next.length) return true;\n  for (var i = 0; i < prev.length; i++) {\n    if (prev[i] != next[i]) return true;\n  }\n  return false;\n}",
+              "hint": "Two independent bugs. A missing array is treated as no change, and loose equality gets both NaN and signed zero wrong. Test 2 isolates the first; tests 4 and 5 the second.",
+              "testCases": [
+                "depsChanged([1, 'a'], [1, 'a']) => false",
+                "depsChanged(null, [1]) => true",
+                "depsChanged([1], [2]) => true",
+                "depsChanged([NaN], [NaN]) => false",
+                "depsChanged([0], [-0]) => true",
+                "depsChanged([1, 2], [1]) => true"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-custom-hooks",
+      "title": "Custom Hooks & Hooks Best Practices",
+      "description": "A custom hook is a function starting with use that calls hooks; extraction gives each file one job, every transition must set every field it owns, and a superseded reply must never overwrite current data - with a state-machine drill and a one-call diagram.",
+      "prerequisites": [
+        "re-memoization-refs",
+        "re-composition-patterns"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "hooks",
+          "custom-hooks",
+          "extraction",
+          "lint"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A custom hook is a function whose name starts with use and that calls other hooks. That is the entire definition. There is no registration, no base class and no framework API involved. What makes the pattern valuable is not the naming convention but what it lets you move: stateful logic leaves the component and becomes a unit you can name, read and test on its own. This lesson is about extracting well, keeping dependencies honest, and recognising the lint failures that tell you the extraction went wrong.\n\n## What Extraction Actually Buys\n\nWhen a component both renders a screen and manages a subscription, reading it requires holding two unrelated problems in your head at once. Extracting the subscription into a hook gives it a name and a contract: this takes a room and returns a count. The component becomes a description of the screen again, and the hook becomes a small piece of behaviour with its own tests. The reuse is real but secondary; the primary gain is that each file now has one job.\n\n## The Contract Is the Return Value\n\nDesign the hook's return value before writing its body. A hook that returns six loosely related values is a component in disguise and will be awkward at every call site. A hook that returns a small object with a clear shape, or a tuple of a value and a setter, is easy to consume and easy to change later. If callers immediately destructure and rename everything, the contract is wrong. If callers need two of the six values and ignore the rest, the hook is doing too much.\n\n{{widget:re-custom-hooks-widget-1}}\n\n## The Failure Mode: A Stale Error Beside a Spinner\n\nSymptom: a data hook shows a loading spinner with the previous error message still underneath it, and after a failed reload the old rows remain on screen as if they were current. Diagnosis: the state machine keeps fields it should clear on transition. Starting a request left the previous error in place, and a failure left the previous data in place. Fix: make each transition set every field it owns, so the state is always a complete description of one situation rather than a mixture of two. Three of the six tests fail, and each failure is a different transition.\n\n## Dependency Hygiene Inside a Hook\n\nExtraction does not exempt you from the dependency rules; it concentrates them. A hook that reads a prop and forgets to list it will behave correctly for the first render and then quietly serve stale data. The advantage of extraction is that the dependency array now sits next to the logic it governs, in a file with one job, where a reviewer can actually check it. The disadvantage is that a mistake in a shared hook propagates to every caller, which is why hooks deserve tests more than components do.\n\n## Objects and Functions as Arguments\n\nA hook that takes an options object rebuilt on every render will resubscribe on every render, because the object identity changes. Either accept primitives, or document that the caller must keep the object stable, or read the options through a ref so identity does not matter. Each choice is legitimate; the failure is accepting an object and pretending it is stable. The same applies to callback arguments, which is why a hook that takes an on-change handler usually stores it in a ref rather than listing it as a dependency.\n\n{{widget:re-custom-hooks-widget-2}}\n\n## The Lifecycle of One Call\n\nThe diagram below traces one call to a data hook from mount to paint. The hook owns the state, an effect keyed on the request starts the work, and when the reply arrives a decision is made: is this still the call the component cares about. If yes, commit the result. If not, drop it. That single decision is what prevents a slow reply for an old query from overwriting a fast reply for the current one, and it is the most common correctness bug in hand-written data hooks.\n\n## Cancellation Versus Ignoring\n\nThere are two ways to handle a superseded request. Abort it, which frees the network and the server, or ignore its result, which is simpler and works even when the underlying API cannot be aborted. Ignoring is sufficient for correctness; aborting is better for cost. A hook that does neither will eventually show data for a query the user has already navigated away from. The cleanup function is where both live, because it runs exactly when the request stops being current.\n\n## What the Lint Rule Is Really Telling You\n\nThe exhaustive-deps rule reports a value the effect reads that is not declared. There are three honest responses. Add it, and accept that the effect resynchronises when it changes. Move the value inside the effect if it is only needed there, which removes the dependency entirely. Or restructure so the effect does not read it, for example by using an updater function instead of reading current state. Silencing the rule is a fourth response and it is the one that produces bugs six weeks later.\n\n## Naming and Scope\n\nThe use prefix is not decoration: it is how the lint rules know to apply the rules of hooks to your function. Name the hook after the behaviour it provides, not after the component that first needed it. A hook called use checkout page is a component; a hook called use interval is a behaviour. If you cannot name it without referring to a screen, the extraction boundary is probably in the wrong place.\n\n## Testing a Hook\n\nA hook is tested by rendering a tiny component that calls it and drives it, or by using a render-hook helper that does the same thing under the hood. Assert on the returned contract, not on internals. For a data hook, the interesting cases are the transitions: start clears the error, success carries the payload, failure clears the data, and a superseded reply changes nothing. Those are exactly the cases the drill above pins, which is why the drill is written as a plain function.\n\n## When Not to Extract\n\nNot every repeated line deserves a hook. If two components share three lines of trivial state, extracting adds a file, an import and an indirection for no comprehension gain. Extract when the logic has a name, when it has invariants worth testing, or when it is genuinely reused across unrelated screens. The pattern is a tool for separating concerns, not a quota to meet.\n\n## Composing Hooks\n\nHooks compose by calling each other, and the composition is flat rather than nested. A hook that needs a window size and a live count calls two hooks and returns both values; there is no wrapper component and no provider. This is the practical advantage over the older reuse patterns, where two behaviours meant two levels of nesting in the tree. The rules still apply to the composed hook: it must call its hooks unconditionally, and its own dependency arrays must be honest about what it reads from its arguments.\n\n## A Worked Extraction\n\nStart with a component that subscribes to a room, keeps a count, unsubscribes on change and renders a badge. Cut the subscription, the count and the cleanup into a function taking a room and returning a count. The component now reads as a badge that asks for a number. Write tests for the hook that assert the count changes when the room emits and that changing the room unsubscribes from the old one. Those tests do not render a badge at all, which is the point: the behaviour is now provable without the screen, and the screen is provable without the behaviour.\n\n## The Rules Apply to Hooks Too\n\nA custom hook is not exempt from anything. It cannot be called conditionally, it cannot be called from a plain function, and its own internal hooks must be unconditional. The lint rules recognise the use prefix and enforce exactly this, which is why the prefix is a contract rather than a style preference. If you find yourself wanting to call a hook inside a condition, the condition belongs inside the hook, where it can guard the work rather than the call.\n\n## Sharing State Is Not Sharing Logic\n\nTwo components calling the same custom hook get two independent instances of its state. This surprises people who expect a shared hook to behave like a store. It does not: the hook shares behaviour, not memory. If two screens must see the same value, that value needs a single owner above them, whether that is a provider, a store or a cache. Keeping this distinction straight prevents an entire class of bug where a counter increments in one widget and stays put in another.\n\n## Arguments, Returns and the Shape of a Good Hook\n\nA good hook has a short argument list of primitives, a return value with an obvious shape, and no opinion about markup. It does not render, it does not reach into the DOM except through a ref it owns, and it does not assume which screen called it. If a hook needs to know what the caller looks like, the boundary is wrong. Writing the call site first, as a line of code you would like to read, is the cheapest way to discover that before the body exists.\n\n## Key Takeaways\n\n- A custom hook is just a function starting with use that calls hooks; the gain is one job per file.\n- Design the return contract first; a six-value grab bag is a component in disguise.\n- Every transition in a state machine must set every field it owns, or the screen mixes two situations.\n- Object and callback arguments change identity every render; accept primitives, document the requirement, or use a ref.\n- Retrieval prompt: name the decision that stops a stale reply overwriting current data, and where its code lives.",
+        "widgets": [
+          {
+            "id": "re-custom-hooks-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the data hook state machine",
+              "brokenCode": "function fetchState(state, action) {\n  if (action.type === 'start') return { status: 'loading', data: state.data, error: state.error };\n  if (action.type === 'success') return { status: 'success', data: action.data, error: null };\n  if (action.type === 'fail') return { status: 'error', data: state.data, error: action.error };\n  if (action.type === 'reset') return { status: 'idle', data: null, error: null };\n  return state;\n}",
+              "hint": "Two independent bugs. Starting a request keeps the previous error and data; a failure keeps the previous data. Tests 2 and 6 isolate the start transition; test 4 isolates the failure transition.",
+              "testCases": [
+                "fetchState({ status: 'idle', data: null, error: null }, { type: 'start' }) => { status: 'loading', data: null, error: null }",
+                "fetchState({ status: 'error', data: null, error: 'boom' }, { type: 'start' }) => { status: 'loading', data: null, error: null }",
+                "fetchState({ status: 'loading', data: null, error: null }, { type: 'success', data: 7 }) => { status: 'success', data: 7, error: null }",
+                "fetchState({ status: 'success', data: 7, error: null }, { type: 'fail', error: 'down' }) => { status: 'error', data: null, error: 'down' }",
+                "fetchState({ status: 'success', data: 7, error: null }, { type: 'reset' }) => { status: 'idle', data: null, error: null }",
+                "fetchState({ status: 'success', data: 7, error: null }, { type: 'start' }) => { status: 'loading', data: null, error: null }"
+              ]
+            }
+          },
+          {
+            "id": "re-custom-hooks-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One call to a custom hook",
+                "nodes": [
+                  {
+                    "id": "call",
+                    "label": "useLiveCount(room)",
+                    "type": "input",
+                    "description": "A component calls the hook with a room. Nothing has subscribed yet; the hook is about to own the state and the subscription."
+                  },
+                  {
+                    "id": "own",
+                    "label": "Hook owns state",
+                    "type": "process",
+                    "description": "The hook holds status and count in a reducer. Every transition sets every field it owns, so the state always describes one situation."
+                  },
+                  {
+                    "id": "sub",
+                    "label": "Effect subscribes",
+                    "type": "process",
+                    "description": "An effect keyed on the room opens the subscription. Its cleanup closes it before the next setup and once more on unmount."
+                  },
+                  {
+                    "id": "latest",
+                    "label": "Latest call?",
+                    "type": "decision",
+                    "description": "When a reply arrives, is this still the room the component cares about. A superseded reply must not overwrite current data."
+                  },
+                  {
+                    "id": "commit",
+                    "label": "Commit the count",
+                    "type": "process",
+                    "description": "Still current: dispatch the result so the reducer moves to a complete new state and the component renders it."
+                  },
+                  {
+                    "id": "drop",
+                    "label": "Drop stale reply",
+                    "type": "process",
+                    "description": "Superseded: ignore the result, or abort the request in cleanup. Correctness needs ignoring; cost savings need aborting."
+                  },
+                  {
+                    "id": "paint",
+                    "label": "Badge renders",
+                    "type": "output",
+                    "description": "Either path ends at a correct screen. The difference is whether a late reply for an old room was allowed to overwrite it."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "call",
+                    "to": "own"
+                  },
+                  {
+                    "from": "own",
+                    "to": "sub"
+                  },
+                  {
+                    "from": "sub",
+                    "to": "latest"
+                  },
+                  {
+                    "from": "latest",
+                    "to": "commit",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "latest",
+                    "to": "drop",
+                    "label": "no"
+                  },
+                  {
+                    "from": "commit",
+                    "to": "paint"
+                  },
+                  {
+                    "from": "drop",
+                    "to": "paint"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
