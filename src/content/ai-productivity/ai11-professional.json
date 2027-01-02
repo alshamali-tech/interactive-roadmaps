@@ -1,0 +1,320 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "ai-productivity",
+    "title": "AI Tools & Prompting",
+    "description": "Use AI well every day: a correct mental model of LLMs, prompting and reasoning techniques, context engineering and RAG, output controls and evaluation, injection safety and data privacy, agents and MCP - then applied workflows for engineers and for professional productivity."
+  },
+  "module": {
+    "id": "ai11-professional",
+    "title": "AI for Professional Work",
+    "order": 11,
+    "description": "The applied professional layer: writing and editing priced by the verification tax with a fact ledger and bilingual specifics, summarisation treated as a word budget where decisions are what disappear and the faithful record is also the cheaper one, and responsible automation gated by reversibility with cost per successful task, idempotent retries, a dead-letter queue and a reachable kill switch."
+  },
+  "lessons": [
+    {
+      "id": "ai-writing-docs",
+      "title": "Writing, Docs & Reports with AI",
+      "description": "Drafting, rewriting and line-editing carry different amounts of invention: the verification tax priced per report, the fact ledger that makes checking a transcription job, voice control by sample and banned list, four editing passes in order, the bilingual specifics that a monolingual reviewer cannot see, and how to review a colleague's generated draft.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": ["writing", "editing", "verification", "style", "bilingual"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-debugging"],
+      "content": {
+        "markdown": "Using AI for writing is not one task but three, and they have opposite risk profiles. Drafting asks the model to produce sentences you did not have. Rewriting asks it to reshape sentences you already wrote. Line-editing asks it to fix grammar and rhythm without touching meaning. The fluency is identical in all three, which is exactly why people treat them as one job and get burned: a rewrite of your own sourced draft is low risk, while a draft from a one-line brief invents specifics with the same confident tone. This lesson is about matching the amount of verification to the amount of invention, and about controlling voice so the result sounds like your organisation rather than like a press release.\n\n## Three jobs, three amounts of trust\n\nIn drafting, the model supplies both the structure and the facts it can recall, and recall is not a source. Anything specific - a number, a date, a name, a quotation, a policy - arrives without provenance unless you supplied it. In rewriting, you supplied the substance and the model moves it around; the risk is not invention but silent drift, where a hedge becomes a claim or a claim becomes a hedge. In line-editing, the risk is smallest and the most annoying: a corrected sentence that quietly changes a technical term, a unit, or a legal phrase.\n\nThe practical rule is that the model may own the prose and never owns the facts. Give it your notes, your numbers and your quotations as inputs, and ask it to write only from those. Then the verification job shrinks from checking the world to checking the transcription, which is a much cheaper thing to do.\n\n{{widget:ai-writing-docs-widget-2}}\n\n## The verification tax, priced\n\nThe lab below is a declared model, not a measurement. It prices one nine-hundred-word report with twenty-four checkable claims. Writing your own rough draft takes eighteen minutes; three revision passes at four minutes each take twelve; checking twenty-four claims at two minutes each takes forty-eight. That is seventy-eight minutes, and notice where the time went: verification is forty-eight of seventy-eight, about sixty-two percent of the work. The model wrote its part in under a minute.\n\nNow skip the checking. The bill drops to thirty minutes and looks two and a half times faster. But at the declared error rate of one wrong claim in eight when nothing is checked, three facts in the report are wrong, and each correction costs a declared forty minutes of finding the error, writing the correction and telling the people who read the first version. That is one hundred twenty minutes of rework on top of thirty, so one hundred fifty effective minutes against seventy-eight. Skipping verification is not a saving; it is a loan at a bad rate.\n\n{{widget:ai-writing-docs-widget-1}}\n\nSwitch the mode to drafting from bullets and the shape changes in an instructive way. With verification on, drafting is cheaper - sixty-six minutes against seventy-eight - because you did not spend eighteen minutes writing a draft yourself. With verification off it is catastrophic: the declared error rate doubles to one in four because none of the substance came from your sources, so six wrong facts and two hundred forty minutes of rework, two hundred fifty-eight effective minutes. The lesson is not that drafting is bad. It is that drafting is only cheap if you pay the checking cost that drafting creates.\n\n## What the model cannot know\n\nThree categories of statement should never be accepted from a model without a source in your hands. First, anything about your own organisation: prices, policies, headcounts, timelines, customer names. The model has no access to your systems unless you gave it, and it will fill the gap with something plausible. Second, anything recent: a version number, a regulation, a statistic with a year attached. Third, anything quoted. A quotation is a claim that specific words were said in a specific order, and a model reconstructing a quotation from memory produces something that reads exactly like a real quotation and is not one.\n\nThe cheap defence is a fact ledger. Before you prompt, list every specific the piece must contain, each with its source: the number and the spreadsheet cell, the sentence and the document paragraph, the name and the record. Paste the ledger into the prompt as the only permitted specifics. After the draft comes back, check the piece against the ledger, not against your memory of what you asked for. Two columns, ten minutes, and the failure mode of a fluent paragraph carrying an invented number stops being possible.\n\n## Style control that actually works\n\nAsking for a professional tone does almost nothing, because professional is not a constraint. Three things do work. Give a sample: two or three paragraphs you actually published, pasted in full, with the instruction to match sentence length, paragraph length and level of formality. Give a banned list: no exclamation marks, no rhetorical questions, no sentence beginning with a transition word, no adjective before a number. And give a negative example: one sentence in the wrong voice next to the same sentence in the right one, which teaches the boundary faster than any adjective.\n\nThe lab prices the alternative. Without a voice sample it charges a second style pass, nine extra minutes on a nine-hundred-word piece, and the verdict becomes generic voice. That is not a cosmetic complaint. A document in the wrong register gets rewritten by its reader, forwarded with a caveat, or ignored, and each of those costs more than the nine minutes.\n\n## Editing passes, in order\n\nRun four passes and do not mix them. Structure first: is the argument in the right order, does each section earn its place, is the recommendation before the evidence or after it as your reader needs. Paragraph second: one idea per paragraph, topic sentence first, no paragraph over five lines. Sentence third: length variation, active voice where the actor matters, no nominalisations hiding a verb. Facts last, against the ledger, with the numbers read aloud.\n\nThe reason for the order is that fixing sentences inside a paragraph you are about to delete is waste, and the model is happy to do that waste beautifully if you ask it to polish before you have decided the shape. Ask for one pass at a time and say which pass you are on.\n\n## Working in Arabic and English\n\nBilingual work has failure modes that a monolingual reviewer cannot see. Register is the first: modern standard Arabic for a formal report is not the register of a customer message, and a model asked for Arabic without a register instruction picks one for you. Names are the second: transliteration is not translation, and a person's name rendered back from English into Arabic script can come out as a different name that reads perfectly. Numbers are the third: decide explicitly which numeral forms and which decimal and thousands separators the document uses, because a mixed convention in a financial table is a real defect. Direction is the fourth: mixed right-to-left and left-to-right runs break around embedded Latin terms, parentheses and units, so check the rendered document, not the source text.\n\nThe working rule is to translate meaning and re-check specifics separately. Ask for the translation, then verify every number, name, date and quotation against the original yourself or with a reviewer who reads both languages. And never let a translation step also be a summarisation step, because then two lossy operations happen at once and you cannot tell which one dropped the clause.\n\n## The reader contract\n\nBefore prompting, write two sentences: who reads this, and what decision they make after reading it. A status note for a manager who needs to know whether to intervene is a different document from a technical explanation for an engineer who needs to reproduce a bug, even when the underlying facts are identical. Put those two sentences in the prompt. Most bad AI writing is not badly written; it is written for the wrong reader, and no amount of polishing fixes that.\n\n## Failure modes worth naming\n\nFour recur. The invented specific, caught by the ledger. The quiet hedge flip, where may becomes will or a correlation becomes a cause, caught by reading the claim sentences only. The uniform paragraph, where every paragraph is four sentences long and the document has no rhythm, caught by the sample. And the confident summary of a document the model only partly read, which belongs to the next lesson and is caught by checking coverage rather than fluency.\n\nEvery rate and minute here is a declared illustrative constant chosen so the shape of the trade-off is visible; your documents will price differently. The lab models a workflow, not a model: the site runs neither your editor nor your provider.\n\n## Reviewing a colleague's AI draft\n\nReviewing someone else's generated document is a different skill from writing your own, because the failure is invisible in the prose. Ask for the ledger, not the draft: if the author cannot show a source beside each specific, the document is not reviewable and the review should stop there rather than spend an hour on wording. Then read only the claim sentences - every sentence containing a number, a name, a date, a comparison or a promise - and check those against the sources. Fluency is not evidence of accuracy, and a reviewer who reads for flow will pass a document with three invented numbers in it. Finally, ask what the author verified and how; an honest answer naming two checked numbers and one unchecked policy is more useful than a blanket statement that it was all reviewed.\n\n## Key Takeaways\n\n- Drafting, rewriting and line-editing carry different amounts of invention, so they need different amounts of verification.\n- The model owns the prose and never the facts; supply every specific from a ledger with a source beside it.\n- Verification is most of the work: forty-eight of seventy-eight minutes in the declared model, and skipping it costs one hundred fifty effective minutes.\n- Drafting from bullets is cheaper only with checking on; with checking off it is the most expensive path in the lab.\n- Voice is controlled by a sample, a banned list and a negative example, not by the word professional.\n- Retrieval prompt: name the three writing jobs and their risk, then explain why drafting without verification costs two hundred fifty-eight effective minutes.",
+        "widgets": [
+          {
+            "id": "ai-writing-docs-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Writing quality-check lab (declared model, not a measurement)",
+              "initialState": "mode=edit\nclaims=24\nverify=yes\nvoice=yes\nwords=900\nbudget=90",
+              "processFunction": "function process(input) {\n  var ALLOW = { mode: 1, claims: 1, verify: 1, voice: 1, words: 1, budget: 1 };\n  var DEF = { mode: 'edit', claims: '24', verify: 'yes', voice: 'yes', words: '900', budget: '90' };\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  var cfg = {};\n  var notes = [];\n  for (var i = 0; i < toks.length; i++) {\n    var t = toks[i];\n    var k = '';\n    var v = '';\n    if (t === '=' || t === ':') {\n      k = i > 0 ? toks[i - 1] : '';\n      v = i + 1 < toks.length ? toks[i + 1] : '';\n      i += 1;\n    } else {\n      var eq = t.indexOf('=');\n      var co = t.indexOf(':');\n      var sep = -1;\n      if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n      else if (co >= 0) sep = co;\n      if (sep >= 0) {\n        k = t.slice(0, sep);\n        v = t.slice(sep + 1);\n        if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n      } else if (i + 1 < toks.length) {\n        var nx = toks[i + 1];\n        if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n        else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n        else { k = t; v = nx; i += 1; }\n      } else { k = t; v = ''; }\n    }\n    k = k.toLowerCase();\n    if (Object.prototype.hasOwnProperty.call(ALLOW, k)) {\n      if (!Object.prototype.hasOwnProperty.call(cfg, k)) cfg[k] = v;\n    } else { notes.push('ignored unknown key: ' + k); }\n  }\n  var keys = ['mode', 'claims', 'verify', 'voice', 'words', 'budget'];\n  for (var j = 0; j < keys.length; j++) {\n    if (!Object.prototype.hasOwnProperty.call(cfg, keys[j])) cfg[keys[j]] = DEF[keys[j]];\n  }\n  var val = {};\n  function needInt(key, lo, hi) {\n    var x = String(cfg[key]).trim();\n    var ok = /^-?[0-9]+$/.test(x);\n    var n = ok ? Number(x) : NaN;\n    if (!ok || !isFinite(n) || n < lo || n > hi) {\n      notes.push('guard: ' + key + ' must be an integer ' + lo + '..' + hi);\n      n = Number(DEF[key]);\n    }\n    val[key] = n;\n  }\n  function needEnum(key, allowed) {\n    var x = String(cfg[key]).trim().toLowerCase();\n    if (allowed.indexOf(x) < 0) {\n      notes.push('guard: ' + key + ' must be one of ' + allowed.join('|'));\n      x = DEF[key];\n    }\n    val[key] = x;\n  }\n  needEnum('mode', ['draft', 'edit']);\n  needEnum('verify', ['yes', 'no']);\n  needEnum('voice', ['yes', 'no']);\n  needInt('claims', 1, 500);\n  needInt('words', 100, 20000);\n  needInt('budget', 1, 100000);\n  var draftMin = val.mode === 'edit' ? 18 : 6;\n  var passes = Math.floor((val.words + 299) / 300);\n  var reviseMin = passes * 4;\n  var stylePasses = val.voice === 'yes' ? 1 : 2;\n  var toneMin = val.voice === 'yes' ? 0 : passes * 3;\n  var verifyMin = val.verify === 'yes' ? val.claims * 2 : 0;\n  var total = draftMin + reviseMin + toneMin + verifyMin;\n  var divisor = val.mode === 'draft' ? 4 : 8;\n  var potential = Math.floor(val.claims / divisor);\n  var escaped = val.verify === 'yes' ? 0 : potential;\n  var rework = escaped * 40;\n  var effective = total + rework;\n  var verdict = 'READY TO PUBLISH';\n  if (val.verify === 'no') verdict = 'UNVERIFIED CLAIMS';\n  else if (total > val.budget) verdict = 'OVER BUDGET';\n  else if (val.voice === 'no') verdict = 'GENERIC VOICE';\n  var out = [\n    'config: mode=' + val.mode + ' claims=' + val.claims + ' verify=' + val.verify + ' voice=' + val.voice + ' words=' + val.words + ' budget=' + val.budget,\n    'draft-minutes: ' + draftMin,\n    'revision-passes: ' + passes,\n    'revision-minutes: ' + reviseMin,\n    'style-passes: ' + stylePasses,\n    'tone-minutes: ' + toneMin,\n    'claims-to-check: ' + val.claims,\n    'verify-minutes: ' + verifyMin,\n    'total-minutes: ' + total,\n    'budget-headroom-minutes: ' + (val.budget - total),\n    'errors-if-unchecked: ' + potential,\n    'escaped-errors: ' + escaped,\n    'rework-minutes: ' + rework,\n    'effective-minutes: ' + effective,\n    'verdict: ' + verdict\n  ];\n  return out.concat(notes).join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "ai-writing-docs-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A weekly 900-word report carries 24 checkable specifics - numbers, dates, names and one quotation. Which writing workflow do you adopt? Metric direction: cost and complexity are penalties (higher is worse); performance and scalability are gains (higher is better).",
+              "options": [
+                {
+                  "id": "bullets",
+                  "name": "Draft from a one-line brief, skim, publish",
+                  "description": "Ask the model for the report from a short brief, read it once for flow, and send it.",
+                  "pros": ["Fastest path to a finished-looking document: 18 minutes in the declared model", "No preparation work, so it feels free to start"],
+                  "cons": ["None of the specifics came from your sources, so the declared error rate doubles to one in four: six wrong facts", "258 effective minutes once corrections are priced, the most expensive option in the lab"],
+                  "metrics": { "cost": 9, "performance": 8, "complexity": 2, "scalability": 2 }
+                },
+                {
+                  "id": "own-draft",
+                  "name": "Write your own draft, model rewrites, check every claim",
+                  "description": "You write a rough draft from your notes, the model reshapes it, and you verify all 24 specifics against a ledger.",
+                  "pros": ["The substance is yours, so the model cannot invent the argument", "78 effective minutes with zero escaped errors in the declared model"],
+                  "cons": ["18 minutes of your own drafting before the model helps at all", "Rewriting can still flip a hedge into a claim, so the claim sentences need a separate read"],
+                  "metrics": { "cost": 5, "performance": 5, "complexity": 3, "scalability": 6 }
+                },
+                {
+                  "id": "model-draft",
+                  "name": "Model drafts from your fact ledger, you verify every claim",
+                  "description": "You assemble a ledger of every permitted specific with its source, the model writes only from it, and you check the piece against the ledger.",
+                  "pros": ["Cheapest verified path in the declared model at 66 effective minutes", "The ledger makes verification a transcription check rather than a research task, and it is reusable next week"],
+                  "cons": ["Requires the discipline to build the ledger first; skipping that step turns this option into the first one", "Verification is still 48 of the 66 minutes, so the work does not disappear"],
+                  "metrics": { "cost": 4, "performance": 7, "complexity": 5, "scalability": 8 }
+                },
+                {
+                  "id": "no-ai",
+                  "name": "Write and edit it yourself, no model",
+                  "description": "You draft, restructure and line-edit the report by hand, checking your own sources as you go.",
+                  "pros": ["No invented specifics and no voice drift, and no new tooling to maintain", "Full ownership of every sentence and its provenance"],
+                  "cons": ["Roughly 150 minutes of skilled time for a 900-word report at this fact density", "Does not scale to a team producing several such reports a week"],
+                  "metrics": { "cost": 7, "performance": 3, "complexity": 1, "scalability": 3 }
+                }
+              ],
+              "explanation": "The binding axis is not writing speed, it is where the specifics come from. With a source ledger in place, letting the model draft is the cheapest verified path at 66 effective minutes against 78 for rewriting your own draft. Remove the ledger and the same workflow becomes the first option: the declared error rate doubles because none of the substance came from your sources, and 258 effective minutes makes it the worst choice on the board. Writing it yourself is defensible for a one-off and stops scaling as volume grows.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ai-meetings-research",
+      "title": "Meetings, Summarization & Research",
+      "description": "A summary is lossy compression with a word budget: why a five-percent target drops decisions and keeps tasks, why the ten-percent record is both faithful and cheaper, the three-part decision contract, map-then-reduce with a section count, translation kept separate from summarisation, and a claim ledger for cited research.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": ["meetings", "summarization", "translation", "citations", "fidelity"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-writing-docs"],
+      "content": {
+        "markdown": "A summary is a lossy compression of a source, and the interesting question is never whether it is shorter but what it lost. A model asked for a five-percent summary of a one-hour meeting produces four hundred fifty fluent words that read like a complete account. They are not. They are an account of whatever fit, and the things that do not fit are the abstract ones: the decision, the reason for it, the condition attached to it. Tasks survive because they have an owner and a date to anchor them. Decisions evaporate because they look like discussion. This lesson is about treating compression as a budget you allocate deliberately, and about the checking habits that make a summary or a translation safe to act on.\n\n## Compression is a budget\n\nThe lab below is a declared model, not a measurement. It starts from a sixty-minute meeting at a declared one hundred fifty words a minute, so nine thousand words of transcript. A five-percent target gives four hundred fifty words of summary. Forty percent of that goes to narrative connective prose, leaving two hundred seventy words for items, and at a declared twenty-five words per item the summary can carry ten. The meeting produced eight decisions and twelve actions: twenty items. Ten fit. Ten do not.\n\nThat is the whole failure in one line. The summary is not a summary of the meeting; it is a summary of the part of the meeting that fit in the word budget, and it reads exactly as confident either way.\n\n{{widget:ai-meetings-research-widget-2}}\n\nTurn the checking pass on and the arithmetic changes shape. Reading the transcript at four times real time costs fifteen minutes, editing the summary costs ten, and recovering the ten dropped items at two minutes each costs twenty: forty-five minutes total, nothing lost. Turn checking off and the task costs ten minutes and loses ten items, eight of them decisions, at a declared twelve minutes of rework each - one hundred twenty minutes - for one hundred thirty effective minutes. Ten minutes against forty-five looks four and a half times faster and is nearly three times dearer.\n\n## The counterintuitive part\n\nRaise the compression target from five percent to ten and something better than a trade-off happens. Nine hundred words of summary carry twenty-one items, so all twenty fit, nothing is dropped, and there is no recovery work to pay for. The total falls to thirty-three minutes. The more faithful summary is also the cheaper one, because the expensive step was repairing damage that a larger budget would have prevented.\n\nThe lab makes the boundary visible: at nine percent the capacity is nineteen and exactly one item is lost; at ten percent it is twenty-one and nothing is. And the failure is worse for short meetings, not better. A thirty-minute meeting at the same five-percent target produces two hundred twenty-five words and room for five items, so fifteen of twenty are dropped - and with checking off, one hundred eighty-six effective minutes of rework for a half-hour meeting. A fixed percentage is not a fixed quality level. Ask for the items, not for a ratio.\n\n## Decisions versus discussion\n\nThe unit of a meeting record is not a sentence, it is a decision with three attachments: what was decided, who owns the consequence, and by when. Discussion is context for that decision and can be compressed hard. A decision cannot, because its whole value is that it removes a question from the next meeting.\n\nSo prompt for the shape you need rather than for a summary. Ask for three lists - decisions with their rationale in one sentence each, actions with owner and date, and open questions with who will answer them - and ask explicitly for a fourth list of anything the transcript did not settle. That last list is the one people omit and the one that prevents a summary from inventing closure. A meeting that ended without deciding should produce a record that says so.\n\n## Long documents: map, then reduce\n\nFor a hundred-page report, one pass over a truncated excerpt is not summarisation, it is sampling with a confident tone. The reliable pattern is map then reduce, with coverage you can check. Split the document into sections at its own boundaries, summarise each section separately with the section identifier attached, then reduce the section summaries into one document. Two properties make this honest: every section is represented, so nothing is silently skipped, and every claim in the final summary can be traced to a section summary and from there to a page.\n\nAsk for the section list first and count it against the table of contents. If the model returns nine section summaries for a twelve-section document, you have a coverage gap, and it is visible in ten seconds. That check is worth more than any instruction to be thorough.\n\n## Translation is not summarisation\n\nTranslation should be length-preserving in substance: every clause, hedge, number and negation survives, in the other language. Summarisation deliberately drops substance. Asking for both at once produces a text where you cannot tell whether a missing clause was dropped on purpose or lost by accident, and in a contract or a policy the difference matters.\n\nDo them as two steps with a check between. Translate, then verify the specifics - numbers, dates, names, negations, units, and any word like may, must, shall or unless - against the original. Then, if you also need a summary, summarise the verified translation and label it as a summary. In Arabic and English work, add the register instruction and check the rendered direction around embedded Latin terms, and treat transliterated names as specifics to verify rather than as prose to admire.\n\n## Cited research and the claim ledger\n\nA citation is a promise that a specific source supports a specific claim. Models break that promise in three ways: the source does not exist, the source exists but says something else, and the source says it about a different population or year. None of these is detectable by reading the sentence, which is why a research summary must be checked claim by claim rather than read for quality.\n\nKeep a two-column ledger: the claim as written, and the source with the location that supports it. Any row you cannot fill is either removed or rewritten as an open question. This is slower than reading, and it is the only thing that works. The reward is that the ledger is reusable: the next report on the same topic starts from verified rows instead of from a fresh generation.\n\n{{widget:ai-meetings-research-widget-1}}\n\n## A worked meeting\n\nA sixty-minute planning meeting produces eight decisions and twelve actions. The first attempt asks for a short summary and returns four hundred fifty words with six actions and two decisions, all fluent, all plausible. The second attempt asks for the four lists and gets eight decisions with one-sentence rationales, twelve actions with owners and dates, three open questions, and one explicit note that the budget question was left unsettled. The second output is longer and took one more minute to request. It is also the only one of the two that can be sent to the people who were not in the room, because it does not manufacture agreement that did not happen.\n\n## Checking without re-reading everything\n\nYou do not need to read nine thousand words to check a summary. Three targeted checks catch most of the damage. Count the items: ask the model how many decisions and actions it found, and compare with the number you remember or with a quick scan of the transcript for decision language. Read the negations: search the transcript for not, unless, only if and except, and confirm each survives in the summary, because a dropped negation inverts a decision. And spot-check two numbers against the transcript. Ten minutes of targeted checking beats an hour of reading, and it is the ten minutes the lab prices as the difference between nought and eight lost decisions.\n\n## Failure modes worth naming\n\nInvented closure, where an open question is reported as decided, caught by the fourth list. Owner drift, where an action is assigned to whoever spoke last, caught by reading the owner column against the transcript. Silent coverage loss in long documents, caught by counting sections. And fluent mistranslation of a modal verb, caught by the specifics pass. Every rate, minute and word count here is a declared illustrative constant; the lab models a workflow, not a model, and the site runs neither your recorder nor your provider.\n\n## One meeting, three records\n\nThe same transcript needs different records for different readers, and generating one generic summary serves none of them well. Attendees need only the decisions and their own actions, because they already have the context; a hundred words is enough. People who missed the meeting need the decisions with rationale and the open questions, because they must be able to act without having heard the argument. A sponsor needs the two decisions that change cost or date and nothing else. Generate all three from the same verified item lists rather than summarising the summary, which compounds the loss at every hop. And keep the transcript itself as the record of authority: the summaries are views of it, so when two people disagree about what was decided, the argument is settled by the source and not by whichever summary is more persuasive.\n\n## Key Takeaways\n\n- A summary is lossy compression; ask what it lost, not whether it reads well.\n- A five-percent target on a sixty-minute meeting carries ten of twenty items in the declared model, and decisions are what disappear.\n- Checking costs forty-five minutes and loses nothing; skipping it costs ten and loses eight decisions, one hundred thirty effective minutes.\n- A ten-percent target fits everything and costs thirty-three minutes: the faithful summary is the cheaper one.\n- Map then reduce with a section count, keep translation and summarisation as separate steps, and verify research claim by claim.\n- Retrieval prompt: explain why a fixed compression ratio is worse for a short meeting, and name the three targeted checks that replace re-reading a transcript.",
+        "widgets": [
+          {
+            "id": "ai-meetings-research-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A 60-minute meeting produced 8 decisions and 12 actions, and the record must reach people who were not in the room. Which pipeline do you ship? Metric direction: cost and complexity are penalties (higher is worse); performance and scalability are gains (higher is better).",
+              "options": [
+                {
+                  "id": "ratio5",
+                  "name": "One five-percent summary, no checking pass",
+                  "description": "Ask for a short summary of the transcript and send it as the minutes.",
+                  "pros": ["Ten minutes of work and 450 fluent words that read like a complete account", "Nothing to configure or explain to the team"],
+                  "cons": ["The declared capacity is ten items against twenty produced, so ten are dropped and eight of them are decisions", "130 effective minutes once rework is priced, and the record invents closure on questions the meeting left open"],
+                  "metrics": { "cost": 9, "performance": 9, "complexity": 1, "scalability": 2 }
+                },
+                {
+                  "id": "lists",
+                  "name": "Four item lists at a ten-percent budget, plus targeted checks",
+                  "description": "Ask for decisions with rationale, actions with owner and date, open questions, and what was not settled; then count items, read the negations and spot-check two numbers.",
+                  "pros": ["All twenty items fit at the ten-percent budget, so nothing is dropped and there is no recovery work to pay for", "33 total minutes in the declared model - cheaper than the five-percent path with checking, because the damage never happened"],
+                  "cons": ["Requires asking for a shape rather than a summary, and a ten-minute checking habit", "Longer output than a summary, so it must be formatted for the reader rather than pasted raw"],
+                  "metrics": { "cost": 3, "performance": 7, "complexity": 4, "scalability": 8 }
+                },
+                {
+                  "id": "manual",
+                  "name": "Read the transcript and write minutes by hand",
+                  "description": "A person reads the full transcript at four times real time and writes the record without model help.",
+                  "pros": ["Highest fidelity and no invented closure, and the writer notices the unsettled questions", "No prompt or pipeline to maintain"],
+                  "cons": ["About 45 minutes per meeting, and it does not survive a week with ten meetings", "Quality depends entirely on who is available, so the record's shape drifts between writers"],
+                  "metrics": { "cost": 7, "performance": 3, "complexity": 1, "scalability": 3 }
+                },
+                {
+                  "id": "double",
+                  "name": "Summarise, then summarise the summary for each audience",
+                  "description": "Produce one short summary, then compress it again into attendee, absentee and sponsor versions.",
+                  "pros": ["Very short outputs and almost no reading required", "One prompt chain covers every audience"],
+                  "cons": ["Loss compounds at every hop, so the third-generation record can contradict the transcript", "No step can be traced back to a source, so a disagreement about what was decided cannot be settled"],
+                  "metrics": { "cost": 8, "performance": 8, "complexity": 2, "scalability": 2 }
+                }
+              ],
+              "explanation": "The binding axis is item capacity, not word count. A five-percent target carries ten of twenty items in the declared model, and the abstract items - decisions and their conditions - are what disappear. Raising the budget to ten percent fits all twenty and removes the recovery step, so the faithful record is also the cheaper one at 33 minutes against 45. Generate each audience's view from the verified item lists rather than from another summary, because summarising a summary compounds loss and destroys traceability.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "ai-meetings-research-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Summary-fidelity lab (declared model, not a measurement)",
+              "initialState": "minutes=60\nratio=5\ndecisions=8\nactions=12\ncheck=yes\nbudget=60",
+              "processFunction": "function process(input) {\n  var ALLOW = { minutes: 1, ratio: 1, decisions: 1, actions: 1, check: 1, budget: 1 };\n  var DEF = { minutes: '60', ratio: '5', decisions: '8', actions: '12', check: 'yes', budget: '60' };\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  var cfg = {};\n  var notes = [];\n  for (var i = 0; i < toks.length; i++) {\n    var t = toks[i];\n    var k = '';\n    var v = '';\n    if (t === '=' || t === ':') {\n      k = i > 0 ? toks[i - 1] : '';\n      v = i + 1 < toks.length ? toks[i + 1] : '';\n      i += 1;\n    } else {\n      var eq = t.indexOf('=');\n      var co = t.indexOf(':');\n      var sep = -1;\n      if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n      else if (co >= 0) sep = co;\n      if (sep >= 0) {\n        k = t.slice(0, sep);\n        v = t.slice(sep + 1);\n        if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n      } else if (i + 1 < toks.length) {\n        var nx = toks[i + 1];\n        if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n        else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n        else { k = t; v = nx; i += 1; }\n      } else { k = t; v = ''; }\n    }\n    k = k.toLowerCase();\n    if (Object.prototype.hasOwnProperty.call(ALLOW, k)) {\n      if (!Object.prototype.hasOwnProperty.call(cfg, k)) cfg[k] = v;\n    } else { notes.push('ignored unknown key: ' + k); }\n  }\n  var keys = ['minutes', 'ratio', 'decisions', 'actions', 'check', 'budget'];\n  for (var j = 0; j < keys.length; j++) {\n    if (!Object.prototype.hasOwnProperty.call(cfg, keys[j])) cfg[keys[j]] = DEF[keys[j]];\n  }\n  var val = {};\n  function needInt(key, lo, hi) {\n    var x = String(cfg[key]).trim();\n    var ok = /^-?[0-9]+$/.test(x);\n    var n = ok ? Number(x) : NaN;\n    if (!ok || !isFinite(n) || n < lo || n > hi) {\n      notes.push('guard: ' + key + ' must be an integer ' + lo + '..' + hi);\n      n = Number(DEF[key]);\n    }\n    val[key] = n;\n  }\n  function needEnum(key, allowed) {\n    var x = String(cfg[key]).trim().toLowerCase();\n    if (allowed.indexOf(x) < 0) {\n      notes.push('guard: ' + key + ' must be one of ' + allowed.join('|'));\n      x = DEF[key];\n    }\n    val[key] = x;\n  }\n  needEnum('check', ['yes', 'no']);\n  needInt('minutes', 5, 600);\n  needInt('ratio', 1, 100);\n  needInt('decisions', 0, 200);\n  needInt('actions', 0, 400);\n  needInt('budget', 1, 10000);\n  var transcript = val.minutes * 150;\n  var summary = Math.floor(transcript * val.ratio / 100);\n  var narrative = Math.floor(summary * 40 / 100);\n  var bulletWords = summary - narrative;\n  var capacity = Math.floor(bulletWords / 25);\n  var items = val.decisions + val.actions;\n  var dropped = items > capacity ? items - capacity : 0;\n  var readMin = val.check === 'yes' ? Math.floor((val.minutes + 3) / 4) : 0;\n  var editMin = Math.floor((summary + 99) / 100) * 2;\n  var recoverMin = val.check === 'yes' ? dropped * 2 : 0;\n  var total = readMin + editMin + recoverMin;\n  var lost = val.check === 'yes' ? 0 : dropped;\n  var decisionsLost = val.decisions < lost ? val.decisions : lost;\n  var rework = lost * 12;\n  var effective = total + rework;\n  var verdict = 'FAITHFUL SUMMARY';\n  if (decisionsLost > 0) verdict = 'DECISIONS LOST';\n  else if (total > val.budget) verdict = 'OVER BUDGET';\n  else if (lost > 0) verdict = 'ITEMS DROPPED';\n  var out = [\n    'config: minutes=' + val.minutes + ' ratio=' + val.ratio + ' decisions=' + val.decisions + ' actions=' + val.actions + ' check=' + val.check + ' budget=' + val.budget,\n    'transcript-words: ' + transcript,\n    'summary-words: ' + summary,\n    'narrative-words: ' + narrative,\n    'bullet-words: ' + bulletWords,\n    'item-capacity: ' + capacity,\n    'items-to-keep: ' + items,\n    'items-dropped: ' + dropped,\n    'read-minutes: ' + readMin,\n    'edit-minutes: ' + editMin,\n    'recover-minutes: ' + recoverMin,\n    'total-minutes: ' + total,\n    'budget-headroom-minutes: ' + (val.budget - total),\n    'items-lost: ' + lost,\n    'decisions-lost: ' + decisionsLost,\n    'rework-minutes: ' + rework,\n    'effective-minutes: ' + effective,\n    'verdict: ' + verdict\n  ];\n  return out.concat(notes).join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ai-automation",
+      "title": "Automating Workflows Responsibly",
+      "description": "The four-question test for what to automate, reversibility as the axis that places the human gate, four autonomy policies priced by cost per successful task, one run drawn with a schema gate and a consequence gate, unknown versus failed outcomes with idempotent retries, the dead-letter queue and degraded ladder, and the kill switch, audit log and staged rollout that make it operable.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": ["automation", "human-gates", "reversibility", "idempotency", "operations"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-meetings-research"],
+      "content": {
+        "markdown": "Automating professional work with a model is not a question of capability. A model can already classify an inbox, extract fields from an invoice, draft a reply, summarise a thread and propose a refund. The question is which of those actions you are willing to have happen without a person looking, and what happens on the day the model is wrong. This lesson is about deciding that on purpose: a four-question test for what to automate, reversibility as the axis that places the human gate, the arithmetic of cost per successful task, and the failure handling that separates an automation you can operate from one you can only demo.\n\n## The four-question test\n\nBefore automating a workflow, answer four questions in writing. Volume: does this happen often enough that the saving pays for the build and the maintenance? Twenty items a month is a script you write once and forget; two hundred a day is a system with an owner. Shape: can you write down the rules, including the exceptions? If the honest answer is that a person judges each case differently, you are automating judgement, and the model will produce a confident version of a judgement nobody agreed to. Reversibility: if the action is wrong, can it be undone cheaply? And verifiability: is there a check outside the model that can tell you the action was right?\n\nFour yeses means automate. Three with a no on reversibility means automate up to a gate. A no on verifiability means stop, because you are building something whose failures you cannot detect, and an undetectable failure rate is not a small number - it is an unknown one.\n\n## Reversibility is the axis\n\nMost discussions of AI autonomy argue about intelligence. The useful axis is boring: what does it cost to undo. Sending an internal draft to a review queue is reversible in one click. Renaming a file is reversible. Issuing a refund, deleting a record, sending an email to a customer, or changing a price is not - the money moved, the message was read, and the undo is an apology.\n\nSo place the gate by consequence, not by confidence. A model that is ninety-nine percent confident about an irreversible action still needs a person, because the one percent is priced in customer trust rather than in compute. A model that is seventy percent confident about a reversible action can proceed, because the correction is cheap and the correction is also training data for your eval set. This single rule - gate the irreversible, let the reversible run - buys most of the time saving at a small fraction of the risk, and it is easy to explain to whoever must approve the system.\n\n{{widget:ai-automation-widget-1}}\n\n## The arithmetic that decides it\n\nPrice a two-hundred-item daily workflow four ways, with every rate a declared illustrative constant. Doing it by hand at four minutes an item costs eight hundred minutes a day, over thirteen hours. Having the model draft everything while a person applies each action at forty-five seconds costs one hundred fifty minutes. Gating only the thirty irreversible items at twenty seconds of approval each costs ten minutes. Full autonomy costs nought minutes of approval.\n\nNought is not the winner. At a declared four percent action error rate, full autonomy makes eight wrong actions a day. The reversible ones are cheap: one hundred seventy reversible items at four percent is six mistakes, at a declared six minutes to correct, so thirty-six minutes. The irreversible ones are not: thirty items at four percent is one and a fifth mistakes a day, at a declared ninety minutes of remediation each, so one hundred eight minutes. One hundred forty-four minutes of daily cleanup, plus a customer-visible error most days.\n\nCompare the gate honestly. Ten minutes of human attention removes one hundred eight minutes of remediation - a factor of ten point eight. That is the entire economic argument for human-in-the-loop, and it is why a gate on everything is as wrong as a gate on nothing: gating the reversible one hundred seventy items would add about fifty-seven minutes of approval to prevent thirty-six minutes of cleanup.\n\n## Cost per successful task\n\nCost per call is the wrong metric, because a failed task is not free - it is paid for twice, once in the attempt and once in the repair. Convert to cost per successful task and the ranking often inverts.\n\nTake the irreversible subset. Declare three cents of model cost per item, ninety minutes of remediation per wrong irreversible action, and a declared labour rate of sixty cents a minute, so a mistake costs five thousand four hundred cents. Full autonomy expects three plus four percent of five thousand four hundred, which is two hundred nineteen cents per item, and at ninety-six percent success that is about two hundred twenty-eight cents per successful task. Gating adds twenty seconds of human time, twenty cents, for twenty-three cents per item; at a declared ninety-nine and a half percent success after the gate that is about twenty-three cents per successful task. Roughly a tenfold difference, on the same model, with the same prompts.\n\nReliability compounds the same way it does for agents. Five sequential automated steps at ninety-six percent each succeed eighty-one and a half percent of the time; at ninety-nine percent each, ninety-five percent. Shortening the chain and raising per-step reliability are worth more than any prompt improvement, and both are engineering work rather than wording work.\n\n## One run, two gates\n\nThe diagram draws one automated work item passing two distinct checks. The first asks whether the extracted structure is valid - a schema question, where a failure is a model mistake. The second asks whether the proposed action is reversible - a consequence question, where a no routes to a human. Both failures land in the same hold state, and that is deliberate: one queue for everything a person must look at, with the reason attached.\n\n{{widget:ai-automation-widget-2}}\n\nNotice what is not in the diagram. There is no arrow from apply back to the start, because a flow diagram must be acyclic; the loop over the queue is code. And there is no arrow from apply to a retry, because a retry is not a step in the happy path - it is a policy with its own budget, and drawing it as an ordinary edge is how teams end up with an automation that retries a payment.\n\n## Unknown is not failed\n\nThe most expensive bug in workflow automation is treating a timeout as a failure. A timeout means the outcome is unknown: the action may have happened and the acknowledgement was lost. If your code responds by retrying, you have built a machine that occasionally does the irreversible thing twice.\n\nThree pieces fix it. An idempotency key derived from the work item, so the receiving system collapses a duplicate into the original effect. A status check before any retry, so an unknown outcome is resolved by reading rather than by repeating. And a bounded retry policy that classifies errors: retry a transient network failure, never retry a validation rejection, and escalate an unknown outcome on an irreversible action to a human instead of guessing. The rule to write on the wall is that retries are only safe when the effect is idempotent, and idempotency is a property of the receiver, not of your intentions.\n\n## The dead-letter queue and the degraded ladder\n\nEvery automated path needs somewhere for work to go when it cannot proceed. A dead-letter queue with the original payload, the failure reason, the attempt count and the timestamp turns a silent drop into a visible backlog somebody owns. Without it, failed items simply vanish and the first symptom is a customer asking why nothing happened.\n\nThen decide the degraded ladder in advance, in the order you will fall back: full automation, then automation with a wider gate, then draft-only with a human applying, then a manual queue with the model switched off. Each rung should be a configuration change, not a code change, and each should have a trigger you can name - an error rate above a threshold, a provider outage, a budget exhausted. An automation with no lower rung has only two states, working and broken, and the transition between them is an incident.\n\n## The kill switch and the audit log\n\nTwo operational requirements are non-negotiable. A kill switch that one person can reach without a deploy, which stops new work from being picked up while letting in-flight items finish or be parked. And an append-only audit log recording, for every item: the input, the model output, the gate decision and its reason, the action actually executed, the identity the automation acted for, and the check that confirmed the result.\n\nThe log is not paperwork. It is the only way to answer the three questions that arrive after an incident: what did it do, on whose authority, and what stopped it. Log refusals with the same care as successes, because a run with forty holds and one success is a different system from a run with one action and one success, and only the log tells you which one you are operating.\n\n## Automation debt\n\nAn automation is a dependency you now maintain. Prompts drift as the model changes, upstream schemas change, exception cases accumulate, and the person who built it leaves. Two habits keep the debt payable. Keep an eval set of real items with expected outcomes, and run it before changing a prompt or a model version - the same discipline as the evals module, applied to a workflow instead of an answer. And write the runbook while you still remember: what the workflow does, what the gates are, where the dead letters go, how to turn it off, and who owns it. If nobody can answer how to turn it off, you have not built an automation; you have built a rumour.\n\n## A staged rollout\n\nShip it in four steps rather than one. First, shadow mode: the automation runs on real items and writes proposals to a log while humans do the work as usual; compare for a week and count disagreements. Second, draft-only: the model prepares, a person applies every action, and you measure the acceptance rate. Third, gated autonomy: reversible actions run automatically, irreversible ones queue for approval. Fourth, widen only where the eval set and the escape rate justify it, one category at a time. Each step has a number that lets you proceed, which is what makes it a rollout rather than a hope.\n\n## What to measure\n\nTrack four numbers per week: items processed, hold rate with reasons, escape rate - wrong actions that reached the outside world - and minutes of human attention per item. The hold rate is the health of your rules: too low means the gate is not catching what it should, too high means you built an expensive manual queue. The escape rate is the only number that tells you whether the automation is safe, and it must be counted from consequences rather than from model confidence. Every rate, minute and cost in this lesson is a declared illustrative constant, not a measurement of any product; the diagram and the trade-off model a workflow, and the site runs no automation of its own.\n\n## What not to automate\n\nSome categories should stay human even when the four questions pass, because the cost of a wrong action is not measured in minutes. Anything that decides an outcome about a person - hiring, discipline, credit, eligibility - carries a duty to explain and a right to appeal that a generated reason does not satisfy. Anything that speaks in your organisation's voice on a matter of judgement, such as a complaint response or a legal position, needs an author who can be asked why. And anything where the exception rate is high enough that the rules are really a negotiation: automating it does not remove the negotiation, it hides it inside a prompt nobody reviews. The honest move in these cases is assistance - assemble the evidence, draft the options, and leave the decision and the signature with a person.\n\n## Key Takeaways\n\n- Automate only what passes four questions: volume, rule shape, reversibility and verifiability; a no on verifiability is a stop.\n- Place the human gate by consequence, not by confidence: gate the irreversible, let the reversible run and be corrected.\n- Ten minutes of approval on thirty irreversible items removes one hundred eight minutes of remediation in the declared model.\n- Judge designs by cost per successful task: about two hundred twenty-eight cents ungated against twenty-three gated.\n- A timeout means unknown, not failed; idempotency keys, a status check and classified retries are what make repetition safe.\n- Ship a dead-letter queue, a degraded ladder, a reachable kill switch and an append-only log before the first real item.\n- Retrieval prompt: name the two gates in the diagram and what each rejects, then explain why gating the reversible items loses money.",
+        "widgets": [
+          {
+            "id": "ai-automation-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An operations inbox produces 200 items a day; 30 require an irreversible action (a refund, a deletion, a customer email). Which autonomy policy do you ship? Metric direction: cost and complexity are penalties (higher is worse); performance and scalability are gains (higher is better).",
+              "options": [
+                {
+                  "id": "full",
+                  "name": "Full autonomy, no human gate",
+                  "description": "The model classifies, decides and executes every item, including the irreversible ones.",
+                  "pros": ["Zero minutes of human approval, and the queue never waits for a person", "Simplest pipeline to build and the fastest end-to-end latency"],
+                  "cons": ["At the declared four percent error rate that is eight wrong actions a day and 144 minutes of daily remediation", "About 228 cents per successful irreversible task, and a customer-visible mistake most days"],
+                  "metrics": { "cost": 9, "performance": 9, "complexity": 2, "scalability": 3 }
+                },
+                {
+                  "id": "gated",
+                  "name": "Autonomous on reversible actions, human gate on irreversible ones",
+                  "description": "Reversible actions run and are logged; the 30 irreversible items queue as proposals a person approves in about 20 seconds each.",
+                  "pros": ["Ten minutes of approval removes 108 minutes of irreversible remediation in the declared model - a factor of 10.8", "About 23 cents per successful irreversible task, and the gate is easy to explain to whoever must sign off"],
+                  "cons": ["Needs a hold queue, an audit log and a named approver, so there is real operational work", "Approval latency bounds the irreversible path, so a staffing gap becomes a backlog"],
+                  "metrics": { "cost": 3, "performance": 7, "complexity": 5, "scalability": 8 }
+                },
+                {
+                  "id": "assist",
+                  "name": "Model drafts everything, a person applies every action",
+                  "description": "The model prepares each item and a human performs all 200 actions at about 45 seconds each.",
+                  "pros": ["Every action has a human author, so escapes are rare and accountability is unambiguous", "A safe first rung that produces acceptance-rate data before any autonomy"],
+                  "cons": ["150 minutes of human attention a day, most of it spent on actions that were never risky", "Gating the reversible 170 items costs about 57 minutes to prevent 36 minutes of cleanup"],
+                  "metrics": { "cost": 6, "performance": 5, "complexity": 3, "scalability": 5 }
+                },
+                {
+                  "id": "manual",
+                  "name": "No automation, humans process the inbox",
+                  "description": "People read, decide and act on every item at about four minutes each, with no model in the path.",
+                  "pros": ["No new failure modes, no prompts to maintain and no eval set to keep current", "Judgement-heavy exceptions are handled naturally"],
+                  "cons": ["800 minutes a day - over thirteen hours - so the queue grows with volume", "Does not scale at all, and consistency depends on who is on shift"],
+                  "metrics": { "cost": 9, "performance": 2, "complexity": 1, "scalability": 1 }
+                }
+              ],
+              "explanation": "The binding axis is reversibility, not model confidence. Gating only the 30 irreversible items costs ten minutes of approval and removes 108 minutes of remediation, while gating everything costs 150 minutes to prevent errors that were cheap to fix. Judged by cost per successful irreversible task the gap is about tenfold: 228 cents ungated against 23 gated, on the same model and prompts. Full autonomy is not the cheap option; it is the option whose cost arrives later, in front of a customer.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "ai-automation-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One automated run with two gates",
+                "nodes": [
+                  {
+                    "id": "item",
+                    "label": "Work item",
+                    "type": "input",
+                    "description": "One item from the queue, with the identity the automation acts for and an idempotency key derived from the item."
+                  },
+                  {
+                    "id": "extract",
+                    "label": "Extract and check",
+                    "type": "process",
+                    "description": "The model reads the item and proposes a structured record. Your code validates it against a schema before anything else happens."
+                  },
+                  {
+                    "id": "conf",
+                    "label": "Schema ok?",
+                    "type": "decision",
+                    "description": "A well-formedness question. A failure here is a model mistake, not a security event, and it routes to the hold queue with the reason."
+                  },
+                  {
+                    "id": "hold",
+                    "label": "Hold for a human",
+                    "type": "output",
+                    "description": "One queue for everything a person must look at: invalid structure and irreversible actions alike, each with its reason attached."
+                  },
+                  {
+                    "id": "plan",
+                    "label": "Propose the action",
+                    "type": "process",
+                    "description": "The model proposes a concrete action with its parameters. It is a proposal, not an execution, and it is logged as proposed."
+                  },
+                  {
+                    "id": "rev",
+                    "label": "Reversible?",
+                    "type": "decision",
+                    "description": "A consequence question, not a confidence question. If undoing the action is expensive, a person approves it however confident the model is."
+                  },
+                  {
+                    "id": "apply",
+                    "label": "Apply, log, verify",
+                    "type": "process",
+                    "description": "Execute with the idempotency key, write the audit entry, and confirm the result with a check outside the model. Unknown outcome escalates."
+                  },
+                  {
+                    "id": "done",
+                    "label": "Closed with evidence",
+                    "type": "output",
+                    "description": "The item is closed only when an external check confirms the effect. The loop over the queue is code, not an edge in this diagram."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "item",
+                    "to": "extract",
+                    "label": "start"
+                  },
+                  {
+                    "from": "extract",
+                    "to": "conf",
+                    "label": "parsed"
+                  },
+                  {
+                    "from": "conf",
+                    "to": "hold",
+                    "label": "no"
+                  },
+                  {
+                    "from": "conf",
+                    "to": "plan",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "plan",
+                    "to": "rev",
+                    "label": "proposed"
+                  },
+                  {
+                    "from": "rev",
+                    "to": "hold",
+                    "label": "no"
+                  },
+                  {
+                    "from": "rev",
+                    "to": "apply",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "apply",
+                    "to": "done",
+                    "label": "verified"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
