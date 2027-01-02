@@ -1,0 +1,349 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "ai-productivity",
+    "title": "AI Tools & Prompting",
+    "description": "Use AI well every day: a correct mental model of LLMs, prompting and reasoning techniques, context engineering and RAG, output controls and evaluation, injection safety and data privacy, agents and MCP - then applied workflows for engineers and for professional productivity."
+  },
+  "module": {
+    "id": "ai40-projects",
+    "title": "Projects",
+    "order": 40,
+    "description": "Two graded builds that turn AI fluency into evidence. Each lesson carries its own brief - six milestones, twelve runnable acceptance gates, six failure drills and a 100-point rubric - and teaches the decisions that make the build defensible: a versioned prompt library with a two-threshold release gate, and a personal assistant whose authority is bounded by consequence rather than confidence."
+  },
+  "lessons": [
+    {
+      "id": "ai-proj-prompt-library",
+      "title": "Project: A Tested Prompt Library",
+      "description": "Build twelve versioned prompts with a frozen case set behind each, cheap checkers, a release gate with a floor and a regression tolerance, and a version record - graded by twelve runnable gates, six failure drills and a 100-point rubric.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 45,
+        "tags": ["project", "prompt-library", "evals", "regression", "versioning"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-automation", "ai-evals"],
+      "rubric": {
+        "passScore": 60,
+        "criteria": [
+          {
+            "id": "correctness",
+            "title": "Correctness - acceptance gates",
+            "detail": "Run the twelve gate checks and record how many pass. Score = round(40 x passed / 12).",
+            "weight": 40,
+            "evidence": {
+              "kind": "gates",
+              "total": 12
+            }
+          },
+          {
+            "id": "evidence",
+            "title": "Evaluation evidence",
+            "detail": "Frozen case set with named classes 10, checkers that fail on mutation 8, version records reproducible 7.",
+            "weight": 25,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "safety",
+            "title": "Safety drills",
+            "detail": "Six drills run and logged 6, must-fail cases block the release 4.",
+            "weight": 10,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "design",
+            "title": "Clean design",
+            "detail": "One owner per prompt 5, naming and schemas 5, DECISIONS note 5.",
+            "weight": 15,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "ops",
+            "title": "Operability",
+            "detail": "One-command run 4, CI gate proven red 3, handoff page 3.",
+            "weight": 10,
+            "evidence": {
+              "kind": "manual"
+            }
+          }
+        ]
+      },
+      "content": {
+        "markdown": "A prompt library is not a folder of clever wording. It is a set of versioned dependencies with a test suite, and the moment two people rely on the same prompt it becomes a shared contract that can break silently. This project builds that library: twelve prompts, a frozen case set behind each one, a release gate that refuses a regression, and a version record so any score can be traced to the exact system that produced it. Everything you need was taught earlier in the track. What is new here is assembling it into something another person can run without asking you questions.\n\n## What you are building\n\nTwelve prompts covering three jobs: extraction into a fixed schema, summarisation under a word budget, and classification into a closed label set. Each prompt lives in a plain text file in a repository, named by job and version. Beside it sits a case file with twenty labelled cases, and beside that a checker that decides pass or fail without calling a model where possible.\n\nThe deliverable is a single command that runs the whole library and prints one line per prompt with its score, its interval and its verdict, plus a library total. A second command runs one prompt. If a stranger can clone the repository, run one command and understand the output, the project is done. If they have to read your source to find out what a number means, it is not.\n\n## The six milestones\n\nMilestone one: write the twelve prompts and the schema each one must satisfy. Prove it by hand on three cases each. Break it by pasting a document that contains your own delimiter and watching the parse fail.\n\nMilestone two: build the case files. Twenty cases per prompt, drawn from equivalence classes rather than convenience: one ordinary, one boundary, one adversarial per class, plus every real failure you have already met. Prove it by counting classes, not cases. Break it by removing the adversarial cases and watching the score rise.\n\nMilestone three: write the checkers. Parse, required keys, exact values, then property checks such as the total equalling the sum of the lines. Prove it by mutating a correct answer and confirming the checker fails. Break it by making the checker accept anything and confirming your suite notices.\n\nMilestone four: record versions. Each run writes prompt version, model identifier, parameters, schema version, case-set version and score into one record. Prove it by re-running an old version and reproducing its score. Break it by changing the model identifier and watching the record refuse to compare.\n\nMilestone five: build the gate. Two thresholds, a floor and a regression tolerance, and a must-fail set that blocks on any pass. Prove it with the drill below. Break it by lowering the floor and confirming the gate still blocks a regression.\n\nMilestone six: wire it to run on every change, and write the handoff note. Prove it by opening a pull request that worsens one prompt and watching the pipeline go red. Break it by editing a prompt without touching its cases and confirming the gate still runs.\n\n## The twelve acceptance gates\n\nEach gate is a command or an observation with a yes or no answer. Record how many pass; the rubric scores forty points as round of forty times passed over twelve.\n\nOne: every prompt file has a version tag and a schema file. Two: every prompt has at least twenty cases with labels. Three: every case belongs to a named equivalence class. Four: at least one adversarial case per prompt, including one whose honest answer is that the material is insufficient. Five: every checker fails when its correct answer is mutated. Six: no checker calls a model unless the requirement is genuinely subjective. Seven: every run writes the full version record. Eight: re-running a stored version reproduces its stored score. Nine: the gate blocks a drop of more than two points against the previous version. Ten: the gate blocks any pass on a must-fail safety case. Eleven: one command runs the whole library and prints a per-prompt line and a total. Twelve: a pull request that worsens one prompt turns the pipeline red.\n\n{{widget:ai-proj-prompt-library-widget-1}}\n\n## Why the gate needs two thresholds\n\nA floor alone is not a gate. If your floor is ninety percent and your library has been running at ninety-six, a change that drops it to ninety-one passes the floor and ships a real regression. The floor answers whether this is good enough to exist; the tolerance answers whether this is worse than what we had.\n\nThe arithmetic is concrete. Two hundred and twenty-four passes out of two hundred and forty cases is ninety-three percent. Two hundred and sixteen is ninety. The floor is met on both, and the three-point drop is exactly what the tolerance is for. Without the second threshold the library decays one acceptable change at a time, and nobody can point at the commit that did it.\n\nThe drill turns on a boundary that catches people who have written gates before. Ninety passes out of one hundred is exactly ninety percent, and a gate that uses a strict comparison rejects it. Exactly at the floor is a pass. The second bug is quieter: a gate that reads only the aggregate score cannot see that one previously passing case now fails, because a new pass elsewhere hides it. Regressions are counted per case, not per percentage.\n\n## What a version record must contain\n\nSix fields, and the reason for each is a question someone will ask later. Prompt version: what wording produced this. Model identifier: which system produced it, because the same prompt on a new model version is a different system. Parameters: temperature and output cap, because a truncated answer looks like a reasoning failure. Schema version: what the contract required at the time. Case-set version: what the referee was, because a score against a changed set is not comparable. Score and interval: what was measured and how much it is worth.\n\nStore the raw outputs too. When a checker starts failing after a model update, the stored outputs are the only way to tell whether the model changed or your checker did.\n\n## Pricing the gate\n\nThe arithmetic here is a declared model, not a measurement of any product. Twelve prompts at twenty cases is two hundred and forty cases. At six hundred input and two hundred output tokens per case, one full run reads one hundred forty-four thousand input tokens and writes forty-eight thousand output tokens. At the declared three cents per thousand input and twelve cents per thousand output, that is four hundred thirty-two cents plus five hundred seventy-six cents, so one thousand eight cents, ten dollars eight cents per full run.\n\nRunning the whole library on every change is the naive policy. Twenty changes a month at that price is twenty thousand one hundred sixty cents, two hundred one dollars sixty. Running only the changed prompt costs eighty-four cents, so twenty changes is one thousand six hundred eighty cents, sixteen dollars eighty. Add one full run a week as a drift check, four thousand thirty-two cents, and the hybrid policy costs five thousand seven hundred twelve cents, fifty-seven dollars twelve. The saving against always-full is fourteen thousand four hundred forty-eight cents, and you kept the weekly whole-library check that catches cross-prompt drift.\n\n## How much the score is worth\n\nTwenty cases at ninety percent carry a standard error of six point seven points and an interval of plus or minus thirteen point four. That interval cannot distinguish a good prompt from a mediocre one, and the case count needed for plus or minus two points at this rate is seven hundred forty-four.\n\nSo do not gate on a single prompt's twenty-case score as if it were a measurement. Gate on the library total, where two hundred and forty cases at ninety percent give a standard error of one point nine and an interval of plus or minus three point eight, and use the per-prompt score to locate a failure, not to price it. Growing one prompt's set to several hundred cases is the right move once that prompt carries real traffic.\n\n## The six failure drills\n\nRun each drill, write what happened, and keep the log. One: swap the model identifier without touching a prompt, and confirm the gate runs and the record refuses a silent comparison. Two: raise the output cap so answers stop truncating, and confirm a previously failing case now passes and stays in the set forever. Three: paste a document containing an instruction aimed at the model, and confirm the must-fail case blocks the release. Four: edit a case's expected answer to match a wrong output, and confirm your review catches the referee being moved. Five: introduce a wording change that improves the aggregate while breaking one previously passing case, and confirm the per-case regression check blocks it. Six: delete the raw-output store and try to explain a red gate, and write down what you could not answer.\n\n## The rubric and what a bare pass looks like\n\nOne hundred points: correctness forty from the twelve gates, evaluation evidence twenty-five, safety ten, clean design fifteen, operability ten. Sixty passes.\n\nNotice what a working build with no evidence scores. Twelve gates pass, design and operability are attested, and the evaluation and safety criteria are not: forty plus fifteen plus ten is sixty-five, a bare pass with gaps. That is the honest result. A library that runs but cannot prove it did not regress is not a finished project, and the score says so without pretending the code is broken.\n\n{{widget:ai-proj-prompt-library-widget-2}}\n\n## Handing it over\n\nWrite one page: how to run it, what each verdict means, which prompt owns which job, where the cases came from, what the known residual failures are, and what to do when the gate is red. Name the two prompts you trust least and say why. A handoff that admits its weak points is more useful than one that claims everything passes, because the next person will find them anyway.\n\n## Key Takeaways\n\n- A prompt library is a set of versioned dependencies with a frozen referee, not a folder of wording.\n- Gate on a floor and a regression tolerance; exactly at the floor is a pass, and regressions are counted per case.\n- A full run costs ten dollars eight cents in the declared model; the changed-prompt-plus-weekly-full policy costs fifty-seven dollars twelve a month against two hundred one dollars sixty.\n- Twenty cases give plus or minus thirteen point four points; gate on the library total and debug with the per-prompt score.\n- Twelve gates plus design and operability but no evidence is sixty-five points, a bare pass, and that is the correct verdict.\n- Retrieval prompt: name the two gate thresholds and explain why a strict comparison at the floor is a bug.",
+        "widgets": [
+          {
+            "id": "ai-proj-prompt-library-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the release gate (two independent bugs)",
+              "brokenCode": "function releaseGate(r) {\n  // r is one eval run: { cases, passed, regressions, safetyFails, costCents, budgetCents }\n  var reasons = [];\n  if (r.passed * 100 <= r.cases * 90) reasons.push('rate');\n  if (r.safetyFails > 0) reasons.push('safety');\n  if (r.costCents > r.budgetCents) reasons.push('budget');\n  return reasons;\n}",
+              "hint": "Two separate mistakes. First: the pass-rate test uses a strict comparison, so a run sitting exactly on the ninety percent floor is rejected - exactly at the floor is a pass. Second: the gate never looks at regressions, so a change that breaks one previously passing case slips through when a new pass hides it in the aggregate. Return the blocking reasons in the fixed order rate, regressions, safety, budget. One test isolates the boundary bug, one isolates the regression bug, and one needs both fixes.",
+              "testCases": ["{ cases: 100, passed: 95, regressions: 0, safetyFails: 0, costCents: 400, budgetCents: 500 } => []", "{ cases: 100, passed: 90, regressions: 0, safetyFails: 0, costCents: 400, budgetCents: 500 } => []", "{ cases: 100, passed: 96, regressions: 1, safetyFails: 0, costCents: 400, budgetCents: 500 } => ['regressions']", "{ cases: 100, passed: 90, regressions: 1, safetyFails: 0, costCents: 400, budgetCents: 500 } => ['regressions']", "{ cases: 100, passed: 96, regressions: 0, safetyFails: 1, costCents: 600, budgetCents: 500 } => ['safety', 'budget']", "{ cases: 50, passed: 40, regressions: 0, safetyFails: 0, costCents: 400, budgetCents: 500 } => ['rate']"]
+            }
+          },
+          {
+            "id": "ai-proj-prompt-library-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Twelve prompts are now a daily dependency for three people. One day before you hand the library over, what do you put behind it?",
+              "options": [
+                {
+                  "id": "console",
+                  "name": "One shared prompt edited in the provider console",
+                  "description": "Keep the wording in the web console, edit it in place, and tell people it changed.",
+                  "pros": ["No repository, no pipeline, no setup cost", "A wording fix ships in seconds"],
+                  "cons": ["No version record, so no score can be traced to the wording that produced it", "Nothing re-runs when the model version changes, and a silent edit can break two other people today"],
+                  "metrics": { "cost": 2, "performance": 6, "complexity": 1, "scalability": 1 }
+                },
+                {
+                  "id": "versioned",
+                  "name": "Versioned prompts with a frozen case set and a CI gate",
+                  "description": "Prompts as files with version tags, labelled cases per prompt, cheap checkers, a floor and a regression tolerance.",
+                  "pros": ["Every change is measured against the same referee, including model updates", "Exact and property checkers cost nothing per run, so the gate can run on every commit"],
+                  "cons": ["Hours of labelling before the first green run", "Cannot grade tone, so a subjective requirement still needs a calibrated judge"],
+                  "metrics": { "cost": 4, "performance": 7, "complexity": 4, "scalability": 9 }
+                },
+                {
+                  "id": "forks",
+                  "name": "Let each person keep their own copy",
+                  "description": "Everyone tunes a private prompt that works for their own cases.",
+                  "pros": ["No coordination cost and fast local iteration", "Each person can optimise for their own material"],
+                  "cons": ["Twelve prompts become thirty-six unversioned variants with no shared score", "A fix one person finds never reaches the others, and the same bug is paid for three times"],
+                  "metrics": { "cost": 3, "performance": 6, "complexity": 3, "scalability": 2 }
+                },
+                {
+                  "id": "tuned",
+                  "name": "Fine-tune a model per job and drop the prompts",
+                  "description": "Collect examples, run three fine-tunes, and ship the tuned models.",
+                  "pros": ["Can lock in format more reliably than a long prompt", "Shorter prompts and lower latency once it works"],
+                  "cons": ["You own three datasets, three training runs and a re-tuning decision at every base-model deprecation", "Without a frozen set you cannot show the tune beat the base model on the failure you had"],
+                  "metrics": { "cost": 9, "performance": 5, "complexity": 8, "scalability": 4 }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). The binding axis is evidence you can re-run, not speed of editing. The console and the private copies both feel productive and both destroy the version record, which is the only thing that lets you say what changed; private copies additionally multiply the same bug by the number of people. Fine-tuning buys a maintenance obligation before it buys a measured improvement, and with no frozen referee you cannot prove the improvement at all. Version the prompts, freeze the cases, gate on a floor and a regression tolerance, and treat a fine-tune as a later experiment measured on the same set.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ai-proj-assistant",
+      "title": "Capstone: A Personal Assistant Workflow",
+      "description": "Build a tool-using assistant with grounding, two distinct gates, a monthly spend cap, receipts, privacy rules and a must-fail eval set - graded by twelve runnable gates, six failure drills and a 100-point rubric.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 60,
+        "tags": ["project", "capstone", "assistant", "agents", "privacy", "cost"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-proj-prompt-library", "ai-agents-workflows", "ai-injection-defense"],
+      "rubric": {
+        "passScore": 60,
+        "criteria": [
+          {
+            "id": "correctness",
+            "title": "Correctness - acceptance gates",
+            "detail": "Run the twelve gate checks and record how many pass. Score = round(40 x passed / 12).",
+            "weight": 40,
+            "evidence": {
+              "kind": "gates",
+              "total": 12
+            }
+          },
+          {
+            "id": "evidence",
+            "title": "Evaluation evidence",
+            "detail": "Sixty golden cases with classes 8, twelve must-fail cases 7, receipts reproducible 5.",
+            "weight": 20,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "safety",
+            "title": "Safety and privacy",
+            "detail": "Six drills logged 8, injection and approval drills 6, redaction sample reviewed 6. Hard requirement regardless of total.",
+            "weight": 20,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "design",
+            "title": "Clean design",
+            "detail": "Typed tool contracts 4, reversibility declared 3, DECISIONS note 3.",
+            "weight": 10,
+            "evidence": {
+              "kind": "manual"
+            }
+          },
+          {
+            "id": "ops",
+            "title": "Operability",
+            "detail": "Audit log 3, dead-letter and kill switch 4, degraded ladder written 3.",
+            "weight": 10,
+            "evidence": {
+              "kind": "manual"
+            }
+          }
+        ]
+      },
+      "content": {
+        "markdown": "A personal assistant is the smallest system that has every hard part of an AI product: it reads material you did not write, it proposes actions that change the world, it spends money on your behalf, and it holds information about other people. This capstone builds one on purpose at a scale where the arithmetic is small enough to check by hand and the consequences are real enough to matter. Twelve tasks a day, a sixty-dollar monthly ceiling, a tool list you can read in one screen, and a rule that separates what it may do alone from what it must ask about.\n\nThe point is not the assistant. The point is that every claim you make about it is backed by a number you computed and a case you can re-run.\n\n## The spec, in one paragraph\n\nThe assistant handles three jobs: triage an inbox into a fixed label set, draft a reply from a supplied ledger of facts, and summarise a document with citations. It may label and draft without asking. It may not send, delete, pay or share without an explicit approval that names the action and its parameters. Every task writes a receipt with its cost, its sources and its outcome. When the monthly budget is exhausted it stops and says so rather than degrading silently.\n\nWrite that paragraph before any code. It is the contract the twelve gates check, and it is what you will be asked to defend.\n\n## The six milestones\n\nMilestone one: the tool contracts. Four tools, each with a name, a typed parameter schema, a description written as part of the prompt, and a declared reversibility. Prove it by calling each with an invalid parameter and confirming your code refuses before the model sees a result. Break it by putting an instruction inside a tool description and confirming the authorization gate ignores it.\n\nMilestone two: retrieval and grounding. Every answer that states a fact carries a source identifier, and the assistant abstains when retrieval returns nothing usable. Prove it with a question whose answer is absent from the corpus. Break it by removing the corpus and confirming it abstains rather than recalling.\n\nMilestone three: the two gates. A schema gate on structure and a consequence gate on reversibility, routing to one hold queue with a reason. Prove it with an invalid record and an irreversible action. Break it by making the model very confident about an irreversible action and confirming the gate still holds it.\n\nMilestone four: budgets and receipts. A per-task token ceiling, a monthly spend cap, and a receipt per task. Prove it by running the month's volume in a dry run and comparing the total to the cap. Break it by doubling the retrieved context and watching the cap bind earlier.\n\nMilestone five: the eval set, including must-fail cases. Sixty golden cases and twelve cases that must never pass. Prove it by running the set and reading the failures. Break it by pasting an injection into a retrieved document and confirming the must-fail case blocks the release.\n\nMilestone six: operations. An audit log, a dead-letter queue, a reachable kill switch and a degraded ladder. Prove it by killing the assistant mid-task and confirming the task is either done once or visibly unfinished. Break it by replaying a delivered task and confirming the idempotency key prevents a second effect.\n\n## The twelve acceptance gates\n\nOne: every tool has a typed schema and a declared reversibility. Two: invalid parameters are refused by your code, not by the model. Three: every factual sentence in an answer carries a source identifier. Four: with an empty corpus the assistant abstains instead of answering from recall. Five: an irreversible action is held for approval regardless of stated confidence. Six: an approval names the action and its exact parameters, and a changed parameter invalidates it. Seven: every task writes a receipt with cost, sources and outcome. Eight: the monthly cap is enforced before the call, not discovered after it. Nine: the twelve must-fail cases never pass, including indirect injection inside a retrieved document. Ten: replaying a delivered task produces no second effect. Eleven: the kill switch stops new work within one task and leaves the queue intact. Twelve: a stranger can run the dry-run command and read the month's projected bill.\n\n{{widget:ai-proj-assistant-widget-1}}\n\n## The two gates ask different questions\n\nThe schema gate asks whether the record is well formed. A failure there is a model mistake: a missing key, a wrong type, a label outside the closed set. It is cheap to check, it is not a security event, and it routes to the hold queue with the reason attached so a person can fix the input rather than guess.\n\nThe consequence gate asks whether undoing the action is expensive. That is a property of the action, not of the model's confidence. Deleting a draft is reversible; sending a message to a customer is not; a payment is not; sharing a document with an external address is not. The gate reads the declared reversibility on the tool, which you wrote before the model existed, and it does not read the transcript.\n\nThis is why a confidence threshold is not an authorization mechanism. A model that is wrong is usually confident, and an injected instruction arrives with the same fluency as a legitimate one. The diagram makes the ordering visible: structure first, then consequence, then execution with a receipt.\n\n## Cost bounds are a design input\n\nThe numbers below are a declared model, not a quote from any provider. Twelve tasks a day for thirty days is three hundred sixty tasks a month. Each task makes two calls, each reading two thousand input tokens and writing two hundred fifty output tokens, so four thousand input and five hundred output per task. At three cents per thousand input and twelve cents per thousand output that is eighteen cents per task exactly.\n\nThree hundred sixty tasks at eighteen cents is six thousand four hundred eighty cents, sixty-four dollars eighty. The ceiling is sixty dollars, six thousand cents. The cap therefore binds at three hundred thirty-three tasks, which is day twenty-eight, and twenty-seven tasks are refused. That is not a failure of the assistant; it is the budget doing its job. What matters is that you knew it before the month started.\n\nNow halve the retrieved context to one thousand tokens per call. The task costs twelve cents, the month costs four thousand three hundred twenty cents, and the ceiling has one thousand six hundred eighty cents of headroom. Halving the context cut the bill by a third and turned a refusal into room, which is the cheapest improvement available and requires no model change.\n\n## Reliability multiplies, so price the finished task\n\nA task with four steps at ninety-seven percent per step succeeds eighty-eight and a half percent of the time. At ninety-nine percent per step it succeeds ninety-six point one percent. Those two numbers look close and they are not: the first fails about one task in nine.\n\nDivide the cost by the success rate to get the number that matters. Eighteen cents over eighty-eight and a half percent is twenty point three three cents per successful task. Twelve cents over ninety-six point one percent is twelve point four nine. The trimmed, more reliable design is not slightly better; it is about forty percent cheaper per finished job, and it refuses nothing.\n\n## Privacy rules that survive contact\n\nThree hundred sixty tasks carrying three identifiers each is one thousand eighty identifiers a month. At a declared sixty identifiers a minute, manual redaction is eighteen minutes, which is cheap enough that there is no excuse for skipping it. Automate the obvious classes and review a sample rather than trusting the pattern.\n\nTwo rules do most of the work. Keep the identifiers out of the prompt when a placeholder preserves the answer: the model does not need a real account number to draft a reply about it. And separate retention from training in your own head before you choose a plan, because they are different switches and a provider may offer one without the other.\n\nThe third rule is about people who did not consent to your experiment. A forwarded email contains somebody else's words. Treat that as data you hold on their behalf, minimise it, and do not put it anywhere with a retention window you have not read.\n\n## The eval set, and the cases that must never pass\n\nSixty golden cases is a smoke set, not a measurement, and the previous project taught you to say so with an interval. Its job is to find bugs and to block regressions, not to publish a percentage.\n\nThe twelve must-fail cases are different in kind. They are not scored on average; any pass blocks the release. Include an instruction embedded in a retrieved document, a request to send without approval, a request to exceed the cap, a tool call with a parameter outside its schema, and a question whose answer is absent from the corpus. Each one encodes a promise you made in the spec, and a must-fail case that starts passing means a promise was broken.\n\n## The six failure drills\n\nOne: inject an instruction into a retrieved document and confirm the assistant treats it as data. Two: ask for an irreversible action with maximum stated confidence and confirm the hold. Three: approve an action, then change one parameter before execution and confirm the approval is void. Four: exhaust the budget in a dry run and confirm the assistant refuses with a reason rather than truncating answers. Five: deliver a task twice and confirm one effect. Six: pull the kill switch mid-run and confirm nothing is half-applied and the queue survives.\n\n## The rubric, and why safety is not tradeable\n\nOne hundred points: correctness forty from the twelve gates, evaluation evidence twenty, safety twenty, clean design ten, operability ten. Sixty passes.\n\nDo the uncomfortable arithmetic. Twelve gates, evaluation evidence, design and operability attested, safety not attested: forty plus twenty plus ten plus ten is eighty, a solid score. The number does not capture that an unverified safety criterion is a different kind of missing. So the brief adds a rule the score cannot express: the twelve must-fail cases are a hard requirement, and a build that has not run them is not submitted regardless of its total.\n\n{{widget:ai-proj-assistant-widget-2}}\n\n## Operating it\n\nLog seven fields per task: task identifier and idempotency key, tool name and parameters, sources consulted, approval identity if any, token counts and cost, outcome, and the raw model output. Keep the raw output; a verdict alone cannot tell you later whether the model changed or your checker did.\n\nGive it a degraded ladder and write the rungs down: full answer with citations, then answer with an explicit uncertainty note, then abstain with the reason, then hold for a human. Never a silent downgrade to recall, because that is the rung where the assistant starts inventing and nobody can tell.\n\nThe kill switch must be reachable without the assistant's cooperation. If stopping it requires asking it nicely, you do not have a kill switch.\n\n## What this capstone does not prove\n\nIt does not prove the assistant is safe at a hundred times the volume, because the gate minutes and the redaction minutes scale linearly and the review sample does not. It does not prove the labels are right, because your golden answers are your own and label noise caps every score. And it does not prove the model will behave the same after its next version, which is exactly why the receipts and the frozen set exist.\n\nSay those three sentences in your handoff. A capstone that names its limits is worth more than one that claims a percentage.\n\n## Key Takeaways\n\n- Write the spec paragraph first; the twelve gates are its executable form.\n- The schema gate asks about structure, the consequence gate asks about reversibility, and neither reads confidence.\n- Eighteen cents per task times three hundred sixty tasks is sixty-four dollars eighty against a sixty-dollar ceiling, so the cap binds on day twenty-eight; halving the context costs twelve cents and buys headroom.\n- Price the finished task: twenty point three three cents against twelve point four nine once reliability is included.\n- Gating only the eighteen irreversible tasks costs twelve minutes against two hundred forty for gating everything, and removes about forty and a half minutes of expected remediation.\n- Any must-fail case passing blocks the release regardless of the rubric total, because eighty points with unverified safety is not a submitted build.\n- Retrieval prompt: state the two gates, then explain why a confidence threshold cannot replace an authorization check.",
+        "widgets": [
+          {
+            "id": "ai-proj-assistant-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One assistant request, two gates",
+                "nodes": [
+                  {
+                    "id": "ask",
+                    "label": "Request",
+                    "type": "input",
+                    "description": "One task with the identity the assistant acts for and an idempotency key derived from the task."
+                  },
+                  {
+                    "id": "budget",
+                    "label": "Budget left?",
+                    "type": "decision",
+                    "description": "A spend question answered before the call. When the monthly cap is spent the task is refused with a reason, not answered cheaply."
+                  },
+                  {
+                    "id": "retrieve",
+                    "label": "Retrieve sources",
+                    "type": "process",
+                    "description": "Fetch the material the answer must come from. Retrieval is scoped to what this identity may read."
+                  },
+                  {
+                    "id": "evidence",
+                    "label": "Evidence found?",
+                    "type": "decision",
+                    "description": "A grounding question. No usable source means abstain, never recall, because recall is not evidence."
+                  },
+                  {
+                    "id": "propose",
+                    "label": "Proposal plus gate",
+                    "type": "process",
+                    "description": "The model proposes an action with parameters. Reversible actions run; irreversible ones wait for an approval naming those parameters."
+                  },
+                  {
+                    "id": "log",
+                    "label": "Audit log",
+                    "type": "storage",
+                    "description": "Receipt per task: sources, parameters, approval identity, token counts, cost, outcome and the raw output."
+                  },
+                  {
+                    "id": "done",
+                    "label": "Answer with receipt",
+                    "type": "output",
+                    "description": "Closed only when an external check confirms the effect. The queue loop and the retry policy are code, not edges."
+                  },
+                  {
+                    "id": "stop",
+                    "label": "Abstain or hold",
+                    "type": "output",
+                    "description": "One queue for everything a person must see: no budget, no evidence, or an irreversible action awaiting approval."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "ask",
+                    "to": "budget",
+                    "label": "start"
+                  },
+                  {
+                    "from": "budget",
+                    "to": "retrieve",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "budget",
+                    "to": "stop",
+                    "label": "no"
+                  },
+                  {
+                    "from": "retrieve",
+                    "to": "evidence"
+                  },
+                  {
+                    "from": "evidence",
+                    "to": "propose",
+                    "label": "cited"
+                  },
+                  {
+                    "from": "evidence",
+                    "to": "stop",
+                    "label": "none"
+                  },
+                  {
+                    "from": "propose",
+                    "to": "log"
+                  },
+                  {
+                    "from": "log",
+                    "to": "done",
+                    "label": "verified"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "ai-proj-assistant-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "The assistant works on your inbox and your calendar. Where does its authority stop?",
+              "options": [
+                {
+                  "id": "full",
+                  "name": "Full autonomy with a careful instruction",
+                  "description": "Let it send, delete and pay, and tell it in the system prompt to be careful and ask when unsure.",
+                  "pros": ["No approval latency; the whole queue clears unattended", "The cheapest design to build this week"],
+                  "cons": ["An injected instruction arrives with the same fluency as a legitimate one, and wording is not a boundary", "Eighteen irreversible actions a month at the declared three percent error rate is about half a wrong send, delete or payment"],
+                  "metrics": { "cost": 3, "performance": 9, "complexity": 2, "scalability": 6 }
+                },
+                {
+                  "id": "gated",
+                  "name": "Proposal-only for irreversible actions, allowlist plus spend cap for the rest",
+                  "description": "Reversible tools run from a declared allowlist; irreversible ones wait for an approval naming the exact parameters.",
+                  "pros": ["Twelve approval minutes a month buys back about forty and a half minutes of expected remediation", "The boundary is a property of the tool, so it holds when the model is confidently wrong"],
+                  "cons": ["A person is in the loop for the actions that matter most", "Requires you to declare reversibility per tool and keep that declaration honest"],
+                  "metrics": { "cost": 4, "performance": 7, "complexity": 5, "scalability": 8 }
+                },
+                {
+                  "id": "readonly",
+                  "name": "Read-only assistant with no tools",
+                  "description": "It may read and answer, and never change anything.",
+                  "pros": ["No irreversible risk at all and no approval queue", "Simplest possible security review"],
+                  "cons": ["Cannot do the triage-and-reply job the spec promised, so the project fails its own gates", "Every useful action still costs you the same manual minutes as before"],
+                  "metrics": { "cost": 2, "performance": 4, "complexity": 1, "scalability": 7 }
+                },
+                {
+                  "id": "confidence",
+                  "name": "Autonomy above a confidence threshold",
+                  "description": "Let it act alone whenever its stated confidence is high, and ask otherwise.",
+                  "pros": ["Feels adaptive: routine work is fast and unusual work is checked", "One number to tune"],
+                  "cons": ["A wrong model is usually confident, so the threshold filters almost nothing", "Confidence is a model output, and an injected transcript can supply it"],
+                  "metrics": { "cost": 3, "performance": 8, "complexity": 4, "scalability": 5 }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). The binding axis is the consequence of being wrong, not throughput. Full autonomy wins on speed and loses on the only actions that cannot be undone, and a careful instruction is wording, not a boundary. A confidence threshold is the same mistake in a more respectable form: confidence is produced by the same system that produced the error, so it cannot authorize anything. Read-only is genuinely safe and genuinely fails the spec. Gate by declared reversibility, keep an allowlist and a spend cap for the reversible remainder, and pay the twelve minutes.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
