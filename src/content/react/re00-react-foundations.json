@@ -1,0 +1,451 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "react",
+    "title": "React",
+    "description": "Build modern React UIs: components and rendering, hooks in depth, client routing and state, styling and component libraries, data fetching and forms, types and testing, meta-frameworks and server APIs, animation and React Native - reusing the frontend/backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "re00-react-foundations",
+    "title": "React Foundations: Components & Rendering",
+    "description": "The React mental model from the ground up: components as functions, JSX as element-creating calls, props versus owned state, conditional rendering and list keys, composition and effect-era lifecycle, and the Vite dev loop that makes the feedback instant.",
+    "order": 0
+  },
+  "lessons": [
+    {
+      "id": "re-jsx-components",
+      "title": "JSX, Components, Props vs State",
+      "description": "A component is a function from props to an element description: what JSX compiles to, why props are read-only while state is owned memory, and two real bugs - a mutated props object and a zero hidden by truthiness.",
+      "prerequisites": [
+        "fe-react-components"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": [
+          "react",
+          "jsx",
+          "components",
+          "props",
+          "state"
+        ],
+        "version": "1.0.1"
+      },
+      "content": {
+        "markdown": "A React component is a function that takes some inputs and returns a description of what should appear on screen. That is the whole idea. You call it with data, it hands back a tree of elements, and React makes the browser match that tree. If you have ever written a function that formats a string, you already understand the shape of a component - the only difference is that the thing it builds is interface instead of text. This lesson makes that concrete: what JSX really compiles to, why props are read-only inputs, and why local state is a different animal entirely.\n\n## What a Component Actually Is\n\nA component is a named, reusable piece of interface with a contract. The contract is its props: the values the parent passes in. Give the same props to the same component and you should get the same description back, which is what makes components predictable and testable. Think of a kitchen printer that takes an order ticket and prints it. The ticket is props. The printer does not reach back into the till and change the order; it just prints what it was handed. When a component starts editing its own inputs, you lose the ability to reason about it, because now the output depends on a history nobody can see. Keeping components honest about that boundary is most of what separates a maintainable React codebase from a tangled one.\n\n## JSX Is a Function Call in Disguise\n\nJSX looks like HTML inside JavaScript, and that resemblance is useful but slightly misleading. It is not a template language and it is not a string. Each JSX element is compiled into a plain function call that creates an element object - a lightweight description with a type, some props, and children. Writing a heading with a class name in JSX becomes a call whose props object carries className, not class, because the whole thing is JavaScript and class is a reserved word. Attributes are camelCased for the same reason: onClick, tabIndex, htmlFor. Once you see JSX as function calls, several mysteries dissolve. You can pass any JavaScript expression inside braces, you can build elements in a loop, and you can store an element in a variable and pass it around like any other value. Nothing about it is magic; it is syntax sugar over object creation.\n\n## Props Are Inputs, State Is Memory\n\nProps flow down from the parent and belong to the parent. A component may read them, derive from them, and render them, but it must never write to them. State is the opposite: it is memory the component owns, it survives between renders, and changing it is the only legitimate way for a component to ask React to render it again. The distinction is not stylistic. React decides whether to re-render by comparing values, and it can only do that if the values it handed you stay untouched. Mutating a props object behind React's back produces the worst class of bug: the data changed but the screen did not, so the interface quietly lies about the model. The drill below is exactly that bug, plus a second one that hides a legitimate zero.\n\n{{widget:re-jsx-components-widget-1}}\n\n## The Failure Mode: A Zero That Disappears\n\nSymptom: a badge reads none when the count is genuinely zero, and a parent that passed no count at all finds a count key on its own object afterwards. Diagnosis: the component used a truthiness fallback, so zero - a perfectly good count - was treated as missing, and it assigned a default straight onto the props object instead of into a local variable. Fix: read props into locals, decide missing with an explicit type check rather than truthiness, and never assign to a property of props. Run the tests before you edit and read which ones fail. Three fail, and they fail for two different reasons; separating those reasons is the skill being practised here, not the syntax of the fix.\n\n## The Props and State Lab\n\nThe lab below models one component receiving props from a parent while keeping its own click count. It is a declared model of React's rules, not React itself running - the point is to make the ownership boundary visible as numbers. Change the props count and the local clicks independently and watch which line moves. Then flip reset to yes, which models the parent giving the component a different key: React treats that as a different component instance, so local memory is discarded while props arrive fresh. That single behaviour explains a whole family of real bugs, from a form that will not clear to a filter that mysteriously forgets itself.\n\n{{widget:re-jsx-components-widget-2}}\n\n## Deriving Instead of Storing\n\nA useful habit follows directly from the ownership rule: if a value can be computed from props or from state you already have, compute it during render instead of storing a second copy. A total is props price times local quantity; a filtered list is derived from the input array and the current query. Storing a derived copy creates two sources of truth that can disagree, and keeping them in sync is manual work that will eventually be forgotten. Compute it fresh each render. Renders are cheap compared with the debugging cost of a stale duplicate, and this habit removes an entire category of state-update bugs before they exist.\n\n## Reading a Render as Data\n\nBecause an element is just an object, you can inspect it. That is why the drills in this track return plain objects and arrays rather than touching a DOM: the interesting decision is what description the component produces for given inputs, and that decision is testable without a browser. When you can state the expected output object for a set of props, you have specified the component. When you cannot, the component is doing too much. This is also the mental move that makes machine-coding interviews tractable - restate the contract as data, then write the function that produces it.\n\n## Purity, and Why Development Renders Twice\n\nReact expects the render phase to be pure: given the same props and state, produce the same description and change nothing outside the function. In development React deliberately calls your component twice for a single update to make impurity visible. A component that mutates its props, pushes into a module-level array, or writes to the DOM during render will show doubled symptoms, and that doubling is a diagnostic gift rather than a framework quirk. When you see an effect appear twice in a log, the question to ask is not how to suppress the second call but which line of the render is not pure. Fix the impurity and the symptom disappears on its own.\n\n## A Worked Example: The Ticket Printer\n\nTake the badge from the drill and walk one call by hand. Props arrive as label Inbox and count 3. The component reads them into locals, decides the count is present because its type is number, builds the text Inbox colon 3, and picks the active tone because three is greater than zero. It returns an object and touches nothing else. Now the parent passes count 0. The type check still says present, the text becomes Inbox colon 0, and the tone flips to idle. Two renders, two honest descriptions, no hidden writes. That is the entire contract, and every larger component in this track is the same contract with more branches.\n\n## Key Takeaways\n\n- A component is a function from props to an element description; JSX is sugar over element-creating calls.\n- Props belong to the parent and are read-only; state is memory the component owns and the only way it requests a re-render.\n- Use explicit type checks for missing values, because zero and empty string are legitimate data that truthiness destroys.\n- Derive what you can compute; store only what you cannot.\n- Retrieval prompt: without looking, explain why mutating props can change the data while leaving the screen unchanged, and name the two bugs in the drill.",
+        "widgets": [
+          {
+            "id": "re-jsx-components-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the badge: read-only props and a real zero",
+              "brokenCode": "function badge(props) {\n  props.count = props.count || 0;\n  return {\n    text: props.label + ': ' + (props.count || 'none'),\n    tone: props.count > 0 ? 'active' : 'idle'\n  };\n}",
+              "hint": "Two independent bugs. One assigns onto the props object; the other uses truthiness where a type check belongs. Tests 2 and 6 fail on the zero, test 4 fails because the caller's object gained a key.",
+              "testCases": [
+                "badge({ label: 'Inbox', count: 3 }) => { text: 'Inbox: 3', tone: 'active' }",
+                "badge({ label: 'Inbox', count: 0 }) => { text: 'Inbox: 0', tone: 'idle' }",
+                "badge({ label: 'Cart', count: 12 }) => { text: 'Cart: 12', tone: 'active' }",
+                "(function () { var p = { label: 'Inbox' }; badge(p); return Object.prototype.hasOwnProperty.call(p, 'count'); })() => false",
+                "badge({ label: 'Drafts', count: 1 }) => { text: 'Drafts: 1', tone: 'active' }",
+                "(function () { var p = { label: 'Alerts' }; return badge(p).text; })() => 'Alerts: 0'"
+              ]
+            }
+          },
+          {
+            "id": "re-jsx-components-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Props and state ownership lab",
+              "initialState": "label=Inbox\ncount=3\nclicks=2\nreset=no",
+              "processFunction": "function process(input) {\n  var KEYS = ['label', 'count', 'clicks', 'reset'];\n  var cfg = { label: 'Inbox', count: 3, clicks: 2, reset: 'no' };\n  var notes = [];\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\nfor (var i = 0; i < toks.length; i++) {\n  var t = toks[i];\n  var k = '';\n  var v = '';\n  if (t === '=' || t === ':') {\n    k = i > 0 ? toks[i - 1] : '';\n    v = i + 1 < toks.length ? toks[i + 1] : '';\n    i += 1;\n  } else {\n    var eq = t.indexOf('=');\n    var co = t.indexOf(':');\n    var sep = -1;\n    if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n    else if (co >= 0) sep = co;\n    if (sep >= 0) {\n      k = t.slice(0, sep);\n      v = t.slice(sep + 1);\n      if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n    } else if (i + 1 < toks.length) {\n      var nx = toks[i + 1];\n      if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n      else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n      else { k = t; v = nx; i += 1; }\n    } else {\n      k = t;\n      v = '';\n    }\n  }\n  k = k.toLowerCase();\n    if (KEYS.indexOf(k) < 0) { notes.push('guard: unknown key ' + k); continue; }\n    if (k === 'label') {\n      if (v.length < 1 || v.length > 24) { notes.push('guard: label must be 1..24 characters'); continue; }\n      cfg.label = v;\n    } else if (k === 'reset') {\n      var lv = v.toLowerCase();\n      if (lv !== 'yes' && lv !== 'no') { notes.push('guard: reset must be yes or no'); continue; }\n      cfg.reset = lv;\n    } else {\n      var n = Number(v);\n      if (!isFinite(n) || Math.floor(n) !== n || n < 0 || n > 99) {\n        notes.push('guard: ' + k + ' must be an integer 0..99');\n        continue;\n      }\n      cfg[k] = n;\n    }\n  }\n  var local = cfg.reset === 'yes' ? 0 : cfg.clicks;\n  var total = cfg.count + local;\n  var verdict;\n  if (cfg.reset === 'yes') verdict = 'REMOUNTED: STATE RESET';\n  else if (cfg.clicks === 0) verdict = 'PROPS ONLY';\n  else if (cfg.count === 0) verdict = 'STATE ONLY';\n  else verdict = 'PROPS PLUS STATE';\n  var out = [];\n  out.push('render Badge(' + cfg.label + ')');\n  out.push('props.count = ' + cfg.count);\n  out.push('state.clicks = ' + local);\n  out.push('displayed total = ' + total);\n  out.push('props after local clicks = ' + cfg.count + ' (unchanged)');\n  out.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) out.push(notes[j]);\n  return out.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-rendering-lists",
+      "title": "Rendering, Conditional UI, Lists & Keys, Events",
+      "description": "What actually triggers a render, why a zero leaks through a short circuit, how keys decide whether local state follows an item or bleeds to its neighbour, and a filter drill that must not damage the caller's array.",
+      "prerequisites": [
+        "re-jsx-components"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": [
+          "react",
+          "rendering",
+          "keys",
+          "lists",
+          "events"
+        ],
+        "version": "1.0.1"
+      },
+      "content": {
+        "markdown": "A React screen updates when the values it depends on change, and the way you describe a list decides whether those updates land on the right rows. Two decisions carry most of the weight: how you render conditionally, and what you use as a key. Get them right and a list behaves like a set of stable identities. Get them wrong and typing into one row puts your text in somebody else's row, which is the kind of bug that looks like a framework defect and is actually a two-character mistake. This lesson makes both decisions visible.\n\n## What Actually Triggers a Render\n\nA component re-renders when its own state changes, when the parent re-renders and passes it something new, or when a context it reads changes value. That is the whole list. Mutating an object you already hold does not trigger anything, because React compares values rather than inspecting your objects for damage. This is why the house rule is to replace rather than edit: build a new array with the change, hand it to the setter, and let the comparison notice. It also explains a common surprise - a parent re-render re-renders its children by default, even when the props are identical, because React cannot know your component is cheap without being told. That is a performance conversation for the hooks module, not a correctness one.\n\n## Conditional Rendering Without Leaking Zero\n\nThe idiomatic short circuit is a condition followed by the element, and it has a sharp edge. JavaScript returns the left operand when it is falsy, so a count of zero followed by an element evaluates to the number zero - and React renders numbers. The screen shows a stray 0 where you intended nothing. The repair is to make the condition genuinely boolean: compare explicitly, so zero becomes false rather than becoming a renderable value. The same trap catches empty strings. Whenever the left side of that operator can be a number or a string, convert it to a boolean first.\n\n## The Keys Lab\n\nA key is how React recognises the same item across two renders. It is not a display id and it is not for your benefit; it is the identity React uses to decide whether to keep a row's DOM and its local state or throw them away. The lab below models that decision as data. It is a declared model of reconciliation, not React running - but the arithmetic is the real arithmetic. Three items, a draft typed into the middle one, then an insertion at the front. Watch which row ends up holding your text under each key mode.\n\n{{widget:re-rendering-lists-widget-1}}\n\n## Why Index Keys Look Fine Until They Do Not\n\nWith the array in a fixed order and nothing inserted, an index key and an identity key produce identical results, which is exactly why the mistake survives code review. The difference appears the moment positions change. Insert at the front and every existing item shifts by one: with three items, all three positions move. Under identity keys the draft follows its item, because the key still says bob. Under index keys the draft stays at position one, which now belongs to a different item, so your text appears on ada. Nothing crashed, no warning fired, and the data is wrong. That is the signature of an index-key bug: silent misattribution rather than an exception.\n\n## The Drill: Filtering Without Damaging the Caller\n\nSymptom: a search box misses rows whose case differs from the query, and a parent notices its own array reordered after the child rendered. Diagnosis: the filter compares raw strings, so a lower-case query never matches a capitalised name; and the function sorts the array it was handed, in place, which mutates data owned by the caller. Fix: fold case on both sides into local variables, and never sort the input - filter and map produce new arrays already. Three of the six tests fail, for two distinct reasons. One test inspects the caller's array after the call, which is the only way to catch a mutation that otherwise looks harmless.\n\n{{widget:re-rendering-lists-widget-2}}\n\n## Events Come Wrapped\n\nReact wraps browser events in a synthetic event so behaviour is consistent across browsers, and handlers are attached through the root rather than to each node. In current React the event object is not pooled, so you can read it asynchronously without the old persistence dance. Two practical consequences: pass a function to a handler prop rather than calling it during render, and if you need an argument, wrap the call in an arrow function so it runs on the click instead of on every render. Calling the handler inline is one of the most common causes of an infinite update loop, because the call sets state, which re-renders, which calls it again.\n\n## One Render Per Event\n\nReact batches the state updates that happen inside one event, so three setters in a single click produce one re-render rather than three. That is why reading state immediately after setting it shows the old value: the setter schedules the next render, it does not mutate a variable in place. When the next value depends on the previous one, pass an updater function instead of a computed value, so each queued update sees the result of the one before it. Three increments written as a plain value give you one; three updater functions give you three. This is the same ownership rule from the previous lesson, seen from the scheduling side.\n\n## Rendering a List Is Just Mapping\n\nThere is no list component and no special loop syntax. You map an array of data to an array of elements and put that array in the tree; React renders each entry in order. Because the result is an ordinary array, everything you know about arrays applies - you can filter before mapping, sort a copy first, or return an empty array to render nothing at all. Each entry needs a key, and the key belongs on the outermost element the map returns, not on something nested inside it. When one iteration must produce two sibling elements, wrap them in a fragment so the key has a single home. Keeping the map boring is a virtue: the interesting logic belongs in the filter and the derivation above it, where it can be read and tested without any rendering at all.\n\n## A Worked Reconciliation, Step by Step\n\nWalk the lab's default case as React would. Before the update the rows are ada, bob and cid, and the draft lives in bob. After inserting at the front the rows are new, ada, bob and cid. With identity keys React matches ada to ada, bob to bob, cid to cid, creates one new row, and moves nothing else - the draft stays with bob because bob is still bob. With index keys React matches position zero to position zero, so the row that used to be ada is now told it is new, position one receives ada while holding bob's draft, and so on down the line. Every row is updated in place and none is created, which is cheaper and completely wrong. Three positions moved, one draft misattributed, zero warnings.\n\n## Key Takeaways\n\n- Renders are triggered by state, new props from a re-rendered parent, or a changed context - never by mutating an object in place.\n- Make conditional operands genuinely boolean, or a legitimate zero will render as a stray 0.\n- Keys are identities: an index key silently misattributes local state as soon as positions shift.\n- Filter and map into new arrays; never sort or edit the caller's data.\n- Retrieval prompt: with three items and an insertion at the front, say which row holds the draft under index keys and why.",
+        "widgets": [
+          {
+            "id": "re-rendering-lists-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Key identity and reconciliation lab",
+              "initialState": "items=ada|bob|cid\nkeymode=index\ninsert=yes\ntyped=bob",
+              "processFunction": "function process(input) {\n  var KEYS = ['items', 'keymode', 'insert', 'typed'];\n  var cfg = { items: 'ada|bob|cid', keymode: 'index', insert: 'yes', typed: 'bob' };\n  var notes = [];\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\nfor (var i = 0; i < toks.length; i++) {\n  var t = toks[i];\n  var k = '';\n  var v = '';\n  if (t === '=' || t === ':') {\n    k = i > 0 ? toks[i - 1] : '';\n    v = i + 1 < toks.length ? toks[i + 1] : '';\n    i += 1;\n  } else {\n    var eq = t.indexOf('=');\n    var co = t.indexOf(':');\n    var sep = -1;\n    if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n    else if (co >= 0) sep = co;\n    if (sep >= 0) {\n      k = t.slice(0, sep);\n      v = t.slice(sep + 1);\n      if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n    } else if (i + 1 < toks.length) {\n      var nx = toks[i + 1];\n      if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n      else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n      else { k = t; v = nx; i += 1; }\n    } else {\n      k = t;\n      v = '';\n    }\n  }\n  k = k.toLowerCase();\n    if (KEYS.indexOf(k) < 0) { notes.push('guard: unknown key ' + k); continue; }\n    if (k === 'keymode' || k === 'insert') {\n      var lv = v.toLowerCase();\n      var ok = k === 'keymode' ? (lv === 'key' || lv === 'index') : (lv === 'yes' || lv === 'no');\n      if (!ok) { notes.push('guard: ' + k + ' must be ' + (k === 'keymode' ? 'key or index' : 'yes or no')); continue; }\n      cfg[k] = lv;\n    } else if (k === 'typed') {\n      if (v.length < 1 || v.length > 12) { notes.push('guard: typed must be 1..12 characters'); continue; }\n      cfg.typed = v;\n    } else {\n      var ids = v.split('|').filter(function (s) { return s.length > 0; });\n      if (ids.length < 1 || ids.length > 6) { notes.push('guard: items must list 1..6 ids'); continue; }\n      var bad = false;\n      for (var a = 0; a < ids.length; a++) if (ids[a].length > 12) bad = true;\n      if (bad) { notes.push('guard: each item id must be at most 12 characters'); continue; }\n      cfg.items = ids.join('|');\n    }\n  }\n  var base = cfg.items.split('|');\n  var list = cfg.insert === 'yes' ? ['new'].concat(base) : base.slice();\n  var at = base.indexOf(cfg.typed);\n  var owner = 'nothing';\n  if (at >= 0) {\n    if (cfg.keymode === 'key') owner = cfg.typed;\n    else if (at < list.length) owner = list[at];\n  }\n  var moved = cfg.insert === 'yes' ? base.length : 0;\n  var verdict;\n  if (at < 0) verdict = 'NO DRAFT TO TRACK';\n  else if (cfg.keymode === 'key') verdict = 'STATE FOLLOWS THE ITEM';\n  else if (cfg.insert === 'no') verdict = 'INDEX LOOKS SAFE';\n  else verdict = 'STATE BLEEDS TO A NEIGHBOUR';\n  var out = [];\n  out.push('items: ' + list.join(' '));\n  out.push('key mode: ' + cfg.keymode);\n  out.push('draft typed into: ' + cfg.typed);\n  out.push('draft now shows on: ' + owner);\n  out.push('positions moved: ' + moved);\n  out.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) out.push(notes[j]);\n  return out.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "re-rendering-lists-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the filter: case folding and no caller mutation",
+              "brokenCode": "function visible(rows, query) {\n  rows.sort(function (a, b) { return a.name < b.name ? -1 : 1; });\n  return rows\n    .filter(function (r) { return r.name.indexOf(query) !== -1; })\n    .map(function (r) { return { key: r.id, label: r.name }; });\n}",
+              "hint": "Two independent bugs. The comparison never folds case, and the function sorts the array it was handed. Test 4 inspects the caller's order after the call.",
+              "testCases": [
+                "visible([{ id: 'a', name: 'Ada' }], 'Ada') => [{ key: 'a', label: 'Ada' }]",
+                "visible([{ id: 'a', name: 'Ada' }], 'ada') => [{ key: 'a', label: 'Ada' }]",
+                "visible([{ id: 'a', name: 'Ada' }], 'z') => []",
+                "(function () { var rows = [{ id: 'b', name: 'Bob' }, { id: 'a', name: 'Ada' }]; visible(rows, ''); return rows.map(function (r) { return r.id; }).join(','); })() => 'b,a'",
+                "visible([{ id: 'c', name: 'cid' }], 'CID') => [{ key: 'c', label: 'cid' }]",
+                "visible([], 'x') => []"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-composition-patterns",
+      "title": "Composition, Lifecycle, Refs, Render Props & HOCs",
+      "description": "Composition passes UI as data; effects synchronise with external systems and cleanup releases exactly what was created. Refs hold what the render never reads, and the four reuse mechanisms are scored against four explicit axes.",
+      "prerequisites": [
+        "re-rendering-lists",
+        "fe-react-state"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 40,
+        "tags": [
+          "react",
+          "composition",
+          "effects",
+          "refs",
+          "hooks"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Reuse in React is not inheritance and it is not a base class. It is composition: building small pieces that accept other pieces as inputs, and sharing behaviour by extracting a function that owns state. Three mechanisms dominate the older code you will meet - children and slots, render props, and higher-order components - and one dominates new code, the custom hook. Understanding all four matters because you will read the first three in real repositories and should be able to say why the fourth usually wins. This lesson also fixes the lifecycle vocabulary, because the effect era asks a different question than the old mount-and-unmount methods did.\n\n## Composition Is Passing UI as Data\n\nAn element is an object, so it can be passed as a prop like any other value. That single fact is the whole composition model. A layout component accepts children and decides where they go; a card accepts a header slot and a footer slot and never needs to know what is inside them. This is called inversion of control: the outer component owns the arrangement, the caller owns the content, and neither has to be modified when the other changes. Compare it with the alternative, a component with fifteen boolean props that switch internal branches on and off. That version grows a new prop for every new requirement and eventually renders something nobody can predict. Slots do not have that failure mode, because the caller simply passes different content.\n\n## The Effect Era Asks About Synchronisation\n\nThe old lifecycle methods asked when: something mounted, something updated, something will unmount. Effects ask what: which external system does this piece of UI need to stay in step with, and which values decide that relationship. You declare the values in a dependency array, and React runs the effect after the render is painted whenever those values differ from the previous run. Before running it again, React runs the cleanup returned by the previous run. On unmount it runs the last cleanup and nothing else. Once you think in terms of synchronising a subscription rather than reacting to a lifecycle moment, the dependency array stops being a lint annoyance and becomes the specification of the relationship.\n\n{{widget:re-composition-patterns-widget-1}}\n\n## What Cleanup Is Actually For\n\nCleanup exists because effects reach outside the component. A subscription, a timer, an event listener, a socket - each one outlives the render that created it, and each one must be released or it accumulates. The classic symptom is a handler that fires twice, then three times, because every re-render added another listener and none were removed. The rule that prevents it is symmetrical: whatever the effect connects, the cleanup disconnects, using the same values the effect captured. If the effect subscribed to room A, the cleanup must unsubscribe from room A, not from whatever the current room happens to be. That is why cleanup closes over the previous run's values rather than reading fresh ones, and why an effect with no cleanup is a leak unless it genuinely creates nothing durable.\n\n## Refs Are a Box That Does Not Render\n\nA ref is a mutable container whose current property survives renders and whose changes do not schedule one. That makes it the right tool for two jobs: holding a DOM node you need to measure or focus, and holding a value the render does not read, such as a timer id or the latest callback. It is the wrong tool for anything the screen displays, because writing to a ref will not update the interface - the mutation succeeds and the user sees nothing. The test is simple: if the value appears in the output, it belongs in state; if it is bookkeeping the output never reads, a ref is cheaper and clearer. Reaching for a ref to avoid a re-render is how people accidentally build interfaces that lie.\n\n## Render Props and Higher-Order Components\n\nBefore hooks, sharing stateful behaviour meant wrapping. A render-prop component owns the behaviour and calls a function you pass, handing it the values - so the caller decides what to render while the wrapper decides how to behave. A higher-order component takes a component and returns a new one with extra props injected, which reads neatly at the call site but stacks wrappers around every consumer. Both work. Both have real costs: render props nest deeply when several behaviours combine, and higher-order components obscure where a prop came from, collide on prop names, and complicate typing. Reading them fluently is worth the effort because a great deal of production React predates hooks, and refactoring one into a hook is a common, well-paid task.\n\n{{widget:re-composition-patterns-widget-2}}\n\n## The Axes That Decide the Choice\n\nFour questions settle almost every case. First, does the reuse need to control rendering, or only produce values? Values point to a hook; controlling markup points to a slot or a render prop. Second, how many behaviours must combine? Two hooks compose flat, while two wrappers nest and three become a pyramid. Third, who needs to see the data flow? A hook is a visible call in the component body, whereas an injected prop appears from nowhere until you trace the wrapper. Fourth, what does the type system do? Hooks type naturally; higher-order components need generic gymnastics to preserve the wrapped component's props. Score the options against those axes rather than against fashion, and the decision usually becomes obvious.\n\n## Custom Hooks as the Default\n\nA custom hook is an ordinary function whose name starts with use and which calls other hooks. There is no registration and no framework API - the naming convention is what lets the lint rules and React's own checks treat it correctly. Extracting one is mechanical: move the state and the effect out of the component, return the values and the actions the component needs, and call it. The component gets shorter and the behaviour gets a name and a test surface. The trap is over-extraction: a hook used once, wrapping two lines, adds indirection without adding meaning. Extract when a behaviour repeats, or when a component's body has grown two unrelated responsibilities and one of them can be named honestly.\n\n## A Worked Composition\n\nPut the pieces together on a real requirement: a panel that shows live unread counts and can be collapsed. The panel component owns arrangement and accepts a header slot; it does not know what a subscription is. A useUnread hook owns the subscription, returns the count, and cleans up after itself using the room it subscribed to. A collapse flag is local state because the screen reads it. The timer that debounces a refresh lives in a ref because the output never reads it. Four decisions, four different tools, each chosen by asking who owns the value and whether the render reads it. That is composition in practice: not a pattern applied for its own sake, but a set of small ownership answers that happen to fit together.\n\n## Slots Versus Configuration, Concretely\n\nCount the states instead of arguing about taste. A component with fifteen independent boolean props can be configured in two to the fifteenth ways - thirty two thousand seven hundred and sixty eight combinations, of which your tests cover perhaps a dozen. Nobody can reason about that surface, and every new requirement adds another doubling. The slot version has one arrangement and accepts arbitrary content, so the combination count that the component itself must handle collapses to the handful of layouts it actually implements. This is the practical argument for composition: it moves variability out of the component and into the caller, where each combination is written down explicitly as markup rather than implied by a flag.\n\n## Dependency Identity and the Object Trap\n\nReact compares dependency entries with Object.is, which for objects means identity, not contents. A fresh object or array literal in the dependency array is therefore a new value on every render, so the effect re-runs every time even though the data inside is unchanged. The symptom is a subscription that reconnects continuously; the diagnosis is an inline literal or a function recreated each render. Three repairs, in order of preference: depend on the primitive fields you actually use, move the constant outside the component if it truly is constant, or memoise the value so its identity is stable. Reach for the third only after the first two fail, because memoisation has its own cost and its own correctness burden.\n\n## Reading a Wrapper Stack in an Old Codebase\n\nWhen you meet a component wrapped three deep, work outside in and write down what each layer injects. Name the props, name the behaviour, and note which layer owns which state. Then extract one behaviour at a time into a hook, keeping the wrapper as a thin shell that calls the hook and passes the same props through, so callers do not change while you work. Delete the shell once the last caller is migrated. That sequence keeps every intermediate state shippable, which matters far more than the elegance of a single big rewrite. Six components sharing two behaviours means twelve call sites to migrate - small enough to do in a week of ordinary work, and each one leaves the codebase slightly clearer than it found it.\n\n## Why the Rules of Hooks Exist\n\nReact stores a component's hooks in a list and matches them by call order, not by name. That is why a hook may not sit inside a condition or a loop: if the second render calls fewer hooks than the first, every later hook reads somebody else's slot and the state silently shifts across the component. The rule is not ceremony, it is the consequence of an index-based storage scheme chosen because it is cheap and needs no registration. It also explains why custom hooks are safe to nest - calling one simply appends its hooks in a stable order - and why the lint rule is worth obeying even when a conditional call appears to work today.\n\n## Key Takeaways\n\n- Composition passes UI as data; slots beat a growing pile of boolean props.\n- Effects synchronise with an external system; the dependency array specifies the relationship, and cleanup releases exactly what the effect created.\n- Refs hold values the render does not read; anything displayed belongs in state.\n- Render props and higher-order components still work, but hooks compose flatter, type better and keep the data flow visible.\n- Retrieval prompt: a handler fires three times after three renders - name the missing piece and say which values it must close over.",
+        "widgets": [
+          {
+            "id": "re-composition-patterns-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One effect across a re-render",
+                "nodes": [
+                  {
+                    "id": "props",
+                    "label": "New props arrive",
+                    "type": "input",
+                    "description": "The parent re-renders and passes new values. React calls the component again; nothing outside has been touched yet."
+                  },
+                  {
+                    "id": "render",
+                    "label": "Render runs",
+                    "type": "process",
+                    "description": "The component returns its element description. This phase must be pure: no subscriptions, no timers, no writes to the DOM."
+                  },
+                  {
+                    "id": "deps",
+                    "label": "Deps changed?",
+                    "type": "decision",
+                    "description": "React compares this render's dependency array with the previous run's, entry by entry, using Object.is."
+                  },
+                  {
+                    "id": "keep",
+                    "label": "Keep subscription",
+                    "type": "process",
+                    "description": "Unchanged dependencies: the existing effect stays connected. No cleanup, no new subscribe, no extra work."
+                  },
+                  {
+                    "id": "cleanup",
+                    "label": "Run cleanup",
+                    "type": "process",
+                    "description": "Changed dependencies: React runs the cleanup returned by the PREVIOUS effect, closing over that run's values."
+                  },
+                  {
+                    "id": "again",
+                    "label": "Subscribe again",
+                    "type": "process",
+                    "description": "The effect body runs with the new values and returns a fresh cleanup for the next change or for unmount."
+                  },
+                  {
+                    "id": "paint",
+                    "label": "Painted UI",
+                    "type": "output",
+                    "description": "The user sees the new description. Effects run after paint, so a slow effect never blocks the screen update."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "props",
+                    "to": "render"
+                  },
+                  {
+                    "from": "render",
+                    "to": "deps"
+                  },
+                  {
+                    "from": "deps",
+                    "to": "keep",
+                    "label": "no"
+                  },
+                  {
+                    "from": "deps",
+                    "to": "cleanup",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "cleanup",
+                    "to": "again"
+                  },
+                  {
+                    "from": "again",
+                    "to": "paint"
+                  },
+                  {
+                    "from": "keep",
+                    "to": "paint"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "re-composition-patterns-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Six different components need the same live-unread behaviour: subscribe to a room, expose a count, unsubscribe on change or unmount. None of them should own the subscription code, and two of them also need a second shared behaviour (a resize observer). Pick the reuse mechanism for the whole set.",
+              "options": [
+                {
+                  "id": "hook",
+                  "name": "Custom hook",
+                  "description": "Extract useUnread(room) returning the count; each component calls it directly in its body.",
+                  "pros": [
+                    "Two behaviours compose flat - two calls, no nesting",
+                    "Data flow is visible at the call site",
+                    "Types flow naturally; no wrapper generics",
+                    "Behaviour is testable as a unit"
+                  ],
+                  "cons": [
+                    "Cannot control markup, only produce values",
+                    "Rules of hooks apply: no conditional calls"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "renderprop",
+                  "name": "Render prop",
+                  "description": "A LiveUnread component owns the subscription and calls a function prop with the count.",
+                  "pros": [
+                    "Can control rendering as well as values",
+                    "Works in pre-hooks code without refactoring callers"
+                  ],
+                  "cons": [
+                    "Two behaviours nest two levels deep",
+                    "Extra component in the tree per behaviour",
+                    "Callback identity changes can defeat memoisation"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 6,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "hoc",
+                  "name": "Higher-order component",
+                  "description": "withUnread(Component) returns a wrapper that injects the count as a prop.",
+                  "pros": [
+                    "Reads cleanly at the call site",
+                    "Retrofits behaviour onto components you cannot edit"
+                  ],
+                  "cons": [
+                    "Injected props appear from nowhere when debugging",
+                    "Prop-name collisions between stacked wrappers",
+                    "Preserving the wrapped props in types needs generics"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 8,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "context",
+                  "name": "Context provider",
+                  "description": "One provider subscribes at the top and every consumer reads the count from context.",
+                  "pros": [
+                    "One subscription for the whole tree",
+                    "Consumers need no wiring at all"
+                  ],
+                  "cons": [
+                    "Every consumer re-renders when the value changes",
+                    "One room per provider - six rooms means six providers",
+                    "Hides the dependency from the component body"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 4,
+                    "complexity": 5,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "Score against the four axes, not against fashion. The behaviour produces a value and does not need to control markup, which points at a hook. Two behaviours must combine, and hooks stay flat where wrappers nest. Debugging and typing both favour a visible call over an injected prop. Context is the right answer only when the value is genuinely tree-wide and one subscription can serve everyone - here each component watches a different room, so a provider would multiply rather than share.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-tooling-vite",
+      "title": "CLI Tooling & Vite for React",
+      "description": "What the scaffold actually creates, why a dev server serves modules on demand while the production build bundles, how hot replacement decides between a patch and a full reload, and a cost lab for the feedback loop.",
+      "prerequisites": [
+        "re-composition-patterns",
+        "fe-bundlers"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": [
+          "react",
+          "vite",
+          "tooling",
+          "hmr",
+          "build"
+        ],
+        "version": "1.0.1"
+      },
+      "content": {
+        "markdown": "Starting a React project used to mean choosing a bundler, writing configuration, and losing an afternoon before a single component appeared. The current default is a scaffold command and a dev server that starts in under a second, and the reason is a genuine change in strategy rather than a faster machine. Understanding that change is worth ten minutes, because it explains why the dev experience feels instant, why the production build is still bundled, and what to look at when a project's feedback loop has quietly become slow.\n\n## What the Scaffold Actually Gives You\n\nA scaffold command creates a small project: an entry HTML file, a source folder with a root component, a package manifest with a dev script and a build script, and a configuration file with a plugin for your framework. That is all. There is no hidden build system and no ejected directory to maintain. The dev script starts a server that serves your source directly; the build script produces optimised static files in an output folder. Two commands, two very different jobs, and keeping them straight prevents most confusion about why something works in development and breaks after deployment.\n\n## Two Strategies for the Dev Server\n\nThe older strategy bundles the whole application before serving anything. Startup cost therefore grows with the size of the graph: every module must be read, parsed and concatenated before the first byte reaches the browser. The newer strategy serves modules as the browser asks for them, using native ES module imports, and pre-bundles only the third-party dependencies that would otherwise arrive as hundreds of separate requests. Startup cost then depends mostly on those dependencies rather than on how large your own source tree has grown. The lab below models both strategies as arithmetic so the difference is a number rather than a slogan.\n\n{{widget:re-tooling-vite-widget-1}}\n\n## Reading the Numbers Honestly\n\nThese figures are a declared model, not a benchmark of your machine - the constants are chosen to make the shape of the cost visible, and real timings depend on disk, CPU and dependency graph. What the model shows is the shape that matters. With one hundred and twenty modules, the native strategy starts in four hundred and ninety milliseconds while the bundle-first strategy needs one thousand eight hundred and forty. Turn off hot updates as well and each edit pays a full reload: ten edits cost twenty one thousand seven hundred and forty milliseconds against one thousand and ninety for the fast path, roughly twenty times the wait for the same work. Feedback latency is not a comfort feature; it changes how many experiments you run per hour.\n\n## Hot Replacement Versus a Full Reload\n\nHot module replacement swaps a changed module into the running page while leaving application state alone. It works when the changed module sits inside a boundary that accepts the update - a component boundary in a React project, thanks to the fast-refresh plugin. When nothing along the import chain accepts, the server gives up gracefully and tells the browser to reload the whole page. That fallback is correct behaviour, not a bug: editing a module with side effects at its top level genuinely cannot be patched safely. If every save reloads the page, look for a file that exports something other than components, because that is the usual reason the boundary stops accepting.\n\n{{widget:re-tooling-vite-widget-2}}\n\n## Why Production Is Still Bundled\n\nServing hundreds of small modules is fine on a localhost connection and terrible over a mobile network, where each request costs a round trip. So the production build does the opposite of the dev server: it bundles, tree-shakes unused exports, minifies, splits code at route boundaries, and hashes filenames so a CDN can cache them forever. The two strategies are not in competition; they optimise different things. Development optimises the time from keystroke to visible change. Production optimises the time from first request to interactive page for a stranger on a phone. A tool that used one strategy for both would be mediocre at both.\n\n## The Failure Mode: A Slow Loop Nobody Notices\n\nSymptom: saves take several seconds to appear, and the team has stopped noticing. Diagnosis, in order: check whether the page is doing a full reload rather than a hot patch, which points at a non-component export or a missing accept boundary; check whether a barrel file re-exports the whole library so every save invalidates hundreds of modules; check whether a dependency is being re-optimised on every start because it is imported in an unusual way. Fix the first cause you find and measure again. A loop that returns in under a second changes how you work; a five-second loop quietly turns experimentation into guesswork.\n\n## What Fast Refresh Preserves, and What It Resets\n\nFast refresh keeps component state across an edit when it can, which is why you can adjust a form's styling without retyping the form. It resets state when the identity of the hook list changes - add a hook above an existing one and the slots shift, so the safest thing is to remount that component. It also gives up entirely when a file exports something that is not a component, because the plugin can no longer treat the module as a component boundary. Knowing these three cases turns a mysterious behaviour into a predictable one: styling edits keep state, hook-shape edits reset it, and mixed-export edits reload the page. If you want state preserved, keep components in their own files.\n\n## Environment Variables and the Build Boundary\n\nValues prefixed for the client are read at build time and inlined into the bundle as literals. Two consequences follow, and both matter. First, changing one requires a rebuild, not a restart of the browser - the old value is baked into the emitted JavaScript. Second, anything inlined this way is public: it ships to every visitor and can be read in the source. A publishable API base URL belongs there; a secret key never does. Secrets stay on a server you control, and the browser talks to that server instead. This is the same boundary the deployment module draws, seen earlier from the tooling side.\n\n## A Worked Scaffold, File by File\n\nRead a fresh project once and you will never be confused by it again. The HTML file at the root is the real entry point; it loads one script module. That script imports the root component and mounts it into a single container element. The root component imports its children, and the import graph grows from there. The manifest lists the framework, the plugin and two scripts. The config file registers the plugin and, if you need it, a server proxy or a path alias. Six files, one direction of dependency, no hidden machinery. When something breaks on a new machine, walk that chain in order and you will find the break in minutes.\n\n## Source Maps Are What Make It Debuggable\n\nTransformed code is not the code you wrote, so the dev server ships source maps alongside every module it serves. That is why the browser's debugger stops on your original line, with your original names, even though the file it executed was rewritten. When a stack trace looks like generated output, the map is missing or stale rather than the tool being broken - check that maps are enabled for the build you are inspecting, and remember that production maps are a deliberate choice, since publishing them publishes your source.\n\n## Key Takeaways\n\n- The scaffold is small and readable: a dev script that serves source, a build script that emits static files.\n- Dev serves modules on demand and pre-bundles dependencies; startup stops scaling with your own source size.\n- Hot replacement needs an accepting boundary; a full reload is the honest fallback, not a defect.\n- Production bundles, shakes, splits and hashes because a stranger's network is not your localhost.\n- Retrieval prompt: name the two costs a dev server trades off, and say why the production build makes the opposite choice.",
+        "widgets": [
+          {
+            "id": "re-tooling-vite-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Dev-server cost lab (declared model)",
+              "initialState": "modules=120\nhmr=yes\nbundle=no\nedit=10",
+              "processFunction": "function process(input) {\n  var KEYS = ['modules', 'hmr', 'bundle', 'edit'];\n  var cfg = { modules: 120, hmr: 'yes', bundle: 'no', edit: 10 };\n  var notes = [];\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\nfor (var i = 0; i < toks.length; i++) {\n  var t = toks[i];\n  var k = '';\n  var v = '';\n  if (t === '=' || t === ':') {\n    k = i > 0 ? toks[i - 1] : '';\n    v = i + 1 < toks.length ? toks[i + 1] : '';\n    i += 1;\n  } else {\n    var eq = t.indexOf('=');\n    var co = t.indexOf(':');\n    var sep = -1;\n    if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n    else if (co >= 0) sep = co;\n    if (sep >= 0) {\n      k = t.slice(0, sep);\n      v = t.slice(sep + 1);\n      if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n    } else if (i + 1 < toks.length) {\n      var nx = toks[i + 1];\n      if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n      else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n      else { k = t; v = nx; i += 1; }\n    } else {\n      k = t;\n      v = '';\n    }\n  }\n  k = k.toLowerCase();\n    if (KEYS.indexOf(k) < 0) { notes.push('guard: unknown key ' + k); continue; }\n    if (k === 'hmr' || k === 'bundle') {\n      var lv = v.toLowerCase();\n      if (lv !== 'yes' && lv !== 'no') { notes.push('guard: ' + k + ' must be yes or no'); continue; }\n      cfg[k] = lv;\n    } else {\n      var n = Number(v);\n      var hi = k === 'modules' ? 2000 : 200;\n      var lo = k === 'modules' ? 1 : 0;\n      if (!isFinite(n) || Math.floor(n) !== n || n < lo || n > hi) {\n        notes.push('guard: ' + k + ' must be an integer ' + lo + '..' + hi);\n        continue;\n      }\n      cfg[k] = n;\n    }\n  }\n  var cold = cfg.bundle === 'yes' ? 400 + cfg.modules * 12 : 250 + Math.min(cfg.modules, 60) * 4;\n  var per = cfg.hmr === 'yes' ? 60 : cold + 150;\n  var total = cold + cfg.edit * per;\n  var verdict;\n  if (cfg.hmr === 'no') verdict = 'FULL RELOAD TAX';\n  else if (cfg.bundle === 'yes' && cfg.modules >= 200) verdict = 'BUNDLED DEV: SLOW START';\n  else if (cfg.edit === 0) verdict = 'COLD START ONLY';\n  else verdict = 'FAST FEEDBACK';\n  var out = [];\n  out.push('modules in graph: ' + cfg.modules);\n  out.push('dev server: ' + (cfg.bundle === 'yes' ? 'bundle-first' : 'native ESM, pre-bundled deps'));\n  out.push('cold start = ' + cold + ' ms');\n  out.push('per edit = ' + per + ' ms');\n  out.push('edits: ' + cfg.edit);\n  out.push('session total = ' + total + ' ms');\n  out.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) out.push(notes[j]);\n  return out.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "re-tooling-vite-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One save through the dev server",
+                "nodes": [
+                  {
+                    "id": "edit",
+                    "label": "Save a file",
+                    "type": "input",
+                    "description": "You write the file. Nothing has been sent to the browser yet; the watcher is the first thing to notice."
+                  },
+                  {
+                    "id": "watch",
+                    "label": "Watcher fires",
+                    "type": "process",
+                    "description": "The dev server's file watcher reports the changed path and the module graph is consulted for who imports it."
+                  },
+                  {
+                    "id": "inval",
+                    "label": "Invalidate module",
+                    "type": "process",
+                    "description": "The changed module and its importers are marked stale so the next request transforms fresh source."
+                  },
+                  {
+                    "id": "accept",
+                    "label": "Boundary accepts?",
+                    "type": "decision",
+                    "description": "Walk up the import chain looking for a boundary that accepts the update. A React component file accepts via fast refresh."
+                  },
+                  {
+                    "id": "patch",
+                    "label": "Send HMR update",
+                    "type": "process",
+                    "description": "An accepting boundary was found: the server pushes the new module over the socket and the client swaps it in place."
+                  },
+                  {
+                    "id": "reload",
+                    "label": "Full page reload",
+                    "type": "process",
+                    "description": "No boundary accepts - a mixed-export file or a top-level side effect. The honest fallback is a whole-page reload."
+                  },
+                  {
+                    "id": "ui",
+                    "label": "Updated UI",
+                    "type": "output",
+                    "description": "Either path ends at a correct screen. The difference is whether local component state survived the change."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "edit",
+                    "to": "watch"
+                  },
+                  {
+                    "from": "watch",
+                    "to": "inval"
+                  },
+                  {
+                    "from": "inval",
+                    "to": "accept"
+                  },
+                  {
+                    "from": "accept",
+                    "to": "patch",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "accept",
+                    "to": "reload",
+                    "label": "no"
+                  },
+                  {
+                    "from": "patch",
+                    "to": "ui"
+                  },
+                  {
+                    "from": "reload",
+                    "to": "ui"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
