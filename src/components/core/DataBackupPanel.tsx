@@ -59,6 +59,10 @@ export function DataBackupPanel() {
           (result.studySessions ? `, ${result.studySessions} study session(s)` : '') +
           (result.progress ? ', progress' : '') +
           (result.settings ? ', settings' : '') +
+          // v2 records. Appended AFTER settings so the summary reads in the same
+          // order as bundleSummary, and omitted entirely for a v1 file (both 0).
+          (result.reviewCards ? `, ${result.reviewCards} review card(s)` : '') +
+          (result.rubricEvidence ? `, ${result.rubricEvidence} rubric evidence entr(ies)` : '') +
           '. Reload to apply provider settings everywhere.' +
           // A file is not allowed to move an existing key to a new host; say so
           // instead of letting the import appear to have changed the provider.
@@ -77,7 +81,8 @@ export function DataBackupPanel() {
       <legend className="block text-sm font-medium text-foreground mb-1.5">Your Data</legend>
       <p className="text-xs text-muted-foreground mb-3">
         Everything lives in this browser. Export a single file to move generated courses,
-        progress, study sessions and settings to another device.
+        progress, your review queue, recorded project evidence, study sessions and settings
+        to another device.
       </p>
       <p className="text-xs text-muted-foreground mb-3">
         Importing <strong className="text-foreground">adds</strong> to what is here: lessons you

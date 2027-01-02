@@ -55,6 +55,8 @@ beforeEach(() => {
     studySessions: 1,
     progress: true,
     settings: true,
+    reviewCards: 0,
+    rubricEvidence: 0,
     warnings: [],
   });
 });
@@ -121,6 +123,8 @@ describe('DataBackupPanel', () => {
       studySessions: 0,
       progress: false,
       settings: false,
+      reviewCards: 0,
+      rubricEvidence: 0,
       warnings: [],
     });
     render(<DataBackupPanel />);
@@ -130,6 +134,24 @@ describe('DataBackupPanel', () => {
     expect(status).toHaveTextContent('Imported 0 course(s)');
     expect(status).not.toHaveTextContent('study session');
     expect(status).not.toHaveTextContent(', progress');
+  });
+
+  it('reports the v2 records (review queue + rubric evidence) when the file carried them', async () => {
+    vi.mocked(restoreBundle).mockResolvedValueOnce({
+      courses: 1,
+      studySessions: 0,
+      progress: false,
+      settings: false,
+      reviewCards: 7,
+      rubricEvidence: 3,
+      warnings: [],
+    });
+    render(<DataBackupPanel />);
+    upload(JSON.stringify(bundle));
+
+    const status = await screen.findByRole('status');
+    expect(status).toHaveTextContent('7 review card(s)');
+    expect(status).toHaveTextContent('3 rubric evidence entr(ies)');
   });
 
   it('locks both buttons while a transfer is running', async () => {
