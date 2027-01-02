@@ -6,7 +6,9 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  // `_removed/` is quarantine: retired one-shot scripts and pre-edit bundle
+  // backups. Nothing imports it and it must never contribute lint findings.
+  globalIgnores(['dist', '_removed']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
