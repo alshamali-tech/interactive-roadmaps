@@ -1,0 +1,195 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe22-accessibility",
+    "title": "Accessibility",
+    "description": "Make the UI work for everyone: WCAG and POUR, semantic-first markup with ARIA only to fill gaps, keyboard access and focus management, measurable color contrast, and a layered testing practice - axe in CI, a keyboard-only pass, and a screen-reader pass on the journeys that matter.",
+    "order": 22
+  },
+  "lessons": [
+    {
+      "id": "fe-a11y-semantics",
+      "title": "WCAG, ARIA & Keyboard Access",
+      "description": "POUR and level AA, semantic HTML as the first accessibility layer, ARIA roles/states and the first rule, the tab order and focus management, and color contrast as arithmetic - with a fix-the-tab-order drill and a contrast-ratio lab.",
+      "prerequisites": [
+        "fe-perf-measurement",
+        "fe-html-semantics"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "accessibility",
+          "wcag",
+          "aria",
+          "keyboard",
+          "contrast"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Accessibility means building interfaces that people can use regardless of how they perceive, operate, or understand them - including people who navigate by keyboard only, listen through a screen reader, magnify the screen, or cannot distinguish certain colors. It is not a niche courtesy for a small group; it is the difference between a product that works for everyone and one that quietly locks out a meaningful share of its users. The practical payoff is that almost every accessibility improvement also helps everyone else: captions help in a noisy room, good contrast helps in bright sunlight, and a logical focus order helps a power user who never touches the mouse.\n\n## POUR: the four principles\n\nThe Web Content Accessibility Guidelines, usually shortened to WCAG, organize their success criteria under four principles remembered by the acronym POUR. Perceivable means the information must reach at least one sense: text alternatives for images, captions for audio, sufficient contrast for text. Operable means the controls must be usable by more than a mouse: everything reachable by keyboard, enough time to act, nothing that flashes in a way that can trigger seizures. Understandable means the content and the controls behave predictably: readable text, consistent navigation, helpful error messages. Robust means the markup is clean enough that assistive technologies can interpret it reliably, which in practice means valid semantic HTML and correct roles. Each criterion is graded A, AA, or AAA; most legal and procurement requirements target level AA, and that is the practical bar to aim for.\n\n## Semantic HTML is the first accessibility layer\n\nThe cheapest accessibility work is choosing the right element. A native button is focusable, fires on Enter and Space, exposes the button role to assistive technology, and respects the disabled attribute - all for free. A div with a click handler has none of that; you would have to add a tabindex, a role, keyboard handlers, and a disabled simulation by hand, and you would still miss edge cases. The same is true of headings, which build the outline a screen-reader user skims; of label elements, which give a form field its name; of nav, main, and landmark elements, which let a user jump between regions. The semantic-first rule is simple: reach for the element that already means what you intend, and only add ARIA when HTML genuinely cannot express the behavior. The accessibility tree lesson in the web-foundations module made this point structurally; here it becomes a working discipline.\n\n## ARIA: roles, states, and the first rule\n\nARIA, the Accessible Rich Internet Applications specification, adds attributes that describe roles, states, and properties the accessibility tree cannot infer from HTML alone. A role says what a thing is (tab, dialog, switch); a state says how it currently is (aria-expanded, aria-checked, aria-selected); a property gives it a name or relationship (aria-label, aria-labelledby, aria-describedby). The first rule of ARIA is the most important: do not use ARIA if a native element already does the job, because a bolted-on role is a promise you must now keep with your own keyboard and focus code. A second trap is that ARIA only changes what assistive technology announces - it never adds behavior. Putting role=button on a span does not make it click on Enter; you still have to wire that. Use ARIA to fill genuine gaps, such as a custom combobox or a live region that announces async updates, and keep the surface small.\n\n{{widget:fe-a11y-semantics-widget-1}}\n\n## Keyboard access and the tab order\n\nEvery interactive control must be reachable and operable by keyboard alone, because that is the common denominator behind screen readers, switch devices, and motor impairments. The Tab key moves through the tab order, which is built from natively focusable elements in document order, plus any element with a tabindex of zero or greater. A negative tabindex removes an element from the tab order while keeping it programmatically focusable - the right tool for a dialog container you focus by script but do not want in the Tab sequence. A disabled control leaves the tab order entirely. Positive tabindex values are a footgun: they jump ahead of the natural order and create a maintenance nightmare, so the modern guidance is to use only zero and negative one and let document order do the rest. The drill above is a miniature of that decision: it computes whether an element belongs in the tab order, and as shipped it gets two rules wrong - it ignores disabled, and it treats a negative tabindex as tabbable.\n\n## Focus management for dynamic UI\n\nSingle-page apps break the browser's default focus behavior, so you must manage focus deliberately. When a modal opens, move focus into it, trap Tab within it so it cannot escape to the page behind, and on close return focus to the element that opened it. When a route changes, move focus to the new heading or main region so a screen-reader user hears that the page changed instead of silence. When an error appears, focus the summary or the first invalid field. The companion rule is that focus must always be visible: never remove the outline without providing an equally clear replacement, because a sighted keyboard user navigates by watching that ring. These behaviors are not optional polish; without them a keyboard user is stranded behind an invisible modal or lost after a navigation.\n\n{{widget:fe-a11y-semantics-widget-2}}\n\n## Color contrast is a measurable requirement\n\nContrast is the rare accessibility rule you can check with arithmetic rather than judgment. WCAG defines a contrast ratio between text and its background, computed from the relative luminance of each color, ranging from 1 to 21. Level AA requires at least 4.5 to 1 for normal text and 3 to 1 for large text (roughly 18 point, or 14 point bold); AAA raises those to 7 to 1 and 4.5 to 1. The lab above computes the ratio for any foreground and background pair and tells you which level it clears, so you can feel why a mid-blue that looks fine to you fails for normal text but passes for a large heading. The fix is almost always to darken the text or lighten the background until the number clears the bar - and to encode the passing pair as a design token so the whole product inherits it. Never rely on color alone to convey meaning, because a color-blind user may not perceive the difference at all; pair color with an icon, a label, or a pattern.\n\n## Accessible names and the accessibility tree\n\nAssistive technology does not read your pixels; it reads the accessibility tree, a parallel structure the browser derives from the DOM where each node has a role, a name, and states. The accessible name is what a screen reader announces for a control, and it is computed from a priority order: an aria-labelledby reference, then aria-label, then a associated label element, then the element's own text content. An icon-only button with no name is announced as just button, which is useless; give it an aria-label. A field whose placeholder is its only label loses that label the moment the user types, so use a real label. Getting names right is most of what makes a form usable without sight, and it is exactly what role-and-name queries in your component tests check for free.\n\n## Zoom, reflow, and reduced motion\n\nAccessibility is not only about screen readers. A large share of users zoom the page, and WCAG requires that text scale to 200 percent without loss of content or function, and that a page reflow at a width equivalent to 320 CSS pixels so a zoomed user does not have to scroll horizontally to read a sentence. Build with relative units and flexible layouts so this happens naturally; fixed pixel heights and absolute positioning are what break it. Motion is another operable concern: parallax, autoplaying carousels, and large spinning animations can trigger nausea or distraction, so honor the prefers-reduced-motion media query and offer a calm path. Let people pause anything that moves on its own. These criteria are cheap to meet when you design for them from the start and expensive to retrofit once a layout assumes a fixed viewport and constant motion.\n\n## The mistakes that ship most often\n\nA short catalog of the failures audits find again and again is worth memorizing, because avoiding them is most of the battle. Images with no text alternative, or alt text that repeats the file name. Icon buttons and links with no accessible name, announced as just button or link. Form fields whose only label is a placeholder that vanishes on input. Click handlers on divs and spans that no keyboard can reach. A focus outline removed for aesthetics with nothing put in its place. Positive tabindex values that scramble the tab order. Color used as the sole signal for an error or a status. Autoplaying media with no pause. Each of these is a one-line fix once you know to look, and each is invisible to a developer who only ever tests with a mouse and perfect vision - which is exactly why the testing discipline in the next lesson matters more than any single trick here.\n\n## A worked audit of one component\n\nTake a custom dropdown built from a div, a list of options, and a click handler. The audit walks POUR in order. Perceivable: does the trigger have a name, and does the open state have enough contrast? Operable: can you open it with Enter, move through options with the arrow keys, select with Enter, and close with Escape - and is the trigger in the tab order while the options are managed by aria-activedescendant rather than each being a tab stop? Understandable: does aria-expanded flip with the open state, and does the selected option announce itself? Robust: are the roles correct (combobox, listbox, option) and the relationships wired with aria-controls? Each question maps to a concrete fix, and most of them disappear if you had used a native select instead. That is the lesson: the audit is short when the markup is semantic, and long when you rebuild native behavior by hand.\n\n## Key takeaways\n\n- POUR - perceivable, operable, understandable, robust - is the frame; level AA is the practical target.\n- Semantic HTML gives you focus, roles, names, and keyboard behavior for free; reach for ARIA only to fill genuine gaps, and remember ARIA changes announcements, not behavior.\n- Everything operable by keyboard, focus managed and visible, a negative tabindex for script-only focus, disabled controls out of the tab order.\n- Contrast is arithmetic: 4.5 to 1 for normal text at AA; encode passing pairs as tokens and never rely on color alone.",
+        "widgets": [
+          {
+            "id": "fe-a11y-semantics-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the tab-order decision",
+              "brokenCode": "function tabbable(el) {\n  if (typeof el.tabindex === 'number') {\n    return true;\n  }\n  var native = ['button', 'input', 'select', 'textarea'];\n  if (native.indexOf(el.tag) !== -1) {\n    return true;\n  }\n  if (el.tag === 'a') {\n    return !!el.href;\n  }\n  return false;\n}",
+              "hint": "Two rules of the tab order are missing: a disabled control leaves the tab order, and a negative tabindex is programmatically focusable but not tabbable. Tests 2 and 5 isolate the disabled rule; test 3 isolates the tabindex rule.",
+              "testCases": [
+                "tabbable({ tag: 'button' }) => true",
+                "tabbable({ tag: 'input', disabled: true }) => false",
+                "tabbable({ tag: 'div', tabindex: -1 }) => false",
+                "tabbable({ tag: 'div', tabindex: 0 }) => true",
+                "tabbable({ tag: 'select', disabled: true }) => false",
+                "tabbable({ tag: 'a', href: '/x' }) => true"
+              ]
+            }
+          },
+          {
+            "id": "fe-a11y-semantics-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Contrast ratio lab",
+              "initialState": "fg=#1d4ed8 bg=#ffffff large=no aaa=no",
+              "processFunction": "function process(input) {\n  var text = String(input == null ? '' : input);\n  var cfg = { fg: '#ffffff', bg: '#000000', large: 'no', aaa: 'no' };\n  var notes = [];\n  var toks = [];\n  var cur = '';\n  for (var i = 0; i < text.length; i++) {\n    var ch = text.charAt(i);\n    var code = ch.charCodeAt(0);\n    var isSep = ch === ' ' || ch === ',' || ch === ';' || code === 10 || code === 13 || code === 9;\n    if (isSep) { if (cur.length > 0) { toks.push(cur); cur = ''; } } else { cur += ch; }\n  }\n  if (cur.length > 0) toks.push(cur);\n  var seen = 0;\n  for (var t = 0; t < toks.length; t++) {\n    var tok = toks[t];\n    var eq = -1;\n    for (var j = 0; j < tok.length; j++) { var c = tok.charAt(j); if (c === '=' || c === ':') { eq = j; break; } }\n    if (eq <= 0) continue;\n    var key = tok.slice(0, eq).toLowerCase();\n    var val = tok.slice(eq + 1);\n    if (!/^[a-z][a-z0-9]*$/.test(key)) continue;\n    if (!Object.prototype.hasOwnProperty.call(cfg, key)) { notes.push('ignored unknown key ' + key); continue; }\n    if (key === 'fg' || key === 'bg') {\n      if (!/^#[0-9a-fA-F]{6}$/.test(val)) { notes.push('rejected ' + key + ': use a 6-digit hex like #1d4ed8'); continue; }\n    } else {\n      var v = val.toLowerCase();\n      if (v !== 'yes' && v !== 'no') { notes.push('rejected ' + key + ': use yes or no'); continue; }\n      val = v;\n    }\n    cfg[key] = val;\n    seen++;\n  }\n  if (seen === 0) notes.push('no valid pairs found - running the default contrast check');\n  function lum(hex) {\n    var h = hex.slice(1);\n    var w = [0.2126, 0.7152, 0.0722];\n    var sum = 0;\n    for (var k = 0; k < 3; k++) {\n      var c = parseInt(h.slice(k * 2, k * 2 + 2), 16) / 255;\n      var lin = c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);\n      sum += w[k] * lin;\n    }\n    return sum;\n  }\n  var lf = lum(cfg.fg);\n  var lb = lum(cfg.bg);\n  var hi = Math.max(lf, lb);\n  var lo = Math.min(lf, lb);\n  var ratio = (hi + 0.05) / (lo + 0.05);\n  var disp = Math.round(ratio * 100) / 100;\n  var large = cfg.large === 'yes';\n  var aaa = cfg.aaa === 'yes';\n  var aaReq = large ? 3 : 4.5;\n  var aaaReq = large ? 4.5 : 7;\n  var target = aaa ? aaaReq : aaReq;\n  var verdict = ratio < target ? 'FAIL' : (ratio >= aaaReq ? 'AAA PASS' : 'AA PASS');\n  var lines = [];\n  lines.push('foreground: ' + cfg.fg);\n  lines.push('background: ' + cfg.bg);\n  lines.push('contrast ratio: ' + disp + ':1');\n  lines.push('text size: ' + (large ? 'large (18pt+ or 14pt bold+)' : 'normal'));\n  lines.push('required for ' + (aaa ? 'AAA' : 'AA') + ': ' + target + ':1');\n  lines.push('verdict: ' + verdict);\n  for (var n = 0; n < notes.length; n++) lines.push('note: ' + notes[n]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-a11y-testing",
+      "title": "Testing Accessibility",
+      "description": "Automated tools catch only a third to a half of issues: axe-core as a CI gate, the keyboard-only pass, screen readers as the real acceptance test, a layered audit workflow, accessibility regression tests, and a repeatable manual script graded by user impact.",
+      "prerequisites": [
+        "fe-a11y-semantics",
+        "fe-e2e"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "accessibility",
+          "testing",
+          "axe",
+          "screen-reader",
+          "ci"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Testing accessibility is the discipline of proving that real people can use what you built, not just that it looks right to you. The trap every team falls into is treating an automated scan as the whole job: a green badge from a browser tool feels like proof, but that tool can only check the rules a machine can evaluate, which is a minority of the ways an interface can exclude someone. A complete accessibility practice layers three things - automated rules in continuous integration, a keyboard-only pass, and a screen-reader pass on the journeys that matter - and treats each as covering what the others cannot. This lesson is about building that layered habit and wiring it into the pipeline so it survives deadlines.\n\n## What automated tools can and cannot catch\n\nAutomated engines such as axe-core inspect the rendered DOM and flag violations of machine-checkable rules: a missing form label, an image with no alt attribute, a contrast ratio below the threshold, a duplicate id, an ARIA attribute used on a role that does not support it. These are real bugs and catching them automatically is enormously valuable. But a machine cannot judge whether alt text is meaningful, whether a custom widget is operable by keyboard, whether the reading order makes sense, or whether a focus trap actually traps. Studies and practitioner experience consistently put automated coverage somewhere around a third to a half of WCAG issues; the rest need a human. The lab above makes the economics concrete: with forty audited issues and only fourteen detectable by automation, shipping on a green scan alone leaves twenty-six issues - nearly two thirds - that no machine ever looked at.\n\n{{widget:fe-a11y-testing-widget-2}}\n\n## axe-core and the CI gate\n\nThe practical automated layer is axe-core, the open-source rules engine that powers most accessibility tooling. You can run it three ways: as a browser extension while you develop, inside component tests through a helper that asserts zero violations on the rendered tree, and inside end-to-end tests against whole pages. The component and e2e integrations are the ones that gate merges. The discipline mirrors the testing pyramid: assert no violations on each component in the fast suite, and run a page-level scan on the critical journeys in the browser suite. Configure the gate to fail on serious and critical violations immediately, and triage moderate ones into the backlog with an owner, so the gate is strict where it counts without becoming a wall the team learns to bypass. A scan that runs but never blocks a merge is a dashboard, not a safety net.\n\n## The keyboard-only pass\n\nUnplug the mouse - or just refuse to touch it - and complete the core journeys with the keyboard alone. Tab and Shift-Tab through every control and watch the focus ring: can you reach everything, in a sensible order, and always see where you are? Operate every control with Enter, Space, and the arrow keys as appropriate. Open a modal and confirm focus moves in, stays trapped, and returns to the trigger on close. Submit a form with errors and confirm focus lands on the problem. This ten-minute pass catches the largest class of real-world failures - the div that looks like a button but cannot be pressed, the menu that only opens on hover, the focus that vanishes into an invisible element - and it catches them before any screen reader is involved. If a journey fails on keyboard, it fails for a screen-reader user too, so fix keyboard first.\n\n## Screen readers: the real acceptance test\n\nA screen reader is the acceptance test for non-visual use, and you only need to learn the basics of one to find most issues. VoiceOver on macOS and iOS, NVDA on Windows, and TalkBack on Android are the common ones; their commands differ but the model is the same. Navigate by heading to skim the page outline, by landmark to jump between regions, and by form control to fill a form, and listen to what each control announces. The questions are blunt: does every control have a sensible name and role, does the reading order match the visual intent, do dynamic updates get announced through a live region, and does a state change like an expanded menu actually say expanded? You do not need to become an expert user; you need to feel the difference between a button announced as button and an icon announced as nothing. Pair the screen reader with the keyboard - most screen-reader users navigate by keyboard - and the two passes reinforce each other.\n\n{{widget:fe-a11y-testing-widget-1}}\n\n## Choosing an audit workflow\n\nTeams have finite time, so the real decision is how to spend it across the three layers. Automation-only is cheap and continuous but blind to most issues. Manual-only is thorough but slow, unrepeatable, and the first thing cut under deadline. A layered approach - axe gating every merge plus a scheduled keyboard and screen-reader pass on the critical journeys - buys the most coverage per hour, because the machine handles the regressions continuously while humans spend their scarce attention on the things only humans can judge. An annual outsourced audit produces a beautiful report and a long backlog that ages instantly; it is a supplement, not a substitute for a continuous practice. The trade-off above is that decision with honest metrics; justify your pick against the constraints rather than reaching for the option that sounds most rigorous.\n\n## Writing an accessibility regression test\n\nThe automated layer becomes durable when it is a test, not a one-time scan. In a component test, render the component and assert that axe reports zero violations on its subtree; this catches a missing label or a bad role the moment a refactor introduces it, in milliseconds, on every push. In an end-to-end test, inject axe into the live page and assert no serious violations on each critical route, so a page assembled from many components is checked as a whole. Combine these with the role-and-name queries you already write: a test that finds the submit button by role and exact name fails when the button loses its name, which is simultaneously a functional regression and an accessibility regression. The two practices are the same practice viewed from two angles, which is why teams that adopt role-first queries report their accessibility coverage rising for free.\n\n## Live regions: announcing what changes\n\nWhen content updates without a page load, a sighted user sees it but a screen-reader user hears nothing unless you announce it. A live region is an element marked with aria-live so the screen reader speaks its changes: polite waits for a pause and is right for a status like a saved draft or a result count, while assertive interrupts immediately and is reserved for genuine alerts like a session about to expire. The role=status and role=alert shortcuts carry the same politeness defaults. The discipline is restraint: announce the meaningful change, not every keystroke, and keep the message short, because an over-chatty region is worse than silence. A toast that appears visually but is not in a live region is invisible to a non-visual user, which is one of the most common gaps a keyboard-and-screen-reader pass exposes on a single-page app.\n\n## Pitfalls that make a pass lie\n\nA testing pass can feel thorough and still miss the point. Scanning only the logged-out landing page tells you nothing about the authenticated app where most complexity lives, so seed a session and scan the real screens. Treating the axe score as a percentage of accessibility is a category error - it is a count of machine-checkable violations, not a coverage measure. Testing only in one browser misses engine-specific accessibility-tree quirks, and testing only on desktop misses the mobile screen readers a large share of users actually rely on. Watching the screen while pretending to use a screen reader is not the same as closing your eyes and listening; the visual channel leaks answers your ears would not get. And a pass that checks presence but never operates the controls - never actually opens the menu, never submits the form - proves the elements exist, not that they work. Test the journey, not the screenshot.\n\n## A manual testing script and severity\n\nMake the manual pass repeatable by writing it down. A short script per critical journey - sign in, checkout, search - lists the keyboard steps, the expected focus behavior, and the screen-reader announcements to confirm, so any team member can run it and a new hire is not guessing. Record findings with a severity that reflects user impact, not tool output: a blocker means a journey cannot be completed by keyboard or screen reader; serious means a control is unusable or unnamed; moderate means a degraded but workable experience. Severity drives the gate - blockers and serious issues block release, moderate issues are scheduled - and it keeps the conversation about real exclusion rather than a violation count. A script also turns accessibility from a heroic pre-release scramble into a routine check anyone can perform.\n\n## Making the gate a habit, not a heroics\n\nThe teams that ship accessible products are not the ones with a dedicated expert who fixes everything at the end; they are the ones where accessibility is a normal part of definition-of-done. Wire the automated gate so it cannot be skipped, put the keyboard pass in the pull-request checklist, schedule the screen-reader pass on the critical journeys each release, and track the manual-only backlog with owners. Treat a regression exactly like any other bug: it gets a ticket, a fix, and a test that pins it. The goal is to make the right thing the easy thing, so that a developer who never thinks about accessibility still ships it because the pipeline and the component library carry the defaults. Heroics do not scale; habits do.\n\n## Key takeaways\n\n- Automated tools catch roughly a third to a half of issues; a green scan is necessary, never sufficient.\n- Layer three passes: axe in CI for continuous regressions, a keyboard-only pass, and a screen-reader pass on critical journeys.\n- Role-and-name component tests are a free accessibility audit; assert zero axe violations per component and per critical page.\n- Write the manual pass as a repeatable script, grade findings by user impact, and make the gate a habit in definition-of-done.",
+        "widgets": [
+          {
+            "id": "fe-a11y-testing-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your team ships weekly and has room for one accessibility practice before the next release. Which workflow do you commit to?",
+              "options": [
+                {
+                  "id": "auto",
+                  "name": "Automated axe gate in CI only",
+                  "description": "Run axe-core on every component and critical page; block merges on serious violations.",
+                  "pros": [
+                    "Continuous and cheap - catches regressions on every push",
+                    "Zero manual time once wired into the pipeline"
+                  ],
+                  "cons": [
+                    "Blind to the majority of issues a machine cannot judge",
+                    "A green scan can coexist with an unusable keyboard journey"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "manual",
+                  "name": "Manual keyboard and screen-reader pass only",
+                  "description": "A person walks the critical journeys with keyboard and a screen reader before each release.",
+                  "pros": [
+                    "Finds the real exclusion bugs automation misses",
+                    "Judges meaning, order, and operability, not just rules"
+                  ],
+                  "cons": [
+                    "Slow, unrepeatable, and the first thing cut under deadline",
+                    "No continuous guard against regressions between passes"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 3,
+                    "complexity": 4,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "layered",
+                  "name": "Layered: axe CI gate plus scheduled manual passes",
+                  "description": "Axe gates every merge; a scripted keyboard and screen-reader pass runs on critical journeys each release.",
+                  "pros": [
+                    "Machine handles continuous regressions; humans judge what only humans can",
+                    "Best coverage per hour and survives deadlines"
+                  ],
+                  "cons": [
+                    "Requires maintaining both the gate and the manual script",
+                    "Needs an owner to keep the manual backlog from aging"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "outsource",
+                  "name": "Annual outsourced audit",
+                  "description": "Commission an expert audit once a year and work through the report.",
+                  "pros": [
+                    "Deep expert findings and a formal compliance report",
+                    "No in-house tooling to build"
+                  ],
+                  "cons": [
+                    "Ages instantly - a yearly snapshot cannot guard weekly ships",
+                    "Long backlog with no continuous regression guard"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 2,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "Metric semantics: cost = authoring plus maintenance plus CI and human time (higher is more expensive); performance = feedback speed (higher is faster); complexity = tooling and discipline required; scalability = how well it holds up as the product and release cadence grow. Automation-only is fast but blind; manual-only is thorough but fragile under deadline. The layered approach usually buys the most coverage per hour; an annual audit is a supplement, not a continuous practice.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-a11y-testing-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Audit coverage and gate lab",
+              "initialState": "issues=40 auto=14 fixed=30 gate=0 sr=no",
+              "processFunction": "function process(input) {\n  var text = String(input == null ? '' : input);\n  var cfg = { issues: 40, auto: 14, fixed: 30, gate: 0, sr: 'no' };\n  var limits = { issues: [1, 100000], auto: [0, 100000], fixed: [0, 100000], gate: [0, 100000] };\n  var notes = [];\n  var toks = [];\n  var cur = '';\n  for (var i = 0; i < text.length; i++) {\n    var ch = text.charAt(i);\n    var code = ch.charCodeAt(0);\n    var isSep = ch === ' ' || ch === ',' || ch === ';' || code === 10 || code === 13 || code === 9;\n    if (isSep) { if (cur.length > 0) { toks.push(cur); cur = ''; } } else { cur += ch; }\n  }\n  if (cur.length > 0) toks.push(cur);\n  var seen = 0;\n  for (var t = 0; t < toks.length; t++) {\n    var tok = toks[t];\n    var eq = -1;\n    for (var j = 0; j < tok.length; j++) { var c = tok.charAt(j); if (c === '=' || c === ':') { eq = j; break; } }\n    if (eq <= 0) continue;\n    var key = tok.slice(0, eq).toLowerCase();\n    var val = tok.slice(eq + 1);\n    if (!/^[a-z][a-z0-9]*$/.test(key)) continue;\n    if (!Object.prototype.hasOwnProperty.call(cfg, key)) { notes.push('ignored unknown key ' + key); continue; }\n    if (key === 'sr') {\n      var v = val.toLowerCase();\n      if (v !== 'yes' && v !== 'no') { notes.push('rejected sr: use yes or no'); continue; }\n      cfg[key] = v;\n    } else {\n      if (!/^[0-9]+$/.test(val)) { notes.push('rejected ' + key + ': whole numbers only'); continue; }\n      var num = Number(val);\n      var lo = limits[key][0];\n      var hi = limits[key][1];\n      if (num < lo || num > hi) { notes.push('rejected ' + key + ': allowed ' + lo + ' to ' + hi); continue; }\n      cfg[key] = num;\n    }\n    seen++;\n  }\n  if (seen === 0) notes.push('no valid pairs found - running the default audit');\n  var issues = cfg.issues;\n  var autoEff = Math.min(cfg.auto, issues);\n  var manualOnly = issues - autoEff;\n  var remaining = Math.max(0, issues - cfg.fixed);\n  var autoPct = issues > 0 ? Math.round(1000 * autoEff / issues) / 10 : 0;\n  var manualPct = issues > 0 ? Math.round(1000 * manualOnly / issues) / 10 : 0;\n  var verdict;\n  if (remaining > cfg.gate) verdict = 'GATE FAILS';\n  else if (cfg.sr === 'no' && manualOnly > 0) verdict = 'BLIND SPOT';\n  else if (remaining > 0) verdict = 'PASS WITH DEBT';\n  else verdict = 'CLEAN';\n  var lines = [];\n  lines.push('audited issues: ' + issues);\n  lines.push('automated (axe) can catch: ' + autoEff + ' (' + autoPct + '%)');\n  lines.push('manual-only issues: ' + manualOnly + ' (' + manualPct + '%)');\n  lines.push('fixed before release: ' + cfg.fixed + ' - remaining: ' + remaining);\n  lines.push('CI gate budget: ' + cfg.gate + ' violations');\n  lines.push('screen-reader pass scheduled: ' + cfg.sr);\n  lines.push('verdict: ' + verdict);\n  for (var n = 0; n < notes.length; n++) lines.push('note: ' + notes[n]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
