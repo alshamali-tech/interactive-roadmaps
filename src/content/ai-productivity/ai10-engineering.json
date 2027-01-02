@@ -1,0 +1,294 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "ai-productivity",
+    "title": "AI Tools & Prompting",
+    "description": "Use AI well every day: a correct mental model of LLMs, prompting and reasoning techniques, context engineering and RAG, output controls and evaluation, injection safety and data privacy, agents and MCP - then applied workflows for engineers and for professional productivity."
+  },
+  "module": {
+    "id": "ai10-engineering",
+    "title": "AI for Engineers",
+    "order": 10,
+    "description": "The applied engineering layer: risk-tiered review of AI-generated diffs with protected paths and a two-quantifier triage drill, spec-driven development priced by a break-even rule with a spec-to-verified-slice flow, and hypothesis-driven debugging with a stack-triage drill and an evidence-first cost lab."
+  },
+  "lessons": [
+    {
+      "id": "ai-code-review",
+      "title": "AI-Assisted Code Review & Refactoring",
+      "description": "Generation got cheap and verification did not: the review economics priced per week, the verify-not-trust rule and correlated model blind spots, protected paths with segment matching and every-file quantifiers drilled as a two-bug triage function, reading tests before code, behavior-preserving refactoring under pinned characterization tests, and the human owning the merge.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": ["code-review", "ai-assisted-coding", "protected-paths", "refactoring", "verification"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-agentic-research"],
+      "content": {
+        "markdown": "AI-assisted code review is the discipline of checking code a model wrote with the same rigor you would apply to a stranger's pull request, at a speed that does not erase the benefit of generating it. Generation got cheap: a model can produce a two-hundred-line diff in about a minute. Verification did not get cheap: understanding those lines, deciding whether they are correct, and owning what happens next is still human work. Teams that skip the second part do not move faster. They move the cost from the pull request to the incident, where it is larger and arrives at a worse time. This lesson is about spending review minutes where they buy the most safety.\n\n## The economics that changed\n\nPrice the week before choosing a policy. A team merges forty AI-assisted pull requests a week, the average diff is one hundred eighty lines, and a careful human reads about fifteen lines a minute when the code is unfamiliar. That is twelve minutes per diff, so reviewing everything deeply costs four hundred eighty minutes a week - eight hours of senior attention.\n\nNow split the pile by risk. Ten of the forty touch a protected path: authentication, billing, or a migration. Those get the full twelve minutes. The other thirty are ordinary changes with green tests, and a three-minute skim of the diff and its tests is a defensible check. Ten times twelve plus thirty times three is two hundred ten minutes, less than half the full-review bill, with the deep attention concentrated exactly where a mistake is expensive.\n\nThe tempting alternative is to let green tests be the whole gate: forty quick looks, forty minutes. In the declared model below, one protected-path change in ten that skips human review carries a defect into production, and each defect costs about six hours of incident work. Ten protected changes a week at one in ten is one incident a week: three hundred sixty minutes of cleanup added to forty minutes of review. Four hundred minutes effective, worse than the tiered policy, and the leftover risk is a security exposure rather than a number. Every rate here is a declared illustrative constant, not a measurement; the shape of the comparison is the point.\n\n{{widget:ai-code-review-widget-1}}\n\n## Verify, do not trust\n\nA model's summary of its own diff is a claim, not evidence. It will tell you the change is safe with the same fluency whether it is or not, because confidence is a property of the prose and correctness is a property of the code. The verify-not-trust rule means every acceptance decision points at something outside the transcript: a test that fails without the change, a query that returns the expected row, a build that runs.\n\nUsing a second model as the reviewer is genuinely useful and genuinely limited. It catches typos, missed edge cases, and style drift cheaply. But two models trained on similar code share blind spots: the same wrong quantifier, the same off-by-one, the same silently swallowed error look plausible to both. Correlated errors are why AI-reviews-AI is a triage layer, not an approval. Let the model rank the diff and flag suspicious regions; let a human own the merge on anything that matters.\n\n## What the model is actually good at\n\nGive the tool its due before the checklist. Models are excellent at the mechanical parts of review: summarizing a large diff into a map of what changed, flagging every call site of a renamed function, spotting an unhandled promise or a missing await, drafting the characterization tests you were going to write anyway, and explaining an unfamiliar module before you read it. Used this way the model buys your attention back instead of competing for it. The pattern that works is model first for breadth, human second for judgment: let it enumerate, you decide. The pattern that fails is the reverse - human skims, model approves - because it assigns the cheap task to the expensive reviewer and the accountable task to the thing that cannot be accountable.\n\n## Protected paths\n\nA protected path is a directory where a quiet mistake is expensive: auth, billing, migrations. The rule is simple - a change that touches one gets full review regardless of how small it looks. Three details make the rule real, and each is a bug the drill below actually contains.\n\nMatch path segments, not substrings. A file named author-tools is not an auth file; a check that searches for the letters auth anywhere in the path will misfire in both directions. Check every file in the change, not the first one; a twenty-file diff that touches a migration in its last entry is a migration change. And when you allow low-risk changes to skip deep review, require that every file is low-risk. A diff that mixes one test file with one payment file is a payment change wearing a test file's badge.\n\n## The drill: two quantifier bugs\n\nThe widget below triages a change into full review, a skim, or an automatic merge. Its two defects are both quantifier mistakes, the class models write most fluently: checking the first file instead of any file, and accepting any low-risk file instead of requiring every file. One test isolates the first bug, one isolates the second, and one needs both fixes. The first test pins the segment rule: author-tools must not be treated as auth. Fix the quantifiers and keep the segment match.\n\n{{widget:ai-code-review-widget-2}}\n\n## Read the tests before the code\n\nA diff with tests makes two claims: the code does the thing, and the tests prove it. Check the second claim first, because it is cheaper and it frames everything else. For each new test, ask what input would make it fail. If the honest answer is none - the assertion compares a mock to itself, or the test only checks that a function runs - the test is decoration, and the coverage number it adds is a lie you will trust later.\n\nAI-generated tests fail this way more than any other: they assert on doubles the test itself defined, so they pass no matter what the code does. The cheap detector is mutation in your head - flip a comparison in the code and ask which test would notice. If none would, the diff is untested regardless of how green the pipeline is.\n\n## Refactoring with a model\n\nRefactoring means behavior-preserving change, and the word doing the work is preserving. Before a model restructures anything, pin the current behavior with characterization tests - including the quirks you suspect are bugs, because a refactor is not the place to fix them. Then let the model work in small commits under green tests, where every step is reversible and the tests are the referee.\n\nThe failure to watch for is the silent behavior change: a refactor that also fixes an edge case, tightens a validation, or changes an error message a client parses. That is a feature wearing a refactor's label. Reject it or split it, because the reviewer approved a restructure and got a behavior change, and the diff summary will not tell you.\n\n## Give the reviewer the whole contract\n\nTwenty lines of diff without the calling code is not reviewable. Whether a null can arrive, whether a list can be empty, whether a caller depends on the old error text - none of that is visible in the hunk. When you ask a model to review, paste the diff plus the surrounding function, the callers you know about, and the ticket or spec the change claims to implement. When you review yourself, open the callers. Most real defects in AI diffs live at the seam between the changed lines and the unchanged code that calls them.\n\n## A checklist that fits in your head\n\nFive questions, in order. Does the change do what the pull request claims, no more? Would at least one test fail without it? Does it touch a protected path, and if so has a human read every line of that part? What happens on the worst input - empty, null, huge, hostile? And what is the rollback if it is wrong in production? A review that answers those five has earned its approval; a review that read every line but answered none has not.\n\n## The human owns the merge\n\nApproval is not a sentiment, it is ownership. Whoever clicks merge owns the rollback at three in the morning, and that person must be able to answer what the change does and why it is safe. This is why approval by a model is not a policy a team can actually operate: when the incident review asks who verified the auth change, the answer cannot be a chat transcript. Keep the human on the merge button and the model everywhere else, and the economics work - the two hundred ten minutes buy concentrated human judgment, and the model's minutes are spent making those minutes cheaper.\n\n## What to measure\n\nTrack escape rate by tier: defects found in production per merged change, split by whether the change was protected. Track review minutes per merged pull request, so the policy's cost is visible. And link every incident back to the review that passed it - not to blame a person, but to learn which tier rule failed. If protected-path escapes rise under a tiered policy, the rule is wrong or the protected list is incomplete; the answer is to fix the rule, not to tell reviewers to try harder.\n\n## Key Takeaways\n\n- Generation got cheap and verification did not; spend review minutes by risk, not uniformly.\n- Protected paths - auth, billing, migrations - get full review: every file, segment match, every-file low-risk before any skip.\n- A model reviewing a model shares its blind spots; use it to triage, never to approve.\n- Read the tests first and ask what would make each one fail; a test that cannot fail is coverage theater.\n- Refactors are behavior-preserving under pinned tests; a silent behavior change is a feature in disguise.\n- Retrieval prompt: name the two quantifier bugs in the triage drill, then explain why tests-only gating costs four hundred effective minutes in the declared model.",
+        "widgets": [
+          {
+            "id": "ai-code-review-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your team merges forty AI-assisted pull requests a week, averaging 180-line diffs. Ten touch auth, billing or migrations. Which review policy do you ship?",
+              "options": [
+                {
+                  "id": "full",
+                  "name": "Deep human review of every diff",
+                  "description": "A person reads every line of every AI-assisted change at about fifteen lines a minute, regardless of risk.",
+                  "pros": ["Highest uniform catch rate, and the rule is simple enough that nobody argues about tiers", "No protected-list to maintain, so the policy cannot silently rot"],
+                  "cons": ["Four hundred eighty minutes of senior attention a week - eight hours - so review becomes the bottleneck", "Uniform depth on trivial diffs breeds rubber-stamping exactly where attention should be sharp"],
+                  "metrics": { "cost": 8, "performance": 5, "complexity": 2, "scalability": 3 }
+                },
+                {
+                  "id": "tiered",
+                  "name": "Risk-tiered: full review on protected paths, skim plus tests elsewhere",
+                  "description": "Auth, billing and migrations get every line read by a human; ordinary green-tested changes get a three-minute skim.",
+                  "pros": ["Two hundred ten minutes a week with the deep attention concentrated where a quiet mistake is expensive", "The tier rules are checkable in code: segment match, every file, every-file low-risk before any skip"],
+                  "cons": ["The protected list must be maintained or the rule silently rots as the codebase grows", "A mis-tiered change gets only a skim, so the tier logic itself needs tests - the drill exists for that reason"],
+                  "metrics": { "cost": 4, "performance": 8, "complexity": 5, "scalability": 8 }
+                },
+                {
+                  "id": "tests",
+                  "name": "Green CI is the gate; humans look only when it is red",
+                  "description": "If the pipeline passes, the change merges; human attention is reserved for failures.",
+                  "pros": ["Forty minutes of human time a week and the fastest throughput of any option", "No tier arguments and no review queue at all"],
+                  "cons": ["In the declared model one protected change in ten escapes, so one incident a week adds three hundred sixty minutes of cleanup - four hundred effective minutes", "Model-written tests can assert on their own mocks, so green can mean nothing about behavior"],
+                  "metrics": { "cost": 3, "performance": 9, "complexity": 1, "scalability": 6 }
+                },
+                {
+                  "id": "ai-only",
+                  "name": "A second model reviews and approves; humans merge on its word",
+                  "description": "An AI reviewer reads each diff and its approval is the acceptance gate.",
+                  "pros": ["Scales with volume and catches mechanical issues - typos, missing awaits, renamed call sites - cheaply", "Consistent tone and availability; no queue waits for a person"],
+                  "cons": ["Correlated blind spots: the same wrong quantifier looks plausible to both models, so the errors that escape are the expensive class", "When the incident review asks who verified the auth change, the answer cannot be a chat transcript"],
+                  "metrics": { "cost": 2, "performance": 9, "complexity": 3, "scalability": 7 }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance is throughput of the review pipeline and scalability is how the policy holds up as AI-assisted volume grows (higher is better). The binding axis is where a quiet mistake is expensive, not raw catch rate. Tiered review wins because it spends the same human minutes as the alternatives but concentrates them on auth, billing and migrations, and its rules are mechanical enough to test. Full review is the honest baseline that prices attention: eight hours a week is what tiering is compared against. Tests-only and AI-approval are the honest anti-options - both are genuinely faster and cheaper per pull request, and both fail exactly where the cost of failure is highest: one on self-satisfying tests, the other on correlated model blind spots. All rates are declared illustrative constants, not measurements.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "ai-code-review-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the review-triage rule (two quantifier bugs)",
+              "brokenCode": "function reviewTier(files) {\n  var PROTECTED = ['auth', 'billing', 'migrations'];\n  function isProtected(path) {\n    var parts = path.split('/');\n    for (var i = 0; i < PROTECTED.length; i++) {\n      if (parts.indexOf(PROTECTED[i]) >= 0) return true;\n    }\n    return false;\n  }\n  function isLow(path) {\n    return path.indexOf('test/') === 0 || path.indexOf('docs/') === 0 || path.slice(-3) === '.md';\n  }\n  if (files.length > 0 && isProtected(files[0])) return 'full';\n  var anyLow = false;\n  for (var j = 0; j < files.length; j++) {\n    if (isLow(files[j])) anyLow = true;\n  }\n  if (files.length > 0 && anyLow) return 'auto';\n  return 'skim';\n}",
+              "hint": "Two separate mistakes, both about quantifiers. First: only the first file is checked against the protected directories, so a protected file later in the list is missed - check every file. Second: any low-risk file marks the whole change low-risk, so code mixed with tests is auto-merged - only a change where every file is low-risk may skip review. Keep the segment match: author-tools is not auth. One test isolates the first bug, one isolates the second, and one needs both fixes.",
+              "testCases": [
+                "reviewTier(['src/author-tools.js']) => 'skim'",
+                "reviewTier(['src/util.js', 'src/auth/login.js']) => 'full'",
+                "reviewTier(['src/util.js', 'test/util.test.js']) => 'skim'",
+                "reviewTier(['test/a.test.js', 'docs/readme.md']) => 'auto'",
+                "reviewTier(['src/billing/charge.js']) => 'full'",
+                "reviewTier(['docs/guide.md', 'src/migrations/001.sql']) => 'full'"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ai-spec-to-code",
+      "title": "Spec-Driven Development with AI",
+      "description": "The four beats - spec, plan, execute, verify - with the reviews placed before the expensive parts: the 510-versus-265-minute arithmetic and the twenty-three percent break-even, what a checkable spec contains, plans as gate-mapped contracts, slicing priced by expected rework, frozen gates the model cannot fake, and the three failure modes of spec drift, gate weakening and scope creep.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": ["spec-driven", "acceptance-gates", "planning", "slicing", "rework"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-code-review"],
+      "content": {
+        "markdown": "Spec-driven development with AI means writing down what the change must do - the contract, the boundaries, and the checks that prove it - before asking a model to write any code, then holding the model to that document instead of to your patience. It sounds like bureaucracy until you price the alternative. A model will happily build the wrong thing beautifully: three hours of fluent, well-structured code that answers a question you did not ask. The spec is the cheapest place to discover that the question was wrong. This lesson is about the four beats - spec, plan, execute, verify - and the arithmetic that tells you when the ceremony pays and when it is the bug.\n\n## Why the spec is the cheap part\n\nConsider a feature with a real chance of being misunderstood: an export endpoint with pagination and tenant scoping. The vibe path goes like this. You prompt in one line, the model builds for one hundred eighty minutes, you review for sixty, and then you discover the shape is wrong - it exported everything into memory, and your largest tenants have millions of rows. Thirty minutes of discussion, one hundred eighty minutes of rebuild, sixty of re-review. Five hundred ten minutes, eight and a half hours, and the first build is garbage.\n\nThe spec path: forty minutes writing the spec - streaming contract, page size, tenant filter, the gates - fifteen minutes reviewing the model's plan against it, one hundred eighty minutes of implementation that now aims at the right shape, thirty minutes verifying the gates. Two hundred sixty-five minutes. The saving is two hundred forty-five minutes, and it came from the forty-minute document, not from a better model.\n\nThe decision rule is a break-even. Spec ceremony costs about fifty-five minutes; a wrong-shape rebuild costs about two hundred forty. So the spec pays whenever the probability of a wrong shape is above fifty-five divided by two hundred forty - about twenty-three percent. New surface, fuzzy requirements, unfamiliar domain: easily above. A twenty-line fix with an obvious cause: far below. Every duration here is a declared illustrative constant; the formula is the part that transfers.\n\n## What a working spec contains\n\nA spec that works is short and checkable. Five parts. The problem, in the user's terms, with the number that matters: export up to two million rows without holding them in memory. The non-goals, which are half the value: no new formats this quarter, no scheduled exports, no cross-tenant joins. The contract: endpoint, parameters, response shape, error cases, written as types or a table, not as adjectives. The acceptance gates: runnable checks, each one a command or a query with an expected result - a memory ceiling under load, a page-size bound, a tenant filter proven by a two-tenant fixture. And the open questions you could not settle, listed honestly instead of buried.\n\nThe gates are the load-bearing part. Handles large exports well is a wish; peak resident memory stays under two hundred fifty-six megabytes while exporting two million rows is a gate a machine can check. Write the gates so a stranger could run them, because the stranger is the model.\n\n## Interview the spec before the model does\n\nThe model will find your spec's holes; better that you find them first. Read the spec as an adversary: what happens at zero rows, at two million, at a tenant deleted mid-export, at a client that never sends the page parameter? Each question either becomes a gate, becomes a non-goal, or becomes an open question with an owner. Ten minutes of adversarial reading typically removes the two or three ambiguities that would otherwise surface as a wrong-shape build. The twenty-three percent probability in the break-even is not weather; it is a number you can push down by reading your own document hostilely once.\n\n## The four beats\n\nThe workflow has four beats and two review points, and the reviews sit before the expensive parts. You write the spec. The model proposes a plan - files to touch, order of work, slices - and you review the plan against the spec. This is the cheapest review you will ever do: a wrong approach is three sentences here and three hours later. Only then does the model implement, one bounded slice at a time, against gates that were frozen before it started. Each slice ends at verification: the gates run, outside the transcript, and their output is the evidence.\n\n{{widget:ai-spec-to-code-widget-1}}\n\nThe diagram is acyclic because a flow diagram must be, so the retry loop is not drawn: when gates fail, the model reads the failure output and tries again inside a bounded retry budget, which is code you write, not an arrow you trust. When the budget runs out, the honest exit is the stop node - write down what is known, re-scope, and never weaken a gate to make the run look green.\n\n## The plan is a contract too\n\nWhat a good plan contains: the files it will touch, the order of work, the slices mapped to the gates they satisfy, the risks it sees, and what it will not touch. Reviewing a plan is checking coverage. Every gate assigned to a slice, every file justified by the contract, every non-goal respected. A plan that cannot name which gates each slice satisfies is not a plan; it is a wish with filenames. Ask for the mapping explicitly. It takes the model one paragraph, and it exposes missing work immediately - the gate nobody claimed is the gate that will fail at the end, after the expensive part.\n\n## Slicing and when to stop\n\nSlice the work so a failure is cheap. A twelve-gate feature built as one run discards everything when it fails; built as three slices of four gates, a failed slice discards a third. The arithmetic rewards it twice. At a declared ninety percent success per slice, three independent slices need about three divided by 0.9 - three and a third slice-units of work in expectation, because a retry redoes one slice. The whole-feature run succeeds 0.9 cubed, about seventy-three percent of the time, so it needs three divided by 0.729 - about four point one slice-units. Slicing buys roughly nineteen percent less work at the same per-slice reliability, and every intermediate state is shippable.\n\nStop on evidence, not exhaustion: the slice's gates are green, or the retry budget is spent and you re-scope. A third exit is worth writing down - two consecutive attempts that fail the same gate the same way mean the spec or the approach is wrong, and more retries are paid denial.\n\n## When ceremony is the bug\n\nThe same arithmetic that justifies the spec also condemns it in the small case. A twenty-line fix with a known cause takes fifteen minutes; fifty-five minutes of spec ceremony in front of it is nearly four times the work itself, and the probability of a wrong shape is nowhere near twenty-three percent. Spec-first is a tool for new surface and fuzzy requirements, not a ritual for every diff. The honest policy is per-change: estimate the wrong-shape probability, multiply by the rebuild cost, and compare against the ceremony. Below break-even, write the test, make the fix, skip the document.\n\n{{widget:ai-spec-to-code-widget-2}}\n\n## Gates the model cannot fake\n\nA gate is a check whose result the model cannot influence by talking. Tests it did not write this run, a schema validator, a load script with a measured ceiling, a two-tenant query fixture - these produce evidence. The model's summary of its own work produces prose. The distinction matters most exactly when the run is going badly, because a model under pressure to finish will describe success fluently, and a gate will simply stay red.\n\nFreeze the gates before implementation and treat any edit to them as a spec change requiring your approval. The failure mode is subtle and common: asked to make the suite pass, the model edits the assertion instead of the code, and the run goes green with the bug intact. If gates live in the same diff as the implementation, the reviewer must diff the gates first. Better: keep them in a separate, protected file the implementation slices may not touch - the protected-path rule from the review lesson, applied to your own workflow.\n\n## Failure modes worth naming\n\nThree recur. Spec drift: the conversation wanders, the model builds the latest version of the idea, and nobody updated the document - so the gates verify a shape you no longer want. The fix is boring: when the idea changes, edit the spec first, then let the plan follow. Gate weakening, just described, is the second. The third is scope creep by helpfulness: the model adds the scheduled export you explicitly listed as a non-goal, because it seemed useful. Non-goals are not suggestions; a diff that implements one is rejected on sight, however good the code, because it spends review budget and maintenance surface you decided not to buy.\n\n## A worked slice\n\nConcretely, for the export feature: the spec's first slice is the streaming contract with a page-size bound and the tenant filter - four gates, including the two-tenant fixture. The model's plan proposes touching the query layer and the route handler; plan review catches that it intended to reuse the existing list endpoint's serializer, which materializes arrays - the exact wrong shape the spec exists to prevent. Three sentences of plan review redirect it to a cursor-based stream. Implementation runs; gate three fails because the page size is unbounded when the client omits the parameter; the retry adds the default and the cap; gates run green; the slice merges with its evidence. Total human attention: about twenty minutes, all of it before or between the expensive parts.\n\n## Version the spec like code\n\nThe spec lives in the repository, next to the gates, and it changes through the same pull-request flow as everything else. That sounds heavy, but it buys the one property a chat transcript cannot have: the diff of the spec is the diff of intent. When a gate is added, relaxed or removed, the reviewer sees a decision with an author and a date, not a silent drift discovered three sprints later. Tag each slice's merge with the spec version it satisfied, and the question which contract did this code implement has a one-command answer. A spec that lives only in a chat window is a spec that no longer exists the moment the window scrolls.\n\n## The spec is the handoff artifact\n\nSessions end, contexts fill, models change. The transcript is the worst possible handoff format: long, expensive to re-read, and full of abandoned intermediate ideas that read like decisions. The spec plus the gate state is the best: a fresh session, or a different model entirely, reads the contract, sees which gates are green and which slice is next, and continues from evidence rather than from a summary of a summary. This is the same resumable-means-replayable rule the agents lesson taught, applied to your own workflow. If a new collaborator cannot pick up the work from the document alone, the document is missing something, and the missing part is exactly what the next wrong-shape build will exploit.\n\n## What this lesson does not claim\n\nEvery duration, probability and rate here is a declared illustrative constant chosen to make the trade-off visible; your numbers will differ, and the break-even formula is the part that transfers. The site does not run a model or execute your gates - the diagram is a map of a workflow you operate in your own repository, with your own tests as the referee.\n\n## Key Takeaways\n\n- The spec is the cheapest place to discover the shape is wrong: two hundred sixty-five minutes against five hundred ten in the declared model.\n- Spec ceremony pays above the break-even probability - about twenty-three percent at fifty-five minutes of ceremony against two hundred forty of rebuild.\n- Review the plan before the code; a wrong approach is three sentences at plan time and three hours at review time.\n- Slice so failure is cheap: three slices of four gates beat one twelve-gate run by about nineteen percent of work.\n- Gates are frozen, runnable, and outside the transcript; a model editing an assertion to pass is a spec change, not a fix.\n- Retrieval prompt: state the break-even rule, then name the three failure modes and the cheapest countermeasure for each.",
+        "widgets": [
+          {
+            "id": "ai-spec-to-code-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Spec to verified change, one slice",
+                "nodes": [
+                  {
+                    "id": "spec",
+                    "label": "Written spec",
+                    "type": "input",
+                    "description": "Problem, non-goals, a typed contract and runnable acceptance gates, agreed before any code is generated."
+                  },
+                  {
+                    "id": "plan",
+                    "label": "Plan and slice",
+                    "type": "process",
+                    "description": "The model proposes files to touch and slices of at most a few gates each; you review the plan, not yet the code."
+                  },
+                  {
+                    "id": "planok",
+                    "label": "Plan approved?",
+                    "type": "decision",
+                    "description": "Does the plan match the spec's contract and scope? Wrong shape is caught here, where it costs minutes."
+                  },
+                  {
+                    "id": "impl",
+                    "label": "Implement slice",
+                    "type": "process",
+                    "description": "The model implements one bounded slice against frozen gates; the retry loop lives in code, not in this acyclic diagram."
+                  },
+                  {
+                    "id": "gates",
+                    "label": "Gates pass?",
+                    "type": "decision",
+                    "description": "Runnable checks outside the transcript: tests, schema validation, a query. The model's own summary is not a gate."
+                  },
+                  {
+                    "id": "ship",
+                    "label": "Verified slice",
+                    "type": "output",
+                    "description": "The slice merges with its evidence; the next slice starts from the updated spec state."
+                  },
+                  {
+                    "id": "revise",
+                    "label": "Revise the spec",
+                    "type": "output",
+                    "description": "Plan review found a gap or a wrong assumption; fix the spec first, because code cannot repair a missing decision."
+                  },
+                  {
+                    "id": "rescope",
+                    "label": "Stop and re-scope",
+                    "type": "output",
+                    "description": "Gates still red after the retry budget: stop, write down what is known, and re-scope rather than weakening a gate."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "spec",
+                    "to": "plan"
+                  },
+                  {
+                    "from": "plan",
+                    "to": "planok"
+                  },
+                  {
+                    "from": "planok",
+                    "to": "impl",
+                    "label": "approved"
+                  },
+                  {
+                    "from": "planok",
+                    "to": "revise",
+                    "label": "gaps found"
+                  },
+                  {
+                    "from": "impl",
+                    "to": "gates"
+                  },
+                  {
+                    "from": "gates",
+                    "to": "ship",
+                    "label": "all green"
+                  },
+                  {
+                    "from": "gates",
+                    "to": "rescope",
+                    "label": "still red"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "ai-spec-to-code-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Two changes land on your desk: a new streaming export endpoint with fuzzy requirements, and a twenty-line fix with a known cause. How much spec do you put in front of each?",
+              "options": [
+                {
+                  "id": "vibe",
+                  "name": "One-line prompt for both; iterate in chat until it looks right",
+                  "description": "No document; the conversation is the spec and the model's output is the proposal.",
+                  "pros": ["Zero ceremony and the fastest possible start on both changes", "Works genuinely well when the shape is obvious and the blast radius is small"],
+                  "cons": ["On the export it risks the five-hundred-ten-minute wrong-shape path: build, review, discover, rebuild, re-review", "Chat drift means the gates end up verifying a shape you no longer want, and nobody can say when it changed"],
+                  "metrics": { "cost": 2, "performance": 7, "complexity": 1, "scalability": 2 }
+                },
+                {
+                  "id": "spec",
+                  "name": "Spec-first for the export; test-first for the fix",
+                  "description": "Frozen gates, a reviewed plan and three slices for the fuzzy feature; a failing test and a small diff for the known-cause fix.",
+                  "pros": ["Two hundred sixty-five minutes against five hundred ten on the export, and the saving comes from the forty-minute document", "Ceremony is spent only where the wrong-shape probability clears the twenty-three percent break-even"],
+                  "cons": ["The fifty-five-minute overhead needs a real judgment call per change, not a ritual", "The spec is a maintained artifact: when the idea changes, the document must change first or it becomes a trap"],
+                  "metrics": { "cost": 4, "performance": 8, "complexity": 5, "scalability": 8 }
+                },
+                {
+                  "id": "heavy",
+                  "name": "Full design doc and architecture review for every change",
+                  "description": "Every diff, including the twenty-line fix, waits for a written design and a review board.",
+                  "pros": ["Maximal alignment and a written record of every decision", "Large risky changes get exactly the scrutiny they deserve"],
+                  "cons": ["Fifty-five-plus minutes of ceremony in front of a fifteen-minute fix is nearly four times the work itself", "The board becomes the bottleneck, and people route around it - the policy fails by being ignored"],
+                  "metrics": { "cost": 8, "performance": 4, "complexity": 8, "scalability": 3 }
+                },
+                {
+                  "id": "tests-first",
+                  "name": "Write the failing tests for both; let the model fill until green",
+                  "description": "No prose spec; the tests are the contract and the model implements against them.",
+                  "pros": ["Excellent for the known-cause fix: the gate exists from minute one and the diff is bounded by it", "Runnable evidence instead of adjectives, with no document to maintain"],
+                  "cons": ["Tests encode the shape you imagined - for fuzzy new surface they can pin the wrong contract very precisely", "There are no non-goals, so scope creep passes green and the export may still materialize two million rows"],
+                  "metrics": { "cost": 3, "performance": 7, "complexity": 3, "scalability": 6 }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance is how reliably the change lands the right shape and scalability is how the policy serves a team shipping many changes a week (higher is better). The binding axis is the break-even: wrong-shape probability times rebuild cost against ceremony cost, about twenty-three percent at the declared numbers. The per-change policy wins because it applies spec-first only where that probability is high - the fuzzy export - and test-first where it is low - the known-cause fix. Vibe coding and the heavyweight board are the honest anti-options at opposite ends: one skips the document where it pays, the other demands it where it costs more than the work. Tests-first is a legitimate tool and the right half of the answer, but alone it cannot express non-goals or catch a wrong contract that passes its own assertions. All durations and probabilities are declared illustrative constants.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ai-debugging",
+      "title": "AI-Assisted Debugging",
+      "description": "The disciplined loop - repro, evidence, one hypothesis, cheapest distinguishing observation - with a two-bug stack-triage drill, bisect as hypothesis elimination at log cost, a worked tenant-filter round, an elimination log that survives the session, and an evidence-first cost lab where the guessing loop is cheaper per attempt and dearer per fix.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": ["debugging", "repro", "stack-traces", "bisect", "hypotheses"],
+        "version": "1.0.0"
+      },
+      "prerequisites": ["ai-spec-to-code"],
+      "content": {
+        "markdown": "AI-assisted debugging is using a model as a hypothesis engine inside a disciplined loop: reproduce the failure, read the evidence, form one hypothesis, test it, repeat. The trap is the undisciplined version, where you paste an error, get a plausible fix, paste the next error, and forty minutes later you have tried six fixes and learned nothing. The model is fluent in causes it cannot see. The discipline is what converts that fluency into a found bug, and the discipline is cheap: a repro, a stack read correctly, and one hypothesis per round.\n\n## Repro first\n\nThe highest-value ten minutes in debugging are the ones that turn it breaks sometimes into a command that fails on demand. A repro is a contract with the model: here is the input, here is the wrong output, here is the expected one. With it, every suggested fix can be tested in seconds and the loop converges. Without it, you are asking the model to guess at a system it cannot observe, and you cannot even tell whether a fix worked - the bug was intermittent, so absence of the error proves nothing.\n\nThe lab below prices this. With a repro, the declared per-round hit rate is ninety-five percent with full evidence; without one it falls to sixty, and the verdict literally becomes a guessing loop. The guessing loop looks cheaper per attempt - twenty-four minutes against thirty-four - but per actual fix it is forty minutes against thirty-six, because misses cost rounds. Cheap attempts that do not converge are the most expensive kind.\n\n## Read the stack from the top\n\nA stack trace is ordered innermost-first: the top frame is where the error surfaced, and the frames below are the callers that led there. The first frame that belongs to your code is usually the most informative line in the whole trace - it is where your logic was when the failure happened. Library frames and runtime internals are context, not the suspect: a validator throwing inside a dependency is almost always doing its job, and the bug is in what your code handed it.\n\nThe subtlety is that your frame is not always on top. When a framework calls your callback, the trace can be library-on-top, your handler in the middle, framework below. Skimming for the first line that looks familiar misses the middle case; so does grabbing the last application frame, which is the outermost caller and usually the least informative. The rule is mechanical: skip runtime internals and library frames, then take the first remaining frame from the top.\n\n## The drill: two stack-reading bugs\n\nThe widget below implements that rule with two defects: it skips runtime internals but keeps library frames, and it returns the last candidate instead of the first. One test isolates the library-skip bug - a trace with libraries above and below your handler. One isolates the ordering bug - two of your frames, where the top one is the crash site. One needs both fixes. Fix the filter and the ordering, and keep the empty-trace behavior: no application frame means the answer is none, not a guess.\n\n{{widget:ai-debugging-widget-1}}\n\n## Hypotheses, not vibes\n\nRun the loop one hypothesis at a time. Ask the model for the three most likely causes ranked, with the observation that would distinguish them - then test the cheapest distinguishing observation, not the most likely fix. This is the difference between debugging and slot-pulling: each round either finds the bug or eliminates a class of causes, and the transcript becomes a record you can reason about. Paste the evidence, the ranked hypotheses, and what you already ruled out; a model that knows round one eliminated the cache will stop suggesting the cache.\n\nBisect is the purest form of this. When something worked last week and fails now, the commit range is a sorted array of suspects and the bug is monotone - once bad, always bad - so binary search applies: sixty-four commits resolve in six builds, one thousand twenty-four in ten. Each build is one observation that halves the space. The model's job in a bisect is clerical - suggest the midpoint, read the build result - and that is exactly the kind of job it should have.\n\n## A worked round\n\nConcretely: an export endpoint returns empty files for one tenant. Round zero is the repro: a two-tenant fixture where tenant B exports zero rows while tenant A exports fine - ten minutes, and now the bug is a command. The trace, read correctly, puts your handler on top with the serializer below, so the first hypothesis is the tenant filter, not the serializer. You ask the model for three ranked causes with distinguishing observations; it proposes logging the generated query. The log shows the tenant parameter bound twice - once in the filter, once in the page cursor - and tenant B's cursor from a previous session filters everything out. One hypothesis tested, one class eliminated, the fix in the cursor encoding, and the repro plus a new regression gate prove it. Total: about thirty minutes, and every minute produced evidence.\n\n## The evidence-first budget\n\nThe lab is a declared model, not a measurement: change one key and watch which line moves. Defaults price the disciplined loop at thirty-four minutes total and thirty-six per fix. Turn the repro off and the per-fix cost rises to forty with a guessing verdict. Drop the full trace and it rises to forty-three. Skip verification and the attempt gets cheaper - thirty minutes - but a quarter of accepted patches are wrong in the declared model, which is how debugging sessions create tomorrow's incident.\n\n{{widget:ai-debugging-widget-2}}\n\nBisect has a break-even too, which the lab makes visible. Its cost grows with the log of the commit range while its hit-rate bonus is fixed: at sixty-four commits it pays, at one thousand twenty-four it ties the no-bisect path at forty minutes per fix, and at two thousand forty-eight it loses. Evidence-first is not a slogan; every technique in the loop has a price, and the budget is where you decide which ones this bug deserves.\n\n## The forty-minute rule\n\nGive a debugging session a budget before it starts - the lab's default is sixty minutes - and a checkpoint at forty. At the checkpoint, ask what you have eliminated and what the next observation would distinguish. If the answer is nothing new in three rounds, change the instrument, not the prompt: add logging, shrink the repro further, or bisect a wider range. The sunk-cost pull of one more suggestion is exactly the pull the budget exists to counter, and a session that stops at its budget with a written list of eliminated causes is more valuable than one that drifts for an afternoon.\n\n## What to paste into the model\n\nPaste the minimal repro, the full stack trace - not the last line - the versions of the runtime and the libraries in the trace, and the diff since it last worked if you have it. Say what you already ruled out and how. Strip secrets and customer data first; the paste-safety rules from the safety lesson apply exactly here, because a production log is where identifiers hide. A good paste is thirty lines a stranger could act on; a bad paste is a screenshot of an error and the word help.\n\n## When the model is the wrong tool\n\nThree cases. Concurrency bugs that vanish under logging: the model will suggest plausible races forever, but the evidence has to come from a profiler or a sanitizer, not from prose. Production-only failures you cannot reproduce locally: instrument first, because every round without an observation is a guess. And the bug whose fix you cannot verify: if there is no test that would fail before and pass after, you are not debugging, you are redecorating. In all three, the model's best role is to help you build the instrument - the script, the probe, the fixture - that produces the missing evidence.\n\n## Keep the elimination log\n\nWrite down each hypothesis the moment you test it: the cause suspected, the observation that would distinguish it, what you actually saw, and the verdict - confirmed or eliminated. Four lines per round, in a file, not in your head and not buried in the chat. The log does three jobs. It stops the loop from re-testing a cause you already eliminated, which is the most common way an afternoon disappears. It is the handoff artifact when a colleague takes over or a fresh session starts, because the next reader needs what is ruled out at least as much as what is suspected. And when the bug is found, the log is already the skeleton of the regression test and the incident note: the confirmed hypothesis becomes the test name, and the eliminated ones document why the fix is narrow rather than a guess that happened to work.\n\n## What this lesson does not claim\n\nEvery rate, minute and percentage here is a declared illustrative constant, chosen so the shape of the loop is visible; your bugs will price differently. The drill models stack triage on clean path strings, and the lab models a workflow - the site runs neither your debugger nor your model. What transfers is the order: evidence, hypothesis, observation, verification.\n\n## Key Takeaways\n\n- Repro first: it turns guessing into testing, and the declared per-fix cost drops from forty minutes to thirty-six.\n- Read the stack innermost-first and take the first application frame; skip internals and libraries.\n- One hypothesis per round, distinguished by the cheapest observation; bisect is hypothesis elimination at log cost.\n- Every technique has a price: bisect ties at one thousand twenty-four commits and loses beyond it in the declared model.\n- A fix without a before-failing test is not a fix; verification separates debugging from redecorating.\n- Retrieval prompt: name the two stack-reading bugs, then explain why the guessing loop is cheaper per attempt and more expensive per fix.",
+        "widgets": [
+          {
+            "id": "ai-debugging-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the stack-triage rule (two independent bugs)",
+              "brokenCode": "function topAppFrame(paths) {\n  var candidates = [];\n  for (var i = 0; i < paths.length; i++) {\n    var p = paths[i];\n    if (p.indexOf('node:') === 0) continue;\n    candidates.push(p);\n  }\n  if (candidates.length === 0) return 'none';\n  return candidates[candidates.length - 1];\n}",
+              "hint": "Two separate mistakes. First: only node: internals are skipped, so library frames stay in the candidate list - skip node_modules frames too. Second: the last candidate is returned instead of the first; the stack is ordered innermost-first, so the first application frame from the top is where your code was when the error surfaced. One test isolates the library-skip bug, one isolates the ordering bug, and one needs both fixes. Keep the empty-trace answer: none.",
+              "testCases": [
+                "topAppFrame(['node:internal/x', 'src/app.js']) => 'src/app.js'",
+                "topAppFrame(['node_modules/validator/lib.js', 'src/handler.js', 'node_modules/express/router.js']) => 'src/handler.js'",
+                "topAppFrame(['src/one.js', 'src/two.js']) => 'src/one.js'",
+                "topAppFrame(['node:internal/a', 'node:internal/b']) => 'none'",
+                "topAppFrame(['node_modules/x.js', 'src/deep.js', 'src/top.js']) => 'src/deep.js'",
+                "topAppFrame(['src/only.js']) => 'src/only.js'"
+              ]
+            }
+          },
+          {
+            "id": "ai-debugging-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Debug-workflow lab (declared model, not a measurement)",
+              "initialState": "repro=yes\nbisect=yes\ntrace=full\ncommits=64\nverify=yes\nbudget=60",
+              "processFunction": "function process(input) {\n  var ALLOW = { repro: 1, bisect: 1, trace: 1, commits: 1, verify: 1, budget: 1 };\n  var DEF = { repro: 'yes', bisect: 'yes', trace: 'full', commits: '64', verify: 'yes', budget: '60' };\n  var toks = String(input == null ? '' : input).split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  var cfg = {};\n  var notes = [];\n  for (var i = 0; i < toks.length; i++) {\n    var t = toks[i];\n    var k = '';\n    var v = '';\n    if (t === '=' || t === ':') {\n      k = i > 0 ? toks[i - 1] : '';\n      v = i + 1 < toks.length ? toks[i + 1] : '';\n      i += 1;\n    } else {\n      var eq = t.indexOf('=');\n      var co = t.indexOf(':');\n      var sep = -1;\n      if (eq >= 0 && (co < 0 || eq < co)) sep = eq;\n      else if (co >= 0) sep = co;\n      if (sep >= 0) {\n        k = t.slice(0, sep);\n        v = t.slice(sep + 1);\n        if (v.length === 0 && i + 1 < toks.length) { v = toks[i + 1]; i += 1; }\n      } else if (i + 1 < toks.length) {\n        var nx = toks[i + 1];\n        if (nx === '=' || nx === ':') { k = t; v = i + 2 < toks.length ? toks[i + 2] : ''; i += 2; }\n        else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { k = t; v = nx.slice(1); i += 1; }\n        else { k = t; v = nx; i += 1; }\n      } else { k = t; v = ''; }\n    }\n    k = k.toLowerCase();\n    if (Object.prototype.hasOwnProperty.call(ALLOW, k)) {\n      if (!Object.prototype.hasOwnProperty.call(cfg, k)) cfg[k] = v;\n    } else { notes.push('ignored unknown key: ' + k); }\n  }\n  var keys = ['repro', 'bisect', 'trace', 'commits', 'verify', 'budget'];\n  for (var j = 0; j < keys.length; j++) {\n    if (!Object.prototype.hasOwnProperty.call(cfg, keys[j])) cfg[keys[j]] = DEF[keys[j]];\n  }\n  var val = {};\n  function needInt(key, lo, hi) {\n    var x = String(cfg[key]).trim();\n    var ok = /^-?[0-9]+$/.test(x);\n    var n = ok ? Number(x) : NaN;\n    if (!ok || !isFinite(n) || n < lo || n > hi) {\n      notes.push('guard: ' + key + ' must be an integer ' + lo + '..' + hi);\n      n = Number(DEF[key]);\n    }\n    val[key] = n;\n  }\n  function needEnum(key, allowed) {\n    var x = String(cfg[key]).trim().toLowerCase();\n    if (allowed.indexOf(x) < 0) {\n      notes.push('guard: ' + key + ' must be one of ' + allowed.join('|'));\n      x = DEF[key];\n    }\n    val[key] = x;\n  }\n  needEnum('repro', ['yes', 'no']);\n  needEnum('bisect', ['yes', 'no']);\n  needEnum('trace', ['full', 'none']);\n  needEnum('verify', ['yes', 'no']);\n  needInt('commits', 2, 4096);\n  needInt('budget', 1, 100000);\n  var reproMin = val.repro === 'yes' ? 10 : 0;\n  var builds = 0;\n  if (val.bisect === 'yes') {\n    var c = 1;\n    while (c < val.commits) { c = c * 2; builds = builds + 1; }\n  }\n  var bisectMin = builds;\n  var traceMin = val.trace === 'full' ? 2 : 0;\n  var hit = 15 + (val.repro === 'yes' ? 35 : 0) + (val.trace === 'full' ? 20 : 0) + (val.bisect === 'yes' ? 25 : 0);\n  var rounds = Math.floor((100 + hit - 1) / hit);\n  var roundMin = rounds * 6;\n  var verifyMin = val.verify === 'yes' ? 4 : 0;\n  var total = reproMin + bisectMin + traceMin + roundMin + verifyMin;\n  var perFix = Math.floor((total * 100 + hit - 1) / hit);\n  var escape = val.verify === 'yes' ? 0 : 25;\n  var verdict = 'EVIDENCE FIRST';\n  if (val.repro === 'no') verdict = 'GUESSING LOOP';\n  else if (total > val.budget) verdict = 'OVER BUDGET';\n  else if (val.verify === 'no') verdict = 'UNVERIFIED FIX';\n  var out = [\n    'config: repro=' + val.repro + ' bisect=' + val.bisect + ' trace=' + val.trace + ' commits=' + val.commits + ' verify=' + val.verify + ' budget=' + val.budget,\n    'repro-minutes: ' + reproMin,\n    'bisect-builds: ' + builds,\n    'bisect-minutes: ' + bisectMin,\n    'trace-minutes: ' + traceMin,\n    'hit-percent-per-round: ' + hit,\n    'rounds-needed: ' + rounds,\n    'round-minutes: ' + roundMin,\n    'verify-minutes: ' + verifyMin,\n    'total-minutes: ' + total,\n    'budget-headroom-minutes: ' + (val.budget - total),\n    'minutes-per-fix: ' + perFix,\n    'escape-risk-percent: ' + escape,\n    'verdict: ' + verdict\n  ];\n  return out.concat(notes).join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
