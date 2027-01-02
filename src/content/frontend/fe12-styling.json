@@ -1,0 +1,380 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe12-styling",
+    "title": "Modern CSS & Design Systems",
+    "description": "Utility-first CSS with Tailwind and the design-system layer above it: the shared token scale, primitives and composites, theming with a contrast floor, component APIs, versioning, and the build-versus-adopt decision.",
+    "order": 12
+  },
+  "lessons": [
+    {
+      "id": "fe-tailwind",
+      "title": "Utility-First CSS & Tailwind",
+      "description": "Compose single-purpose utilities on a shared rem scale, understand how variants and the cascade resolve conflicts, and extract components instead of inventing class names.",
+      "prerequisites": [
+        "fe-auth-frontend",
+        "fe-css-box-model"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "css",
+          "tailwind",
+          "utility-first",
+          "design-tokens",
+          "variants"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Utility-first CSS is a way of styling where you compose many small, single-purpose classes directly in your markup instead of writing a named stylesheet rule for every component. A class like p-4 means padding of one step on the spacing scale, text-sm means a small font size, and flex means display flex. You stack them on an element until it looks right. Tailwind is the most widely used tool in this style, and it generates exactly the classes you use. This matters because the traditional approach, inventing a semantic class name for every box and then writing CSS for it, carries a hidden tax that grows with the size of a team and a codebase. This lesson explains the tax, how a utility actually compiles to CSS, how variants and the cascade decide the final result, and when to stop stacking utilities and extract a component instead.\n\n## The naming tax utilities remove\n\nIn a conventional stylesheet you look at a card and invent a name: card, card-wrapper, card-body, card-title-compact. Then you write rules for each, and six months later nobody remembers whether card-body and card-content are different things or the same thing named twice. The names are a second vocabulary you must maintain alongside the code, and they drift. Worse, every rule lives in a global namespace, so a rule you wrote for one page can leak onto another, and overriding it means writing an even more specific selector. This is the specificity war the fe-css-box-model lesson warned about. Utility-first sidesteps the whole problem: there are no invented names, because p-4 always means the same thing everywhere, and the styles live right next to the element they style, so deleting the element deletes its styles. Dead CSS, the rules nobody dares remove because something might depend on them, mostly disappears.\n\n## How a utility compiles\n\nA utility class is a tiny, fixed mapping to one or a few CSS declarations. With the default Tailwind scale, one spacing step is a quarter of a rem, so p-4 compiles to padding of one rem, which is sixteen pixels at the default root font size. px-6 sets only the left and right padding to one and a half rem. text-sm sets font size to seven eighths of a rem, fourteen pixels. The numbers are not arbitrary; they are steps on a shared scale, which is why a utility-first codebase tends to look consistent: everyone is choosing from the same ruler. The lab below makes this mapping explicit. Give it a list of utilities and it prints the CSS each one produces, resolves conflicts, and shows what the variants add.\n\n{{widget:fe-tailwind-widget-1}}\n\nTailwind does not ship every possible class. It scans the files you point it at, finds the class names you actually wrote, and generates only those. This is why the build is small and why the content configuration matters: if a file is not scanned, its classes are never generated. That leads directly to the most common production bug, covered below.\n\n## The scale, rem, and arbitrary values\n\nThe spacing scale is built on a four-pixel base step, so step one is a quarter rem, step four is one rem, step eight is two rem. Using rem rather than pixels is a deliberate accessibility choice: rem scales with the root font size, so a user who enlarges their browser default font gets larger spacing and type along with it, while hard-coded pixels would ignore that preference. This connects directly to the units discussion in the box-model lesson. The scale is a constraint, not a cage. When a design genuinely needs a value off the scale, an arbitrary value written in square brackets, like a padding of thirteen pixels, produces exactly that one-off declaration. The discipline is to reach for arbitrary values rarely, because every escape from the scale is a small inconsistency; if the same arbitrary value appears again and again, it is really a missing token and should be added to the theme rather than repeated by hand.\n\n## Variants and the cascade\n\nA variant prefix applies a utility only under a condition. hover:bg-blue-500 sets the background only while the pointer is over the element; md:p-8 sets larger padding only at the medium breakpoint and above. Under the hood these become a pseudo-class rule and a media query. The important mental model is that variants do not fight the base utilities; they layer on top conditionally. Within the same condition, though, utilities do compete, and the winner is decided per property by source order: the later class wins for that property. So p-4 followed by p-2 ends at half a rem of padding, and a later px-6 overrides just the left and right while the top and bottom keep whatever won earlier. This is exactly the cascade from the box-model lesson, now expressed as class order. When you build class strings conditionally in JavaScript, two utilities for the same property can both end up in the string, and a helper such as tailwind-merge keeps the last one per property so the result is predictable. The lab's merge mode models that per-property last-wins resolution; its keep mode shows every declaration in order so you can watch the cascade decide.\n\n## Responsive variants in depth\n\nTailwind breakpoints are mobile-first and min-width based. An unprefixed utility applies at every width; md: applies from the medium width upward; lg: from large upward. You write the small-screen style first and add larger-screen overrides, never the reverse, because a min-width query only ever adds styles as the screen grows. The ladder runs small, medium, large, extra-large, and double-extra-large, and the exact pixel thresholds are theme values you can read in the generated CSS rather than memorize. Variants stack: md:hover:bg-blue-600 means at medium width and above, on hover, use this background. Order the classes from general to specific so the reading order matches the cascade. A common mistake is writing a desktop style unprefixed and then trying to undo it on mobile with a max-width query; the mobile-first model avoids that whole class of override by starting small and layering up.\n\n## Conditional classes and the important escape hatch\n\nReal components choose classes from state: an active tab gets a different background, a disabled button gets reduced opacity. The clean pattern is a small join helper, often called cn or clsx, that takes strings and conditional fragments and joins the truthy ones into one class string. Pair it with a merge helper so conflicting utilities resolve to the last one. Two escape hatches exist for hard cases. The important modifier, written as a leading exclamation on a utility, raises that declaration's importance so it beats a stubborn legacy rule; use it sparingly, because it is the same specificity escalation the box-model lesson cautioned against. A configurable prefix on every utility lets Tailwind coexist with an existing stylesheet without name collisions during a gradual migration. Both are tools for integrating with old CSS, not for everyday styling.\n\n## Extraction: when utilities become components\n\nThe honest criticism of utility-first is that markup gets busy: a button can carry fifteen classes. The answer is not to abandon utilities but to extract at the right boundary. When the same combination appears three times, wrap it in a component, a Button function in your framework, and give it a name. The repetition now lives in one component definition, and the markup reads as Button again. This is component extraction, and it is the sanctioned way to tame long class lists. The tempting alternative, pulling the classes into a stylesheet rule with an apply directive, recreates the naming tax you escaped and should be used sparingly. The rule of thumb: extract into components early and often, extract into CSS rarely. The exercise below asks you to choose a styling approach for a real team, which is where these trade-offs become a decision rather than a preference.\n\n{{widget:fe-tailwind-widget-2}}\n\n## A worked example: a responsive card\n\nConsider a card that is a single column on a phone and a row of three on a wide screen. The container is a grid with one column by default and three columns from the medium breakpoint up, with a gap on the shared scale. Each card is a flex column with padding, a rounded border, and a background drawn from a semantic color. The title uses a larger text utility and the body a smaller one, and on hover the card lifts its background one step. Every value comes from the scale, every responsive change is a min-width variant, and the whole thing is a handful of utilities on two elements. When this card appears in five places, it becomes a Card component, and the five call sites shrink to a single named element. That is the full loop: utilities to describe, variants to adapt, components to reuse.\n\n## Failure mode: the purge that ate production\n\nSymptom: a button looks perfect in development but renders unstyled in the production build, and only some buttons. Diagnosis: the class names were built dynamically, for example by concatenating a color name into bg- plus a variable, so the scanner never saw a complete literal class name and never generated that CSS. Development served everything; the production build kept only what it could find. Fix: write complete class names as literals, map variants through a lookup object whose values are full class strings, or list the dynamic classes in a safelist so they are always generated. Verify by building for production and inspecting the generated stylesheet for the missing class. The deeper lesson is that a scanner can only see what is literally written, so any class assembled at runtime is invisible to it.\n\n## Check yourself\n\nAnswer before moving on. First, what two maintenance costs does utility-first remove compared with inventing semantic class names? Second, when p-4 and px-6 both apply, which padding sides does each control and why does order matter? Third, why does a dynamically concatenated class name vanish in production, and what are two ways to prevent it? Fourth, why are Tailwind breakpoints min-width and mobile-first, and what mistake does that ordering prevent?\n\n## What this lesson does not cover\n\nThe full Tailwind utility set, container queries, and the newest color systems are beyond this pass; the lab models a small, honest subset so the mapping and the cascade are clear, not the entire framework. Design tokens, theming, and component-library strategy are the next lesson, where the scale you used here becomes a shared contract across products.\n\n## Key takeaways\n\n- Utility-first removes the naming tax and dead CSS by using fixed, single-purpose classes colocated with the element.\n- A utility is a fixed mapping to CSS on a shared rem scale; variants layer conditionally, and within a condition the later class wins per property.\n- Breakpoints are mobile-first min-width layers; write complete literal class names so the scanner can generate them.\n- Extract repeated combinations into components, not into new stylesheet names; reach for arbitrary values and important rarely.\n\n## Try it live: utilities are only declarations\n\nNo framework is loaded in this frame. The stylesheet is the handful of declarations those utility classes stand for, written out longhand, and the markup uses the same class names you would type in a Tailwind project. Change p-4 to p-8 in the HTML and nothing happens until you also add the .p-8 rule — which is exactly the point: a utility class is a name for a declaration, not magic. Edit both sides and watch the card change.\n\n{{widget:fe-tailwind-preview}}\n",
+        "widgets": [
+          {
+            "id": "fe-tailwind-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "classes=p-4|p-2|px-6|text-sm|text-lg|bg-red-500|hover:bg-blue-500|md:p-8 unit=4 root=16 mode=merge",
+              "processFunction": "function process(input) {\n  var defaults = { classes: 'p-4|p-2|px-6|text-sm|text-lg|bg-red-500|hover:bg-blue-500|md:p-8', unit: '4', root: '16', mode: 'merge' };\n  var keys = ['classes', 'unit', 'root', 'mode'];\n  var vals = {};\n  var text = String(input == null ? '' : input).toLowerCase();\n  var i = 0;\n  var n = text.length;\n  function sep(c) { return c === 32 || c === 9 || c === 10 || c === 13 || c === 44; }\n  while (i < n) {\n    var start = i;\n    while (i < n) { var c = text.charCodeAt(i); if ((c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95) { i++; } else { break; } }\n    var key = text.slice(start, i);\n    while (i < n && sep(text.charCodeAt(i))) { i++; }\n    if (i < n && text[i] === '=') {\n      i++;\n      while (i < n && sep(text.charCodeAt(i))) { i++; }\n      var vs = i;\n      while (i < n && !sep(text.charCodeAt(i))) { i++; }\n      var val = text.slice(vs, i);\n      if (keys.indexOf(key) >= 0 && val !== '') { vals[key] = val; }\n    } else if (i === start) { i++; }\n  }\n  var v = {};\n  for (var k = 0; k < keys.length; k++) { var kk = keys[k]; v[kk] = vals[kk] === undefined ? defaults[kk] : vals[kk]; }\n  var unit = Number(v.unit);\n  var root = Number(v.root);\n  if (!Number.isInteger(unit) || unit < 1 || unit > 16) { return 'REJECTED: unit must be an integer 1-16'; }\n  if (!Number.isInteger(root) || root < 8 || root > 32) { return 'REJECTED: root must be an integer 8-32'; }\n  if (v.mode !== 'merge' && v.mode !== 'keep') { return 'REJECTED: mode must be merge or keep'; }\n  var PAD = { p: ['padding-top', 'padding-right', 'padding-bottom', 'padding-left'], px: ['padding-left', 'padding-right'], py: ['padding-top', 'padding-bottom'], pt: ['padding-top'], pr: ['padding-right'], pb: ['padding-bottom'], pl: ['padding-left'] };\n  var MAR = { m: ['margin-top', 'margin-right', 'margin-bottom', 'margin-left'], mx: ['margin-left', 'margin-right'], my: ['margin-top', 'margin-bottom'] };\n  var TEXT = { 'text-sm': '0.875rem', 'text-base': '1rem', 'text-lg': '1.125rem', 'text-xl': '1.25rem' };\n  var BG = { 'bg-red-500': '#ef4444', 'bg-blue-500': '#3b82f6', 'bg-white': '#ffffff', 'bg-slate-900': '#0f172a' };\n  var DISP = { flex: 'flex', grid: 'grid', hidden: 'none' };\n  var RAD = { rounded: '0.25rem', 'rounded-lg': '0.5rem' };\n  function fx(x) { return Math.round(x * 1000) / 1000; }\n  function rem(px) { return fx(px / root) + 'rem'; }\n  function isDigits(s) { if (s.length === 0) { return false; } for (var z = 0; z < s.length; z++) { var cc = s.charCodeAt(z); if (cc < 48 || cc > 57) { return false; } } return true; }\n  function decls(u) {\n    var dash = u.lastIndexOf('-');\n    if (dash > 0) {\n      var pre = u.slice(0, dash);\n      var num = u.slice(dash + 1);\n      if (isDigits(num)) {\n        var px = parseInt(num, 10) * unit;\n        if (PAD[pre]) { return PAD[pre].map(function (p) { return [p, rem(px) + ' (' + px + 'px)']; }); }\n        if (MAR[pre]) { return MAR[pre].map(function (p) { return [p, rem(px) + ' (' + px + 'px)']; }); }\n      }\n    }\n    if (TEXT[u]) { return [['font-size', TEXT[u] + ' (' + fx(parseFloat(TEXT[u]) * root) + 'px)']]; }\n    if (BG[u]) { return [['background-color', BG[u]]]; }\n    if (DISP[u]) { return [['display', DISP[u]]]; }\n    if (RAD[u]) { return [['border-radius', RAD[u]]]; }\n    return null;\n  }\n  var buckets = { base: [], hover: [], md: [] };\n  var unknown = [];\n  var list = v.classes.split('|').filter(function (s) { return s.length > 0; });\n  for (var j = 0; j < list.length; j++) {\n    var raw = list[j];\n    var bucket = 'base';\n    var core = raw;\n    if (raw.indexOf('hover:') === 0) { bucket = 'hover'; core = raw.slice(6); }\n    else if (raw.indexOf('md:') === 0) { bucket = 'md'; core = raw.slice(3); }\n    var d = decls(core);\n    if (!d) { unknown.push(raw); continue; }\n    for (var q = 0; q < d.length; q++) { buckets[bucket].push({ prop: d[q][0], val: d[q][1], util: raw }); }\n  }\n  var lines = [];\n  lines.push('class-to-CSS lab');\n  lines.push('utilities: ' + list.length + ' (base ' + buckets.base.length + ' decls, hover ' + buckets.hover.length + ', md ' + buckets.md.length + ')');\n  lines.push('spacing: 1 step = ' + unit + 'px, root = ' + root + 'px, mode = ' + v.mode);\n  var conflictProps = 0;\n  var dropped = 0;\n  function emit(arr, header) {\n    if (arr.length === 0) { return; }\n    lines.push(header);\n    if (v.mode === 'merge') {\n      var final = {};\n      var order = [];\n      var writes = {};\n      for (var a = 0; a < arr.length; a++) {\n        var it = arr[a];\n        if (writes[it.prop] === undefined) { writes[it.prop] = 0; order.push(it.prop); }\n        writes[it.prop]++;\n        final[it.prop] = it.val;\n      }\n      for (var b = 0; b < order.length; b++) {\n        var p = order[b];\n        if (writes[p] > 1) { conflictProps++; }\n        dropped += writes[p] - 1;\n        lines.push('  ' + p + ': ' + final[p]);\n      }\n    } else {\n      var seen = {};\n      for (var c = 0; c < arr.length; c++) {\n        var it2 = arr[c];\n        seen[it2.prop] = (seen[it2.prop] || 0) + 1;\n        lines.push('  ' + it2.util + ' -> ' + it2.prop + ': ' + it2.val);\n      }\n      for (var pp in seen) { if (seen[pp] > 1) { conflictProps++; } }\n    }\n  }\n  emit(buckets.base, 'base:');\n  emit(buckets.hover, 'hover:');\n  emit(buckets.md, 'md (min-width: 768px):');\n  if (unknown.length > 0) { lines.push('unknown: ' + unknown.join(', ')); }\n  lines.push('conflict properties: ' + conflictProps + (v.mode === 'merge' ? (' (dropped ' + dropped + ' earlier decls)') : ' (cascade overrides)'));\n  var verdict;\n  if (unknown.length > 0) { verdict = 'UNKNOWN UTILITY'; }\n  else if (conflictProps === 0) { verdict = 'CLEAN'; }\n  else if (v.mode === 'merge') { verdict = 'CONFLICTS RESOLVED'; }\n  else { verdict = 'CASCADE DECIDES'; }\n  lines.push('verdict: ' + verdict);\n  return lines.join(String.fromCharCode(10));\n}",
+              "label": "Class-to-CSS lab",
+              "widgetId": "fe-tailwind-widget-1"
+            }
+          },
+          {
+            "id": "fe-tailwind-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your team of six is building a dashboard with a shared component library, and you must pick one styling approach to standardize on. The codebase already uses Tailwind tokens, the team hires regularly, and server rendering is on the roadmap. Which approach do you choose?",
+              "requireJustification": true,
+              "explanation": "With an existing token scale, regular hiring, and server rendering planned, utility-first is the defensible default: it reuses the scale, has the largest hiring pool, and generates static CSS that server-renders cleanly. CSS Modules plus tokens is a strong, framework-agnostic alternative. Runtime CSS-in-JS adds a render-time cost and complicates server rendering, and global BEM keeps the naming tax and leak risk the team is trying to escape. The constraint order, not taste, decides.",
+              "options": [
+                {
+                  "id": "utility-first",
+                  "name": "Utility-first (Tailwind)",
+                  "description": "Compose single-purpose classes from a shared scale directly in markup; the build generates only the classes used.",
+                  "pros": [
+                    "Reuses one token scale, so styling stays consistent",
+                    "Static CSS output server-renders cleanly and is small"
+                  ],
+                  "cons": [
+                    "Markup gets busy until you extract components",
+                    "Dynamic class names need literal strings or a safelist"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "css-modules",
+                  "name": "CSS Modules + tokens",
+                  "description": "Locally scoped class names per component, written in real CSS against the shared token variables.",
+                  "pros": [
+                    "Local scope removes leak and naming-collision risk",
+                    "Framework-agnostic and easy to reason about"
+                  ],
+                  "cons": [
+                    "You still name every rule and maintain a stylesheet",
+                    "Sharing styles across components needs composition discipline"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "css-in-js",
+                  "name": "Runtime CSS-in-JS",
+                  "description": "Styles written in JavaScript and injected at runtime, colocated with each component.",
+                  "pros": [
+                    "Full dynamic power from props and theme in JS",
+                    "Colocation keeps style next to behavior"
+                  ],
+                  "cons": [
+                    "Runtime cost and larger bundles",
+                    "Server rendering needs extra extraction setup"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 5,
+                    "complexity": 6,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "vanilla-bem",
+                  "name": "Global CSS + BEM",
+                  "description": "One global stylesheet with a naming convention to avoid collisions.",
+                  "pros": [
+                    "No build dependency and trivial to start",
+                    "Lowest tooling cost for a tiny site"
+                  ],
+                  "cons": [
+                    "Keeps the naming tax and dead-CSS risk",
+                    "Global namespace leaks as the team grows"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 7,
+                    "complexity": 7,
+                    "scalability": 4
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "fe-tailwind-preview",
+            "type": "html-preview",
+            "props": {
+              "title": "The declarations behind the class names",
+              "brief": "Add class p-8 to the card, then add the matching .p-8 rule in the CSS pane. A utility is a name for a declaration.",
+              "height": 360,
+              "html": "<div class=\"p-4 rounded-lg bg-slate-50 border\">\n  <h2 class=\"text-lg font-bold\">Utility-first, demystified</h2>\n  <p class=\"text-sm text-muted\">Every class here maps to one rule you can read in the CSS pane.</p>\n  <button class=\"mt-3 px-3 py-1 rounded-md bg-primary text-white text-sm\">Action</button>\n</div>",
+              "css": "/* The real declarations this subset of utilities stands for. */\n.p-4 { padding: 1rem; }\n.px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }\n.py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }\n.mt-3 { margin-top: 0.75rem; }\n.rounded-lg { border-radius: 0.5rem; }\n.rounded-md { border-radius: 0.375rem; }\n.text-lg { font-size: 1.125rem; line-height: 1.75rem; }\n.text-sm { font-size: 0.875rem; line-height: 1.25rem; }\n.font-bold { font-weight: 700; }\n.bg-slate-50 { background: #f8fafc; }\n.bg-primary { background: #4f46e5; }\n.text-white { color: #ffffff; }\n.text-muted { color: #64748b; }\n.border { border: 1px solid #e2e8f0; }\nbutton { border: 0; cursor: pointer; }"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-design-systems",
+      "title": "Design Systems & Component Libraries",
+      "description": "The layers of a design system - tokens, primitives, composites, patterns - plus theming with a contrast floor, component API design, versioning, governance, and sourcing a library.",
+      "prerequisites": [
+        "fe-tailwind",
+        "fe-react-components"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "design-systems",
+          "tokens",
+          "components",
+          "theming",
+          "css-architecture"
+        ],
+        "version": "1.3.0"
+      },
+      "content": {
+        "markdown": "A design system is the shared, documented set of decisions and components that lets many teams build interfaces that look and behave like one product. It is tempting to think a design system is just a component library, a folder of buttons and inputs, but the library is only the visible part. Underneath sit design tokens, the named values for color and spacing and type; above it sit patterns, docs, and a governance model that decides how the system changes. This matters because without a system, every team reinvents the same button slightly differently, and the product slowly fractures into inconsistent screens that are expensive to maintain. This lesson covers the layers of a system, how tokens make theming possible, how components are organized and versioned, and how to choose between building, adopting, and forking a library.\n\n## Tokens: the three layers\n\nA design token is a named design decision stored as a value, usually a CSS custom property. The mature pattern has three layers. Primitive tokens are the raw palette: blue-500 is a specific hex value, space-4 is a specific length. They say nothing about where to use them. Semantic tokens assign meaning: color-action means the color of a primary action, and it points at blue-600 in the light theme. Component tokens are the narrowest: button-background points at color-action. The power of this layering is that a theme change swaps the semantic layer, and every component that reads semantic tokens updates at once, without touching a single component. Hard-coding a primitive like blue-500 inside a component breaks this, because the component can no longer be re-themed. The diagram below shows the layers and how a theme flows through them.\n\n{{widget:fe-design-systems-widget-1}}\n\n## Token naming and the pipeline\n\nToken names should read as a contract, not as a value. A common convention is category, then property, then variant, so color-text-muted and color-background-surface describe intent while blue-500 describes a pigment. Semantic tokens alias primitives, and a theme is just a different set of aliases over the same primitives. Tokens are often authored in a tool-agnostic format, the W3C design-tokens community format, and a build step transforms them into the outputs each platform needs: CSS custom properties for the web, and equivalent constants for native apps. This pipeline is what lets one source of truth feed a website and a mobile app without drift. The rule for consumers is to read semantic or component tokens, never primitives, so that a re-theme is a data change rather than a code change across every component.\n\n## Primitives, composites, patterns\n\nComponents are organized by how much they assume. A primitive does one job and assumes nothing about the product: Button, Input, Badge. It is fully token-driven and reusable anywhere. A composite combines primitives and owns a bit of layout and wiring: a FormField pairs a label, an input, and an error message; a DataTable composes rows, headers, and pagination. A pattern solves a recurring product problem: a checkout flow, a settings page, an empty state. The discipline is to keep assumptions low at the bottom and let them accumulate upward. A primitive that knows about your checkout is a primitive you can no longer reuse. Component APIs follow the same idea: prefer a few clear variants and composition through slots over a dozen boolean props, and consider headless components, which provide behavior and accessibility but no styles, when you need full visual control.\n\n## Component API design\n\nA component's props are its public interface, and they deserve the same care as any API. Decide controlled versus uncontrolled: a controlled input takes its value and an onChange from the parent, while an uncontrolled one owns its value internally and takes a default. Mixing the two silently is a classic bug. Prefer compound components, a Select with Select.Option children, over a single component with a giant options prop, because composition keeps each piece simple. A polymorphic as prop lets a Button render as an anchor when it navigates, keeping one visual component for two semantics. Every one of these choices is about keeping the surface small and predictable so consumers can guess correctly without reading the source. When a prop list grows past a handful of booleans, that is the signal to split the component or move to composition, exactly as the framework lesson advised.\n\n## Theming and dark mode\n\nTheming is swapping the semantic token layer. Dark mode is the common case: a class on the root or a media query re-points color-background from white to near-black and color-text from near-black to near-white, and every token-driven component follows. Two strategies exist: a media query follows the operating system automatically, while a class lets the user override it with a toggle; many products combine them. The non-negotiable constraint is contrast. WCAG requires a contrast ratio of at least four and a half to one for normal text. A color that looks fine on white can fail: blue-500 on white is about 3.68 to one and fails, while blue-700 on white is about 6.70 to one and passes. A theme is not done when it looks pleasant; it is done when every text-and-background pair clears the contrast floor. Bake that check into the token definitions, not into a last-minute audit.\n\n## Accessibility is a system responsibility\n\nThe system is the cheapest place to get accessibility right, because you fix it once and every consumer inherits it. A primitive Button should ship a visible focus ring, correct keyboard activation, and a real button element; a Dialog should trap focus, restore it on close, and carry the right roles. When each product team rebuilds these from scratch, most get them subtly wrong; when the system owns them, the whole product rises to the same floor. This is the same argument as the semantics lesson, scaled up: native elements and correct ARIA belong in the shared primitive, not in every feature. Treat accessibility as a property of the component contract, tested in the system, rather than a checklist each team remembers late.\n\n## Versioning, docs, and adoption\n\nA design system is a product with consumers, so it needs the machinery of a product. Version it with semver: a breaking change, like renaming a prop or removing a variant, is a major version, and consumers upgrade deliberately. Document every component with live examples and the props it accepts, because docs are how the system is actually consumed; an undocumented component might as well not exist. Decide a contribution model: who can add a component, and how a one-off need graduates into the shared system, often through a short request-for-comments proposal. Publish a deprecation policy so consumers know how long an old API will live. This is also where CSS architecture lives. CSS modules scope class names locally so styles cannot leak; CSS-in-JS colocates styles with components but can add runtime cost and complicate server rendering; utility-first, from the previous lesson, trades named rules for a shared scale. None is universally right; the system picks one and applies it consistently so consumers know what to expect.\n\n{{widget:fe-design-systems-widget-2}}\n\nThe arithmetic of a system is simple and compelling. Forty components rebuilt independently across three apps is one hundred and twenty implementations to maintain; a shared system is forty components plus three integrations. The savings grow with every new app and every new engineer, which is why systems pay off at scale and can be overkill for a single small site.\n\n## Governance and measuring adoption\n\nA system without owners decays. Name a small team responsible for the roadmap, review contributions against the layer model, and keep a changelog consumers can trust. Measure adoption honestly: how many product surfaces use the shared components versus local one-offs, and how many still hard-code primitive values. Those numbers tell you whether the system is actually reducing duplication or merely existing. A healthy system grows by absorbing real needs from products, not by inventing components nobody asked for, and it shrinks by deprecating what no longer earns its place. Governance is the difference between a library that drifts and a system that compounds.\n\n## Failure mode: the fork that froze\n\nSymptom: a team copies the component library into their repo to move faster, and a year later they cannot take any updates because their copy has drifted too far. Diagnosis: forking turned a shared dependency into a divergent codebase; every local tweak widened the gap, and the cost of merging upstream grew until it was prohibitive. Fix: prefer configuring and composing the shared library over forking it; when a genuine gap exists, contribute the change upstream behind a variant rather than patching a private copy. If a fork is unavoidable, treat it as a temporary bridge with a written plan to reconcile, not a permanent home. The deeper lesson is that a system's value is its shared evolution, and a fork opts out of exactly that.\n\n## Check yourself\n\nAnswer before moving on. First, what are the three token layers, and why does hard-coding a primitive inside a component break theming? Second, why must a theme be validated against a contrast ratio rather than judged by eye, and what is the floor for normal text? Third, why is a major version the right signal for a prop rename, and what makes a fork of a library so costly over time? Fourth, why is the shared primitive the cheapest place to get accessibility right?\n\n## What this lesson does not cover\n\nBuilding a full accessible component from scratch, visual regression testing, and design-tool synchronization are deeper topics; here you have the layer model, the token contract, and the build-versus-adopt decision. The next module turns to the web platform itself, the browser APIs and components that run underneath any framework.\n\n## Key takeaways\n\n- A design system is tokens plus components plus patterns plus docs and governance, not just a component library.\n- Three token layers let a theme swap the semantic layer and re-skin every component without editing it; hard-coded primitives break that.\n- Keep primitives assumption-free, let composites and patterns accumulate meaning, version breaking changes as majors, and treat docs as the product.\n- Validate every theme against the contrast floor, own accessibility in the primitives, and prefer contributing upstream over forking.",
+        "widgets": [
+          {
+            "id": "fe-design-systems-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Design system layers: tokens to product",
+                "nodes": [
+                  {
+                    "id": "primitives",
+                    "label": "Primitives",
+                    "type": "input",
+                    "icon": "ruler",
+                    "description": "Tier 1 - the raw scales: spacing steps, palette ramps, type sizes, radii. No product meaning yet; changing one shifts everything built on it."
+                  },
+                  {
+                    "id": "tokens",
+                    "label": "Design Tokens",
+                    "type": "process",
+                    "icon": "palette",
+                    "description": "Tier 2 - semantic aliases over the primitives (surface, text-muted, space-inline). Components consume names, never raw values."
+                  },
+                  {
+                    "id": "themes",
+                    "label": "Theme Layer",
+                    "type": "process",
+                    "icon": "moon",
+                    "description": "Tier 2 - light/dark/brand overrides that re-point the semantic names. Same component code, different resolved values."
+                  },
+                  {
+                    "id": "patterns",
+                    "label": "Patterns",
+                    "type": "process",
+                    "icon": "box",
+                    "description": "Tier 3 - reusable solutions to recurring problems: form row, empty state, settings section. Built from primitives and tokens."
+                  },
+                  {
+                    "id": "composites",
+                    "label": "Composites",
+                    "type": "process",
+                    "icon": "layers",
+                    "description": "Tier 3 - components composed from patterns: data table with toolbar and pagination, date picker, checkout block."
+                  },
+                  {
+                    "id": "product",
+                    "label": "Product UI",
+                    "type": "output",
+                    "icon": "monitor",
+                    "description": "Tier 4 - the shipped screens. They compose composites and read resolved theme values; hard-coded hex or px here is a system leak."
+                  },
+                  {
+                    "id": "docs",
+                    "label": "Docs & Governance",
+                    "type": "service",
+                    "icon": "book-open",
+                    "description": "Cross-cutting, not a layer: live examples, prop docs, semver policy and contribution rules that constrain the tokens and the components."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "primitives",
+                    "to": "tokens",
+                    "label": "alias"
+                  },
+                  {
+                    "from": "tokens",
+                    "to": "themes",
+                    "label": "override"
+                  },
+                  {
+                    "from": "tokens",
+                    "to": "patterns",
+                    "label": "styles"
+                  },
+                  {
+                    "from": "patterns",
+                    "to": "composites",
+                    "label": "compose"
+                  },
+                  {
+                    "from": "composites",
+                    "to": "product",
+                    "label": "renders"
+                  },
+                  {
+                    "from": "themes",
+                    "to": "product",
+                    "label": "css vars"
+                  },
+                  {
+                    "from": "docs",
+                    "to": "tokens",
+                    "label": "governs",
+                    "style": {
+                      "dashed": true
+                    }
+                  },
+                  {
+                    "from": "docs",
+                    "to": "patterns",
+                    "style": {
+                      "dashed": true
+                    }
+                  },
+                  {
+                    "from": "docs",
+                    "to": "composites",
+                    "style": {
+                      "dashed": true
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "fe-design-systems-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your product needs forty-plus consistent, accessible components across three apps, including a data-heavy table and a date picker. You have a small platform team and a strong visual identity. How do you source the component library?",
+              "requireJustification": true,
+              "explanation": "A strong visual identity plus a small team points to headless primitives plus your own token-driven styles: you inherit tested accessibility and behavior while keeping full visual control, and you avoid fighting a prebuilt theme. Adopting a full library is fastest to start but you spend effort overriding its look; building everything in-house gives total control but costs the most and risks accessibility gaps; copying a kit in is a middle path that can drift like a fork. Match the choice to identity, team size, and the hard components you need.",
+              "options": [
+                {
+                  "id": "adopt-full",
+                  "name": "Adopt a full library",
+                  "description": "Use a complete styled library such as MUI, Chakra or Ant Design as-is.",
+                  "pros": [
+                    "Fastest to a working, accessible UI",
+                    "Batteries included: table, date picker, dialogs"
+                  ],
+                  "cons": [
+                    "Overriding the default look to match your brand is work",
+                    "Bundle and theme constraints you do not control"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "headless",
+                  "name": "Headless + own styles",
+                  "description": "Use unstyled accessible primitives such as Radix or Ark, styled with your tokens.",
+                  "pros": [
+                    "Tested accessibility and behavior with full visual control",
+                    "Styles stay on your token scale and theme"
+                  ],
+                  "cons": [
+                    "You write and maintain all the styling",
+                    "More assembly than a turnkey library"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "build-in-house",
+                  "name": "Build everything in-house",
+                  "description": "Write every component, including focus management and ARIA, from scratch.",
+                  "pros": [
+                    "Total control over API, look and behavior",
+                    "No external dependency or upgrade churn"
+                  ],
+                  "cons": [
+                    "Highest cost and slowest to reach parity",
+                    "Accessibility is easy to get subtly wrong"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 9,
+                    "complexity": 8,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "fork-kit",
+                  "name": "Copy a kit in (shadcn-style)",
+                  "description": "Copy an open-source component kit into your repo and own the code.",
+                  "pros": [
+                    "You own the code and can change anything",
+                    "Good starting point that matches your stack"
+                  ],
+                  "cons": [
+                    "Drifts from upstream like a fork",
+                    "You inherit maintenance of every component"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
