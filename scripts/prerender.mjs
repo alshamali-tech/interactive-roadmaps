@@ -39,6 +39,11 @@ if (!existsSync(shellPath)) {
 }
 const shell = readFileSync(shellPath, 'utf8');
 
+// ── glossary data (single source of truth shared with the app's glossary.ts) ──
+const glossaryTerms = JSON.parse(
+  readFileSync(join(root, 'src', 'curriculum', 'glossary.json'), 'utf8')
+).terms;
+
 // ── display order: reuse the app's TRACK_ORDER (src/curriculum/graph.ts) ──
 // The static home / llms.txt / JSON-LD previously sorted tracks alphabetically,
 // which disagreed with the app's pedagogical order. Extract the same array the app
@@ -247,6 +252,24 @@ function writePage(relPath, html) {
 }
 
 // ── static no-JS bodies (React replaces #root children on mount) ─────────────
+// A project's grading rubric, rendered statically so it is citable without JS.
+// Mirrors engine/rubric.ts: correctness computes from a recorded gate count, the
+// rest are self-attested. Absent on concept lessons (no rubric key).
+function rubricBlock(lesson) {
+  const r = lesson.rubric;
+  if (!r || !Array.isArray(r.criteria) || r.criteria.length === 0) return '';
+  const items = r.criteria
+    .map((c) => {
+      const ev =
+        c.evidence && c.evidence.kind === 'gates'
+          ? `record how many of ${c.evidence.total} acceptance gates pass; score = round(${c.weight} × passed / ${c.evidence.total})`
+          : 'self-attested deliverable';
+      return `<li><strong>${escHtml(c.title)}</strong> — ${c.weight} points (${ev}).${c.detail ? ' ' + escHtml(c.detail) : ''}</li>`;
+    })
+    .join('');
+  const total = r.criteria.reduce((s, c) => s + (c.weight || 0), 0);
+  return `<h2>Grading rubric (${total} points)</h2><ul>${items}</ul><p>Pass at ${r.passScore}%. Bands: ≥90 distinction · 75–89 solid · 60–74 pass with gaps · &lt;60 redo. Correctness computes from the gate count you record; the other categories are self-attested against evidence you keep — this site cannot run your repository.</p>`;
+}
 function lessonBody(track, mod, lesson) {
   const md = lesson.content?.markdown ?? '';
   const sections = sectionTitles(md);
@@ -263,6 +286,7 @@ function lessonBody(track, mod, lesson) {
     sections.length ? `<h2>What this lesson covers</h2><ol>${sections.map((s) => `<li>${escHtml(s)}</li>`).join('')}</ol>` : '',
     takes.length ? `<h2>Key takeaways</h2><ul>${takes.map((t) => `<li>${escHtml(t)}</li>`).join('')}</ul>` : '',
     qs.length ? `<h2>Check yourself</h2><ol>${qs.map((q) => `<li>${escHtml(q)}</li>`).join('')}</ol>` : '',
+    rubricBlock(lesson),
     `<p>This is an interactive lesson with live exercises. <a href="/lesson/${escHtml(lesson.id)}">Open it</a> with JavaScript enabled to use the sandboxes, code drills and diagrams. Every lesson is open — prerequisites are recommendations, not locks.</p>`,
     `<noscript><p>JavaScript is required for the interactive version of this lesson.</p></noscript>`,
   ].join('');
@@ -455,7 +479,7 @@ function homeBody() {
     `<h1>Learn engineering by doing, not by watching.</h1>`,
     `<p class="lead">Interactive lessons with live sandboxes, broken-code drills, trade-off simulations and diagrams. Every lesson is open and works without an AI key — connect your own model only if you want a tutor.</p>`,
     cards,
-    `<h2>Tools</h2><ul><li><a href="/generate">Generate your own course from an article</a></li><li><a href="/study">Study with Prof. Stack</a></li><li><a href="/my-courses">My saved courses</a></li></ul>`,
+    `<h2>Tools</h2><ul><li><a href="/generate">Generate your own course from an article</a></li><li><a href="/study">Study with Prof. Stack</a></li><li><a href="/my-courses">My saved courses</a></li><li><a href="/glossary">Glossary of core engineering terms</a></li></ul>`,
   ].join('');
 }
 function toolBody(title, desc) {
@@ -521,6 +545,54 @@ for (const [slug, title, desc] of TOOLS) {
   );
 }
 
+// ── glossary: real definitions, not a tool stub — citable without JS ──
+const lessonTitleById = new Map();
+for (const t of sortedTracks) for (const m of t.modules) for (const l of m.lessons) lessonTitleById.set(l.id, l.title);
+const glossaryBySlug = new Map(glossaryTerms.map((t) => [t.slug, t.term]));
+function glossaryBody() {
+  const sections = glossaryTerms
+    .map((t) => {
+      const links = t.lessonIds
+        .map((id) => `<a href="/lesson/${escHtml(id)}">${escHtml(lessonTitleById.get(id) ?? id)}</a>`)
+        .join(', ');
+      const see = (t.seeAlso ?? [])
+        .map((s) => `<a href="#${escHtml(s)}">${escHtml(glossaryBySlug.get(s) ?? s)}</a>`)
+        .join(', ');
+      return `<section id="${escHtml(t.slug)}"><h3>${escHtml(t.term)}</h3><p>${escHtml(t.definition)}</p><p>Learn in: ${links}.${see ? ` See also: ${see}.` : ''}</p></section>`;
+    })
+    .join('');
+  return [
+    `<nav aria-label="Breadcrumb"><a href="/">Home</a></nav>`,
+    `<h1>Glossary</h1>`,
+    `<p>${glossaryTerms.length} core engineering terms in plain language, each linked to the interactive lessons that teach it.</p>`,
+    sections,
+  ].join('');
+}
+writePage(
+  'glossary.html',
+  renderPage({
+    path: '/glossary',
+    title: `Glossary · ${SITE_NAME}`,
+    description:
+      'Plain-language definitions of the core engineering terms used across the curriculum — each linked to the interactive lessons that teach it.',
+    type: 'website',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'DefinedTermSet',
+      name: `${SITE_NAME} Engineering Glossary`,
+      url: `${SITE}/glossary`,
+      hasDefinedTerm: glossaryTerms.map((t) => ({
+        '@type': 'DefinedTerm',
+        name: t.term,
+        description: t.definition,
+        url: `${SITE}/glossary#${t.slug}`,
+      })),
+    },
+    rootHtml: glossaryBody(),
+  })
+);
+sitemapUrls.push({ loc: `${SITE}/glossary`, priority: '0.6', changefreq: 'weekly' });
+
 const sitemap =
   `<?xml version="1.0" encoding="UTF-8"?>\n` +
   `<!-- Generated by scripts/prerender.mjs at build time; overrides public/sitemap.xml. -->\n` +
@@ -529,7 +601,7 @@ const sitemap =
   `\n</urlset>\n`;
 writeFileSync(join(dist, 'sitemap.xml'), sitemap);
 
-llmsLines.push('', '## Notes', '', '- Content is interactive; the static HTML carries the lesson outline, key takeaways and check-yourself questions for citation.', '- Full interactive exercises require JavaScript.', '- A machine-readable catalog of every lesson is at /catalog.json; AI agents discover resources via /.well-known/ard.json (ARD).', '');
+llmsLines.push('', '## Notes', '', '- Content is interactive; the static HTML carries the lesson outline, key takeaways and check-yourself questions for citation.', '- Full interactive exercises require JavaScript.', '- A glossary of core engineering terms, each linked to the lessons that teach it, is at /glossary.', '- A machine-readable catalog of every lesson is at /catalog.json; AI agents discover resources via /.well-known/ard.json (ARD).', '');
 writeFileSync(join(dist, 'llms.txt'), llmsLines.join('\n'));
 
 // ── machine-readable catalog (the artifact the ARD manifest points agents at) ──
@@ -589,7 +661,7 @@ if (existsSync(ardPath)) {
   console.warn('[prerender] no public/.well-known/ard.json found - the Lighthouse ARD audit will be not-applicable.');
 }
 
-console.log(`[prerender] home + ${TOOLS.length} tool page(s) + ${trackPages} track page(s) + ${lessonPages} lesson page(s); sitemap ${sitemapUrls.length} URLs; llms.txt written.`);
+console.log(`[prerender] home + ${TOOLS.length} tool page(s) + 1 glossary page (${glossaryTerms.length} terms) + ${trackPages} track page(s) + ${lessonPages} lesson page(s); sitemap ${sitemapUrls.length} URLs; llms.txt written.`);
 if (lessonPages === 0) {
   console.error('[prerender] no lessons found — content missing or bundles malformed.');
   process.exit(1);

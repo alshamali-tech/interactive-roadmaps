@@ -66,9 +66,11 @@ export function Header() {
       {/* Desktop section nav. On mobile the same list lives in the drawer. */}
       <nav aria-label="Sections" className="hidden md:flex items-center gap-1 ml-4">
         {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-          <NavLink key={to} to={to} end={end} className={navClass}>
+          <NavLink key={to} to={to} end={end} className={navClass} aria-label={label} title={label}>
             <Icon className="size-4" />
-            {label}
+            {/* Labels appear at lg+; at md the six sections stay icon-only so the
+                header never overflows. aria-label/title keep the name at every size. */}
+            <span className="hidden lg:inline">{label}</span>
           </NavLink>
         ))}
       </nav>

@@ -5,11 +5,27 @@
 # so a strict CSP would still need auditing against Monaco/inline styles before it is
 # added. Add a CSP only after auditing those, and test with
 # `npm run build && npm run preview` first.
+#
+# Caching: Pages defaults every asset to public, max-age=0, must-revalidate. The rules
+# below reset that default (the ! lines) so HTML/shell revalidate cheaply (no-cache +
+# ETag 304s) while content-hashed /assets/* files cache immutably for a year. The
+# asset-directory 404.html must NOT be immutable. /pyodide/* filenames are not
+# content-hashed, so they intentionally stay on the /* no-cache rule.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
   Cross-Origin-Opener-Policy: same-origin
+  ! Cache-Control
+  Cache-Control: no-cache
+
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/404.html
+  ! Cache-Control
+  Cache-Control: no-cache
 
 # ARD manifest: the spec SHOULD serve it as application/ai-catalog+json. Consumers
 # must not refuse on media type, but we set it correctly anyway. The skill is markdown.
