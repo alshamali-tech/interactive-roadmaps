@@ -1,0 +1,572 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe14-meta-frameworks",
+    "title": "SSR, SSG & Meta-Frameworks",
+    "description": "Where HTML gets built and how much of it the browser must run: the four rendering modes and the hydration tax, the Next.js app router and its static-versus-dynamic decision, and the meta-framework field organised by hydration model and chosen by the content-to-app ratio.",
+    "order": 14
+  },
+  "lessons": [
+    {
+      "id": "fe-rendering-modes",
+      "title": "CSR vs SSR vs SSG vs ISR",
+      "description": "Move the same rendering code to a different moment - in the browser, per request, at build, or on a refresh timer - and choose per route by freshness, server cost, and first-byte speed, with hydration, streaming, and islands as the levers.",
+      "prerequisites": [
+        "fe-devtools",
+        "be-http-caching"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "rendering",
+          "csr",
+          "ssr",
+          "ssg",
+          "isr",
+          "hydration",
+          "islands"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A web page has to be turned into HTML somewhere, and the only real question is where and when. The browser can build it from a blank shell after it downloads your JavaScript, a server can build it on every request, a build machine can bake it once and serve the same file to everyone, or the server can bake it once and quietly refresh it on a timer. Those four answers are client-side rendering, server-side rendering, static site generation, and incremental static regeneration. Choosing between them is not a matter of taste. It is a decision about who pays for the work, how fresh the page is, and how fast the first byte arrives, and you can reason about all three with arithmetic instead of habit.\n\n## The four modes, stated plainly\n\nClient-side rendering, or CSR, ships an almost empty HTML file and a bundle of JavaScript. The browser downloads the bundle, runs it, fetches data, and only then paints the real content. The server's job is trivial: hand over static files. The cost lands on the user's device and on the wait before anything useful appears. Server-side rendering, or SSR, runs your component code on the server for each request and sends back finished HTML. The first byte is meaningful immediately, but every request costs server work. Static site generation, or SSG, runs that same component code at build time and writes plain HTML files to disk, so a request is just a file read from a CDN. Incremental static regeneration, or ISR, is SSG with a refresh rule: serve the baked file, and when it is older than a window you chose, regenerate it in the background so the next visitor gets the new one. Each mode is the same rendering code moved to a different moment in time.\n\n## Why the moment matters\n\nThe moment you render decides three things at once. Freshness: a page baked at build time is as old as the last deploy, while a page rendered per request is as new as the database. Cost: rendering per request at three hundred requests per second, at forty milliseconds of work each, is twelve thousand milliseconds of CPU every second, which is twelve cores busy just producing HTML; the same page baked once costs that work a single time. Speed of the first byte: a cached file at an edge node near the user can answer in tens of milliseconds, while a server render adds the render time plus a round trip to the origin. You cannot maximise all three. A breaking-news article wants freshness and speed, so it wants a short refresh window. A terms-of-service page wants speed and near-zero cost, so it wants to be baked once and forgotten. The skill is matching the page to the mode, not picking one mode for the whole site.\n\n## Hydration: the tax that CSR and SSR both pay\n\nRendering HTML is only half the story. If the page is interactive, the browser must also run the component code, attach event listeners, and reconcile the markup it received with the tree the code expects. That process is hydration, and it costs JavaScript download, parse, and execute time on the user's device. A fully hydrated app might ship two hundred and fifty kilobytes of JavaScript; on a mid-range phone, at a declared model of roughly one millisecond of parse and execute per kilobyte, that is about two hundred and fifty milliseconds before the page truly responds, on top of the network. This is the hidden cost of both CSR and SSR: SSR gives you fast first paint but still makes the user pay the hydration tax before buttons work. The number is a model, not a benchmark, but the shape is real and it is why a content page that ships a full app framework feels sluggish on cheap hardware even when the HTML arrived instantly.\n\n{{widget:fe-rendering-modes-widget-1}}\n\n## Streaming and islands: paying the tax in pieces\n\nTwo ideas soften the hydration tax. Streaming SSR sends the HTML in chunks as the server finishes them, so the shell and the fast parts paint while a slow data fetch is still running; the user reads the headline before the comments load. Islands go further: render the whole page to static HTML, mark only the genuinely interactive regions as islands, and hydrate just those. A pricing calculator is an island; the article around it is inert HTML that ships no framework code. If five percent of a page is interactive, you hydrate five percent of it. At the same declared one millisecond per kilobyte, an interactive island of thirty-five kilobytes costs about thirty-five milliseconds instead of two hundred and fifty. Streaming changes when the user sees content; islands change how much code the user must run. They compose: you can stream a page that is mostly static and hydrate a few islands inside it.\n\n## ISR mechanics: one request at the edge\n\nISR is the mode people get wrong, so walk one request through it. A request reaches the CDN edge. If a fresh baked copy exists, the edge serves it and nothing else happens. If the copy is stale but the policy allows stale-while-revalidate, the edge serves the stale copy immediately and triggers a background regeneration, so this visitor is fast and the next visitor is fresh. If there is no copy at all, or stale is not allowed, the request falls through to the origin, renders, stores the result, and serves it. The diagram below is exactly that path. The key insight is that regeneration is amortised: a page visited a thousand times in a minute is rendered once, not a thousand times, because the other nine hundred and ninety-nine requests read the cached file.\n\n{{widget:fe-rendering-modes-widget-2}}\n\n## A worked example: a news site with fifty thousand articles\n\nTake a news site with fifty thousand articles, edited a few times a day, with traffic that spikes on breaking stories. Pure SSG means baking fifty thousand pages at build time; at a declared one hundred and twenty milliseconds per page that is six million milliseconds, one hundred minutes, about one and two-thirds hours per deploy, and every edit waits for the next deploy. Pure SSR means rendering on every request, which during a spike of three hundred requests per second is the twelve-core bill computed earlier, forever. ISR with a sixty-second window gives you the best of both: the first visitor after an edit triggers one regeneration, everyone else in that minute reads the cached file, and the build stays small because pages are baked on demand rather than all at once. The terms-of-service page, meanwhile, is pure SSG, because it changes twice a year. The site is not one mode; it is a map of modes, one per kind of page.\n\n## Failure mode: the stale flash and the hydration mismatch\n\nSymptom: a product page shows yesterday's price for a split second, then jumps to today's, and the console logs a hydration mismatch warning. Diagnosis: the page was statically baked with an old price, the client code fetched the live price after hydration, and the two trees disagreed, so the framework had to discard the server markup and re-render. The stale flash is the cached price; the mismatch is the client overwriting it. Fix: decide which parts are allowed to be stale. If the price must be live, render that region per request or fetch it client-side into a region that was never server-rendered, so there is no mismatch to reconcile; keep the rest static. Verify by loading with the network throttled and confirming no warning and no visible jump. The general lesson is that mixing modes inside one page is powerful but requires you to mark the boundary between cached and live explicitly.\n\n## A decision checklist you can apply per route\n\nWhen you sit down with a route, ask four questions in order. Does the content differ per user? If yes, it cannot be a shared static file, so it is SSR or CSR, and ISR only helps for the shared parts. How often does the shared content change? Twice a year points to SSG; a few times a day points to ISR with a window measured in minutes; every second points to SSR or a client fetch. How much traffic does it get? High traffic makes the per-request cost of SSR dominate, which is exactly where caching and ISR earn their keep. How interactive is it? A read-only article wants islands or zero JavaScript; a dashboard wants a hydrated app. Write the answers next to the route and the mode usually names itself. The mistake to avoid is choosing one framework-wide mode and forcing every page through it, because a site is a collection of pages with different answers, not a single decision.\n\n## Check yourself\n\nAnswer before moving on. First, which mode pays its rendering cost at build time, and which pays it on every request? Second, why does SSR give a fast first byte but still leave the page slow to interact with? Third, in ISR with a sixty-second window, how many times is a page rendered in a minute where it is requested a thousand times, and why? Fourth, what is the difference between what streaming changes and what islands change?\n\n## What this lesson does not cover\n\nThe exact cache headers and revalidation APIs of any one framework are version-specific and belong to the next lessons; here the goal is the mental model and the arithmetic. The hydration cost is a declared model for choosing between modes, not a measurement of a real device, and real numbers depend on the framework, the bundle, and the hardware.\n\n## Key takeaways\n\n- The four modes are the same rendering code moved to a different moment: in the browser, per request, at build, or on a refresh timer.\n- The moment decides freshness, server cost, and first-byte speed at once; you cannot maximise all three, so match the mode to the page.\n- Hydration is the tax CSR and SSR both pay; streaming changes when content appears and islands change how much code runs.\n- ISR amortises rendering: a hot page is regenerated once per window, not once per request, which is why it survives traffic spikes.",
+        "widgets": [
+          {
+            "id": "fe-rendering-modes-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A news site has fifty thousand articles edited a few times a day, with traffic that spikes on breaking stories. The article page is mostly text with a comments widget. Pick the rendering mode for the article route.",
+              "options": [
+                {
+                  "id": "csr",
+                  "name": "Client-side rendering",
+                  "description": "Ship an empty shell and a bundle; the browser fetches data and builds the page.",
+                  "pros": [
+                    "The server only serves static files, so origin cost is minimal",
+                    "Rich client interactivity is natural once the bundle loads"
+                  ],
+                  "cons": [
+                    "The first paint waits for the bundle and a data fetch, which is slow on mobile",
+                    "Search crawlers and link previews see an empty shell without extra work"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 3,
+                    "complexity": 4,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "ssr",
+                  "name": "Server-side rendering per request",
+                  "description": "Run the component code on the server for every request and send finished HTML.",
+                  "pros": [
+                    "The first byte is meaningful immediately and content is always fresh",
+                    "Works for personalised and rapidly changing content"
+                  ],
+                  "cons": [
+                    "Every request costs server work, so a traffic spike is a compute bill",
+                    "A slow data fetch delays the whole response unless you stream"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "ssg",
+                  "name": "Static generation at build",
+                  "description": "Bake every article to HTML at build time and serve the files from a CDN.",
+                  "pros": [
+                    "Requests are file reads, so they are fast and cheap at any traffic",
+                    "The deploy is a simple set of static files"
+                  ],
+                  "cons": [
+                    "Fifty thousand pages make each build long, and edits wait for the next deploy",
+                    "Breaking news is stale until you rebuild"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "isr",
+                  "name": "Incremental static regeneration",
+                  "description": "Serve a baked copy and regenerate it in the background when it passes a refresh window.",
+                  "pros": [
+                    "A hot page is rendered once per window, so spikes stay cheap and fast",
+                    "Edits appear within the window without a full rebuild"
+                  ],
+                  "cons": [
+                    "The first visitor after an edit can see a briefly stale copy",
+                    "You must choose and reason about the revalidate window"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "There is no single right mode for a whole site, but for a breaking-news article the deciding factors are freshness and spike cost. Pure SSG is cheapest but cannot show an edit until a long rebuild finishes. Pure SSR is always fresh but pays a per-request compute bill exactly when traffic spikes. ISR keeps the file-read speed of static while refreshing on a short window, so it amortises the render across the spike and shows edits within a minute. CSR is the weakest fit for a content page that must be crawlable and fast on mobile. The defensible answer is ISR for the article with a short window, and pure SSG for the rarely changing pages.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-rendering-modes-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One ISR request at the edge",
+                "nodes": [
+                  {
+                    "id": "req",
+                    "label": "Request",
+                    "type": "input",
+                    "description": "A visitor asks for a page that was baked earlier."
+                  },
+                  {
+                    "id": "edge",
+                    "label": "CDN edge",
+                    "type": "process",
+                    "description": "The edge node nearest the visitor looks for a stored copy."
+                  },
+                  {
+                    "id": "fresh",
+                    "label": "Fresh copy?",
+                    "type": "decision",
+                    "description": "Is there a baked copy still inside its revalidate window?"
+                  },
+                  {
+                    "id": "serve",
+                    "label": "Serve cached HTML",
+                    "type": "process",
+                    "description": "Return the stored file; no server render happens."
+                  },
+                  {
+                    "id": "stale",
+                    "label": "Stale allowed?",
+                    "type": "decision",
+                    "description": "May the edge serve an expired copy while it refreshes in the background?"
+                  },
+                  {
+                    "id": "regen",
+                    "label": "Background regen",
+                    "type": "process",
+                    "description": "Serve the stale copy now and re-render once for the next visitor."
+                  },
+                  {
+                    "id": "render",
+                    "label": "Render on server",
+                    "type": "process",
+                    "description": "No usable copy: render at the origin and store the result."
+                  },
+                  {
+                    "id": "out",
+                    "label": "HTML to browser",
+                    "type": "output",
+                    "description": "The visitor receives finished HTML."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "req",
+                    "to": "edge"
+                  },
+                  {
+                    "from": "edge",
+                    "to": "fresh"
+                  },
+                  {
+                    "from": "fresh",
+                    "to": "serve",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "fresh",
+                    "to": "stale",
+                    "label": "no"
+                  },
+                  {
+                    "from": "serve",
+                    "to": "out"
+                  },
+                  {
+                    "from": "stale",
+                    "to": "regen",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "stale",
+                    "to": "render",
+                    "label": "no"
+                  },
+                  {
+                    "from": "regen",
+                    "to": "out",
+                    "label": "serve stale"
+                  },
+                  {
+                    "from": "render",
+                    "to": "out",
+                    "label": "fresh next"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-nextjs",
+      "title": "Next.js in Depth",
+      "description": "The app router, server and client components, and the per-route static-versus-dynamic decision; the data, full route, and router caches named honestly, with a lab for the cost of one accidental request-time read.",
+      "prerequisites": [
+        "fe-rendering-modes",
+        "fe-react-routing"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "nextjs",
+          "app-router",
+          "server-components",
+          "caching",
+          "revalidation",
+          "streaming"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Next.js is a meta-framework: it takes a component library, React, and adds the parts a real product needs that React deliberately leaves out, namely routing, server rendering, data fetching, caching, and a build and deploy story. Learning it is less about memorising APIs and more about understanding one decision the framework makes for every route: is this page rendered once and cached, or rendered again for each request? Almost every confusing Next.js behaviour, from a page that will not update to a server bill that spikes, traces back to that decision being made differently than you expected. This lesson builds the mental model for that decision, names the cache layers honestly, and gives you a lab to feel the cost of getting it wrong.\n\n## The app router: files become routes\n\nIn the app router, the folder structure under the app directory is the route table. A folder is a path segment, a page file makes that segment renderable, a layout file wraps a segment and its children and persists across navigation, and special files mark loading and error boundaries. Because layouts are nested and persistent, navigating between sibling routes re-renders only the part that changed, which is why a sidebar does not flicker when you move between tabs. This is the same nested-route idea from the client routing lesson, now owned by the framework and extended with server rendering. The payoff is that the URL, the file tree, and the component tree line up, so you can reason about what renders by looking at the folders.\n\n## Server components and the client boundary\n\nBy default, components in the app router are server components: they run on the server, can read data directly, and send finished HTML plus a serialised description of the tree to the browser, shipping none of their own code. A component becomes a client component only when you mark it with the use client directive at the top of its file; then it ships to the browser, hydrates, and can use state, effects, and event handlers. The boundary is one-way: a server component can render a client component, but a client component cannot import a server component, though it can receive one as a child. The practical rule is to keep the tree server-rendered by default and push use client down to the leaves that genuinely need interactivity. Every use client you add is JavaScript the user must download and run, so the boundary is a performance decision, not just a syntax choice.\n\n{{widget:fe-nextjs-widget-1}}\n\n## The decision: static or dynamic\n\nFor each route, Next.js decides whether it can be rendered once and reused, or must be rendered per request. The trigger is whether the route reads request-time information. Calling cookies, headers, or reading search parameters tells the framework that the output depends on the incoming request, so the route becomes dynamic and renders every time. If a route reads none of those and its data fetches are cacheable, it can be rendered once and served from cache, with a revalidation window deciding when a fresh render is triggered. The diagram above is that decision in miniature. The trap is that the decision is per route, not per component: a single cookies call anywhere in the tree flips the whole route to dynamic, so an innocuous helper that reads a cookie can quietly turn a cached marketing page into a per-request render. When a page that should be static is suddenly expensive, look for the request-time read that made it dynamic.\n\n## The cache layers, named honestly\n\nNext.js caches in more than one place, and the names matter when you debug. The data cache stores the results of fetch calls across requests, so repeated fetches of the same resource do not hit the origin each time. The full route cache stores the rendered HTML and payload of a route, so a static route is served without re-rendering. The router cache lives in the browser and keeps visited route payloads for the session, so back and forward navigation is instant. These layers have different lifetimes and different invalidation rules, and the exact defaults have changed across versions, so treat the names as the stable mental model and check the current documentation for the precise default window. The skill is knowing which layer is serving a stale page: a stale data cache means the fetch was cached, a stale full route cache means the render was cached, and a stale router cache means the browser is holding an old payload. Revalidation and explicit cache tags are how you tell each layer to let go.\n\n## Streaming, route handlers, and middleware\n\nThree more pieces round out the model. Streaming lets a slow part of a page be wrapped in a Suspense boundary so the rest paints first and the slow part fills in when its data resolves; this is the streaming idea from the rendering-modes lesson expressed as a component boundary. Route handlers are files that respond to HTTP methods directly, so the same app can serve an API endpoint without a separate server. Middleware runs before a request is matched to a route, at the edge, and is the right place for cross-cutting concerns like redirects, rewrites, and auth gates, but it runs on every matched request, so heavy work there is a tax on the whole site. Keep middleware thin and push real work into the route.\n\n{{widget:fe-nextjs-widget-2}}\n\n## Navigation and prefetching\n\nClient navigation in the app router goes through a link component that prefetches the destination route in the background, so a click feels instant because the payload is already in the router cache. Prefetching is a bet that the user will follow the link, and it spends bandwidth and server work on that bet, so it is worth tuning: prefetch on viewport entry for likely destinations, and disable it for links that are rarely followed or expensive to render. This is the same trade the data-fetching lesson made between freshness and cost, now applied to navigation. The router cache that makes back and forward instant is also why a user can see an old payload after a deploy, which is one more reason on-demand revalidation matters.\n\n## A worked example: the cost of one accidental cookie read\n\nUse the lab defaults: two hundred requests per second, forty milliseconds to render, a sixty-second revalidation window, and five percent of requests personalised. In a minute that is twelve thousand requests; six hundred are personalised and render per request, the rest are served from a cache that regenerates once, so the server does about twenty-four thousand milliseconds of work per minute, roughly forty percent of one core, and ninety-four percent of requests are cache hits. Now imagine a helper reads a cookie on the shared marketing route, flipping it to dynamic. Suddenly all twelve thousand requests render, which is four hundred and eighty thousand milliseconds per minute, eight cores instead of a fraction of one, for the same traffic. The lab lets you reproduce this by raising the personalised share to one hundred. The lesson is that the static-versus-dynamic decision is worth more than any micro-optimisation inside the render, because it changes how many renders happen at all.\n\n## Failure mode: the page that will not update\n\nSymptom: you deploy a content change, but users keep seeing the old page for a long time, and a hard refresh does not help. Diagnosis: the route is static, its data fetch was cached with a long or indefinite window, and nothing told the cache to invalidate, so the full route cache keeps serving the old render. A hard refresh does not clear a server-side cache. Fix: give the fetch a revalidation window appropriate to the content, or trigger on-demand revalidation with a cache tag when the content changes, so a publish event invalidates exactly the affected routes. Verify by publishing and confirming the new content appears without waiting for a window to expire. The general lesson is that caching is a promise about freshness, and a deploy is not automatically a cache invalidation; you have to say what changed.\n\n## Fetching data and mutating it\n\nServer components fetch where they render, so a page reads its data directly without a client round trip, and parallel fetches should be started together rather than awaited one after another, because sequential awaits turn independent requests into a waterfall whose latency is the sum instead of the maximum. Mutations are the other half: when a form or action changes data, the caches that held the old result must be told, either by revalidating a tag or a path so the next render refetches, or by updating the client cache optimistically and reconciling when the server answers. The pairing to remember is that every read you cache creates a write-time obligation: the moment the underlying data changes, something must invalidate the cache that captured it. Teams that cache reads but forget the matching invalidation on writes end up with the stale-page failure above, and the fix is always to connect the mutation to the cache it dirties, not to shorten every window until nothing is cached.\n\n## Check yourself\n\nAnswer before moving on. First, what single kind of call flips a route from static to dynamic, and why is the decision per route rather than per component? Second, name the three cache layers and what a stale page in each one tells you. Third, why is the use client boundary a performance decision? Fourth, in the lab defaults, roughly what fraction of one core does the server use, and what does raising the personalised share to one hundred do to that number?\n\n## What this lesson does not cover\n\nThe precise default cache windows, the newest caching APIs, and deployment specifics are version-dependent and are deliberately not pinned here; the durable skill is the static-versus-dynamic decision and the layer model. The lab is a declared cost model with integer arithmetic, not a measurement of a real Next.js server, and it models one hot page with continuous traffic and at most one regeneration per window.\n\n## Key takeaways\n\n- Next.js adds routing, server rendering, data fetching, and caching to React; the core skill is the per-route static-versus-dynamic decision.\n- Components are server-rendered by default; use client is an explicit, one-way boundary that ships code to the browser, so push it to the leaves.\n- A single request-time read makes a whole route dynamic; the data, full route, and router caches are distinct layers with distinct invalidation.\n- Caching is a freshness promise: a deploy does not invalidate a cache by itself, so use revalidation windows or on-demand tags.",
+        "widgets": [
+          {
+            "id": "fe-nextjs-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Server render decision",
+                "nodes": [
+                  {
+                    "id": "req",
+                    "label": "Request",
+                    "type": "input",
+                    "description": "A request reaches the app router."
+                  },
+                  {
+                    "id": "router",
+                    "label": "App router match",
+                    "type": "process",
+                    "description": "Match the URL to a route in the file tree."
+                  },
+                  {
+                    "id": "dyn",
+                    "label": "Dynamic APIs?",
+                    "type": "decision",
+                    "description": "Does the route read cookies, headers, or search params?"
+                  },
+                  {
+                    "id": "cacheq",
+                    "label": "Cached render?",
+                    "type": "decision",
+                    "description": "Is a cached render available and within its window?"
+                  },
+                  {
+                    "id": "dynamic",
+                    "label": "Render per request",
+                    "type": "process",
+                    "description": "The output depends on the request, so render every time."
+                  },
+                  {
+                    "id": "renderonce",
+                    "label": "Render once",
+                    "type": "process",
+                    "description": "No request-time reads: render a single time."
+                  },
+                  {
+                    "id": "store",
+                    "label": "Store in cache",
+                    "type": "process",
+                    "description": "Save the render so later requests reuse it."
+                  },
+                  {
+                    "id": "out",
+                    "label": "Stream HTML",
+                    "type": "output",
+                    "description": "Send the finished HTML, streaming slow parts later."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "req",
+                    "to": "router"
+                  },
+                  {
+                    "from": "router",
+                    "to": "dyn"
+                  },
+                  {
+                    "from": "dyn",
+                    "to": "dynamic",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "dyn",
+                    "to": "cacheq",
+                    "label": "no"
+                  },
+                  {
+                    "from": "cacheq",
+                    "to": "out",
+                    "label": "hit"
+                  },
+                  {
+                    "from": "cacheq",
+                    "to": "renderonce",
+                    "label": "miss"
+                  },
+                  {
+                    "from": "renderonce",
+                    "to": "store"
+                  },
+                  {
+                    "from": "store",
+                    "to": "out"
+                  },
+                  {
+                    "from": "dynamic",
+                    "to": "out"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "fe-nextjs-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "rps=200 render=40 reval=60 dyn=5",
+              "label": "Render-decision cost lab",
+              "placeholder": "rps=200 render=40 reval=60 dyn=5",
+              "processFunction": "function process(input) {\n  var NL = String.fromCharCode(10);\n  function tokens(s) {\n    var out = [], cur = '';\n    for (var i = 0; i < s.length; i++) {\n      var c = s.charAt(i);\n      if (s.charCodeAt(i) <= 32 || c === ',') { if (cur.length) { out.push(cur); cur = ''; } }\n      else { cur += c; }\n    }\n    if (cur.length) out.push(cur);\n    return out;\n  }\n  function digits(v) {\n    if (!v.length) return false;\n    for (var i = 0; i < v.length; i++) { var d = v.charCodeAt(i); if (d < 48 || d > 57) return false; }\n    return true;\n  }\n  var text = String(input == null ? '' : input);\n  var cfg = { rps: 200, render: 40, reval: 60, dyn: 5 };\n  var ranges = { rps: [1, 10000], render: [1, 2000], reval: [0, 86400], dyn: [0, 100] };\n  var notes = [];\n  var parts = tokens(text);\n  for (var i = 0; i < parts.length; i++) {\n    var p = parts[i];\n    var eq = p.indexOf('=');\n    if (eq < 0) { notes.push('ignored ' + p + ' (expected key=value)'); continue; }\n    var k = p.slice(0, eq).toLowerCase();\n    var v = p.slice(eq + 1);\n    if (k === 'rps' || k === 'render' || k === 'reval' || k === 'dyn') {\n      if (!digits(v)) { notes.push(k + ' rejected: whole numbers only'); continue; }\n      var n = parseInt(v, 10);\n      var lo = ranges[k][0], hi = ranges[k][1];\n      if (n < lo || n > hi) { notes.push(k + ' rejected: allowed range ' + lo + ' to ' + hi); continue; }\n      cfg[k] = n;\n    } else {\n      notes.push('unknown key ' + k);\n    }\n  }\n  var total = cfg.rps * 60;\n  var dynCount = Math.floor(total * cfg.dyn / 100);\n  var cacheable = total - dynCount;\n  var regens = cacheable === 0 ? 0 : (cfg.reval === 0 ? cacheable : Math.ceil(60 / cfg.reval));\n  var served = Math.max(0, cacheable - regens);\n  var serverMs = (dynCount + regens) * cfg.render;\n  var hit = Math.floor(served * 100 / total);\n  var util = Math.floor(serverMs * 100 / 60000);\n  var verdict, next;\n  if (cfg.dyn === 100) {\n    verdict = 'ALL DYNAMIC';\n    next = 'every request is personalised; cache the shared shell, but the body must render per request';\n  } else if (cfg.reval === 0) {\n    verdict = 'NO CACHE';\n    next = 'reval=0 disables the cache; every cacheable request renders, so set a window or accept the cost';\n  } else if (serverMs > 60000) {\n    verdict = 'SERVER SATURATED';\n    next = 'one core cannot keep up; add capacity, raise the window, or move personalised work off the render path';\n  } else if (hit >= 90) {\n    verdict = 'CACHE DOMINANT';\n    next = 'most requests read the cache; keep the window matched to how often the content changes';\n  } else {\n    verdict = 'MIXED';\n    next = 'a large personalised share keeps the server busy; cache the shared parts and render only the personalised region';\n  }\n  var out = [];\n  out.push('render-decision lab - a declared cost model, one hot page, continuous traffic');\n  out.push('requests per second: ' + cfg.rps + '   render cost: ' + cfg.render + ' ms');\n  out.push('revalidate window: ' + cfg.reval + ' s   personalised share: ' + cfg.dyn + ' percent');\n  out.push('requests per minute: ' + total + '   personalised (render per request): ' + dynCount);\n  out.push('cacheable: ' + cacheable + '   regenerations per minute (upper bound): ' + regens);\n  out.push('served from cache: ' + served + '   cache hit rate: ' + hit + ' percent');\n  out.push('server work: ' + serverMs + ' ms per minute   one-core utilisation: ' + util + ' percent');\n  out.push('verdict: ' + verdict);\n  out.push('next: ' + next);\n  if (notes.length) {\n    out.push('notes:');\n    for (var j = 0; j < notes.length; j++) out.push('  - ' + notes[j]);\n  }\n  return out.join(NL);\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-meta-landscape",
+      "title": "Nuxt, Astro, SvelteKit, TanStack Start, Eleventy, VuePress",
+      "description": "Organise the meta-framework field by how much JavaScript the browser must run - zero-JS static, islands, or full hydration - and choose by the content-to-app ratio, the team language, and the hosting target.",
+      "prerequisites": [
+        "fe-nextjs"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "meta-frameworks",
+          "astro",
+          "nuxt",
+          "sveltekit",
+          "tanstack-start",
+          "eleventy",
+          "vuepress",
+          "islands"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Once you understand rendering modes, the meta-framework field stops being a list of logos and becomes a small set of answers to one question: how much of the page should the browser have to run? At one end are tools that ship no framework at all and hand the browser plain HTML. In the middle are tools that ship interactive islands inside otherwise static pages. At the other end are tools that hydrate the whole route into a running application. Next.js, Nuxt, SvelteKit, TanStack Start, Astro, Eleventy, and VuePress are all points on that line, and choosing between them is mostly choosing a point on the line that matches your content, your team, and your hosting, not choosing a brand.\n\n## Organise the field by hydration, not by logo\n\nThe useful axis is how much JavaScript the browser must download, parse, and execute before the page is fully interactive. A zero-JavaScript static site ships none: the HTML is the product, and any interactivity is a small hand-written script. An islands architecture ships framework code only for the interactive regions, so a page that is ninety-five percent article hydrates only the five percent that is a widget. A full-hydration app ships the framework and the whole route tree, because the page is an application with client-side navigation and shared state. At a declared model of one millisecond of parse and execute per kilobyte, a two hundred and fifty kilobyte app costs about two hundred and fifty milliseconds of device work, a thirty-five kilobyte island costs about thirty-five, and a zero-JavaScript page costs none. Those numbers are a model, but the ordering is the whole point: the same article can be made to feel instant or sluggish purely by where the framework sits on this line.\n\n{{widget:fe-meta-landscape-widget-1}}\n\n## The full-hydration apps: Next, Nuxt, SvelteKit, TanStack Start\n\nThese four treat the page as an application. Next.js is the React entry, with the app router, server components, and the cache layers from the previous lesson. Nuxt is the Vue equivalent, with file-based routing, auto-imports, and a server engine that can render at the edge or bake to static. SvelteKit is built on Svelte, whose compiler turns components into small imperative updates rather than shipping a large runtime, so its bundles tend to be lean for the same interactivity. TanStack Start is a newer React entry built around a type-safe router and server functions, aimed at teams that want the router and the data layer to share types end to end. All four can server-render and all four can prerender, so the difference between them is rarely capability; it is the component language your team already knows, the ecosystem you want, and the hosting you target. If your team writes React, Next and TanStack Start are the natural candidates; if it writes Vue, Nuxt; if bundle size is the priority and the team is open to a compiler-based model, SvelteKit.\n\n## The content end: Astro, Eleventy, VuePress\n\nAt the content end the goal is to ship as little as possible. Astro renders pages to static HTML and lets you drop interactive islands written in React, Vue, Svelte, or plain web components, hydrating each island independently and only when needed; it is the islands model made into a product, and it is a strong default for content-heavy sites that still need a few interactive widgets. Eleventy is a static site generator with no client framework at all: it turns templates and data into HTML and ships nothing it does not have to, which makes it ideal for documentation, blogs, and marketing pages where interactivity is minimal. VuePress is a Vue-powered static generator aimed squarely at documentation, with themes and conventions for technical writing. The shared idea is that content does not need an application runtime, and shipping one anyway is paying a hydration tax for text that never changes.\n\n{{widget:fe-meta-landscape-widget-2}}\n\n## Choosing by the content-to-app ratio\n\nThe decision usually falls out of one ratio: what fraction of your pages are read-only content, and what fraction are interactive application? A documentation site with a search box is mostly content with one widget, so Astro or Eleventy fits and a full app framework is overkill. A dashboard with a few marketing pages is mostly application, so Next, Nuxt, SvelteKit, or TanStack Start fits and a static generator would fight you. A marketing site with a pricing calculator and a small logged-in area is the interesting middle: Astro with a few islands, or a full framework with most routes prerendered, both work, and the tie-breaker is the team's language and where the interactive parts live. Write the ratio down before you pick, because the most common mistake is choosing a full app framework for a site that is ninety-five percent text, then spending weeks trying to make the text feel fast.\n\n## A worked example: docs plus a small app\n\nTake a product whose site is ninety-five percent documentation and marketing, with a pricing calculator and a dashboard preview as the only interactive parts, built by a team that knows React. Option one is Next.js with most routes prerendered and the two interactive pages as client components; it works, but every page carries the React runtime and the team must keep the static routes from accidentally going dynamic. Option two is Astro with the two widgets as React islands; the documentation ships zero framework code, the islands hydrate only where needed, and the team still writes React for the interactive parts. At the declared one millisecond per kilobyte, the Astro docs pages cost about zero milliseconds of framework work while the Next pages cost the runtime's parse even when prerendered. For this ratio, islands are the more honest fit, and the trade-off widget below makes the same case with the hosting and team constraints included. The general lesson is that the content-to-app ratio, not familiarity alone, should drive the choice.\n\n## Failure mode: the blog that ships an application\n\nSymptom: a simple blog scores poorly on mobile performance, with a large JavaScript bundle and a long time before the page responds, even though the content is plain text. Diagnosis: the site was built with a full-hydration framework because it was the tool the team knew, so every article ships the framework runtime and hydrates a tree that has no interactivity, paying the two hundred and fifty millisecond tax for text. Fix: move the content to a static generator or an islands framework, keep any genuinely interactive widget as an island, and measure the bundle before and after; the article pages should ship little or no framework code. Verify with a performance trace on a throttled device showing the parse and execute time collapse. The general lesson is that using an application framework for content is a category error, and the fix is to match the tool to the content-to-app ratio rather than to optimise the wrong tool harder.\n\n## Hosting and rendering targets\n\nThe framework choice is also a hosting choice, because each tool has a natural deploy target. A zero-JavaScript static site and an islands site build to files that any static host or CDN can serve, which is the cheapest and simplest tier and the one this very course uses. A full-hydration app that renders per request needs a server or a serverless function somewhere, and the framework's adapter decides whether that is a Node server, an edge function, or a container. Some frameworks lean edge-first, rendering close to the user with a small runtime; others assume a full Node environment. Before you commit, check that the framework's adapter supports the host you actually want, because discovering after the build that your host cannot run the render mode you chose is an expensive surprise. The safe default for content is static files on a CDN; reach for a server only when a route genuinely needs per-request work.\n\n## Mixing and migrating without a rewrite\n\nYou do not have to pick one tool for everything, and you do not have to rewrite to change your mind. A common shape is a static or islands site for the public content with a separate full app for the logged-in product, joined by links and a shared design system rather than one codebase. Another is to keep an existing app and move only the marketing pages to a static generator, which removes the hydration tax from the pages that never needed it. Migration is incremental: prerender the routes that can be prerendered, isolate the interactive parts, and move the content end first because it is the lowest risk and the biggest performance win. The decision is reversible at the route level, which is why the content-to-app ratio is a better guide than a framework-wide commitment.\n\n## Check yourself\n\nAnswer before moving on. First, what is the single axis that organises the meta-framework field, and where do zero-JavaScript, islands, and full hydration sit on it? Second, why is the choice between Next, Nuxt, SvelteKit, and TanStack Start usually about language and ecosystem rather than capability? Third, for a site that is ninety-five percent documentation with one interactive widget, which end of the field fits and why? Fourth, what is the category error behind a slow blog, and what is the fix?\n\n## What this lesson does not cover\n\nExact bundle sizes, the newest releases, and hosting-specific features change quickly and are not pinned here; the durable skill is the hydration axis and the content-to-app ratio. The parse-cost numbers are a declared model for comparing models, not benchmarks of any framework, and real bundles depend on what you import and how you configure the build.\n\n## Key takeaways\n\n- The field is organised by how much JavaScript the browser must run: zero-JavaScript static, islands, or full hydration.\n- Next, Nuxt, SvelteKit, and TanStack Start are full-hydration apps differing mainly by component language and ecosystem; Astro, Eleventy, and VuePress sit at the content end.\n- Choose by the content-to-app ratio and the team's language, not by brand; islands fit content with a few widgets, full apps fit application-heavy products.\n- Shipping an application runtime for plain text is a category error; match the tool to the ratio instead of optimising the wrong tool.",
+        "widgets": [
+          {
+            "id": "fe-meta-landscape-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A product site is ninety-five percent documentation and marketing, with a pricing calculator and a dashboard preview as the only interactive parts. The team writes React. Pick the meta-framework.",
+              "options": [
+                {
+                  "id": "next",
+                  "name": "Next.js",
+                  "description": "A full React app framework; prerender the content routes and keep the interactive pages as client components.",
+                  "pros": [
+                    "One framework and one deploy for content and app, familiar to the React team",
+                    "Server components and caching are available when a route needs them"
+                  ],
+                  "cons": [
+                    "Every page carries the React runtime even when prerendered",
+                    "Static routes can accidentally go dynamic and become expensive"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "astro",
+                  "name": "Astro with React islands",
+                  "description": "Static HTML for the content, with the calculator and preview as hydrated React islands.",
+                  "pros": [
+                    "Documentation ships no framework code, so it is fast on cheap devices",
+                    "The team still writes React for the interactive islands"
+                  ],
+                  "cons": [
+                    "Two mental models: static content plus isolated islands",
+                    "A large logged-in app would outgrow the islands model"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "sveltekit",
+                  "name": "SvelteKit",
+                  "description": "A compiler-based full framework with lean bundles; prerender content and hydrate the app parts.",
+                  "pros": [
+                    "Small runtime for the same interactivity, good mobile performance",
+                    "Prerendering and server rendering are both first-class"
+                  ],
+                  "cons": [
+                    "The team knows React, not Svelte, so there is a learning cost",
+                    "The ecosystem is smaller than React for some integrations"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "eleventy",
+                  "name": "Eleventy",
+                  "description": "A zero-JavaScript static generator for the content, with the interactive parts as a separate app.",
+                  "pros": [
+                    "Content ships nothing it does not need, the cheapest and fastest tier",
+                    "Simple build and hosting on any static CDN"
+                  ],
+                  "cons": [
+                    "No component model for the interactive parts, so they live elsewhere",
+                    "Two codebases and a seam between content and app"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "The content-to-app ratio is the deciding factor. With ninety-five percent read-only content and only two interactive widgets, a full app framework ships a hydration tax on every article for interactivity that is not there. Astro with React islands matches the ratio: the docs ship no framework code, the two widgets hydrate where needed, and the team keeps React. Next.js works and keeps one codebase, but carries the runtime on every page and risks accidental dynamic routes. SvelteKit is lean but asks a React team to learn Svelte. Eleventy is the cheapest for pure content but leaves the interactive parts to a separate app. For this ratio and this team, Astro islands is the most honest fit; Next is the reasonable choice if a single codebase outweighs the per-page runtime.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-meta-landscape-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "The field by hydration model",
+                "nodes": [
+                  {
+                    "id": "base",
+                    "label": "HTML at the edge",
+                    "type": "input",
+                    "description": "Every meta-framework can emit plain HTML served from a CDN; the difference is what happens after it arrives."
+                  },
+                  {
+                    "id": "zero",
+                    "label": "Zero-JS MPA",
+                    "type": "service",
+                    "description": "Eleventy and VuePress: build to static files and ship no framework runtime; interactivity is hand-written or absent."
+                  },
+                  {
+                    "id": "partial",
+                    "label": "Islands",
+                    "type": "service",
+                    "description": "Astro: static HTML with isolated interactive islands hydrated on demand; the rest of the page stays inert."
+                  },
+                  {
+                    "id": "full",
+                    "label": "Full hydration",
+                    "type": "service",
+                    "description": "Next.js, Nuxt, SvelteKit, TanStack Start: server-render then hydrate the whole route for app-like navigation."
+                  },
+                  {
+                    "id": "js",
+                    "label": "JS shipped",
+                    "type": "process",
+                    "description": "The JavaScript the browser must download, parse, and execute before the page is fully interactive."
+                  },
+                  {
+                    "id": "inter",
+                    "label": "Interactivity",
+                    "type": "output",
+                    "description": "What the user can do: read-only content, isolated widgets, or a full client-side application."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "base",
+                    "to": "zero"
+                  },
+                  {
+                    "from": "base",
+                    "to": "partial"
+                  },
+                  {
+                    "from": "base",
+                    "to": "full"
+                  },
+                  {
+                    "from": "zero",
+                    "to": "js",
+                    "label": "none"
+                  },
+                  {
+                    "from": "partial",
+                    "to": "js",
+                    "label": "per island"
+                  },
+                  {
+                    "from": "full",
+                    "to": "js",
+                    "label": "whole tree"
+                  },
+                  {
+                    "from": "js",
+                    "to": "inter"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
