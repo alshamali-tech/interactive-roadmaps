@@ -1,0 +1,444 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "dsa",
+    "title": "Data Structures & Algorithms",
+    "description": "From arrays and Big-O to graphs, dynamic programming and the interview pattern catalog - the problem-solving core, taught with live labs and broken-code drills. Reuses the backend complexity primer rather than re-teaching it."
+  },
+  "module": {
+    "id": "dsa06-techniques",
+    "title": "Problem-Solving Techniques & Patterns",
+    "order": 6,
+    "description": "The technique layer: recursion and backtracking priced by the nodes they cut, dynamic programming as state design with a memory bill, greedy and divide-and-conquer and randomisation with their correctness conditions, and the interview pattern catalogue recognised from constraints rather than keywords."
+  },
+  "lessons": [
+    {
+      "id": "dsa-recursion-backtracking",
+      "title": "Recursion & Backtracking",
+      "description": "The call stack and what it costs, brute force versus backtracking priced on subsets/permutations/N-queens, choose-explore-unchoose, pruning and constraint propagation, and a two-bug combination-sum drill.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "recursion",
+          "backtracking",
+          "pruning",
+          "n-queens",
+          "call-stack"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-indexing",
+        "dsa-trees"
+      ],
+      "content": {
+        "markdown": "Recursion is a function that solves a problem by calling itself on a smaller version of the same problem, and backtracking is what you do when that smaller problem turns out to be a dead end: you undo the last choice and try the next one. Those two ideas are the engine behind every puzzle solver, every parser, every directory walk, and a large share of interview questions. The reason they matter is economic. A brute-force search of eight queens placements examines 19,173,961 nodes; the same search with a constraint check examines 2,057. Same answer, nine thousand times less work, and the difference is one line that refuses an impossible branch.\n\n## What Recursion Actually Costs\n\nA recursive call is not free and it is not magic. Each call pushes a frame onto the call stack holding the arguments, the local variables and the return address. When the call returns, that frame is popped. Two consequences follow immediately, and both are things you can compute rather than guess.\n\nThe first is depth. A recursion that goes n levels deep needs n frames alive at once. At a declared 64 bytes per frame, a recursion 20,000 levels deep holds about 1.22 MiB of stack, which is past the default limit in several runtimes. That is why a linear recursion over a long linked list is a real crash risk while a balanced-tree recursion of depth 20 is not. Depth, not total call count, is what overflow measures.\n\nThe second is repetition. Naive recursive Fibonacci calls itself twice per level, so computing fib of 10 costs 177 calls to produce a number a loop reaches in ten additions. The call tree has 177 nodes because the same subproblems are recomputed in different branches. That observation is the entire bridge into dynamic programming, which is the next lesson.\n\nEvery recursion needs two parts written before anything else: a base case that stops without recursing, and a recursive case that provably moves toward the base. If the second part does not shrink the problem, the first part never fires and the stack overflows. Write the base case first, then ask what strictly decreases on every path.\n\n## Brute Force, Then Backtracking\n\nBrute force enumerates every complete candidate and tests it at the end. Backtracking builds a candidate one choice at a time and tests the partial candidate at every step, abandoning the whole subtree the moment the partial candidate cannot possibly succeed. The saving is not a constant factor; it is the difference between visiting a tree and visiting a thin slice of it.\n\nThree classic shapes show the cost of each. Subsets of n items form a binary include-or-exclude tree with 2 to the power n plus one, minus one, nodes. At n equal to 20 that is 2,097,151 nodes and 1,048,576 leaves. Permutations of n items form a tree whose node count is the sum of the partial-permutation counts; at n equal to 10 that is 9,864,101 nodes and 3,628,800 leaves. Neither has a constraint to prune, so backtracking and brute force visit exactly the same tree. That is an honest and important limit: backtracking only beats enumeration when a constraint lets you cut.\n\nN-queens is the shape where pruning pays. Placing one queen per row with no checks gives a tree of n to the power k nodes summed over the rows: 19,173,961 at n equal to 8, and 9,726,655,034,461 at n equal to 12. Adding the column and diagonal checks cuts those to 2,057 and 856,189 nodes, reductions of 9,321 and 11,360,406 times, while still finding all 92 and all 14,200 solutions. The solution counts for boards one through twelve are 1, 0, 0, 2, 10, 4, 40, 92, 352, 724, 2680 and 14200, and the lab reproduces them by running the real search, not by looking them up.\n\n{{widget:dsa-recursion-backtracking-widget-1}}\n\n## The Three-Line Shape\n\nAlmost every backtracking function is the same three lines wrapped in a loop. Choose: append the candidate to a path and mark the resources it consumes. Explore: recurse on the reduced problem. Unchoose: pop the path and unmark the resources. The unchoose step is the one people forget, and forgetting it is not a small bug. Without it the path accumulates every choice ever made, so the second branch inherits the first branch's state and every answer after the first is wrong.\n\nThe mark-and-unmark pair is also where the speed lives. In N-queens the marks are three bitmasks: columns used, left diagonals used, right diagonals used. A candidate placement is legal exactly when its bit is clear in all three, and the available placements for a row are computed with one bitwise expression rather than a scan over previous rows. That turns an O(n) legality test into O(1), which is a second, independent saving on top of the pruning.\n\n## A Worked Trace\n\nTake combination sum with candidates 2, 3, 6 and 7 and target 7, where each candidate may be reused. Start at index zero with remaining 7. Choose 2, remaining 5. Choose 2 again, remaining 3. Choose 2 again, remaining 1; every candidate overshoots, so return and unchoose. Choose 3 at remaining 3, reaching exactly zero, so record the path 2, 2, 3 and return. Unchoose back to remaining 5, try 6 and 7, both overshoot. Unchoose to the top, choose 3 at remaining 4, then 3 again at remaining 1, dead end. Eventually choose 7 at remaining 0 and record 7. The answer is two combinations, and the search visited a few dozen nodes rather than enumerating every multiset.\n\nNotice the two decisions that made it correct. The recursive call passes the same index, not the next one, because reuse is allowed. And the loop starts at the current index, not at zero, because starting at zero would rediscover 3, 2, 2 as a different ordering of the same combination.\n\n## The Drill: Two Bugs That Point Different Ways\n\nThe mutator ships that combination-sum search with two independent defects. The recursive call advances the index, which silently forbids reuse, so any answer needing a repeated candidate disappears. The base case records whenever the remainder is less than or equal to zero rather than exactly zero, so overshooting paths are recorded as answers.\n\nThe test set separates them. The case with candidates 2 and target 4 fails only because reuse is forbidden; restoring reuse alone fixes it. The case with candidates 2, 3 and 7 and target 5 fails only because overshoots are recorded; restoring the exact-zero check alone fixes it. Restoring reuse alone still fails three of six tests, and restoring the exact-zero check alone still fails two of six. Neither partial fix is sufficient, which is what makes it a two-bug drill rather than one bug with noise.\n\n{{widget:dsa-recursion-backtracking-widget-2}}\n\n## Pruning Is a Design Decision\n\nPruning is not one trick but a family. Feasibility pruning cuts a branch that already violates a constraint, which is the queens check. Bound pruning cuts a branch whose best possible completion cannot beat the best answer found so far, which is branch and bound. Symmetry pruning cuts branches that are mirror images of ones already explored, which halves the queens search on a symmetric board. Memoised pruning cuts a branch whose state has been seen before, which is where backtracking merges into dynamic programming.\n\nOrder matters too. Trying the most promising candidate first finds a good answer early, which makes bound pruning effective sooner. Sorting candidates before a combination search is a one-line change that can remove most of the tree, and it costs n log n once.\n\n## Recursion on Structures, Not Just Numbers\n\nThe numeric examples make the cost visible, but most real recursion walks a structure. A tree traversal is a recursion whose base case is an empty node and whose recursive case visits each child; its depth is the tree height, which is about 20 for a balanced tree of a million nodes and a million for a degenerate chain. That single fact is why balanced trees matter operationally and not just asymptotically.\n\nA grid flood fill is the same shape with four neighbours instead of two children, and its depth is the size of the connected region, not the width of the grid. A snake-shaped region of 100,000 cells recurses 100,000 deep and overflows, while a compact blob of the same area recurses a few hundred deep and does not. The fix is to convert the recursion into an explicit stack, which moves the frames from the call stack to the heap where the limit is memory rather than a fixed stack size.\n\nDirectory walks, JSON traversal, parser descent and dependency resolution are all this same pattern. Whenever the input can be adversarially deep, an explicit stack is the defensive choice, and the conversion is mechanical: replace the call with a push, replace the return with a pop, and keep the loop going until the stack is empty.\n\n## Constraint Propagation and Ordering\n\nFeasibility pruning asks whether the current partial assignment is already illegal. Forward checking asks a stronger question: after this choice, does any unassigned variable still have at least one legal value? If some variable has none, the branch is dead even though nothing is illegal yet, and cutting it now saves the whole subtree beneath it.\n\nThe ordering heuristic that pairs with it is minimum remaining values: branch on the variable with the fewest legal options first. The reasoning is simple. A variable with two options will fail fast if it is going to fail, while a variable with twenty options wastes twenty subtrees discovering the same contradiction. In scheduling and sudoku solvers this pairing routinely removes orders of magnitude of search, and it is the practical difference between a solver that finishes and one that does not.\n\n## Reading the Lab\n\nThe lab counts nodes for three search shapes and names a verdict. The default is eight queens with pruning on: 2,057 nodes visited, 92 solutions, against an unpruned tree of 19,173,961, a reduction of 9,321 times, verdict GOOD FIT. Set prune to no at n equal to 4 and the count is the full 341-node tree with verdict BRUTE FORCE, which is the honest picture when no constraint exists to cut. Set mode to perms at n equal to 12 and the node count explodes past the budget, verdict EXPLOSION. Set stack to 1 and the depth check fires before any cost check, verdict STACK RISK, because a search that cannot fit on the stack has no cost worth discussing.\n\nTwo guards keep every count an exact integer: queens caps n at 12 and permutations cap n at 17, both announced by name. Above those caps the counts would exceed the exact-integer range of the runtime, and a lab that prints a rounded number while claiming exactness would be lying.\n\n## Failure Mode: The Answer That Contains Itself\n\nSymptom: a backtracking function returns the right number of answers but every answer is identical, or every answer is empty. Diagnosis: the path was appended by reference instead of by copy, so all recorded answers alias one live array that keeps mutating after recording. Fix: record a snapshot, not the container. The same class of bug appears whenever a mutable accumulator is stored without copying, and it is invisible in a print statement issued immediately after recording, which is why it survives casual testing.\n\nA second common failure is the missing unmark on an early return. If the function returns from inside the loop before unmarking, the mark leaks into sibling branches. The discipline that prevents both is to make choose and unchoose adjacent and to have exactly one exit path from the loop body.\n\n## Honest Scope\n\nThe node counts in the lab are exact for the models named: the subsets and permutations trees are counted analytically, and the queens counts come from running the real bitmask search. The unpruned comparison is a declared model of a search with no legality check, not a measurement of any particular library. Frame sizes, stack limits and constant factors are runtime-specific and deliberately outside the frame. The transferable content is the shape, the cost model and the pruning taxonomy.\n\n## Check Yourself\n\nWithout scrolling: name the two parts every recursion must have and what strictly decreases, explain why backtracking gives no saving on subsets, state the queens node counts at n equal to 8 with and without pruning, and describe the two bugs in the drill and which test isolates each.\n\n## Key Takeaways\n- Recursion costs stack depth and, when branches overlap, repeated work; depth is what overflows, repetition is what dynamic programming removes.\n- Backtracking beats brute force only when a constraint lets you cut a subtree; subsets and permutations have no such constraint.\n- Choose, explore, unchoose is the whole shape, and the unchoose step is the one that silently corrupts every answer after the first.\n- Record a snapshot of the path, never the live container, and keep exactly one exit path so marks cannot leak.\n- Feasibility, bound, symmetry and memoised pruning are four different levers; candidate ordering makes the bound lever bite sooner.",
+        "widgets": [
+          {
+            "id": "dsa-recursion-backtracking-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Backtracking search-tree cost lab",
+              "initialState": "n=8 mode=queens prune=yes budget=5000 stack=64",
+              "processFunction": "function process(input) {\n  var KEYS = [\"n\",\"mode\",\"prune\",\"budget\",\"stack\"];\n  var DEF = { n: 8, mode: 'queens', prune: 'yes', budget: 5000, stack: 64 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 1, 20);\n  var budget = num('budget', 1, 1000000);\n  var stack = num('stack', 1, 64);\n  var mode = pick('mode', ['subsets', 'perms', 'queens']);\n  var prune = pick('prune', ['no', 'yes']);\n  if (mode === 'queens' && n > 12) { notes.push('guard: queens caps n at 12'); n = 12; }\n  if (mode === 'perms' && n > 17) { notes.push('guard: perms caps n at 17'); n = 17; }\n  var nodes; var leaves; var unpruned; var sols;\n  if (mode === 'subsets') {\n    nodes = Math.pow(2, n + 1) - 1; leaves = Math.pow(2, n); unpruned = nodes; sols = leaves;\n  } else if (mode === 'perms') {\n    var tot = 0; var p = 1;\n    for (var k = 0; k <= n; k++) { if (k > 0) p *= (n - k + 1); tot += p; }\n    nodes = tot; leaves = p; unpruned = tot; sols = leaves;\n  } else {\n    unpruned = 0; var pw = 1;\n    for (var q = 0; q <= n; q++) { if (q > 0) pw *= n; unpruned += pw; }\n    if (prune === 'yes') {\n      var full = (1 << n) - 1; var cnt = 0; var sc = 0;\n      var go = function (cols, d1, d2) {\n        cnt++;\n        if (cols === full) { sc++; return; }\n        var avail = full & ~(cols | d1 | d2);\n        while (avail) { var bit = avail & -avail; avail -= bit; go(cols | bit, ((d1 | bit) << 1) & full, (d2 | bit) >> 1); }\n      };\n      go(0, 0, 0);\n      nodes = cnt; sols = sc; leaves = sc;\n    } else { nodes = unpruned; leaves = Math.pow(n, n); sols = 0; }\n  }\n  var depth = n;\n  var verdict;\n  if (depth > stack) verdict = 'STACK RISK';\n  else if (nodes > budget * 1000) verdict = 'EXPLOSION';\n  else if (prune === 'no') verdict = 'BRUTE FORCE';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config n=' + n + ' mode=' + mode + ' prune=' + prune + ' budget=' + budget + 'k stack=' + stack);\n  lines.push('nodes visited=' + nodes + ' leaves=' + leaves + ' (exact)');\n  lines.push('unpruned tree=' + unpruned + ' reduction=' + Math.floor(unpruned / nodes) + 'x');\n  lines.push('recursion depth=' + depth + ' stack limit=' + stack);\n  if (mode === 'queens' && prune === 'yes') lines.push('solutions=' + sols);\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-recursion-backtracking-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix combination sum: reuse and the exact-zero base case",
+              "brokenCode": "function combinationSum(cands, target) {\n  var out = [];\n  var path = [];\n  function go(start, rem) {\n    if (rem <= 0) { out.push(path.slice()); return; }\n    for (var i = start; i < cands.length; i++) {\n      path.push(cands[i]);\n      go(i + 1, rem - cands[i]);\n      path.pop();\n    }\n  }\n  go(0, target);\n  return out;\n}",
+              "hint": "Two independent bugs. The recursive call advances the index, which forbids reusing a candidate, so answers needing a repeat vanish. The base case records on less-than-or-equal instead of exactly zero, so overshooting paths are recorded as answers. Test 2 isolates the first, test 4 isolates the second.",
+              "testCases": [
+                "combinationSum([2,3,6,7], 7) => [[2,2,3],[7]]",
+                "combinationSum([2], 4) => [[2,2]]",
+                "combinationSum([2,3], 5) => [[2,3]]",
+                "combinationSum([2,3,7], 5) => [[2,3]]",
+                "combinationSum([5], 5) => [[5]]",
+                "combinationSum([], 3) => []"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-dp",
+      "title": "Dynamic Programming",
+      "description": "Overlapping subproblems and optimal substructure as testable claims, state design and the Markov test, memoisation versus tabulation, the four canonical recurrences, space rolling and the traceback it destroys.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "dynamic-programming",
+          "memoization",
+          "tabulation",
+          "state-design",
+          "knapsack"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-recursion-backtracking",
+        "dsa-complexity"
+      ],
+      "content": {
+        "markdown": "Dynamic programming is what you get when a recursive search keeps solving the same subproblem and you decide to solve each one once. It is not a separate family of algorithms so much as bookkeeping applied to recursion, and the bookkeeping is worth an enormous amount: a twenty-item knapsack needs 2,097,151 naive recursive calls but only 2,121 table cells, a saving of 988 times. The skill is not writing the loop. The skill is choosing the state, because the state decides both whether the answer is correct and whether the table fits in memory.\n\n## The Two Properties That Must Hold\n\nDynamic programming applies when a problem has overlapping subproblems and optimal substructure. Overlapping subproblems means the recursion tree revisits the same argument tuple many times; without it, caching buys nothing and you have ordinary divide and conquer. Optimal substructure means an optimal answer to the whole is built from optimal answers to the parts; without it, combining cached answers produces a wrong result.\n\nBoth properties are testable claims, not vibes. For overlapping subproblems, count the distinct argument tuples and compare with the naive call count. For optimal substructure, try to construct a counterexample where a locally worse choice enables a globally better answer. Greedy coin change is exactly such a counterexample, and it is why the next lesson treats greedy separately.\n\n## State Design Is the Whole Problem\n\nA state is the smallest tuple that makes the remaining problem independent of how you got there. If two different paths reach the same tuple and the correct continuation differs, the state is missing a dimension and no amount of caching will fix it.\n\nFor a linear sequence the state is usually an index. For a knapsack it is an index and a remaining capacity. For two sequences it is a pair of indices. For a grid it is a position, sometimes plus a direction or a count of remaining moves. The rule to apply is the Markov test: given the state, does the future depend on anything else? If yes, add that thing to the state or prove it cannot matter.\n\nState size is the product of the dimension ranges, and transition cost is the work per state. Total work is the product of the two. A twenty-item knapsack with capacity 100 has 21 times 101, which is 2,121 states, each with a constant-cost take-or-skip transition. A longest-increasing-subsequence table has n states with an O(n) scan each, so n squared work; at n equal to 20 that is 400 operations against 1,048,575 for naive enumeration, a saving of 2,621 times.\n\n## Memoisation and Tabulation\n\nMemoisation is top-down: keep the recursion, add a cache keyed by the state, and return the cached value on a repeat visit. It only computes states actually reached, which is a real win when the reachable set is sparse, and it needs no ordering argument because the recursion supplies the order. Its costs are the call stack and the cache overhead per entry.\n\nTabulation is bottom-up: allocate the table and fill it in an order where every dependency is already computed. It has no recursion depth, no per-entry hash overhead, and a tight inner loop. Its cost is that you must prove the fill order, and it computes every state in the ranges even if most are unreachable.\n\nThe choice is not ideological. Sparse reachable states, awkward dependency order, or a state that is expensive to enumerate all favour memoisation. Dense tables, deep recursion, or a hot inner loop favour tabulation. Both compute the same recurrence, so you can write the memoised version first to get the recurrence right and then convert it.\n\n{{widget:dsa-dp-widget-1}}\n\n## Space Rolling and Its Limit\n\nMost table recurrences read only the previous row. When that is true you can keep two rows instead of the whole table, and the memory bill collapses. For the twenty-item knapsack the full table is 2,121 cells and the rolled version is 202. For edit distance between two documents of 20,000 characters the full table is 400,040,001 cells, which at four bytes each is 1,600,160,004 bytes, about 1,526 MiB. Two rolled rows are 160,008 bytes, about 156 KiB. That is the difference between impossible and trivial on the same machine.\n\nRolling has a hard limit worth stating plainly: it destroys the traceback. If you need the actual alignment or the actual chosen items rather than just the score, you must either keep the full table, keep a compact direction table, or use a divide-and-conquer reconstruction that recomputes halves. The last option keeps linear space at roughly twice the time, which is usually the right trade when the table does not fit.\n\n## Worked Examples With Real Numbers\n\nKnapsack with items of weight and value 2 and 3, 3 and 4, 4 and 5, and capacity 5. The table has 4 rows and 6 columns. Taking the first two items weighs exactly 5 and values 7; any single item values at most 5, and the third item plus the first weighs 6, which is over. The answer is 7, and the table reaches it by comparing skip against take at every cell.\n\nLongest common subsequence of ABCBDAB and BDCABA has length 4, computed in a table of 8 by 7, which is 56 cells. Edit distance from kitten to sitting is 3: substitute the k with s, substitute the e with i, append g. Each of those is one cell transition, and the whole table is 7 by 8, which is 56 cells as well. Small tables you can fill by hand are the fastest way to check that a recurrence is right before you code it.\n\nFibonacci is the degenerate case that makes the saving obvious. Forty levels of naive recursion cost 331,160,281 calls; the table has 41 states, a saving of 8,077,080 times, and rolled space is two numbers.\n\n## Choosing the Formulation\n\nThe trade-off below is a real decision under a real ceiling: you need the edit distance between two long documents on a device with a fixed memory budget, and you must decide whether you also need the alignment. The four options differ in memory by four orders of magnitude and in time by a factor of two, and the right answer changes when the requirement changes from score to alignment.\n\n{{widget:dsa-dp-widget-2}}\n\n## The Four Canonical Recurrences\n\nFour recurrences cover most of what you will meet, and each is worth being able to write from memory in words rather than symbols.\n\nKnapsack: the best value using the first i items with capacity c is the better of skipping item i, which is the value at i minus one and the same capacity, and taking it, which is its value plus the best at i minus one and capacity c minus its weight, provided the weight fits. The base row and the base column are zero.\n\nLongest increasing subsequence: the length of the best increasing run ending exactly at index i is one plus the maximum over all earlier indices j whose value is smaller. The answer is the maximum over all ending positions, not the value at the last position, which is the single most common mistake with this recurrence.\n\nLongest common subsequence: if the two current characters match, the answer is one plus the diagonal; otherwise it is the larger of the cell above and the cell to the left. Both base edges are zero. The whole recurrence is three lines and it generalises to diff tools.\n\nEdit distance: if the characters match, take the diagonal; otherwise take one plus the minimum of the diagonal for substitution, the cell above for deletion and the cell left for insertion. The base edges are the index itself, because turning a prefix into the empty string costs one deletion per character.\n\n## Reconstructing the Answer\n\nA table gives you a score. Getting the actual choices is a second, separate walk. Start at the final cell and ask which predecessor produced it: for edit distance, whichever of the three neighbours plus its operation cost equals the current value. Step there, record the operation, and repeat until you reach an origin edge. The walk costs O(n plus m), which is negligible beside the table fill.\n\nThis is exactly what rolling destroys, so decide up front whether the deliverable is a score or an artefact. If it is an artefact and the table does not fit, store a direction byte per cell instead of a full integer, which cuts the memory by four, or use the divide-and-conquer reconstruction that finds the midpoint crossing column, recurses on both halves and concatenates the two alignments. That keeps linear space and roughly doubles the time.\n\n## Reading the Lab\n\nThe lab prices three recurrences and names a verdict. The default is a twenty-item knapsack with capacity 100, memoised and rolled: 2,121 states, one operation each, against 2,097,151 naive calls, a saving of 988 times, and 202 cells of space, verdict GOOD FIT. Turn memo off and the naive count crosses the budget, verdict NAIVE EXPLOSION. Turn rolling off and the full table is more than four times the two-row floor, verdict SPACE HEAVY, which is a warning rather than an error. Set n to 40, w to 4000 and budget to 1 and even the table crosses the budget, verdict OVER BUDGET, which is the honest answer when the state space itself is too large.\n\nFor the subsequence mode the lab also prints the patience refinement, n times the ceiling of log base two of n, which is 100 operations at n equal to 20 against 400 for the quadratic table. That refinement is a different algorithm, not a faster implementation of the same one, and it is worth knowing as the answer when the quadratic table is too slow.\n\n## Failure Mode: The Cache Key That Forgets a Dimension\n\nSymptom: a memoised solution returns answers that are correct on small inputs and subtly wrong on larger ones, and the wrongness depends on the order of the test cases. Diagnosis: the cache key omits a dimension that the continuation actually depends on, so two different states collide and the second one reads the first one's answer. Order dependence is the tell, because a collision only shows up when the colliding states are visited in a particular sequence. Fix: apply the Markov test to the key, add the missing dimension, and add a test that visits the two colliding states in both orders.\n\nA second classic failure is a fill order that reads a cell before it is written. It produces zeros that look like plausible answers. The defence is to write the dependency direction explicitly as a comment above the loops and to check it against the recurrence, not against intuition.\n\n## When Dynamic Programming Is the Wrong Tool\n\nIf subproblems do not overlap, caching adds overhead and buys nothing. If the state space is larger than the input, the table is worse than the naive search. If a greedy choice is provably optimal, the table is unnecessary. And if the state cannot be made Markov without adding an unbounded dimension, the problem is not a dynamic program in disguise; it needs a different formulation entirely.\n\n## Honest Scope\n\nThe operation counts are a declared model: states times transition cost, with naive recursion counted as the full binary call tree for take-or-skip problems and as the Fibonacci call tree for the linear case. Real runtimes differ in constants, allocation and cache behaviour. The memory figures use four bytes per cell, which is a choice, not a law. The transferable content is the state design, the two properties and the rolling limit.\n\n## Check Yourself\n\nWithout scrolling: state the two properties and how you would test each, define the Markov test for a state, compute the knapsack state count at twenty items and capacity 100, explain what rolling destroys, and give the edit-distance table size for two 20,000-character documents in bytes.\n\n## Key Takeaways\n- Dynamic programming is caching applied to recursion; it needs overlapping subproblems and optimal substructure, and both are testable.\n- The state is the smallest tuple that makes the future independent of the past; a missing dimension is a correctness bug, not a performance bug.\n- Work equals states times transition cost; compute it before writing code.\n- Memoisation suits sparse reachable states and awkward orders; tabulation suits dense tables and hot loops.\n- Rolling rows collapses memory but destroys traceback; reconstruction needs the full table, a direction table, or divide and conquer.",
+        "widgets": [
+          {
+            "id": "dsa-dp-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "DP state-space cost lab",
+              "initialState": "n=20 w=100 mode=knapsack memo=yes roll=yes budget=1000",
+              "processFunction": "function process(input) {\n  var KEYS = [\"n\",\"w\",\"mode\",\"memo\",\"roll\",\"budget\"];\n  var DEF = { n: 20, w: 100, mode: 'knapsack', memo: 'yes', roll: 'yes', budget: 1000 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 1, 40);\n  var w = num('w', 1, 4000);\n  var budget = num('budget', 1, 100000);\n  var mode = pick('mode', ['fib', 'knapsack', 'lis']);\n  var memo = pick('memo', ['no', 'yes']);\n  var roll = pick('roll', ['no', 'yes']);\n  var lg = 0; var p2 = 1; while (p2 < n) { p2 = p2 * 2; lg++; } if (lg < 1) lg = 1;\n  var states; var trans; var naive;\n  if (mode === 'fib') {\n    var a = 0; var b = 1;\n    for (var i = 0; i <= n; i++) { var t = a + b; a = b; b = t; }\n    states = n + 1; trans = 1; naive = 2 * a - 1;\n  } else if (mode === 'knapsack') {\n    states = (n + 1) * (w + 1); trans = 1; naive = Math.pow(2, n + 1) - 1;\n  } else {\n    states = n; trans = n; naive = Math.pow(2, n) - 1;\n  }\n  var ops = states * trans;\n  var cells;\n  if (roll === 'yes') cells = mode === 'fib' ? 2 : (mode === 'knapsack' ? 2 * (w + 1) : n);\n  else cells = states;\n  var work = memo === 'no' ? naive : ops;\n  var verdict;\n  if (memo === 'no' && naive > budget * 1000) verdict = 'NAIVE EXPLOSION';\n  else if (work > budget * 1000) verdict = 'OVER BUDGET';\n  else if (roll === 'no' && mode === 'knapsack' && cells > 4 * (w + 1)) verdict = 'SPACE HEAVY';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config n=' + n + ' w=' + w + ' mode=' + mode + ' memo=' + memo + ' roll=' + roll + ' budget=' + budget + 'k');\n  lines.push('states=' + states + ' transition=' + trans + ' dp work=' + ops);\n  lines.push('naive recursion=' + naive + ' speedup=' + Math.floor(naive / ops) + 'x');\n  lines.push('table cells=' + cells + ' (' + (roll === 'yes' ? 'rolled' : 'full table') + ')');\n  lines.push('work chosen=' + work);\n  lines.push('verdict: ' + verdict);\n  if (mode === 'lis') lines.push('patience refinement=' + (n * lg));\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-dp-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A diff tool must report how two 20,000-character documents differ. The device has 64 MB of memory headroom, and the product requirement is the actual alignment (the list of edits), not just the distance score. Pick the formulation.",
+              "options": [
+                {
+                  "id": "full",
+                  "name": "Full 2-D table",
+                  "description": "A 20,001 by 20,001 table of 32-bit cells: 400,040,001 cells, 1,600,160,004 bytes, about 1,526 MiB. Traceback is a single walk.",
+                  "pros": [
+                    "Traceback is trivial and exact",
+                    "One pass, about 400 million cell updates"
+                  ],
+                  "cons": [
+                    "1,526 MiB against a 64 MB ceiling: it does not fit at all",
+                    "Allocation alone would fail on the device"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 8,
+                    "complexity": 2,
+                    "scalability": 1
+                  }
+                },
+                {
+                  "id": "rolled",
+                  "name": "Two rolled rows",
+                  "description": "Keep only the previous and current row: 160,008 bytes, about 156 KiB. Same 400 million cell updates, but the table is gone.",
+                  "pros": [
+                    "Fits the ceiling with three orders of magnitude to spare",
+                    "Tight inner loop, no recursion depth"
+                  ],
+                  "cons": [
+                    "Destroys traceback: it returns the score, not the alignment",
+                    "Cannot satisfy the stated product requirement on its own"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "hirschberg",
+                  "name": "Divide-and-conquer reconstruction",
+                  "description": "Find the midpoint crossing column with rolled rows, recurse on both halves and concatenate. Linear space, roughly 800 million cell updates.",
+                  "pros": [
+                    "Linear space, about 156 KiB, and it recovers the full alignment",
+                    "Meets both the memory ceiling and the product requirement"
+                  ],
+                  "cons": [
+                    "About twice the work of a single table fill",
+                    "More code: the midpoint split and the recursion must be right"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "memo",
+                  "name": "Memoised recursion with a hash map",
+                  "description": "Cache only visited states. Worst case visits all 400,040,001 states at roughly 50 bytes per entry, about 19,075 MiB, plus a 400,000-deep stack.",
+                  "pros": [
+                    "Wins when the reachable state set is genuinely sparse",
+                    "No fill-order argument needed"
+                  ],
+                  "cons": [
+                    "Worst-case memory is worse than the full table, not better",
+                    "Recursion depth is the sum of the two lengths and will overflow"
+                  ],
+                  "metrics": {
+                    "cost": 10,
+                    "performance": 4,
+                    "complexity": 6,
+                    "scalability": 1
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). The binding constraints are the 64 MB ceiling and the alignment requirement together. The full table fails memory outright at about 1,526 MiB. Rolled rows fit easily but return only a score, so they fail the product requirement. Memoisation is worse than the full table in the worst case and adds a stack proportional to the combined length. Divide-and-conquer reconstruction is the answer: it keeps the rolled-row memory of about 156 KiB and still produces the alignment, paying roughly double the time. If the requirement were only the score, rolled rows would win on simplicity.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-greedy-divide",
+      "title": "Greedy, Divide & Conquer, Randomized",
+      "description": "The greedy-choice property and the exchange argument, the coin counterexample checked exhaustively, divide-and-conquer recurrences read with the master theorem, and randomisation as independence from the input.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "greedy",
+          "divide-and-conquer",
+          "randomized",
+          "quickselect",
+          "master-theorem"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-dp",
+        "dsa-sorting"
+      ],
+      "content": {
+        "markdown": "A greedy algorithm builds an answer by taking the best-looking choice at each step and never revisiting it. Divide and conquer splits a problem into independent pieces, solves each, and combines the results. Randomised algorithms flip coins to make their worst case a property of the coins rather than of the input. These three are the standard alternatives to exhaustive search, and the interesting part is not how they work but when each one is provably correct, because all three fail in specific, predictable ways.\n\n## Greedy Needs a Proof, Not a Feeling\n\nA greedy rule is correct only when the problem has the greedy-choice property: some optimal answer contains the locally best first choice. The standard way to establish it is an exchange argument. Take any optimal solution that differs from the greedy choice, swap the greedy choice in, and show the result is still feasible and no worse. If the swap always works, greedy is safe. If you cannot construct the swap, you have not proved anything.\n\nInterval scheduling is the clean example. To select the largest set of non-overlapping intervals, sort by finish time and take each interval that starts after the last chosen finish. The exchange argument is short: any optimal solution's first interval finishes no earlier than the greedy one, so replacing it with the greedy one leaves at least as much room for the rest. Sorting by start time or by duration does not admit that argument, and both are wrong on easy inputs.\n\n## Where Greedy Provably Fails\n\nCoin change is the counterexample worth memorising. With denominations 1, 3 and 4 and an amount of 6, greedy takes 4 then 1 then 1, three coins. The optimal answer is 3 plus 3, two coins. The greedy-choice property fails because taking the largest coin can leave a remainder that is expensive to represent.\n\nThe lab verifies both sides of this rather than asserting it. For the canonical set 1, 5, 10 and 25 it checks every amount from 1 to 2000 against a dynamic-programming table and finds greedy optimal everywhere. For the awkward set 1, 3 and 4 it finds 499 failing amounts in the same range, the first at 6 and then 10, 14, 18 and onward in steps of four. A denomination system where greedy works is called canonical, and whether a system is canonical is a property you must check, not assume.\n\nThe practical rule: greedy is a hypothesis until you have an exchange argument or an exhaustive check over the reachable range. When it fails, the fallback is dynamic programming, which costs a table of size amount times denominations, here 8,000 operations at amount 2000 with four coins. That is cheap insurance against a silently wrong answer.\n\n{{widget:dsa-greedy-divide-widget-1}}\n\n## Divide and Conquer and Its Recurrence\n\nDivide and conquer has three steps: split the input, solve the parts recursively, and combine. Its cost is captured by a recurrence of the form T of n equals a times T of n over b plus the combine cost. The master theorem reads that recurrence directly by comparing the combine cost against n raised to log base b of a.\n\nThree cases cover most of what you meet. If the combine cost is smaller than that critical power, the leaves dominate and the total is that power. If they are equal, every level contributes equally and you pick up a logarithmic factor. If the combine cost is larger and satisfies a regularity condition, the root dominates and the total is the combine cost.\n\nConcretely: merge sort splits into two halves and merges in linear time, so a equals 2, b equals 2, the critical power is n, the combine cost is n, and the answer is n log n. Binary search recurses on one half with constant combine, so a equals 1, b equals 2, the critical power is constant, and the answer is log n. Strassen's matrix multiplication recurses on seven subproblems of half size with quadratic combine, so the critical power is n raised to log base 2 of 7, about 2.807, which beats the cubic classical method. Merge sort's exact comparison count at n equal to 1024 is 9,217, which is n log n minus n plus one.\n\nThe third case carries a regularity condition that is easy to forget: the combine cost must shrink by a constant factor when the input shrinks by b, otherwise the root does not really dominate and the conclusion fails. Polynomial combine costs satisfy it automatically, which is why the condition rarely bites in practice, but logarithmic or oscillating combine costs need checking rather than assuming.\n\nThe failure mode of divide and conquer is unbalanced splitting. If the split peels off one element instead of half, the recurrence becomes T of n equals T of n minus one plus n, which is quadratic. That is exactly quicksort's worst case, and it is why the split rule deserves as much attention as the combine rule.\n\n## Randomised Algorithms Buy Independence From the Input\n\nA deterministic algorithm has a worst-case input, and an adversary who knows your code can supply it. A randomised algorithm moves the bad case into the coin flips, so no fixed input is bad for every run. That is a genuine engineering property, not a statistical excuse.\n\nQuicksort with a random pivot has expected comparisons about 1.39 n log n, which is 27,800,000 at a million elements, and its quadratic case requires unlucky pivots rather than a sorted array. Quickselect, which recurses into only the side containing the target rank, has expected work bounded by the geometric series n plus n over two plus n over four and so on, which sums to 2n. At a million elements that is 2,000,000 against 20,000,000 for sorting first, a tenfold saving, and against 499,999,500,000 for the first-pivot worst case on sorted input.\n\nThe distinction between Las Vegas and Monte Carlo matters. A Las Vegas algorithm always returns the right answer and its running time is random; randomised quickselect is one. A Monte Carlo algorithm has bounded running time and a small probability of a wrong answer; a Miller-Rabin primality round is one. Know which you are shipping, because only one of them can be wrong.\n\nSkip lists are the structural version of the same idea: each node's height is drawn from a geometric distribution, giving about 19.93 expected levels for a million elements at a promotion probability of one half, with no rotations and no rebalancing code.\n\n## Choosing Between the Three\n\nThe trade-off below is a concrete decision: a fare machine must make change with denominations 1, 3 and 4 for any amount up to 1000, minimising coins, on a device with 8 KB of spare memory. Greedy is the cheapest and is wrong. A dynamic-programming table of 1001 four-byte entries is 4,004 bytes, fits, and is right. Memoised recursion is right but pays stack and per-entry overhead. Exhaustive enumeration is right and hopeless. The numbers, not the elegance, decide.\n\n{{widget:dsa-greedy-divide-widget-2}}\n\n## Proving a Greedy Rule Step by Step\n\nThe exchange argument has a shape you can reuse. Assume an optimal solution that disagrees with your first greedy choice. Identify the element it uses instead. Show that swapping in the greedy element keeps the solution feasible, which is usually a statement about ordering or capacity. Show the objective does not get worse, which is usually a counting or monotonicity statement. Conclude that some optimal solution starts with the greedy choice, then induct on the remainder.\n\nApplied to interval scheduling by earliest finish: the greedy interval finishes no later than the one the optimal solution chose first, so removing that one and inserting the greedy one frees at least as much timeline, and the count is unchanged. The induction then runs on the intervals that still fit. Written out, it is four sentences, and writing those four sentences before coding is cheaper than debugging a rule that is wrong on one input in a thousand.\n\n## Recurrences the Master Theorem Does Not Cover\n\nNot every recurrence is an equal split. Subtractive recurrences such as T of n equals T of n minus one plus n describe peeling one element at a time and sum to a quadratic, which is the shape of insertion sort and of first-pivot quicksort on sorted input. Uneven splits such as nine-to-one still give n log n, because the depth of the deeper branch is a logarithm with a different base, and the constant is what changes rather than the class.\n\nRecurrences with a shrinking subproblem count, like the seven halves of Strassen, are exactly where the critical exponent earns its keep: log base 2 of 7 is about 2.807, so the leaf count grows slower than the cubic combine and the leaves win. Knowing which case you are in is a two-line comparison, and it is worth doing before you implement a divide-and-conquer idea that might be slower than the obvious loop.\n\n## Randomisation in Practice\n\nSeeding matters. A random pivot drawn from a fixed seed is deterministic across runs, so an adversary who learns the seed regains the worst-case input. Use a real entropy source for anything exposed to untrusted input, which is the same reasoning that makes hash-flooding attacks work against deterministic hash functions.\n\nRandomised structures also need a fallback story. A skip list's height is unbounded in principle, so implementations cap levels at a value derived from the expected size; a treap's shape is random, so its worst case is probabilistic rather than guaranteed. If your requirement is a hard worst-case bound rather than an expected one, a balanced tree with rotations is the honest choice, and the previous module priced exactly that trade.\n\n## Reading the Lab\n\nThe lab has two modes. In change mode it computes the greedy count and the optimal count for the amount and denomination set you name, and reports the first counterexample at or below that amount. The default is amount 6 with the awkward set: greedy 3, optimal 2, first counterexample 6, verdict GREEDY FAILS. Switch the set to canonical and the verdict becomes GREEDY OK. In select mode it prices quickselect against sorting first: at a million elements with a random pivot the expected work is 2,000,000 against 20,000,000 for the sort, verdict GOOD FIT; switch the pivot to first and the verdict is QUADRATIC RISK regardless of the budget, because a worst case you cannot bound is not a cost you can plan around.\n\n## Failure Mode: The Greedy That Passed Every Test\n\nSymptom: a scheduling or packing rule ships, passes the test suite, and produces subtly suboptimal answers in production. Diagnosis: the test cases were all drawn from a distribution where greedy happens to be optimal, such as canonical coin denominations or intervals of equal length. Fix: add an exhaustive cross-check against a dynamic-programming oracle over the whole small range, and add the known counterexample family as a permanent regression test. A greedy rule without a proof should never be trusted on the strength of examples alone.\n\n## Honest Scope\n\nThe quickselect figure of 2n is the geometric-series estimate, a declared model of expected work rather than a measured average; the standard average-case analysis has a larger constant. The master theorem is stated for the regular equal-split case and does not cover uneven or subtractive recurrences. Coin optimality was verified exhaustively only up to amount 2000, which is a check over that range, not a proof for all amounts.\n\n## Check Yourself\n\nWithout scrolling: state the greedy-choice property and the shape of an exchange argument, give the coin counterexample with its two counts, write the merge-sort recurrence and read it with the master theorem, and explain what randomisation buys that a deterministic pivot cannot.\n\n## Key Takeaways\n- Greedy is a hypothesis until an exchange argument or an exhaustive check confirms it; canonical coin systems are a property, not a default.\n- Divide and conquer costs what its recurrence says; compare the combine cost against n to the log base b of a.\n- Unbalanced splitting turns n log n into quadratic, which is why the split rule matters as much as the combine rule.\n- Randomisation moves the worst case from the input to the coins, and Las Vegas versus Monte Carlo tells you whether the answer or the time is random.\n- Quickselect's expected work is linear because only one side recurses; sorting first is ten times more work at a million elements.",
+        "widgets": [
+          {
+            "id": "dsa-greedy-divide-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A fare machine must give change with denominations 1, 3 and 4 for any amount from 1 to 1000, using the fewest coins possible. The controller has 8 KB of spare memory and must answer instantly. Pick the strategy.",
+              "options": [
+                {
+                  "id": "greedy",
+                  "name": "Greedy largest-first",
+                  "description": "Take the largest coin that fits, repeat. Three divisions per query, no table, no memory. Verified wrong at 499 amounts up to 2000, first at 6.",
+                  "pros": [
+                    "Constant time and zero memory",
+                    "Three lines of code"
+                  ],
+                  "cons": [
+                    "Returns 3 coins at amount 6 where 2 is optimal",
+                    "Silently overcharges the customer on a whole family of amounts"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 10,
+                    "complexity": 1,
+                    "scalability": 10
+                  }
+                },
+                {
+                  "id": "table",
+                  "name": "Precomputed DP table",
+                  "description": "Fill optimal counts for 0..1000 once: 3,000 operations, then 1001 entries at 4 bytes each, 4,004 bytes, which fits the 8 KB budget.",
+                  "pros": [
+                    "Provably optimal for every amount in range",
+                    "Constant-time queries after a 3,000-operation warm-up"
+                  ],
+                  "cons": [
+                    "4,004 bytes of the 8 KB budget is committed permanently",
+                    "Adding a denomination means rebuilding the table"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "memo",
+                  "name": "Memoised recursion per query",
+                  "description": "Recurse on the remainder with a cache. Correct, but a worst-case chain of 1000 single-coin steps needs about 1000 frames at 64 bytes, 62.5 KiB of stack.",
+                  "pros": [
+                    "Correct without a fill-order argument",
+                    "Only computes states a query actually reaches"
+                  ],
+                  "cons": [
+                    "62.5 KiB of stack against an 8 KB budget: it does not fit",
+                    "Per-entry cache overhead on a tiny controller"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 5,
+                    "complexity": 5,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "brute",
+                  "name": "Exhaustive enumeration per query",
+                  "description": "Try every multiset of coins that sums to the amount. Correct, and exponential in the amount.",
+                  "pros": [
+                    "Obviously correct, useful as a test oracle on small amounts",
+                    "No table and no cache"
+                  ],
+                  "cons": [
+                    "Hopeless at amount 1000 on any hardware",
+                    "Cannot meet an instant-answer requirement"
+                  ],
+                  "metrics": {
+                    "cost": 10,
+                    "performance": 1,
+                    "complexity": 2,
+                    "scalability": 1
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). Greedy is the cheapest and the fastest and it is wrong: with denominations 1, 3 and 4 it returns three coins at amount 6 where two suffice, and the lab finds 499 such amounts up to 2000. Correctness outranks cost, so greedy is eliminated first. Memoised recursion is correct but its worst-case stack of about 62.5 KiB does not fit an 8 KB controller. Exhaustive enumeration is correct and cannot answer instantly. The precomputed table is the answer: 4,004 bytes fits the budget, the 3,000-operation warm-up is negligible, and every query is then a single array read. If the denominations were the canonical 1, 5, 10, 25 set, greedy would be provably optimal on this range and would win.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "dsa-greedy-divide-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Greedy validity and quickselect lab",
+              "initialState": "mode=change amount=6 set=awkward n=100000 pivot=random budget=1000",
+              "processFunction": "function process(input) {\n  var KEYS = [\"mode\",\"amount\",\"set\",\"n\",\"pivot\",\"budget\"];\n  var DEF = { mode: 'change', amount: 6, set: 'awkward', n: 100000, pivot: 'random', budget: 1000 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var amount = num('amount', 1, 2000);\n  var n = num('n', 1, 1000000);\n  var budget = num('budget', 1, 1000000);\n  var mode = pick('mode', ['change', 'select']);\n  var st = pick('set', ['canonical', 'awkward']);\n  var pivot = pick('pivot', ['random', 'first']);\n  var lines = [];\n  lines.push('config mode=' + mode + ' amount=' + amount + ' set=' + st + ' n=' + n + ' pivot=' + pivot + ' budget=' + budget + 'k');\n  var verdict;\n  if (mode === 'change') {\n    var ds = st === 'canonical' ? [25, 10, 5, 1] : [4, 3, 1];\n    var T = [0];\n    for (var v = 1; v <= amount; v++) {\n      var best = 1000000000;\n      for (var d = 0; d < ds.length; d++) { if (ds[d] <= v && T[v - ds[d]] + 1 < best) best = T[v - ds[d]] + 1; }\n      T.push(best);\n    }\n    var rem = amount; var g = 0;\n    for (var d2 = 0; d2 < ds.length; d2++) { g += Math.floor(rem / ds[d2]); rem = rem % ds[d2]; }\n    var first = 0;\n    for (var a = 1; a <= amount; a++) {\n      var r2 = a; var c2 = 0;\n      for (var d3 = 0; d3 < ds.length; d3++) { c2 += Math.floor(r2 / ds[d3]); r2 = r2 % ds[d3]; }\n      if (c2 !== T[a]) { first = a; break; }\n    }\n    lines.push('denominations=' + ds.join('|'));\n    lines.push('greedy coins=' + g + ' optimal coins=' + T[amount]);\n    lines.push('first counterexample=' + first + ' dp work=' + (amount * ds.length));\n    verdict = g === T[amount] ? 'GREEDY OK' : 'GREEDY FAILS';\n  } else {\n    var lg = 0; var p2 = 1; while (p2 < n) { p2 = p2 * 2; lg++; } if (lg < 1) lg = 1;\n    var srt = n * lg; var worst = Math.floor(n * (n - 1) / 2); var exp2 = 2 * n;\n    var ops = pivot === 'first' ? worst : exp2;\n    lines.push('sort first=' + srt + ' quickselect expected=' + exp2 + ' worst=' + worst);\n    lines.push('work chosen=' + ops + ' saving vs sort=' + (srt - ops));\n    if (pivot === 'first') verdict = 'QUADRATIC RISK';\n    else if (ops > budget * 1000) verdict = 'OVER BUDGET';\n    else verdict = 'GOOD FIT';\n  }\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-patterns",
+      "title": "The Interview Pattern Catalog",
+      "description": "Two pointers, sliding windows, interval sweeps, cyclic placement, fast and slow pointers, two heaps and the bounded heap - each with its amortised argument, its precondition and its honest cost against the naive baseline.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "patterns",
+          "two-pointers",
+          "sliding-window",
+          "intervals",
+          "heaps"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-greedy-divide",
+        "dsa-arrays",
+        "dsa-heaps"
+      ],
+      "content": {
+        "markdown": "Most interview problems are a small number of patterns wearing different costumes. Two pointers, a sliding window, an interval sweep, a cyclic placement, fast and slow pointers, two heaps and a bounded heap cover a large share of the questions people actually get asked. Learning them as patterns rather than as solutions is what transfers, because the costume changes and the shape does not. The payoff is measurable: a fixed window over 100,000 elements costs 5,000,000 operations by recomputation and 100,000 by sliding, a fiftyfold saving that comes from one observation about what changes between consecutive answers.\n\n## Two Pointers: Sorted Order as a Resource\n\nTwo pointers works when the data is ordered, or can be ordered cheaply, and the question is about a pair or a boundary. Place one pointer at each end. If the current pair is too small, move the left pointer right to increase it; if too large, move the right pointer left to decrease it. Each step discards a whole row or column of the pair matrix, which is why the scan is linear rather than quadratic.\n\nAt 100,000 elements the exhaustive pair scan is 4,999,950,000 comparisons and the two-pointer scan is 100,000, a saving of 49,999 times. The correctness argument is the discard: when the sum is too small, no pairing of the current left element with anything to its left can be large enough, so that entire row is dead.\n\nThe same shape drives container-with-most-water, three-sum after sorting, and partitioning. The precondition is order. If the input is unsorted and you only need one answer, sorting costs n log n and may not pay; the lab in the searching lesson prices exactly that crossover.\n\n## Sliding Window: Reuse the Overlap\n\nA window is a contiguous range that moves. The insight is that consecutive windows share almost all their elements, so you update the answer by adding the entering element and removing the leaving one instead of recomputing from scratch.\n\nFixed windows are the easy case: a running sum, updated in constant time per step, gives linear total work. Variable windows are the interesting case: expand the right edge while a constraint holds, shrink the left edge when it breaks, and record the best valid width. Each element enters once and leaves once, so the total is linear even though the code has a nested loop. That amortised argument is the same one that makes dynamic-array appends constant.\n\nThe pattern fails when the summary is not invertible. A sum can be un-added; a maximum cannot. For a window maximum you need a monotonic deque, which keeps candidates in decreasing order and pops from the front when they leave the window. That is still linear amortised, but it is a different structure and it is the honest answer when someone asks for the maximum rather than the sum.\n\n{{widget:dsa-patterns-widget-1}}\n\n## Merge Intervals: Sort, Then Sweep\n\nInterval questions almost always reduce to sorting by start and then sweeping once while maintaining a current merged interval. If the next interval starts before the current one ends, extend the current end to the larger of the two; otherwise emit the current and start a new one.\n\nThe pairwise approach compares every interval with every other, which is 4,999,950,000 comparisons at 100,000 intervals. The sweep is the sort plus one pass, 1,800,000 operations, a saving of 2,777 times. Meeting rooms, insert interval, non-overlapping removal and employee free time are all this sweep with a different predicate.\n\nThe trap is the sort key. Sorting by end time answers a different question, maximum non-overlapping selection, which is the greedy problem from the previous lesson. Sorting by start answers merging. Choosing the wrong key produces code that looks right and answers the wrong question.\n\n## Cyclic Sort and Index-as-Hash\n\nWhen the values are a permutation of a known small range, the array itself is the hash table. The value v belongs at index v minus one, so you repeatedly swap the current element to its home until the current slot holds its own value. Every swap places at least one element permanently, so the total number of swaps across the whole pass is at most n, even though the code has a while loop inside a for loop.\n\nThat gives linear time and constant extra space for finding a missing number, a duplicate, or all of them. At 100,000 elements the sorting approach costs 1,700,000 operations and the cyclic pass 100,000, a seventeenfold saving, and the extra space drops from 100,000 slots to one. The precondition is strict: the values must lie in the known range. Outside it, this is not applicable and a hash set is the honest fallback.\n\n## Fast and Slow Pointers\n\nTwo pointers moving at different speeds through a linked structure detect a cycle without storing anything. If a cycle exists the fast pointer laps the slow one; the gap closes by one per step, so they meet within the cycle length. Resetting one pointer to the head and advancing both at speed one then lands them on the cycle entrance, which follows from the distance algebra rather than from intuition.\n\nThe important honesty here is that this pattern buys space, not time. Both the hash-set approach and the pointer approach are linear in time; the pointer approach uses one slot instead of n. The lab reports that as SPACE WIN rather than pretending it is a speedup, because a pattern catalogue that overstates its wins teaches the wrong instinct.\n\n## Two Heaps and the Bounded Heap\n\nTwo heaps maintain a running median: a max-heap for the lower half and a min-heap for the upper half, kept balanced within one element. Each insert is two heap operations, so a stream of a million values costs about 40,000,000 operations against 10,000,000,000 for re-inserting into a sorted array, a saving of 2,941 times at 100,000 elements in the lab's model.\n\nThe bounded heap answers top-k: keep a heap of size k and push each new element only if it beats the heap's worst. At 100,000 elements with k equal to 50 that is 100,300 operations against 1,700,000 for a full sort, sixteenfold, and the space is 50 slots rather than 100,000. When k is close to n the advantage disappears, which is the same crossover reasoning as everywhere else in this track.\n\n## Recognising the Pattern\n\nRead the constraints before the story. Sorted input and a pair question points at two pointers. Contiguous and a best-window question points at a sliding window. Intervals point at a sweep. Values in a known small range point at cyclic placement. A linked structure and a cycle question point at fast and slow. A stream and an order statistic point at heaps. The constraint sentence is the classifier, and writing it out loud is the fastest way to stop guessing.\n\n{{widget:dsa-patterns-widget-2}}\n\n## Writing the Constraint Sentence\n\nBefore choosing a pattern, write one sentence containing the input size, the ordering, the value range, the required output and the time you are allowed. For example: one hundred thousand integers, unsorted, values arbitrary, find whether any two sum to a target, better than quadratic. That sentence immediately rules out the exhaustive pair scan and points at either sorting plus two pointers or a hash set, and it makes the space trade explicit.\n\nThis habit does two things. It stops keyword matching, where the word substring triggers a window even when the window is not contiguous in the sense the problem needs. And it produces the sentence you say out loud in an interview, which is the artefact the interviewer is actually scoring before any code appears.\n\n## Amortised Arguments You Should Be Able to Repeat\n\nThree amortised arguments cover most of the linear-looking loops in this catalogue. The two-pointer discard argument says each step permanently removes a row or column from consideration, so the total steps are bounded by the sum of the two dimensions. The window argument says each element enters once and leaves once, so the inner shrink loop is not a nested cost but a shared one. The cyclic-swap argument says every swap puts at least one value into its permanent home, so the total swaps across the whole pass are at most n.\n\nEach of these is a counting argument about a quantity that only moves one way. When you cannot name such a quantity, you do not have a linear algorithm, you have a nested loop that happens to look short. That test is worth applying to your own code before claiming a complexity in an interview.\n\n## Combining Patterns\n\nReal questions often stack two patterns. Sorting plus two pointers is three-sum. A hash map plus a sliding window is the longest substring with at most k distinct characters. A heap plus a sweep is meeting rooms. A monotonic deque plus a window is the sliding maximum. Recognising the combination is easier than it looks once you separate the two questions: what structure maintains the summary, and what movement rule advances the boundary.\n\nThe catalogue is therefore not a lookup table but a small vocabulary. Seven movement rules and four summary structures generate most of the questions in the drill modules that follow, and the drills are organised by that pairing rather than by problem title.\n\n## Reading the Lab\n\nThe lab prices seven patterns against their naive baseline and names a verdict. The default is a fixed window of 50 over 100,000 elements: 5,000,000 naive operations against 100,000, a fiftyfold saving, verdict GOOD FIT. Set k to 1 and the naive cost equals the pattern cost, verdict NO GAIN, which is the honest answer when the window is a single element. Switch the pattern to fastslow and the time is unchanged while the space drops from 100,000 slots to one, verdict SPACE WIN. Set k above n and the verdict is WRONG TOOL before any cost is considered. Set the budget to 1 and even the linear scan is over budget, verdict OVER BUDGET.\n\n## When the Catalogue Does Not Apply\n\nSome questions have no movement rule that discards work, and no pattern here will help. Anything requiring a global search over subsets, any problem where a locally discarded option can become essential later, and any question whose answer depends on the whole arrangement rather than a boundary belongs to backtracking or dynamic programming instead. Recognising that a pattern does not fit is as valuable as recognising one that does, and it is faster to establish from the constraint sentence than from twenty minutes of failed coding.\n\n## Failure Mode: The Window That Cannot Un-add\n\nSymptom: a sliding-window solution passes on sums and fails on maxima, or silently degrades to quadratic when the inner shrink loop rescans the window. Diagnosis: the summary was assumed invertible when it is not, so the implementation recomputes it from the whole window on every step. Fix: choose a structure that supports the operation you actually need, a monotonic deque for extrema, a count map for distinct-character constraints, and re-derive the amortised argument for that structure rather than reusing the sum argument.\n\n## Honest Scope\n\nEvery count in the lab is a declared model of the dominant operation, not a benchmark. The two-heaps naive baseline models re-insertion into a sorted array, which is one plausible naive approach rather than the only one. The pattern list is a working catalogue, not an exhaustive taxonomy, and real problems often combine two patterns rather than instantiating one.\n\n## Check Yourself\n\nWithout scrolling: state the discard argument that makes two pointers linear, explain why a window maximum needs a deque, name the sort key for merging versus selecting intervals, prove the cyclic-sort swap bound, and say what fast and slow pointers actually buy.\n\n## Key Takeaways\n- Patterns transfer because the shape is stable while the story changes; classify by constraints, not by keywords.\n- Two pointers needs order and a discard argument; sliding windows need an invertible summary or a structure that substitutes for one.\n- Interval problems are a sort plus a sweep, and the sort key decides which question you are answering.\n- Cyclic placement turns the array into its own hash table when values lie in a known range, and the swap bound makes it linear.\n- Fast and slow pointers buy space, not time; bounded heaps buy both until k approaches n.",
+        "widgets": [
+          {
+            "id": "dsa-patterns-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Pattern cost lab",
+              "initialState": "pattern=window n=100000 k=50 budget=100000",
+              "processFunction": "function process(input) {\n  var KEYS = [\"pattern\",\"n\",\"k\",\"budget\"];\n  var DEF = { pattern: 'window', n: 100000, k: 50, budget: 100000 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 1, 1000000);\n  var k = num('k', 1, 1000000);\n  var budget = num('budget', 1, 1000000);\n  var pat = pick('pattern', ['twopointer', 'window', 'intervals', 'cyclic', 'fastslow', 'twoheaps', 'kth']);\n  var lg = 0; var p2 = 1; while (p2 < n) { p2 = p2 * 2; lg++; } if (lg < 1) lg = 1;\n  var lk = 0; var p3 = 1; while (p3 < k) { p3 = p3 * 2; lk++; } if (lk < 1) lk = 1;\n  var naive; var work; var ns; var ps; var note;\n  if (pat === 'twopointer') { naive = Math.floor(n * (n - 1) / 2); work = n; ns = 1; ps = 1; note = 'sorted pair scan'; }\n  else if (pat === 'window') { naive = n * k; work = n; ns = 1; ps = 1; note = 'fixed window of k'; }\n  else if (pat === 'intervals') { naive = Math.floor(n * (n - 1) / 2); work = n * lg + n; ns = n; ps = n; note = 'sort by start then sweep'; }\n  else if (pat === 'cyclic') { naive = n * lg; work = n; ns = n; ps = 1; note = 'index as home slot'; }\n  else if (pat === 'fastslow') { naive = n; work = n; ns = n; ps = 1; note = 'Floyd cycle detection'; }\n  else if (pat === 'twoheaps') { naive = n * n; work = 2 * n * lg; ns = n; ps = n; note = 'median from two heaps'; }\n  else { naive = n * lg; work = n + k * lk; ns = n; ps = k; note = 'heap of size k'; }\n  var verdict;\n  if ((pat === 'window' || pat === 'kth') && k > n) verdict = 'WRONG TOOL';\n  else if (work > budget * 1000) verdict = 'OVER BUDGET';\n  else if (work >= naive && ps < ns) verdict = 'SPACE WIN';\n  else if (work >= naive) verdict = 'NO GAIN';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config pattern=' + pat + ' n=' + n + ' k=' + k + ' budget=' + budget + 'k');\n  lines.push('naive work=' + naive + ' pattern work=' + work + ' speedup=' + Math.floor(naive / work) + 'x');\n  lines.push('extra space naive=' + ns + ' pattern=' + ps);\n  lines.push('model: ' + note);\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-patterns-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A monitoring dashboard ingests 1,000,000 latency samples and must show the running median after every insert. Samples arrive in arbitrary order and the process has 64 MB of headroom. Pick the structure.",
+              "options": [
+                {
+                  "id": "twoheaps",
+                  "name": "Two heaps",
+                  "description": "Max-heap for the lower half, min-heap for the upper, rebalanced to within one element. About 40,000,000 operations for the stream, two array-backed heaps of 8 MB total.",
+                  "pros": [
+                    "Two logarithmic operations per insert, median read in constant time",
+                    "Array-backed, so about 7.6 MiB for a million 8-byte samples"
+                  ],
+                  "cons": [
+                    "Rebalancing logic must be exactly right or the median drifts",
+                    "Does not support arbitrary deletion without lazy tombstones"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 5,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "sortedarray",
+                  "name": "Sorted array with binary insertion",
+                  "description": "Binary-search the slot, shift the tail. About 250,000,000,000 element moves across the stream, 8 MB of storage.",
+                  "pros": [
+                    "Median is a direct index read",
+                    "Trivial to implement and to reason about"
+                  ],
+                  "cons": [
+                    "A quarter of a trillion moves: hours, not seconds",
+                    "Every insert touches half the array on average"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 1,
+                    "complexity": 2,
+                    "scalability": 1
+                  }
+                },
+                {
+                  "id": "resort",
+                  "name": "Re-sort on every insert",
+                  "description": "Append and sort the whole array each time. About 2e13 operations across the stream.",
+                  "pros": [
+                    "Impossible to get the median index wrong",
+                    "No new data structure to maintain"
+                  ],
+                  "cons": [
+                    "Four orders of magnitude worse than the shifted array",
+                    "Cannot stream at all at this size"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 1,
+                    "complexity": 1,
+                    "scalability": 1
+                  }
+                },
+                {
+                  "id": "bst",
+                  "name": "Order-statistic balanced tree",
+                  "description": "Augmented BST with subtree sizes. Also about 40,000,000 operations, but roughly 40 bytes per node, about 38.1 MiB, plus rotation code.",
+                  "pros": [
+                    "Supports arbitrary rank queries and deletion, not just the median",
+                    "Same asymptotic cost as two heaps"
+                  ],
+                  "cons": [
+                    "Five times the memory of the array-backed heaps",
+                    "Rotations and size augmentation are far more code to keep correct"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 8,
+                    "complexity": 8,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). The requirement is the median after every insert, nothing more. Re-sorting and shifted insertion are both correct and both hopeless at a million samples, a quarter of a trillion moves for the better of the two. The order-statistic tree matches the heaps on operation count but costs about 38.1 MiB against 7.6 MiB and buys rank queries and deletion that this requirement never asks for. Two heaps is the answer: about 40,000,000 operations, constant-time median, array-backed memory, and the only real cost is getting the rebalance right. If the dashboard later needed the 90th percentile and arbitrary removals, the tree would become the honest choice.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
