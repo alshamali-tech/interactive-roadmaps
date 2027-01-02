@@ -1,0 +1,567 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe10-frameworks",
+    "title": "Frameworks: React & the Field",
+    "description": "The framework field by reactivity model and ecosystem, then React at code level: components and props, keyed lists and reconciliation, state and effects and hooks, and client routing with loaders, URL state and the SPA fallback.",
+    "order": 10
+  },
+  "lessons": [
+    {
+      "id": "fe-framework-choice",
+      "title": "Choosing a Framework",
+      "description": "React, Angular, Vue, Svelte and Solid by reactivity model, ecosystem and hiring - the shared component-tree model, and a constraint-first decision method.",
+      "prerequisites": [
+        "fe-bundlers"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "react",
+          "angular",
+          "vue",
+          "svelte",
+          "solid",
+          "frameworks",
+          "decision-making"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "Open any job board for frontend work and you will see the same five names repeated: React, Angular, Vue, Svelte and Solid. A framework is a prebuilt structure for your user interface: it decides how a piece of screen is described, how it updates when data changes, and how the pieces plug together. Choosing one is the first real architectural decision of a frontend project, because it shapes your hiring, your tooling, your bundle size and even how your team thinks about state. The good news is that the choice is less mysterious than the internet debates suggest. All five share one mental model, and once you can see that model, the differences become a short list of honest trade-offs rather than a matter of faith. This lesson gives you that model and a defensible way to choose.\n\n## What a framework actually does for you\n\nWithout a framework you update the page by hand: find an element, change its text, insert a row, remove a badge, and repeat for every event. The fe-js-dom lesson showed that this works and also how quickly it turns into spaghetti, because the same piece of data is now copied into many places in the page and every handler must remember to update all of them. A framework flips the direction of work. You declare what the interface should look like for a given set of data, and the framework figures out the minimal set of page changes to get there. You write the mapping from data to screen once; the framework runs it after every change. That is the whole product: you stop writing updates and start writing descriptions.\n\nThere is a useful distinction hiding here. React calls itself a library rather than a framework because it owns only the rendering layer and leaves routing, data fetching and project structure to you and the ecosystem. Angular is a framework in the full sense: it ships routing, forms, dependency injection and a command-line tool as one coordinated package. Vue sits between them, official router and build tooling but a gentler core. Svelte and Solid are compilers first: much of what a runtime would do is instead done at build time, which is why their bundles tend to be smaller. None of these labels makes one better; they tell you how much is decided for you versus how much you must assemble.\n\n## The shared mental model: a tree of components\n\nEvery one of the five organizes the screen as a tree of components. A component is a named, reusable piece of interface with its own logic: a search box, a filter panel, a table row. The root component renders the page shell, its children render regions, their children render widgets, down to individual buttons. Data flows down this tree as props, which are simply the arguments a parent passes to a child. Events flow up: a child calls a function the parent handed it, and the parent decides what the event means. This one-way loop is the single most important idea in modern frontend, and it is identical across all five candidates. When a filter changes, the parent updates its data, the new data flows down, and every affected child re-describes itself. The diagram below shows the loop; click each node to see its role.\n\n{{widget:fe-framework-choice-widget-2}}\n\n## The five candidates, by reactivity model\n\nThe deepest technical difference between the candidates is how they notice that data changed and how much work they do in response. React re-runs your component function when state changes and compares the new description against the previous one using a lightweight in-memory tree, often called the virtual DOM; the differences are then applied to the real page. This makes updates explicit and predictable, at the cost of re-running more code than strictly necessary, which is why memoization tools exist. Angular has moved to signals, reactive values that track exactly which parts of a template read them, so a change updates only the affected bindings. Vue wraps your state in proxies that observe reads and writes, giving fine-grained tracking with an approachable single-file-component format. Svelte compiles your components into direct page-update code and, with its runes system, makes reactivity explicit at compile time; there is no virtual DOM shipped to the browser. Solid takes fine-grained signals furthest: a component function runs once to wire up the graph, and afterwards only the exact text node or attribute that depends on a changed signal updates. In practice all five are fast enough for typical products; the model matters more for how you reason about updates than for raw speed.\n\n## Ecosystem, hiring, and the honest cost\n\nThe technical model is only half the decision. React has the largest job market and the widest ecosystem of the five, which means more hires available, more answered questions, and more libraries of varying quality to audit. Angular is concentrated in large enterprises, and its all-in-one structure genuinely helps big teams that want one sanctioned way to do everything. Vue has a strong community and a reputation for gentle onboarding, popular with agencies and product teams. Svelte and Solid win on bundle size and runtime elegance, with smaller hiring pools and fewer off-the-shelf integrations; choosing them is a bet that your team can build the missing pieces. Be honest about which of these costs you can absorb. A solo builder can optimize for joy and bundle size; a team that must hire five engineers this year cannot ignore the size of the talent pool. Audit any ecosystem claim with your own eyes before trusting it: open the repositories of the three libraries you would actually need, and look at release cadence, how maintainers answer issues, and whether the documentation shows current syntax. An afternoon of that checking is worth more than a hundred opinion posts. And remember that the framework is not the whole stack: the fe-bundlers lesson already gave you the build layer, and rendering modes like server-side rendering arrive later in this track as a separate decision layered on top.\n\n## How to actually decide\n\nDecide from constraints, in this order. First, who will maintain this in two years, and what do they already know? A team fluent in one candidate ships faster with it than with a theoretically superior stranger. Second, what does the product need that is hard to retrofit: strict structure for many teams, tiny bundles for low-end devices, a specific integration that only exists for one ecosystem? Third, what is the hiring plan? Only after those three should taste enter. Write the decision down with its reasons, the same way the architecture track records any decision, so that next year's review argues with your reasoning rather than with a vibe. The exercise below puts four candidates side by side for a realistic scenario. Commit to a choice and a justification before you reveal the metrics; the point is to practice deciding under constraints, not to memorize a winner.\n\n{{widget:fe-framework-choice-widget-1}}\n\n## A worked decision\n\nTake the scenario in the exercise: a customer-facing analytics dashboard, six JavaScript developers, hiring planned, no existing framework fluency. The product is interaction-heavy, so any of the four would perform fine. The team needs components, charts and table libraries off the shelf, which favors the largest ecosystem. Hiring is an explicit constraint, which favors the largest talent pool. Two constraints point the same way, so React is the defensible default here, paired with the ecosystem's router and a meta-framework later if server rendering becomes a requirement. Notice what did not decide it: benchmark charts, social-media enthusiasm, and the elegance of any reactivity model. If the scenario changed to a two-person team shipping a marketing site to low-end phones, Svelte's compiled output and small runtime would move to the front, and that would be equally defensible. The method is the deliverable, not the name.\n\n## Failure mode: choosing by hype\n\nSymptom: six months in, the team fights the framework weekly, missing integrations get hand-rolled, and new hires need months to become useful. Diagnosis: the choice was made from enthusiasm rather than constraints; nobody wrote down what the product and team actually required, so there was nothing to check the enthusiasm against. Fix: run the constraint pass retroactively and honestly. If the mismatch is real, migration is expensive but bounded, and the component-tree model you learned here transfers to every candidate, which is exactly why understanding the shared model de-risks the original choice. Prevent it next time by writing the decision record before the first commit.\n\n## Check yourself\n\nAnswer before moving on. First, what is the one data-flow rule shared by all five candidates, and which direction do props and events travel? Second, what does it mean that Svelte and Solid are compilers first, and what concrete cost does that remove from the browser? Third, name the three constraint questions in their correct order, and explain why taste comes last.\n\n## What this lesson does not cover\n\nServer-side rendering and meta-frameworks are a later module in this track; state management and data fetching are the next one; testing and performance have their own modules. Framework APIs also evolve quickly, so treat the reactivity descriptions here as the stable mental model and check the official docs for the current syntax before you write production code. What you have now is the shared component model, an honest map of the field, and a decision method that survives the next release cycle.\n\n## Key takeaways\n\n- All five candidates share one model: a component tree, props down, events up; learn the model once and it transfers everywhere.\n- The real technical difference is the reactivity model: re-render and diff, tracked signals, or compile-time updates.\n- Choose from constraints in order: maintainers, product needs, hiring; write the decision down with its reasons.\n- React is the ecosystem and hiring default, Angular the structured enterprise package, Vue the gentle middle, Svelte and Solid the compiled minimalists.",
+        "widgets": [
+          {
+            "id": "fe-framework-choice-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your team of six JavaScript developers is starting a customer-facing analytics dashboard. Nobody has deep fluency in any framework yet, you plan to hire two more engineers this year, and you want chart and table libraries off the shelf. Which framework do you standardize on?",
+              "requireJustification": true,
+              "explanation": "With no existing fluency, the hiring plan and the off-the-shelf ecosystem are the binding constraints, and both favor the largest community. React is the defensible default here; Angular would also serve a large structured team, Vue is a strong gentle-onboarding alternative, and Svelte wins when bundle size on low-end devices is the binding constraint instead. The method matters more than the name: constraints first, taste last.",
+              "options": [
+                {
+                  "id": "react",
+                  "name": "React",
+                  "description": "A rendering library with the largest ecosystem and job market; you assemble routing and data layers from the community or a meta-framework.",
+                  "pros": [
+                    "Largest hiring pool and the most answered questions",
+                    "Widest choice of chart, table and component libraries"
+                  ],
+                  "cons": [
+                    "You must assemble and keep the surrounding stack coherent",
+                    "Re-render model needs memoization discipline in hot paths"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 5,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "angular",
+                  "name": "Angular",
+                  "description": "A full framework: routing, forms, dependency injection and CLI as one coordinated, opinionated package.",
+                  "pros": [
+                    "One sanctioned way to do everything helps large teams",
+                    "Strong TypeScript integration and long-term enterprise support"
+                  ],
+                  "cons": [
+                    "Steeper onboarding for developers new to its conventions",
+                    "Heavier baseline than the compiled minimalist candidates"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 8,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "vue",
+                  "name": "Vue",
+                  "description": "A progressive framework with single-file components, proxy-based reactivity and official router and build tooling.",
+                  "pros": [
+                    "Gentle onboarding and readable single-file components",
+                    "Official router and tooling without a heavy mandate"
+                  ],
+                  "cons": [
+                    "Smaller hiring pool than React in many markets",
+                    "Fewer enterprise-grade component suites off the shelf"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "svelte",
+                  "name": "Svelte",
+                  "description": "A compiler that turns components into direct page-update code with explicit runes reactivity and no shipped virtual DOM.",
+                  "pros": [
+                    "Very small bundles and fast startup on low-end devices",
+                    "Less runtime machinery to reason about"
+                  ],
+                  "cons": [
+                    "Smallest hiring pool of the four here",
+                    "Younger ecosystem for complex data-grid and chart needs"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 6
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "fe-framework-choice-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One-way data flow in a component tree",
+                "nodes": [
+                  {
+                    "id": "event",
+                    "label": "User event",
+                    "type": "input",
+                    "icon": "mouse-pointer-click",
+                    "description": "A click or keystroke in a leaf component. The child does not decide what it means; it calls the handler the parent passed down."
+                  },
+                  {
+                    "id": "state",
+                    "label": "State",
+                    "type": "storage",
+                    "icon": "database",
+                    "description": "The parent updates its state in response to the event. State is the single source of truth for the region it owns."
+                  },
+                  {
+                    "id": "app",
+                    "label": "App",
+                    "type": "process",
+                    "icon": "layout-template",
+                    "description": "The root component re-describes the screen from the new state. Description, not manual page surgery."
+                  },
+                  {
+                    "id": "filters",
+                    "label": "FilterPanel",
+                    "type": "process",
+                    "icon": "sliders-horizontal",
+                    "description": "A child receives the current filters as props and renders controls. It proposes changes upward through callbacks."
+                  },
+                  {
+                    "id": "table",
+                    "label": "DataTable",
+                    "type": "process",
+                    "icon": "table",
+                    "description": "Receives the filtered rows as props. It owns no copy of the data; it renders what it is given."
+                  },
+                  {
+                    "id": "row",
+                    "label": "Row",
+                    "type": "process",
+                    "icon": "rows-3",
+                    "description": "One row per item, keyed by a stable id so the framework can match rows across updates. Keys are the next lesson."
+                  },
+                  {
+                    "id": "chart",
+                    "label": "ChartPanel",
+                    "type": "process",
+                    "icon": "bar-chart-3",
+                    "description": "Another consumer of the same state. When the data changes, every consumer re-describes itself from the one source."
+                  },
+                  {
+                    "id": "dom",
+                    "label": "DOM update",
+                    "type": "output",
+                    "icon": "monitor",
+                    "description": "The framework applies the minimal set of real page changes. You never write these updates by hand."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "event",
+                    "to": "state",
+                    "label": "handler"
+                  },
+                  {
+                    "from": "state",
+                    "to": "app",
+                    "label": "re-render"
+                  },
+                  {
+                    "from": "app",
+                    "to": "filters",
+                    "label": "props"
+                  },
+                  {
+                    "from": "app",
+                    "to": "table",
+                    "label": "props"
+                  },
+                  {
+                    "from": "table",
+                    "to": "row",
+                    "label": "props + key"
+                  },
+                  {
+                    "from": "app",
+                    "to": "chart",
+                    "label": "props"
+                  },
+                  {
+                    "from": "row",
+                    "to": "dom",
+                    "label": "commit"
+                  },
+                  {
+                    "from": "chart",
+                    "to": "dom",
+                    "label": "commit"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-react-components",
+      "title": "React Components & Props",
+      "description": "Components as pure functions of props, composition, conditional rendering, and the key rule that decides which list state survives an update - with a keyed-reconciliation drill and lab.",
+      "prerequisites": [
+        "fe-framework-choice"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "components",
+          "props",
+          "jsx",
+          "keys",
+          "reconciliation"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A React component is a JavaScript function that returns a description of a piece of screen. That sentence is the whole foundation, and it is worth pausing on because it is so different from the DOM work in the fe-js-dom lesson. There you wrote commands: create this element, append it there, change that text. Here you write a description: given these inputs, the interface should look like this. React calls your function, compares the description with what is on screen, and makes the smallest set of real changes. You never touch the page yourself. This lesson covers the function, its inputs, how pieces compose, and the one subtle rule - keys - that decides whether your lists behave or quietly corrupt themselves.\n\n## Components are functions, props are arguments\n\nA component named Row is a function that takes one argument, an object of props, and returns a description of one row. Props are short for properties, and they are exactly the arguments a parent passes: the item to display, a flag for highlighting, a callback to run when the row is clicked. In JSX, the HTML-like syntax you saw in the last lesson's tooling, writing a Row element with an item attribute compiles to a plain function call with an object argument. There is no magic in the angle brackets; they are sugar for calls. Two rules follow from the function model and they are not negotiable. First, a component must be pure with respect to its props: same props in, same description out, no side effects during the call, no mutating the props object. Second, props are read-only. A child never edits what the parent gave it; if something needs to change, the child calls a function the parent provided and the parent decides. This is the props-down, events-up loop from the framework lesson, now at code level.\n\n## Composition: small pieces, honestly named\n\nThe unit of reuse is the component, so the craft is deciding where the boundaries go. A good default: one component per thing you can name in the product's vocabulary - SearchBox, FilterPanel, DataTable, Row - and a parent that arranges them. Children can be passed into a slot, conventionally the children prop, which lets a Card component wrap anything without knowing what it wraps. Prefer many small components over one large one with a dozen boolean props; a component that takes isLoading, isError, isEmpty, isCompact and mode is usually three components wearing a trench coat. Composition also keeps props shallow: if you find yourself forwarding the same prop through four levels that do not use it, the boundary is probably wrong, and the state-management lesson later in this module covers the tools for that case. Name components in PascalCase because JSX treats lowercase tags as built-in HTML elements; a lowercase row would render an unknown HTML tag instead of calling your function.\n\n## One root, fragments, and what returns are legal\n\nA component returns one description, not a loose pile of siblings. If a component needs to return two adjacent elements without adding a wrapper div to the page, it returns a fragment - the empty-tag syntax in JSX - which groups children for React while contributing nothing to the DOM. This matters for layout: an extra wrapper div inside a flex or grid container becomes a real box and silently changes your layout, a trap the CSS lessons prepared you for. Returning an array of elements is also legal, and then every element in that array needs a key for the same reason list items do: React must match them across renders. When you see a console warning about missing keys, it is this rule talking, and the fix is identity, not silence.\n\n## Rendering lists, and the truth about keys\n\nTo render a list you map the data to elements: items.map produces one Row per item. React then asks a question you must answer: when the list changes, which new element corresponds to which old one? The answer is the key prop, a string or number that identifies the item among its siblings. Keys are not for React's convenience; they are how your component's local state survives updates. React matches old and new children by key: same key means update the existing instance and keep its state, a new key means create a fresh instance, a missing key means destroy the instance and its state. The tempting shortcut is to use the array index as the key, and it works perfectly right up until the list reorders, inserts at the top, or removes from the middle. Then position 0 is a different item than it was, but React still hands it the old instance's state: the draft text typed into one row now appears in another. The drill below is exactly this bug in miniature - a reconcile function that matches by position and mishandles new rows. Fix it so matching happens by key and a created row starts from its own initial draft.\n\n{{widget:fe-react-components-widget-1}}\n\n## What reconciliation actually does\n\nThe comparison algorithm, called reconciliation, follows two rules you can reason with. Rule one: elements of different types produce different trees. If a position changes from a div to a span, or from one component to another, React tears down the old subtree - destroying all state inside it - and builds the new one from scratch. Rule two: within a list, keys identify which children persist across renders. Together these explain the classic surprises. A form that resets when you wrap it in a new container did not lose its state mysteriously; the container changed the tree shape, so the form was remounted. Two sibling components that swap places keep their state only if their keys travel with them. Keys must be unique among siblings, stable across renders, and derived from the data - a database id is ideal. Random values generated during render are worse than indexes because they force a remount every single time. And note what keys are not: they are not passed to your component as a prop, and they do not need to be globally unique, only unique within the list they live in.\n\n## The key lab\n\nThe sandbox below simulates the matching rule directly so you can see state travel. Rows carry a typed draft, standing in for whatever local state a real row holds - input text, an open menu, a selection. Give a previous list of ids, a next list, and a key mode. With keymode=id, drafts follow their item: reorder freely and every draft lands on the right row, while genuinely new rows start empty. With keymode=index, drafts stay at their position: the same reorder now attaches the wrong draft to the wrong item, and the lab counts the damage as misplaced drafts. Try the default, then flip only keymode, then try an unchanged list in index mode and notice the verdict - it looks safe, which is precisely why the bug survives code review until the first reorder ships.\n\n{{widget:fe-react-components-widget-2}}\n\n## Conditional rendering and its traps\n\nBecause JSX is expressions, you choose what to render with ordinary JavaScript: a ternary between two descriptions, an early return for a loading state, or the logical-and operator to include something only when a condition holds. The and-operator has one famous trap: it returns the left operand when that operand is falsy, and React renders the number zero as visible text. A badge written as count and a span will print a stray 0 when the count is zero, because zero is falsy but still a renderable value. Write the condition as a real boolean - count greater than zero - or use a ternary with null on the other branch. null, undefined and booleans render nothing; numbers and strings render themselves. Keep conditional logic about presence in the parent and let each child assume its props are valid; a component that half-renders while its data is missing is harder to reason about than one that is simply not mounted yet.\n\n## Failure mode: the draft that jumped rows\n\nSymptom: a user types into the third row of a table, a background refresh prepends a new item, and the typed text now sits in the fourth row while the third shows someone else's draft. Diagnosis: the list is keyed by index, so after the insert every position maps to a different item but React keeps the state at each position. The key lab's STATE BLEED verdict is this exact moment. Fix: key each row by the item's stable id, delete any code that uses the map index as a key, and add a reorder to your test plan - the bug is invisible in append-only lists, which is how it reaches production. If items genuinely lack ids, assign one when the data enters your app, not during render.\n\n## Check yourself\n\nAnswer before the next lesson. First, why must a component be pure with respect to its props, and what is the sanctioned way for a child to change something? Second, what exactly does React preserve when a key matches, and what does it destroy when the element type changes? Third, why is a random key generated during render worse than an index key, and where should a stable id come from?\n\n## What this lesson does not cover\n\nState itself - the memory that makes a component interactive - is the next lesson, along with effects and the rules of hooks. Server components and rendering modes come later in the track. The reconciliation described here is the stable mental model; check the official React docs for current API syntax, which evolves faster than the model does.\n\n## Key takeaways\n\n- A component is a pure function from props to a description; props are read-only and changes travel upward through callbacks.\n- Compose small, honestly named components; forward-heavy prop chains signal a wrong boundary.\n- Keys are identity among siblings: stable, unique, data-derived; they decide which state survives an update.\n- Index keys corrupt state on reorder or insert; the fix is always a real id, and the test is always a reorder.",
+        "widgets": [
+          {
+            "id": "fe-react-components-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix keyed reconciliation",
+              "hint": "Two independent bugs. Match rows by key, not by position: find the previous row whose key equals the next row's key. And a brand-new row must start from its own initial draft (next[i].draft), not an empty string.",
+              "brokenCode": "function reconcile(prev, next) {\n  const out = [];\n  for (let i = 0; i < next.length; i++) {\n    const old = prev[i];\n    out.push({\n      key: next[i].key,\n      reused: old !== undefined,\n      draft: old ? old.draft : '',\n    });\n  }\n  return out;\n}",
+              "testCases": [
+                "reconcile([{key:'a',draft:'x'}], [{key:'a',draft:'init'}]) => [{key:'a',reused:true,draft:'x'}]",
+                "reconcile([{key:'a',draft:'x'}], [{key:'a',draft:'init'},{key:'b',draft:'hello'}]) => [{key:'a',reused:true,draft:'x'},{key:'b',reused:false,draft:'hello'}]",
+                "reconcile([{key:'a',draft:'x'}], [{key:'b',draft:'new'},{key:'a',draft:'init'}]) => [{key:'b',reused:false,draft:'new'},{key:'a',reused:true,draft:'x'}]",
+                "reconcile([{key:'a',draft:'x'},{key:'b',draft:'y'}], [{key:'b',draft:'init'},{key:'a',draft:'init'}]) => [{key:'b',reused:true,draft:'y'},{key:'a',reused:true,draft:'x'}]",
+                "reconcile([{key:'a',draft:'x'},{key:'b',draft:'y'}], [{key:'a',draft:'init'}]) => [{key:'a',reused:true,draft:'x'}]",
+                "reconcile([{key:'a',draft:'x'},{key:'b',draft:'y'}], [{key:'a',draft:'x'},{key:'b',draft:'y'}]) => [{key:'a',reused:true,draft:'x'},{key:'b',reused:true,draft:'y'}]"
+              ]
+            }
+          },
+          {
+            "id": "fe-react-components-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Key matching lab: prev / next / keymode",
+              "initialState": "prev=a|b|c next=b|a|c|d keymode=id",
+              "processFunction": "function process(input) {\n  var DEF = { prev: 'a|b|c', next: 'b|a|c|d', keymode: 'id' };\n  var cfg = { prev: DEF.prev, next: DEF.next, keymode: DEF.keymode };\n  var tokens = String(input).split(/[\\s,]+/);\n  for (var t = 0; t < tokens.length; t++) {\n    var tok = tokens[t];\n    if (!tok) continue;\n    var sep = tok.search(/[=:]/);\n    if (sep <= 0) continue;\n    var key = tok.slice(0, sep).toLowerCase();\n    var val = tok.slice(sep + 1);\n    if (key === 'prev' || key === 'next' || key === 'keymode') cfg[key] = val;\n  }\n  if (cfg.keymode !== 'id' && cfg.keymode !== 'index') {\n    return 'keymode must be id or index (got ' + cfg.keymode + ')';\n  }\n  function ids(name) {\n    var list = cfg[name].split('|');\n    if (list.length > 8) return { err: name + ': at most 8 ids' };\n    var seen = {};\n    for (var i = 0; i < list.length; i++) {\n      var id = list[i];\n      if (!/^[a-z][a-z0-9]{0,7}$/.test(id)) return { err: name + ': invalid id ' + id + ' (lowercase letter first, letters/digits, max 8 chars)' };\n      if (seen[id]) return { err: name + ': duplicate key ' + id + ' (keys must be unique among siblings)' };\n      seen[id] = true;\n    }\n    return { list: list };\n  }\n  var P = ids('prev'); if (P.err) return P.err;\n  var N = ids('next'); if (N.err) return N.err;\n  var prev = P.list, next = N.list;\n  var lines = [];\n  var reused = 0, created = 0, misplaced = 0, moved = 0;\n  for (var i = 0; i < next.length; i++) {\n    var id = next[i];\n    var draft, isReused;\n    if (cfg.keymode === 'id') {\n      var pi = prev.indexOf(id);\n      isReused = pi !== -1;\n      draft = isReused ? 'typed:' + id : '';\n    } else {\n      isReused = i < prev.length;\n      draft = isReused ? 'typed:' + prev[i] : '';\n      if (isReused && prev[i] !== id) misplaced++;\n    }\n    if (isReused) reused++; else created++;\n    var oldPos = prev.indexOf(id);\n    if (oldPos !== -1 && oldPos !== i) moved++;\n    lines.push(id + ': ' + (isReused ? 'reused' : 'created') + ' draft=' + (draft === '' ? '(empty)' : draft));\n  }\n  lines.push('reused=' + reused + ' created=' + created + ' moved=' + moved + ' misplaced=' + misplaced);\n  var verdict;\n  if (misplaced > 0) verdict = 'STATE BLEED';\n  else if (cfg.keymode === 'index' && created === 0 && moved === 0) verdict = 'INDEX LOOKS SAFE';\n  else if (cfg.keymode === 'id' && (moved > 0 || created > 0)) verdict = 'KEYS PRESERVE STATE';\n  else verdict = 'STABLE ORDER';\n  lines.push('VERDICT: ' + verdict);\n  return lines.join('\\n');\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-react-state",
+      "title": "React State, Effects & Hooks",
+      "description": "State snapshots and batching, functional updates, the rules of hooks, effects as synchronization with cleanup, stale closures, and the supporting cast of ref and memo tools.",
+      "prerequisites": [
+        "fe-react-components"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "hooks",
+          "state",
+          "useeffect",
+          "stale-closures",
+          "batching"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A component function runs, returns a description, and is forgotten - so where does the memory live? If a counter component re-runs on every click, why does it not reset to zero each time? The answer is state: storage that React keeps outside your function, attached to the component's position in the tree, and hands back on every render. Understanding this one indirection explains almost every React behavior that beginners find mysterious: why updates seem to batch, why a callback sometimes sees an old value, why hooks must be called in the same order every time. The previous lesson made components pure functions of their props; this lesson adds the memory that makes them interactive, and the discipline that keeps that memory honest.\n\n## useState and the render snapshot\n\nCalling useState with an initial value returns a pair: the current value and a setter function. The value is not a live variable - it is a snapshot, the value as of the render you are currently inside. When you call the setter, you are not assigning to a variable; you are asking React to schedule a new render with a new value. Your current function keeps running with the old snapshot until it finishes. This is why reading the value immediately after setting it prints the old number, and why three setter calls in one handler do not produce three intermediate screens. Since React 18, updates inside any handler are batched automatically: React collects all the setter calls from one event, then re-renders once with the final result. One event, one render, one commit to the page - that is the performance contract that makes the re-render model affordable.\n\n## Functional updates, and the lost-update trap\n\nThere are two ways to call a counter's setter. The direct form, setCount(count + 1), computes the new value from the snapshot in scope. Call it three times in one handler and all three calls compute the same thing - zero plus one - so the final count is one, not three. Two updates were silently lost. The functional form, setCount(c => c + 1), hands React a function instead of a value; React runs it against the latest queued state, so three calls stack correctly to three. The rule: whenever the next value depends on the previous one, use the functional form. The lab below makes the arithmetic visible. Set the number of setter calls in one handler, choose the direct or functional form, choose batched or legacy unbatched scheduling, and toggle the development-only strict double-render. Watch the final count and the render tally change, and find the LOST UPDATES verdict yourself before reading its explanation.\n\n{{widget:fe-react-state-widget-2}}\n\n## Lifting state up, and controlled inputs\n\nWhen two siblings need the same changing value, the value moves to their closest common parent and flows down as props to both; the parent also passes down the setter wrapped in a meaningful callback. React calls this lifting state up, and it is the entire answer to most sharing questions - no store required. The same pattern produces controlled inputs: the input's displayed value comes from state, and its change handler writes back to that state, so the screen and the data can never disagree. The cost of lifting is scope: every render of the parent re-describes its whole subtree, so lift only as high as the sharing genuinely requires.\n\n## The rules of hooks, and why they exist\n\nHooks - useState, useEffect, useRef and their relatives - must be called at the top level of the component, never inside conditions, loops or nested functions, and only from components or other hooks. The reason is mechanical, not ceremonial: React stores each component's hook values in a list, matched to your calls by order. First call gets slot one, second call gets slot two, on every render. If an if-statement skips a hook on one render, every later hook reads the wrong slot, and the component silently mixes up its own state. The lint rule from the tooling lesson enforces this because humans cannot. When you need conditional behavior, put the condition inside the hook's body or below all the calls, or split the conditional part into a child component that mounts and unmounts - mounting is the sanctioned way to make state appear and disappear.\n\n## useEffect: synchronize, do not orchestrate\n\nAn effect is an escape hatch for synchronizing with something outside React: a subscription, a timer, a network connection, a manual DOM measurement. It runs after the commit, and its dependency array tells React which values it reads; when any of them changes, React re-runs it. Return a cleanup function and React calls it before the next run and on unmount - that is where subscriptions are unsubscribed and timers cleared. In development, strict mode mounts, unmounts and remounts each component once to smoke out missing cleanups; if your effect breaks under the double invocation, the cleanup is wrong, and production unmounts would leak the same way. The deeper skill is knowing what is not an effect. Computing derived data from props or state is just arithmetic during render - no effect, no extra state. Responding to a click belongs in the handler, not in an effect watching a flag. Most effect bugs are effects that should not exist; the official docs phrase the test as: if there is no external system to synchronize with, you probably do not need an effect.\n\n## Stale closures, the classic bug\n\nA closure captures the variables of the render that created it. If an effect subscribes a callback once and that callback reads a value captured at subscription time, it will report that old value forever - the state moved on, the closure did not. This is the stale-closure bug, and it is the same shape as the lost-update trap: code reading a snapshot when it needed the current value. The drill below is a faithful miniature. A counter object lets you subscribe handlers and attach a logger; the broken version logs a snapshot taken at attach time and its unsubscribe function does nothing. Two independent bugs, each isolated by its own tests: make the logger read the live count, and make the returned cleanup actually remove the handler. In real React the fixes rhyme: read fresh state through the functional setter or a ref, list every value the effect reads in its dependencies, and always return the cleanup that undoes the subscription.\n\n{{widget:fe-react-state-widget-1}}\n\n## useRef, useMemo, useCallback: the supporting cast\n\nuseRef gives you a mutable box whose contents persist across renders without triggering one when written - the right home for a timer id, a previous value, or a DOM node handle. Where state is for values the screen shows, a ref is for values the screen does not. useMemo caches an expensive computation between renders whose inputs did not change, and useCallback caches a function identity so that memoized children can skip re-rendering. Treat both as performance tools with a cost - they add complexity and can themselves hold stale values - and reach for them when measurement shows a real problem, not by default. The ecosystem is also moving this work into tooling: the React Compiler automates much of this memoization, which is one more reason to write plain, pure components first and optimize with evidence second.\n\n## Place state as low as it can go\n\nA useful default is colocation: keep each piece of state in the smallest component that owns it, and lift only when a second consumer appears. A toggle buried inside one row does not belong in the page component, because every flip would re-describe the entire page. When a value is derived from other state, do not store it at all - compute it during render, which removes a whole class of synchronization bugs. And when the value truly belongs to the server, it is not client state; the data-fetching lesson in the next module covers the cache that should own it instead.\n\n## Failure mode: the effect that feeds itself\n\nSymptom: the page freezes or the network tab fills with the same request thousands of times; the dev tools warn about maximum update depth. Diagnosis: an effect sets state that is also in its own dependency array, or it depends on an object recreated fresh every render, so every commit schedules the effect again, which commits again - a loop. Fix: delete the state the effect was mirroring and compute it during render instead; if the effect genuinely fetches, depend on the primitive id, not the whole object, and guard against races with a cleanup flag. Then re-enable strict mode and confirm the double invocation is harmless. The loop is almost always a design smell - orchestration smuggled into an effect - rather than a missing memo.\n\n## Check yourself\n\nAnswer before the routing lesson. First, why does setCount(count + 1) called three times in one handler end at one, and what exact change makes it end at three? Second, what does React match hook calls by, and what breaks when a conditional skips one? Third, what is the test for whether something should be an effect at all, and what must every subscribing effect return?\n\n## What this lesson does not cover\n\nServer state - fetching, caching, mutations - is the next module's data lesson, and global client state placement is covered there too; do not reach for a store before those tools. The concurrent features and compiler evolve quickly, so verify current syntax in the official docs. What you have is the durable model: snapshots, scheduled renders, ordered slots, and effects as synchronization with cleanup.\n\n## Key takeaways\n\n- State lives outside the function; every render sees a snapshot, and setters schedule the next render rather than assigning.\n- Use the functional setter whenever the next value depends on the previous one; direct reads of the snapshot lose updates under batching.\n- Hooks are matched by call order: top level, every render, no conditions - the lint rule is load-bearing.\n- Effects synchronize with external systems and must clean up; derived data and event responses are not effects, and stale closures are snapshot bugs.",
+        "widgets": [
+          {
+            "id": "fe-react-state-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the stale logger and the no-op cleanup",
+              "hint": "Two independent bugs. attachLogger captures a snapshot of count at attach time - make the subscribed callback read the live count instead. And subscribe returns an empty cleanup - make it remove its handler from the list (indexOf + splice).",
+              "brokenCode": "function createCounter() {\n  let count = 0;\n  const handlers = [];\n  return {\n    increment() { count += 1; },\n    value() { return count; },\n    subscribe(handler) {\n      handlers.push(handler);\n      return () => {};\n    },\n    press(key) { for (const h of handlers) h(key); },\n    attachLogger(log) {\n      const snapshot = count;\n      return this.subscribe(() => log(snapshot));\n    },\n  };\n}",
+              "testCases": [
+                "(() => { const c = createCounter(); c.increment(); c.increment(); return c.value(); })() => 2",
+                "(() => { const c = createCounter(); const seen = []; c.attachLogger((n) => seen.push(n)); c.increment(); c.press('a'); return seen; })() => [1]",
+                "(() => { const c = createCounter(); const seen = []; c.attachLogger((n) => seen.push(n)); c.increment(); c.press('a'); c.increment(); c.press('b'); return seen; })() => [1,2]",
+                "(() => { const c = createCounter(); const seen = []; c.increment(); c.increment(); const stop = c.attachLogger((n) => seen.push(n)); c.press('a'); stop(); c.press('b'); return seen; })() => [2]",
+                "(() => { const c = createCounter(); const seen = []; c.subscribe(() => seen.push(c.value())); c.subscribe(() => seen.push(c.value())); c.increment(); c.press('x'); return seen; })() => [1,1]",
+                "(() => { const c = createCounter(); c.press('x'); return c.value(); })() => 0"
+              ]
+            }
+          },
+          {
+            "id": "fe-react-state-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Batching lab: clicks / form / mode / strict",
+              "initialState": "clicks=3 form=functional mode=batch strict=off",
+              "processFunction": "function process(input) {\n  var cfg = { clicks: '3', form: 'functional', mode: 'batch', strict: 'off' };\n  var tokens = String(input).split(/[\\s,]+/);\n  for (var t = 0; t < tokens.length; t++) {\n    var tok = tokens[t];\n    if (!tok) continue;\n    var sep = tok.search(/[=:]/);\n    if (sep <= 0) continue;\n    var key = tok.slice(0, sep).toLowerCase();\n    var val = tok.slice(sep + 1);\n    if (key === 'clicks' || key === 'form' || key === 'mode' || key === 'strict') cfg[key] = val;\n  }\n  if (!/^\\d+$/.test(cfg.clicks)) return 'clicks must be an integer from 1 to 20 (got ' + cfg.clicks + ')';\n  var clicks = parseInt(cfg.clicks, 10);\n  if (clicks < 1 || clicks > 20) return 'clicks must be an integer from 1 to 20 (got ' + clicks + ')';\n  if (cfg.form !== 'functional' && cfg.form !== 'stale') return 'form must be functional or stale (got ' + cfg.form + ')';\n  if (cfg.mode !== 'batch' && cfg.mode !== 'sync') return 'mode must be batch or sync (got ' + cfg.mode + ')';\n  if (cfg.strict !== 'on' && cfg.strict !== 'off') return 'strict must be on or off (got ' + cfg.strict + ')';\n  var finalCount = cfg.form === 'functional' ? clicks : 1;\n  var commits = cfg.mode === 'batch' ? 1 : clicks;\n  var renders = commits * (cfg.strict === 'on' ? 2 : 1);\n  var lines = [];\n  lines.push('updates scheduled: ' + clicks + ' (' + cfg.form + ')');\n  lines.push('final count: ' + finalCount);\n  lines.push('commits: ' + commits + ' (' + cfg.mode + ')');\n  lines.push('render calls: ' + renders + (cfg.strict === 'on' ? ' (strict double-invokes, dev only)' : ''));\n  var verdict;\n  if (cfg.form === 'stale' && clicks > 1) verdict = 'LOST UPDATES';\n  else if (cfg.form === 'stale') verdict = 'SINGLE UPDATE OK';\n  else if (cfg.mode === 'batch') verdict = 'BATCHED';\n  else verdict = 'UNBATCHED';\n  lines.push('VERDICT: ' + verdict);\n  return lines.join('\\n');\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-react-routing",
+      "title": "Client Routing & Navigation",
+      "description": "How a client router matches URLs, nested layouts and Outlets, loaders that fetch before render, URL state, route-level code splitting, and the SPA fallback deployment rule.",
+      "prerequisites": [
+        "fe-react-state"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "react-router",
+          "routing",
+          "loaders",
+          "url-state",
+          "spa-fallback",
+          "code-splitting"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Click a link on most modern web apps and notice what does not happen: the screen does not blank, the browser does not re-download the whole page, and your scroll position in the sidebar survives. Yet the URL changes, the back button works, and you can copy the address and send it to a colleague. That trick is client routing, and it is the last piece of the single-page application model this module has been building. A client router is a small library that watches the URL, decides which component tree describes the current address, and swaps only the part of the screen that differs. This lesson covers how the matching works, how nested routes share layouts, how loaders fetch data before the screen renders, and the deployment rule that everyone learns once the hard way - the refresh that returns a 404.\n\n## What a client router actually does\n\nThe browser gives every page a history stack and an API to push new entries without loading a document. A router builds on that. It intercepts clicks on its own Link component, calls the history API instead of letting the browser navigate, matches the new path against a route table, and renders the matched component. The back and forward buttons fire history events that the router also handles, so navigation stays coherent in both directions. Two habits follow. Use the router's Link for internal navigation - a plain anchor triggers a full document load and throws away all your component state - and keep plain anchors for external destinations. The diagram below traces one navigation from URL change to rendered view, including the branch every app needs and most forget: what renders when nothing matches.\n\n{{widget:fe-react-routing-widget-1}}\n\n## Nested routes: layouts that stay put\n\nReal screens are regions inside regions: an app shell with a sidebar, a settings area with its own tabs, a table with a detail pane. Route tables express this as nesting: a parent route renders the shared layout and declares a hole - react-router calls it an Outlet - where the matched child renders. When navigation moves between siblings under the same parent, the parent does not remount; the sidebar keeps its scroll, its open menus, its state. This is the component-tree model from the first lesson applied to whole pages, and it is why route structure deserves the same design care as component structure. An index route is the child that renders at the parent's exact path, the default content of the hole. Layout routes can even exist purely to group children under shared chrome without adding a path segment.\n\n## Loaders: fetch before you render\n\nThe naive pattern fetches inside the component: render a spinner, start the request in an effect, render again when data lands. Nest three such components and the requests run in sequence - each child only mounts after its parent's data arrived - which is the request waterfall the performance module will teach you to hate. Modern react-router inverts the order: a route can declare a loader, a function that fetches everything that route needs, and the router starts all matched loaders in parallel the moment navigation begins, then renders the tree with data already in hand. Actions are the write-side twin: they handle form submissions and mutations, then the router revalidates the affected loaders so the screen reflects the change. You do not have to adopt the full data layer on day one, but you should know the shape of the problem it solves: fetching should start at navigation, not at mount, and siblings should fetch in parallel, not in a chain.\n\n## Route-level code splitting\n\nThe route table is the natural seam for splitting your bundle. The bundlers lesson taught dynamic import as the mechanism; the router supplies the policy: declare each heavy route's element lazily, and the build emits a chunk per route that downloads only when someone navigates there. The settings area with its chart library should not tax a user who only ever opens the dashboard. Pair each lazy route with a small suspense fallback so the swap shows a skeleton instead of a blank, and keep the shared shell in the main chunk so navigation never re-downloads the chrome. Measure the result in the network panel: first load should fetch the shell plus one route, not the whole application.\n\n## The URL is state you can share\n\nFilters, sort order, the selected tab, the current page of a table - if a colleague would want to send you the exact view they are looking at, that state belongs in the URL's search parameters, not in a component's memory. Read them with the router's search-params hook, write them by navigating with new parameters, and the back button becomes an undo for free. This site practices what it preaches: the glossary deep-links to a term by hash, and the search palette and lesson pages keep their place in the address bar. The discipline is deciding which state is shareable - a filter is, an open dropdown usually is not - and putting exactly that subset in the address. The state-management lesson in the next module generalizes this into the three homes of client state: local, server, and URL.\n\n## Dynamic segments and honest params\n\nPaths like /users/:id declare a parameter, and the router hands it to the page as a string - always a string, even when it looks like a number. Parse and validate it at the boundary: a billing page given a non-numeric id should render the not-found branch, not crash halfway through a fetch. Treat params as user input, because they are: anyone can type anything into the address bar. The same matches that produced the params also give you the route hierarchy, which is how breadcrumb trails are derived rather than hand-maintained - one source of truth, the URL, describing both where you are and how you got there.\n\n## The SPA fallback, and the refresh that 404s\n\nHere is the deployment rule. Your route table lives in JavaScript, but a hard refresh or a pasted link hits the server first, and the server has no file at /settings/billing - only index.html exists. Without configuration it answers 404. The fix is a fallback rule: serve index.html for any path that does not match a real file, so the app boots and the router takes over. On Cloudflare Pages, where this very site is hosted, that is a _redirects file with a single catch-all line; other hosts call it rewrites. The fallback must not swallow real assets or your API, which is why the rule is ordered after static files. And note the honest limit: a fallback answers every path with status 200, so a genuinely missing page is your router's 404 route's job - the not-found branch in the diagram - not the server's.\n\n## Scroll, focus, and the polish nobody notices until it is missing\n\nFull page loads reset scroll naturally; client navigations do not, which produces the classic bug where the next page opens at the bottom because the previous one ended there. Restore scroll to top on forward navigation, but respect the browser's own restoration on back and forward, and skip the reset when the URL targets an anchor. Focus matters too: after a navigation, move focus somewhere sensible or announce the change, because a screen reader user otherwise has no signal that the screen swapped - the accessibility module covers the patterns. This site fixed exactly these bugs in its own shell, which is a useful reminder that routing polish is not framework magic; someone writes the effect, and now that someone can be you.\n\n## Choosing the routing and data strategy\n\nThe router is only half the decision; the other half is where data fetching lives. The exercise below compares four coherent packages for an internal admin tool: a client router with loaders, plain routes with effect fetching, a server-rendered meta-framework, and plain multi-page navigation. There is no universal winner - an internal tool behind a login has different constraints than a public storefront - so commit to a choice and justify it against the scenario before revealing the metrics.\n\n{{widget:fe-react-routing-widget-2}}\n\n## Failure mode: the refresh that 404s\n\nSymptom: navigation inside the app works perfectly, but refreshing any deep page - or pasting its link into a new tab - returns the host's 404 page. Diagnosis: the server is looking for a file at that path; the route only exists in the client's route table, and no fallback rule was configured. Fix: add the host's SPA fallback so unmatched paths serve index.html, keep it ordered after real assets, deploy, and then test the three cases that matter: deep refresh, pasted link, and a genuinely bogus path, which should show your own not-found route rather than the host's error page. Add that test to your deploy checklist; it is the single most common single-page-app deployment defect.\n\n## Check yourself\n\nAnswer before the next module. First, why does a plain anchor throw away component state while the router's Link does not? Second, what request pattern do loaders eliminate, and when exactly do matched loaders start? Third, what does the SPA fallback rule do, what must it not swallow, and which component owns the genuinely-missing-page case?\n\n## What this lesson does not cover\n\nServer-side rendering and meta-frameworks get their own module later in this track; data caching, retries and mutations in depth are the next module's fetching lesson. Router APIs evolve - check the official react-router docs for current syntax - but the model here is stable: history, matching, nesting, data-before-render, and the fallback.\n\n## Key takeaways\n\n- A client router swaps component trees on URL changes without document loads; use its Link internally and plain anchors externally.\n- Nested routes keep shared layouts mounted; the Outlet is the hole where matched children render.\n- Loaders start fetching at navigation in parallel, killing the mount-time request waterfall; actions handle writes and revalidation.\n- Shareable view state belongs in the URL; deploy needs an SPA fallback, and your own 404 route owns the missing-page case.",
+        "widgets": [
+          {
+            "id": "fe-react-routing-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Client route match and render",
+                "nodes": [
+                  {
+                    "id": "url",
+                    "label": "URL change",
+                    "type": "input",
+                    "icon": "link",
+                    "description": "A Link click pushes a history entry, or the back/forward buttons fire a history event. No document load happens."
+                  },
+                  {
+                    "id": "router",
+                    "label": "Router",
+                    "type": "process",
+                    "icon": "route",
+                    "description": "The router reads the new path and walks its route table, ranking matches from most specific to least."
+                  },
+                  {
+                    "id": "match",
+                    "label": "Route match?",
+                    "type": "decision",
+                    "icon": "git-branch",
+                    "description": "Does any route pattern match the path? Every app needs both branches; the no-branch is the one teams forget."
+                  },
+                  {
+                    "id": "layout",
+                    "label": "Layout route",
+                    "type": "process",
+                    "icon": "layout-template",
+                    "description": "The matched parent renders the shared chrome - sidebar, header - and declares an Outlet where the child will render."
+                  },
+                  {
+                    "id": "loader",
+                    "label": "Loader",
+                    "type": "process",
+                    "icon": "download",
+                    "description": "Matched loaders started in parallel at navigation time; the tree renders with their data already in hand."
+                  },
+                  {
+                    "id": "page",
+                    "label": "Page element",
+                    "type": "process",
+                    "icon": "file-text",
+                    "description": "The matched leaf renders into the Outlet with loader data. Siblings under the same layout swap without remounting it."
+                  },
+                  {
+                    "id": "notfound",
+                    "label": "404 element",
+                    "type": "process",
+                    "icon": "file-question",
+                    "description": "No pattern matched: render your own not-found route inside the app shell, with a way back. The SPA fallback means the server cannot do this for you."
+                  },
+                  {
+                    "id": "view",
+                    "label": "Rendered view",
+                    "type": "output",
+                    "icon": "monitor",
+                    "description": "The commit: only the changed region updates. Scroll resets on forward navigation; focus moves somewhere sensible."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "url",
+                    "to": "router"
+                  },
+                  {
+                    "from": "router",
+                    "to": "match"
+                  },
+                  {
+                    "from": "match",
+                    "to": "layout",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "match",
+                    "to": "notfound",
+                    "label": "no"
+                  },
+                  {
+                    "from": "layout",
+                    "to": "loader"
+                  },
+                  {
+                    "from": "loader",
+                    "to": "page"
+                  },
+                  {
+                    "from": "page",
+                    "to": "view"
+                  },
+                  {
+                    "from": "notfound",
+                    "to": "view"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "fe-react-routing-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You are building an internal admin tool behind a login: tables, filters, forms, shareable filtered URLs. SEO is irrelevant, the team knows React, and the tool must feel fast between pages. Which routing and data package do you choose?",
+              "requireJustification": true,
+              "explanation": "Behind a login with SEO irrelevant, server rendering buys little, and a client router with loaders gives fast navigation, parallel fetching and shareable URLs with the least machinery. Effect fetching is workable but re-creates waterfalls and caching by hand; a meta-framework is the right call when public pages, SEO or streaming become requirements; plain multi-page navigation is simplest to deploy but throws away the fast, stateful navigation the scenario asks for.",
+              "options": [
+                {
+                  "id": "router-loaders",
+                  "name": "Client router + loaders",
+                  "description": "react-router with nested routes and per-route loaders/actions; data starts at navigation, cache and revalidation handled by the router layer.",
+                  "pros": [
+                    "Parallel data-before-render kills mount-time waterfalls",
+                    "Nested layouts keep state; URLs stay shareable"
+                  ],
+                  "cons": [
+                    "One more data layer to learn beyond components",
+                    "Loader/action conventions must be followed consistently"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "plain-effects",
+                  "name": "Plain routes + effect fetching",
+                  "description": "A minimal route table; each page fetches in an effect on mount and manages its own loading and error state.",
+                  "pros": [
+                    "Least new API surface; everything is plain components",
+                    "Fine for a handful of independent pages"
+                  ],
+                  "cons": [
+                    "Nested pages fetch in sequence unless you hoist manually",
+                    "Caching, retries and race guards are hand-rolled per page"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 5,
+                    "complexity": 3,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "meta-ssr",
+                  "name": "Meta-framework (SSR)",
+                  "description": "A framework like Next.js renders on the server per request and hydrates on the client; routing is file-based.",
+                  "pros": [
+                    "First paint is fast and public pages are indexable",
+                    "One integrated model for routing, data and rendering"
+                  ],
+                  "cons": [
+                    "A server runtime to deploy and pay for behind a login",
+                    "Server/client boundaries add concepts the tool may not need"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 7,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "mpa",
+                  "name": "Multi-page navigation",
+                  "description": "Plain anchors and full document loads between server-rendered pages; no client router at all.",
+                  "pros": [
+                    "Simplest deployment and mental model",
+                    "No client state to lose between pages"
+                  ],
+                  "cons": [
+                    "Every navigation is a full reload; filters and scroll reset",
+                    "Shareable URLs yes, fast stateful navigation no"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 4
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
