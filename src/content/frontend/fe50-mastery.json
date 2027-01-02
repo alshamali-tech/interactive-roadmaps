@@ -1,0 +1,332 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe50-mastery",
+    "title": "Mastery & Interview",
+    "description": "Retrieval and interview rehearsal for the whole track: a spaced challenge bank over the six core areas, a timed frontend system mock with an offline question bank, and machine-coding drills that build real components under a clock.",
+    "order": 50
+  },
+  "lessons": [
+    {
+      "id": "fe-review-core",
+      "title": "Retrieval: Frontend Core",
+      "description": "Convert recognition into recall: an offline eight-question challenge bank across structure, style, language, framework, performance and accessibility, a two-bug chunk drill, and a spacing schedule that runs on the Review queue.",
+      "prerequisites": [
+        "fe-proj-capstone"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "review",
+          "retrieval",
+          "spaced-repetition",
+          "frontend"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "You finished the builds. The dashboard filters, the storefront totals in integer cents, the realtime board converges, the capstone ships offline. That feels like mastery, and it is - but it is mastery while the material is in front of you. An interview, a code review, a production incident: none of them hand you the lesson first. They ask, and you either retrieve or you stall. This lesson is the retrieval pass for the whole frontend track. It converts what you recognized while reading into what you can recall under a clock, and it hands you a schedule for keeping it that way.\n\n## Recognition Is Not Recall\n\nRereading a lesson feels productive because every sentence looks familiar. Familiarity is recognition: given the answer, you agree with it. Recall is the harder direction: given only the question, you produce the answer with nothing to lean on. Interviews test recall exclusively. So does debugging at 2 a.m., because the bug does not arrive with a link to the module that explains it. The fix is uncomfortable and well established: practice the direction you will be tested in. Close the lesson, face the question, attempt the answer, and only then check. Every failed attempt is not wasted time - it is the exact spot where the next review should aim.\n\n## How the Challenge Loop Works\n\nThe challenge widget below runs entirely offline. It shows a question, you write your answer in your own words, then you reveal the model answer and grade yourself honestly: full credit when your answer covers the substance, partial credit when you had the shape but missed a mechanism, zero when you blanked. There is no provider call and no fake scoring - the honesty is the point, because a generous self-grade just moves the failure to the real interview. Eight questions, about two minutes each, fits the fifteen-minute limit with a little slack. The bank spans the six areas the track keeps returning to: structure, style, language, framework, performance and accessibility.\n\n{{widget:fe-review-core-widget-1}}\n\n## A Spacing Schedule That Fits a Working Week\n\nCramming works for about a day. Spacing works for months. The Review page in this app already implements the schedule for you: completing a lesson enrolls it in a Leitner queue, and each successful recall pushes the next review out along a ladder of 1, 3, 7, 16 and 35 days - 62 days from first pass to graduation. A failed recall pulls the card back to the start, which is the system working, not failing. Compare the time budgets honestly: three spaced passes of one hour each cost the same 180 minutes as one three-hour cram, but the spaced version intercepts forgetting three separate times. The schedule only asks for a few minutes most days. The hard part is not the load; it is showing up on the day you would rather skip.\n\n## The Drill: A Utility You Have Written Before\n\nRetrieval is not only verbal. You should be able to rebuild the small utilities this track used without looking them up, because machine-coding rounds ask for exactly that. Here is one: chunk(arr, size) splits an array into consecutive groups of at most size items, so chunk of five items with size two gives groups of two, two and one - five is two times two plus one, and that leftover one is where broken implementations die. The version below has two independent bugs. One shows up only when the length does not divide evenly. The other shows up only when the caller looks at their array after the call. Run the tests, read which ones fail, and let the failing pattern tell you which bug is which before you touch the code. Assume size is at least one; guarding size zero is a fine follow-up exercise, not this drill.\n\n{{widget:fe-review-core-widget-2}}\n\nThe fix pattern is worth memorizing as a sentence: slice copies, splice cuts. A loop that walks the input by index and slices windows out of it cannot corrupt the caller's data and cannot lose the tail. When you can say why the broken version fails without running it, you have recalled the mutation lesson from the JavaScript module instead of re-reading it.\n\n## Six Areas, One Pass Each\n\nUse this checklist to aim your review week. For each area, the question to answer from memory is listed with the lesson that owns it. Structure: which elements are landmarks, and what does the accessibility tree get from semantic markup - fe-html-semantics. Style: how does specificity actually compare, and when does source order matter - fe-css-box-model. Language: what drains first after the current script, microtasks or timers, and why - fe-js-async. Framework: why does mutating state in place fail to re-render, and what do keys actually match - fe-react-state and fe-react-components. Performance: name the three Core Web Vitals and their good thresholds at the 75th percentile - fe-core-web-vitals. Accessibility: what does a native button give you for free that a clickable div must rebuild - fe-a11y-semantics. If an answer comes out thin, open that lesson, repair the gap, and let the queue schedule the retest.\n\n## What a Wrong Answer Tells You\n\nNot all misses are the same injury, and the repair differs. A blank - you could not start the answer - means the retrieval path was never built; reread the section once, then re-attempt the same question the same day, because the first successful recall is what lays the path down. A shape answer - you named the right idea but could not produce the mechanism, like saying microtasks go first without saying why - means the path exists but ends early; the repair is explaining the mechanism out loud to an empty room, in full sentences, until it runs without hesitation. A confident wrong answer is the most dangerous of the three, because nothing inside you flags it; that is precisely why the model answer must be revealed even when you feel sure. Keep a one-line log of each miss with its type. After a week the log is a map: blanks cluster in the areas you skipped, confident-wrongs cluster in the areas you only ever read.\n\n## Second-Layer Questions for Each Area\n\nThe bank asks the first-layer question; interviews pull the second layer. Structure: after naming the landmarks, what does a heading outline do for navigation, and why is one h1 per page a convention rather than a law. Style: after specificity, what does box-sizing: border-box change about a width, and why do teams set it globally. Language: after microtasks, what does a closure capture - the value or the variable - and how does that produce the stale-logger bug you fixed in the React module. Framework: after keys, when does an effect clean up, and what leaks if a subscription returns no cleanup. Performance: after naming LCP, what are its subparts - time to first byte, resource load delay, load duration, render delay - and which one dominates on a slow phone. Accessibility: after the button-versus-div answer, where does focus go when a dialog opens, and where must it return on close. Twelve second-layer checks, two per area; if you can answer all twelve from memory, the first layer is certainly safe.\n\n## The Blank-File Drill\n\nOnce a week, open an empty file and rebuild one small utility from nothing but its contract, with no editor history and no search. Twenty minutes is the whole budget: five to restate the contract as comments, ten to implement, five to test the edges you remember the track hammering - empty input, one item, the non-dividing tail, the caller's array afterwards. Good candidates rotate: chunk one week, a debounce with cancel the next, then a groupBy, then a clamp. The point is not the utility - you will rarely ship these exact functions - the point is that the contract-to-code direction is the one interviews and incidents actually run. When your version diverges from the lesson's, diff them honestly and write down which edge you forgot; that edge, not the whole function, is what goes on the review queue.\n\n## A Second Contract to Rehearse: Debounce With Cancel\n\nRotate this one into the blank-file drill early, because the machine-coding lesson leans on it. The contract: debounce(fn, wait) returns a wrapped function; calling the wrapper schedules fn with the latest arguments after wait quiet milliseconds; a new call inside the window cancels the previous schedule, so only the last call fires; and the wrapper exposes a cancel method that drops any pending call without firing it. The edges that separate a pass from a fail: the timer must live outside the wrapper's per-call scope, or every call gets its own timer and nothing is ever debounced; the arguments and the receiver must be captured from the latest call, not the first; and cancel must actually clear the stored timer, because a component that unmounts with a pending call otherwise fires into a dead tree. Write it from memory, then test the two-timers bug deliberately by moving the timer declaration inside the wrapper and watching the behavior break - seeing a bug you can now predict is recall working.\n\n## How to Run a Review Week\n\nA workable shape: day one, run the challenge bank cold and record the weak areas. Days two through four, repair one weak area per day and do the due cards in the Review queue - ten to fifteen minutes, not an evening. Day five, run the bank again and compare; the delta is your evidence, not your mood. Then hand off to the two interview lessons that follow this one: the system mock rehearses the talking direction, the machine-coding round rehearses the building direction. The glossary is your fast repair tool - every term links back to the lesson that teaches it - and Ctrl+K search finds any topic by name while the clock is not running.\n\n## Key Takeaways\n\n- Test yourself in the direction you will be judged: question first, answer produced, then checked.\n- Grade honestly; a partial answer is data about where the next pass should aim.\n- Space the passes along the 1, 3, 7, 16, 35 ladder; the queue already does the bookkeeping.\n- Rebuild small utilities from memory - slice copies, splice cuts - because interviews ask for exactly that.",
+        "widgets": [
+          {
+            "id": "fe-review-core-widget-1",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "challenge",
+              "difficulty": "mid",
+              "timeLimit": 15,
+              "challengeQuestions": [
+                {
+                  "question": "Which HTML elements give a page its landmarks without any ARIA, and why does a screen-reader user care?",
+                  "modelAnswer": "header, nav, main, aside and footer map to the banner, navigation, main, complementary and contentinfo landmark roles. Screen-reader users jump between landmarks instead of listening to every node, so semantic structure is navigation, not decoration."
+                },
+                {
+                  "question": "Two rules target the same element: .card p and #intro p. Which wins, and what actually decides?",
+                  "modelAnswer": "#intro p wins. Specificity compares columns: one id beats any number of classes, so (1,0,1) outranks (0,1,1). Source order only breaks a tie after specificity is equal; it never overrules a higher column."
+                },
+                {
+                  "question": "After the current script finishes, which runs first: a resolved promise callback or a setTimeout with zero delay? Why?",
+                  "modelAnswer": "The promise callback. Microtasks drain completely before the next macrotask, and setTimeout schedules a macrotask. Any microtasks queued while draining also run before the timer gets its turn."
+                },
+                {
+                  "question": "Why does mutating state in place fail to re-render a React component, and what is the minimal fix?",
+                  "modelAnswer": "React compares state by reference with Object.is. Mutating an object or array keeps the same reference, so no change is detected. Create a new value - spread, map, filter - so the reference changes and the update is seen."
+                },
+                {
+                  "question": "Name the three Core Web Vitals and the threshold that counts as good for each.",
+                  "modelAnswer": "LCP at or under 2.5 seconds, INP at or under 200 milliseconds, CLS at or under 0.1 - each judged at the 75th percentile of real-user sessions, not on a developer laptop."
+                },
+                {
+                  "question": "Beyond styling, what does a native button give you that a div with onClick must rebuild?",
+                  "modelAnswer": "Keyboard activation with Enter and Space, focusability in tab order, and the button role for assistive technology. The div needs tabindex, key handlers and role to catch up, and it usually ships missing all three."
+                },
+                {
+                  "question": "How do == and === treat null and undefined, and which single comparison catches both at once?",
+                  "modelAnswer": "Loose equality treats null and undefined as equal to each other and to nothing else; strict equality keeps them distinct. The idiom value == null is true for exactly null and undefined, which makes it a deliberate both-check."
+                },
+                {
+                  "question": "A list re-orders and the inputs inside its rows keep the wrong values. What is the likely bug and the fix?",
+                  "modelAnswer": "Index used as the React key. Keys match items to state, so with index keys the state follows the position, not the item. Use a stable id from the data as the key so state travels with its row."
+                }
+              ]
+            }
+          },
+          {
+            "id": "fe-review-core-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix chunk: keep the tail, keep the input",
+              "brokenCode": "function chunk(arr, size) {\n  const out = [];\n  while (arr.length >= size) {\n    out.push(arr.splice(0, size));\n  }\n  return out;\n}",
+              "hint": "Two independent bugs. Walk five items with size two and watch the tail; then ask what splice does to the caller's array after the call. slice copies, splice cuts.",
+              "testCases": [
+                "chunk([1, 2, 3, 4], 2) => [[1, 2], [3, 4]]",
+                "chunk([1, 2, 3, 4, 5], 2) => [[1, 2], [3, 4], [5]]",
+                "chunk([], 3) => []",
+                "chunk([7], 3) => [[7]]",
+                "(() => { const a = [1, 2, 3, 4]; chunk(a, 2); return a.length; })() => 4",
+                "chunk([1, 2, 3], 3) => [[1, 2, 3]]"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-interview-frontend",
+      "title": "Mock Frontend Interview",
+      "description": "A timed senior system-design mock with a six-question offline bank: the four-beat answer frame, a numeric photo-feed walkthrough, state placement, and committing to an architecture under pushback.",
+      "prerequisites": [
+        "fe-review-core"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 50,
+        "tags": [
+          "interview",
+          "system-design",
+          "frontend",
+          "communication"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A frontend system interview is forty-five minutes in which you design something like a feed, an editor or a dashboard out loud, and a senior engineer decides whether they would trust you with their codebase. It is not a trivia quiz. The interviewer is watching how you turn a vague prompt into requirements, how you place state, how you choose a rendering and delivery strategy, and whether you name failure modes before they have to ask. This lesson rehearses that conversation with a timed mock that runs offline, and it gives you the answer frame and the worked numbers that make your reasoning concrete instead of hand-wavy.\n\n## What a Frontend System Interview Actually Tests\n\nFour things, roughly in order. First, requirements: do you ask who uses this, on what devices and networks, at what scale, before drawing boxes. Second, data and state: where does each piece of state live - server cache, client store, URL, component - and what happens when two copies disagree. Third, rendering and delivery: CSR, SSR, SSG or a per-route mix, and what that choice does to first paint, interactivity and SEO. Fourth, failure and quality: offline, retries, races, accessibility, and how you would measure whether the thing is actually fast for real users. An answer that nails the diagram but skips the failure modes reads as junior. An answer with a modest diagram and honest failure handling reads as senior.\n\n## The Four-Beat Answer Frame\n\nUse the same frame every time so the structure costs you no willpower. Beat one, requirements: restate the prompt as two or three constraints and one number - users, items, latency budget - and say what you are deliberately not building. Beat two, data and state: name the entities, the cache keys, and the ownership of each piece of state. Beat three, render and deliver: commit to a rendering mode per surface and say what it buys and costs. Beat four, failure and measurement: name two failure modes with their fixes, and the metric you would watch at the 75th percentile. With six questions in forty-five minutes you have seven and a half minutes each: spend the first minute or two on requirements, three or four on the core design, and the last two on failure and metrics. The frame is not a script; it is a floor you never fall below.\n\n## The Questions That Buy You Information\n\nRequirements is not a ritual; each question should change a design decision, and you should say which. What is the device and network mix - a mobile-heavy audience on metered connections kills eager image loading before any framework is chosen. Read-to-write ratio - a feed is read-dominated, so cache aggressively and accept brief staleness; an editor is write-dominated, so conflict handling moves to the center. Does search engines need the content - public marketing pages need server-rendered or prerendered HTML, a logged-in dashboard does not. How big is the team - twelve engineers maintain one codebase more cheaply than five deployed frontends. What is the latency budget - name a number, like LCP under two and a half seconds at the 75th percentile, because a budget turns opinions into arithmetic. And what happens offline - if the answer is nothing, say so explicitly and move on; an examined non-requirement is still a requirement decision. Three or four of these, asked out loud with their consequences, is the strongest opening minute available to you.\n\n## State Placement: The Four Homes\n\nEvery piece of frontend state lives in one of four homes, and the interview move is naming the home and the reason. The server cache holds data the server owns - feeds, profiles, prices; it is a copy, so it needs keys, freshness windows and invalidation, and the failure mode is drift between the copy and the truth. The client store holds what only the client knows - the open panel, the draft filter, the optimistic edit; its failure mode is two components keeping private copies that disagree. The URL holds state worth sharing or surviving a refresh - the active tab, the search query, the page cursor; its failure mode is a back button that loses the view. Local component state holds the ephemeral - the input's current text, hover, focus; promote it only when a second consumer appears. When the interviewer asks where a like-count lives, the senior answer is: server cache for the truth, an optimistic client overlay for the instant feedback, and a rollback path when the write fails - three homes, one sentence each.\n\n## Worked Example: A Photo Feed\n\nPrompt: design a photo feed for a mobile-heavy audience. Requirements beat: assume two hundred items per page, JSON metadata about three kilobytes per item, images around one hundred fifty kilobytes each, and a good LCP target of two and a half seconds at the 75th percentile. Data beat: cursor pagination, not offsets, so insertions do not shift pages; a normalized client cache keyed by item id so a like updates one record, not five screens. Now the numbers that make the delivery beat concrete. The metadata is two hundred times three, six hundred kilobytes - fine. Eager-loading every image is two hundred times one hundred fifty kilobytes, thirty thousand kilobytes, about 29.3 megabytes - catastrophic on a phone. Loading only the first screen, eight images, is twelve hundred kilobytes, about 1.17 megabytes, and the rest lazy-load with reserved width and height so nothing shifts. Rendering beat: a virtualized list keeps roughly fifteen items mounted instead of two hundred; at twelve DOM nodes per item that is one hundred eighty nodes instead of twenty-four hundred, a thirteen-fold reduction the interviewer can verify mentally. Failure beat: stale-while-revalidate so a revisit paints instantly, a retry with backoff on the page fetch, and skeletons instead of spinners so the layout is stable. Measurement beat: LCP, INP and CLS from real users, not your laptop.\n\n{{widget:fe-interview-frontend-widget-1}}\n\n## How the Offline Self-Run Works\n\nThe mock above is a real interview, not a placeholder - the six-question bank is authored, so the whole loop runs with no provider connected. You get the question and the clock; you write your full answer before revealing anything; then the model answer appears and you score yourself from one to five. Six questions at a maximum of five points each is thirty points; the report averages them and shows the spread, because one brilliant answer and five blank ones is a different problem from six mediocre ones. Score the substance, not the prose: did you name the cache key, the failure mode, the metric. If you want the live conversational version, connect a provider in settings and the same widget becomes a probing interviewer - but the offline form is the rehearsal you can repeat on a train.\n\n## Committing Under Pushback\n\nMidway through, a good interviewer pushes: why not the other architecture? The wrong responses are folding instantly or defending forever. The right response is a committed choice with named tripwires - I would pick this because of these constraints, and I would switch if this specific fact changed. The trade-off below rehearses exactly that moment on a realistic product: a public marketing site, a logged-in dashboard, and a docs section, one team. Pick an option, write the justification, then read the explanation and argue with it. If your justification does not mention team size, SEO weight and dashboard interactivity, you have not found the actual decision axes yet.\n\n{{widget:fe-interview-frontend-widget-2}}\n\n## A Second Worked Prompt: The Collaborative Editor\n\nPrompt: a shared notes editor, small teams, occasional offline. Requirements beat: write-dominated, so the interesting state is the document and who else is in it; assume a fast typist produces about five operations per second, which is three hundred per minute - far too many to broadcast individually, so batch on a short window. Data beat: the document is an operation log with a server-assigned order; each client applies local operations immediately and reconciles on ack, which is the optimistic-edit loop from the realtime project wearing different clothes. Presence is a lease, not a boolean: a heartbeat every ten seconds with a thirty-second expiry, so a crashed tab stops haunting the avatar bar. Delivery beat: the editor shell can prerender, but the document itself loads client-side behind auth - do not server-render secrets into shared HTML. Failure beat: offline edits queue in IndexedDB and replay idempotently by operation id, so a retry cannot double-apply; conflicting edits converge because the server order is the single truth. Measurement beat: time from keystroke to local paint, and ack latency at the 75th percentile - not server CPU. If the interviewer pulls the conflict thread deeper, that is the system-design track's CRDT lesson, and saying so is a pointer, not a dodge.\n\n## Calibrating Your Self-Score\n\nA five on the feed question named cursor pagination with a reason, normalized cache keys, lazy images with reserved dimensions, virtualization with a node-count argument, one named failure mode with its fix, and a p75 metric. A three had the right architecture words - virtualize, cache, lazy-load - but no numbers, no keys, and no failure mode until the model answer supplied them. A one listed technologies. Score yourself against that ladder, not against how fluent you felt; fluency is exactly what recognition produces, and this rehearsal exists to strip it away. Write the score and one sentence about the gap before moving to the next question, because the sentence is what the review queue will show you in three days.\n\n## What the Interviewer Scores\n\nMost rubrics converge on four rows. Communication: could they follow you without reading your mind - signposting beats, stating assumptions. Correctness: does the design actually work - cache keys that collide, races you did not guard, hydration you assumed away. Trade-offs: did you compare at least two options and commit with reasons. Depth: when they pulled one thread - say, why cursor pagination - did the answer get more specific or vaguer. Notice that none of these rows reward exotic technology names. A boring design defended precisely beats an exotic one defended vaguely, every time.\n\n## Pointers Across the Tracks\n\nThis mock is the frontend flavor of a family. The backend track's be-interview-system rehearses API and data-heavy designs; the system-design track's sd-mock-interview runs the large-scale version with estimation on a clock; the architecture track's sa-architecture-interview rehearses the judgment layer - boundaries, build versus buy, quality attributes. And the behavioral round is its own skill with its own lesson, be-interview-behavioral: stories with evidence, not adjectives. If your frontend answers are solid but your estimates wobble, the gap is in the system-design track, not here - follow the pointer instead of re-reading this lesson. Schedule the mock itself like any other card: completing this lesson enrolls it in the Review queue, so the next cold run lands on the ladder rather than on your mood. Alternate it with the machine-coding round - one talking rehearsal, one building rehearsal - because the two directions decay at different rates and a strong score in one hides a weak score in the other.\n\n## The Last Five Minutes: Summarize and Ask\n\nWhen the interviewer says time is nearly up, do not trail off mid-component. Spend ninety seconds summarizing in the four-beat order: the constraints you assumed, the state homes you chose, the delivery strategy you committed to, and the two failure modes you would harden first with more time. A summary that mirrors your opening frame tells the interviewer the structure was real, not decorative. Then ask one question that only someone who actually designed this system would ask: how does the team currently invalidate the feed cache after a write, or what does the on-call rotation see when image delivery degrades. Questions like that do double duty - they probe the team's real constraints and they demonstrate that your design was aimed at operations, not at the whiteboard. Avoid the generic culture question here; the behavioral round has its own lesson and its own time. If a gap was left open - say the offline story was deferred - name it in the summary as a deliberate scope cut with the reason, because an examined gap scores better than a silent one, in interviews exactly as in the machine-coding round.\n\n## Key Takeaways\n\n- Run the four-beat frame every time: requirements, data and state, render and deliver, failure and measurement.\n- Make it numeric: 600 KB of metadata is fine, 29.3 MB of eager images is not, and virtualization is a 13x node reduction.\n- Commit with tripwires: name the fact that would change your architecture, and you turn pushback into a strength.\n- Score substance over prose, and follow the cross-track pointers to the exact gap the mock exposes.",
+        "widgets": [
+          {
+            "id": "fe-interview-frontend-widget-1",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "interview",
+              "topic": "Frontend system design and the browser platform",
+              "difficulty": "senior",
+              "timeLimit": 45,
+              "maxQuestions": 6,
+              "challengeQuestions": [
+                {
+                  "question": "Design a photo feed for a mobile-heavy audience: requirements, data and state, rendering and delivery, and the failure modes you would name out loud.",
+                  "modelAnswer": "Clarify device mix, scale and a latency budget first. Cursor pagination with a normalized client cache keyed by item id; virtualized list with lazy images that reserve width and height to protect CLS. Server-render or prerender the shell for LCP; skeletons, retry with backoff, stale-while-revalidate on revisit. Name stale-cache and double-fetch failure modes and watch LCP, INP, CLS at p75."
+                },
+                {
+                  "question": "Design autocomplete for a search box: the client-server split, caching, the race you must guard, and keyboard accessibility.",
+                  "modelAnswer": "Debounce around 300 ms; cache by normalized query prefix; server owns ranking, client caps results. Guard the race with a monotonic request id or AbortController so a stale response cannot overwrite a fresh one. Listbox and option roles, aria-activedescendant, arrows plus Enter plus Escape, and a polite announcement of the result count."
+                },
+                {
+                  "question": "Your dashboard's LCP regressed from 2.1 to 4.3 seconds after a release. Walk the investigation.",
+                  "modelAnswer": "Confirm in real-user data at p75, not just lab runs. Identify the LCP element and split its subparts: TTFB, resource load delay, load duration, render delay. Diff the release for a heavier hero image, a render-blocking font or stylesheet, or a client-side data waterfall. Fix the dominant subpart first and add a CI budget so the regression cannot recur silently."
+                },
+                {
+                  "question": "The team wants offline support for a note-taking PWA. Choose a caching strategy per resource and explain the update story.",
+                  "modelAnswer": "Precache the hashed app shell cache-first; navigations network-first with cache fallback; static assets stale-while-revalidate. Note mutations queue in IndexedDB and replay via background sync, idempotent by mutation id. Versioned caches with a controlled skipWaiting and clients.claim plus a refresh prompt, so old tabs never mix shell versions."
+                },
+                {
+                  "question": "Make the case for or against micro-frontends for a twelve-engineer product team.",
+                  "modelAnswer": "Default against: one app with module boundaries and a shared design system is cheaper to build, test and staff. Micro-frontends pay duplicated runtimes, version skew and integration testing; justify them only when genuinely separate teams need independent deploy cadences, and then name the contracts - shared dependencies, routing, design tokens - before adopting."
+                },
+                {
+                  "question": "Where do auth tokens live in the browser, and what changes when the app moves to an SSR meta-framework?",
+                  "modelAnswer": "Prefer HttpOnly, Secure, SameSite cookies so script cannot read the token; defend state-changing calls against CSRF with SameSite plus a token. If bearer tokens are unavoidable, keep them in memory with silent refresh, never localStorage. SSR adds server-side session reads and care that no token leaks into serialized HTML during hydration."
+                }
+              ]
+            }
+          },
+          {
+            "id": "fe-interview-frontend-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "The interviewer pushes back: one architecture for a product with a public marketing site, a logged-in dashboard and a docs section, built by one team of twelve. Commit to an option and defend it - and name the fact that would change your mind.",
+              "requireJustification": true,
+              "options": [
+                {
+                  "id": "spa-csr",
+                  "name": "One client-rendered SPA",
+                  "description": "A single SPA serves every surface; HTML is a shell and all content renders in the browser.",
+                  "pros": [
+                    "One deploy and one mental model",
+                    "Fastest in-app navigation after load",
+                    "Simplest hosting - static files only"
+                  ],
+                  "cons": [
+                    "Weak cold-load LCP on phones",
+                    "SEO for marketing and docs needs a prerender bolt-on",
+                    "Every section's code lands in shared bundles"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 4,
+                    "complexity": 3,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "ssr-meta",
+                  "name": "One SSR meta-framework, per-route rendering",
+                  "description": "One codebase; marketing and docs are static or server-rendered, the dashboard renders per request or on the client.",
+                  "pros": [
+                    "Per-route choice matches each surface's job",
+                    "Good LCP and SEO where they matter",
+                    "One team, one pipeline, shared design system"
+                  ],
+                  "cons": [
+                    "A server runtime and cache invalidation to own",
+                    "Hydration cost on the interactive dashboard",
+                    "Framework conventions shape every future choice"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "islands",
+                  "name": "Static-first with islands",
+                  "description": "Everything ships as HTML with zero JS by default; interactive regions hydrate as isolated islands.",
+                  "pros": [
+                    "Near-zero JS on marketing and docs",
+                    "Excellent default performance and cheap hosting",
+                    "Interactivity is explicit, not ambient"
+                  ],
+                  "cons": [
+                    "A heavily interactive dashboard fights the model",
+                    "Cross-island state needs manual plumbing",
+                    "Two paradigms for the team to staff"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "split",
+                  "name": "Two apps: static site plus SPA dashboard",
+                  "description": "Marketing and docs as a static site; the dashboard as its own SPA behind auth, on a subdomain or path.",
+                  "pros": [
+                    "Each app optimized for its actual job",
+                    "Independent deploys and blast-radius isolation",
+                    "No SSR server needed for either half"
+                  ],
+                  "cons": [
+                    "Auth and design system duplicated or shared as packages",
+                    "Navigation seams between the two apps",
+                    "Two pipelines, two dependency trees to maintain"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "There is no universally right answer - the senior signal is committing with reasons and naming tripwires. With one team of twelve, the SSR meta-framework usually wins because it keeps one codebase while letting each surface pick its rendering; the split wins when dashboard and marketing genuinely deploy on different cadences; islands win when docs dominate; the pure SPA wins only when SEO is irrelevant and cold-load LCP is not a budget. If your justification never mentions team size, SEO weight and dashboard interactivity, you have not found the decision axes."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-interview-machine-coding",
+      "title": "Machine Coding Round",
+      "description": "Build-a-component-under-time rehearsal: the thirty-minute protocol, worked contracts for autocomplete, modal and star rating, the stale-response race guard, and a five-question offline interview bank.",
+      "prerequisites": [
+        "fe-interview-frontend"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 50,
+        "tags": [
+          "interview",
+          "machine-coding",
+          "components",
+          "autocomplete"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "The machine-coding round is the part of a frontend interview where talking stops helping: forty-five minutes, a laptop, and a prompt like build an autocomplete, a star rating, an infinite list or a modal. You are judged on a working component, not a plan for one. The good news is that this is the most trainable round in the whole loop, because the components repeat and the failure modes repeat with them. This lesson gives you the thirty-minute protocol, a worked contract with a debugging drill, the three concurrency traps you must name out loud, and a timed mock that rehearses the build-or-explain direction offline.\n\n## What a Machine Coding Round Is\n\nThe format varies - some companies give thirty minutes, some sixty, some let you use a framework and some demand vanilla JavaScript - but the grading converges. Does it work on the happy path. Does it survive the edges: empty input, fast typing, double clicks, a failed request. Is it operable by keyboard and legible to a screen reader. And is the code readable enough that the interviewer can follow your state without asking. Notice what is not on the list: cleverness, abstraction for its own sake, pixel-perfect styling. Candidates fail this round by polishing the wrong axis - a beautiful dropdown that loses its keyboard focus is a fail with nice gradients.\n\n## The Thirty-Minute Protocol\n\nBudget the clock before you touch the keyboard. Two minutes clarifying the contract out loud: what triggers a search, what does empty input show, what is the result cap, what happens on failure. Three minutes on the state shape: write the fields down - query, results, status, activeIndex - because every bug you are about to have is a disagreement between two of these fields. Ten minutes on the happy path, end to end, ugly but working. Ten minutes on edges: the empty case, the stale response, the rapid re-query, the error retry. Five minutes on keyboard and labels, then stop. Two plus three plus ten plus ten plus five is thirty, and the protocol's real job is protecting the last fifteen minutes from being eaten by the first ten. If you are at minute twenty with no working happy path, cut scope out loud - that is a senior move, not a surrender.\n\n## The State Shape Is the Design\n\nBefore any JSX, write the fields and the rules between them. For the autocomplete: query is a string; results is an array; status is one of idle, loading, success, error; activeIndex is an integer or minus one for none. Now the invariants, because bugs are disagreements between fields: results only change when a request resolves or the query clears; activeIndex resets whenever results change, or it points at a row that no longer exists; status loading forbids issuing a second fetch; an empty query is a defined state, not an error. Say these out loud as you write them - the interviewer is scoring exactly this, the recognition that a component is a small state machine with a rendering attached. Candidates who skip this step do not avoid the state machine; they just discover its rules one failing test at a time, with the clock running.\n\n## Worked Contract: Autocomplete\n\nState the contract before coding: suggestions match by case-insensitive prefix, at most limit results are shown in input order, an empty query shows the first limit items, and no matches gives an empty list - not an error. That contract is small enough to test exhaustively, which is exactly why interviewers like it. The drill below implements it with two independent bugs, and the failing tests partition them cleanly: one bug is about casing, the other about the cap. Read the failing pattern before editing - tests that fail only on mixed-case inputs are telling you something different from tests that fail only when the list is longer than the limit.\n\n{{widget:fe-interview-machine-coding-widget-1}}\n\nThe fix is two lines of intent: normalize both sides to lowercase before comparing, and slice to the limit after filtering. Say it as a sentence in the interview before you type it - the interviewer scores the contract understanding, and the sentence proves it. Then extend out loud: debouncing the input, guarding the race, and the listbox keyboard semantics are the natural next ten minutes, which is exactly what the next sections rehearse.\n\n## Debounce, Throttle and the Race You Must Name\n\nTyping the word frontend is eight keystrokes. Without a debounce, that is eight requests for prefixes of the same word; with a three-hundred-millisecond trailing debounce, it is one request fired after the last keystroke - eight times less load and, more importantly, one result set instead of eight interleaved ones. A throttle is the other tool: at most one call per window, so a two-second scroll storm at a two-hundred-millisecond window fires ten times - right for scroll position, wrong for search-as-you-type. Name the difference before the interviewer asks. Then name the trap that survives even a debounce: two requests can still be in flight, and the network does not preserve order. If request A takes four hundred milliseconds and request B is issued one hundred milliseconds later but takes only one hundred fifty, B lands at 250 and A lands at 400 - the stale answer arrives last and overwrites the fresh one. The guard is a monotonic request id kept in a ref: on each resolve, compare against the latest id and drop the response if it is not the newest. AbortController is the alternative - abort the previous fetch when issuing a new one. Either is acceptable; not naming the race at all is not.\n\n## Infinite Scroll Without the Meltdown\n\nThe infinite list is the second-most-common prompt, and its failure modes are structural. Use an IntersectionObserver on a sentinel element rather than scroll-event arithmetic. Paginate by cursor, not offset, so insertions do not duplicate or skip items. Keep one fetch in flight with a boolean guard, and give failure a visible retry - a silent spinner that spins forever is the most common silent fail. Cap the DOM: fifty pages of twenty items is a thousand items, and at twelve nodes each that is twelve thousand nodes if you keep everything mounted - virtualize so only a window stays in the tree, the same thirteen-fold argument from the feed design applies here. And handle the end: an explicit end-of-list state, because an observer that keeps firing against an exhausted cursor is a bug the interviewer will absolutely trigger.\n\n{{widget:fe-interview-machine-coding-widget-2}}\n\n## Accessibility Under the Clock\n\nFive minutes buys more than candidates think. For the autocomplete: the input owns aria-expanded and points at a listbox; arrow keys move the active option, Enter commits, Escape closes; focus never leaves the input. For the modal: focus moves in on open and returns to the trigger on close, Tab cycles inside, Escape closes, and the dialog is labelled by its title. For the rating: arrow keys change the value and the current value is announced, not just colored. These are not exotic - they are the exact behaviors the accessibility module drilled, and naming them while you build is worth more than implementing half of them silently. If time runs out, say what is missing: an honest gap list reads as competence; a silent gap reads as ignorance.\n\n## Worked Contract Two: The Modal\n\nThe modal is the third repeat prompt, and its contract is almost entirely about focus. On open: focus moves to the first focusable element inside, or to the dialog itself if there is none; the trigger element is remembered. While open: Tab and Shift+Tab cycle within the dialog - a focus trap, which is a keydown handler that wraps at the edges, not a library you need; background scroll is locked; the dialog has role dialog, aria-modal true, and is labelled by its visible title. On close: Escape works, the backdrop click works if the product wants it, and focus returns to the remembered trigger - the step almost everyone forgets, and the one a keyboard user feels immediately. Test it the way the accessibility module taught: unplug the mouse. Open, tab around, escape, and check where focus landed. If you can narrate that contract in ninety seconds, implementing it in ten minutes is mechanical.\n\n## Worked Contract Three: The Star Rating\n\nSmall component, dense contract - which is why it repeats. Five stars, values one through five, and the semantics are a radio group, not five buttons: one name for the group, five options, exactly one checked. The keyboard map follows from that choice: arrow keys move and select within the group, Home goes to one, End goes to five, and Tab enters and leaves the group as a single stop - five tab stops for five stars is the giveaway that the semantics are wrong. The current value must be announced, not just painted: each option carries a label like three stars of five, so a screen reader hears the value the mouse user sees in gold. Read-only is a distinct state from disabled - a product page shows a read-only average to everyone, while disabled means the control exists but this user cannot change it right now, and the two announce differently. Hit areas stay at least forty-four pixels square even when the stars render smaller, because a touch target is a contract too. None of this is styling; all of it is behavior, and the grader's keyboard pass finds every missing piece in under a minute.\n\n## Vanilla or Framework: What Actually Changes\n\nAsk which is allowed, then say what stays identical either way: the contract, the state shape, the invariants, the keyboard semantics. What changes is the plumbing. In a framework, the timer lives in a ref so re-renders do not reset it, the stale-response guard compares against the latest id in a ref, and every subscription returns a cleanup from its effect - the modal's keydown listener and the observer both get removed on unmount, or a detached component keeps handling keys. In vanilla JavaScript, you own what the framework would do: a render function you call after each state change, manual listener removal on teardown, and discipline about not writing to the DOM from two places. Neither is harder conceptually; the framework version fails by leaking effects, the vanilla version fails by forgetting a re-render. Name your failure mode before it names you.\n\n## The Pre-Submit Checklist\n\nRead the grader's list backwards and turn it into sixty seconds of checks before you say done. Empty input: does the defined empty state appear. Fast input: type eight characters quickly - one request, newest result wins. Failure: kill the network in devtools - is there a visible error and a retry, not an eternal spinner. Keyboard: tab to the control, operate it fully, escape out, and confirm where focus lands. Announcements: does the result count or value change reach a screen reader through a live region or a label, not just pixels. Cleanup: unmount the component - any listener, timer or observer left behind. Six checks, one minute, and each one maps to a row on the rubric the interviewer is holding.\n\n## What Separates Pass From Fail\n\nInterviewers debrief in patterns. Pass: clarified the contract, wrote the state shape down, got a working path early, named the race before being asked, guarded the stale response, keyboard worked, gaps were declared. Fail: started typing in minute one, discovered the empty-query case at minute forty, let the last response win regardless of order, shipped a mouse-only widget, and spent the final ten minutes on border radius. Every item on both lists is a decision you can rehearse, which is the entire point of this module. Run the mock above cold, read the model answers, and run it again in three days - the Review queue will schedule it for you. Alternate it with the system mock from the previous lesson so each week rehearses both directions, and keep one blank-file utility drill in the same week; three short rehearsals beat one long session, for the same spacing reasons the review lesson laid out.\n\n## Key Takeaways\n\n- Budget the clock: 2 clarify, 3 state shape, 10 happy path, 10 edges, 5 keyboard - and protect the last fifteen minutes.\n- State the contract as a sentence before coding: case-insensitive prefix, capped results, empty query defined.\n- Name the race even when debounced: the stale response can land last; guard with a request id or abort.\n- Keyboard and labels are five minutes of work that decide the round; declare gaps instead of hiding them.",
+        "widgets": [
+          {
+            "id": "fe-interview-machine-coding-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the suggestion matcher",
+              "brokenCode": "function matchSuggestions(items, query, limit) {\n  return items.filter((item) => item.startsWith(query));\n}",
+              "hint": "The contract: case-insensitive prefix, at most limit results, input order preserved. The code honors neither the casing nor the cap. Normalize both sides, then cut.",
+              "testCases": [
+                "matchSuggestions(['apple', 'apricot', 'banana'], 'ap', 5) => ['apple', 'apricot']",
+                "matchSuggestions(['Apple', 'apricot'], 'ap', 5) => ['Apple', 'apricot']",
+                "matchSuggestions(['aa', 'ab', 'ac'], 'a', 2) => ['aa', 'ab']",
+                "matchSuggestions(['apple'], 'z', 5) => []",
+                "matchSuggestions(['a', 'b', 'c'], '', 2) => ['a', 'b']",
+                "matchSuggestions([], 'a', 3) => []"
+              ]
+            }
+          },
+          {
+            "id": "fe-interview-machine-coding-widget-2",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "interview",
+              "topic": "Machine coding: build a component under time",
+              "difficulty": "mid",
+              "timeLimit": 30,
+              "maxQuestions": 5,
+              "challengeQuestions": [
+                {
+                  "question": "Build a debounced search input in thirty minutes. What contract do you clarify first, and what does the state shape look like?",
+                  "modelAnswer": "Clarify the wait window, trailing versus leading edge, and cancel-on-unmount. State: query, results, status, activeIndex; the timer lives in a ref, not per call. Cleanup clears the timer; stale fetches are aborted or guarded by request id; the input keeps focus while arrows move the active option in a listbox."
+                },
+                {
+                  "question": "Implement infinite scroll that survives fast scrolling and a flaky network. Name the failure modes.",
+                  "modelAnswer": "IntersectionObserver on a sentinel; cursor pagination, not offset; one fetch in flight behind a guard; visible retry with backoff on failure; an explicit end-of-list state; virtualization so the DOM stays bounded; scroll restoration on back navigation. The silent failures are duplicate pages from offsets and an eternal spinner on error."
+                },
+                {
+                  "question": "Two requests are in flight and the older one resolves last. Show the guard.",
+                  "modelAnswer": "Keep a monotonic request id in a ref; increment on every issue; on resolve, drop the payload unless its id equals the latest. Alternatively abort the previous fetch with AbortController when issuing a new one. Never trust network arrival order."
+                },
+                {
+                  "question": "Build a star-rating component that is fully keyboard operable. What semantics and keys?",
+                  "modelAnswer": "A radio group: one group label, five options, exactly one checked. Arrow keys move and select, Home and End jump to the ends, Tab treats the group as one stop. Each option announces its value, read-only differs from disabled, and hit areas stay at least forty-four pixels."
+                },
+                {
+                  "question": "Your modal passes mouse testing but fails a keyboard audit. What is missing?",
+                  "modelAnswer": "Focus moves into the dialog on open and returns to the trigger on close; Tab cycles inside via a trap; Escape closes; role dialog with aria-modal and a labelled title; background scroll locked. The forgotten step is usually focus restoration, which keyboard users feel immediately."
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
