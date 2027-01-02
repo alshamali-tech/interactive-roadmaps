@@ -1,0 +1,368 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe24-deployment",
+    "title": "Deployment & Edge Hosting",
+    "description": "Ship the build: what a static host actually serves, content-hashed filenames and the cache headers that match them, the SPA fallback with honest asset 404s, build-time env vars and previews, atomic deploys and rollbacks - then the platform field, CDN cache economics at the edge, and what edge functions can run.",
+    "order": 24
+  },
+  "lessons": [
+    {
+      "id": "fe-deploy-static",
+      "title": "Deploying Static & SPA Sites",
+      "description": "What a build produces and why filenames carry hashes, how a static host resolves each request, the SPA fallback with honest asset 404s and the stale-tab failure it prevents, cache headers matched to filenames, build-time env vars, previews, atomic deploys and rollbacks - with a request-path diagram and a hosting trade-off.",
+      "prerequisites": [
+        "fe-security-headers",
+        "be-hosting"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 30,
+        "tags": [
+          "deployment",
+          "spa",
+          "static-hosting",
+          "cache-headers",
+          "rollback"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Deploying a website means putting the files your build produced onto computers that answer requests from the public internet, around the clock, so anyone can visit your work without you running anything on your own machine. It matters because everything you built in this track - the semantic markup, the styles, the components, the tests - only becomes real for other people at the moment a host serves it. The good news for a frontend engineer is that a client-rendered app is just files, and serving files is the oldest, cheapest, most reliable job on the web. This lesson walks what a build actually produces, how a static host decides what to serve for each request, why the cache headers must match the filenames, and how previews and rollbacks keep shipping boring instead of scary. The backend hosting lesson covered what hosting is and the server options; here the focus is the static path a frontend actually deploys.\n\n## What a build actually produces\n\nWhen you run the build, the bundler compiles and minifies your source into an output folder - usually dist - containing an index.html, one or more JavaScript chunks, CSS, and assets like images and fonts. Look at the filenames and you will notice something deliberate: most of them carry a hash, a short fingerprint of their contents, like index-DxJQoyNI.js. Change one line of source and the hash changes; keep the source identical and the hash stays identical. That tiny convention is the foundation of fast, correct caching, because a content-hashed filename is a promise: the bytes at this URL will never change. The one file that cannot carry a hash is index.html itself, because it is the entry point that names all the hashed files - it is the pointer, and the pointer must be allowed to move on every deploy.\n\n## Static hosts and the SPA fallback\n\nA static host - GitHub Pages, Cloudflare Pages, Netlify, the static side of Vercel - takes that folder and serves it from machines close to your visitors. There is no application server running your code; the host just maps request paths to files. But a single-page app has routes like /lesson/fe-deploy-static that exist only in the client router, not as files on disk. If the host answered 404 for those paths, every deep link and every refresh would break. The fix is the SPA fallback: when no file matches a page route, the host serves index.html with status 200, and your router takes over from the URL. The critical subtlety is that the fallback must apply to page routes only. If a missing JavaScript chunk also gets index.html, the browser tries to parse HTML as a module and throws a failed-to-fetch-dynamically-imported-module error - confusing, and it breaks the one recovery path that would work. On Cloudflare Pages, placing a 404.html inside the asset directory makes missing assets return honest 404s while the page fallback keeps working; a 404.html at the site root would disable the fallback entirely, which is the wrong tool.\n\n{{widget:fe-deploy-static-widget-2}}\n\n## Reading the request path\n\nThe diagram above is the whole decision procedure of a static host in eight nodes, and it is worth tracing slowly because every deploy bug you will meet lives on one of its branches. A request arrives; the host looks for an exact file; a match is served with its configured headers; a miss under the asset directory is a real 404; any other miss falls back to the SPA shell. Now picture the failure this protects against. A learner opened your site yesterday and left the tab open. Today you deploy, and the old hashed chunks are gone. The learner clicks a lesson they never visited, the app requests the old chunk filename, and without the asset 404 the host hands back HTML with status 200. The module parse fails, and because the lazy import caches its rejection, even a retry button cannot recover - only a reload can. With honest 404s plus a small guarded listener for the bundler's preload-error event, the tab reloads itself once and lands on the new build. The guard matters: if a chunk is genuinely missing, an unguarded reload would loop forever, so the listener reloads at most once per failure window and otherwise lets the error boundary speak.\n\n## Cache headers that match the filenames\n\nBecause hashed files promise never to change, they can be cached with impunity - the header Cache-Control public with max-age 31536000 and immutable tells browsers and shared caches to keep them for a year without even asking again. The HTML pointer gets the opposite policy: no-cache, which means store it but revalidate with the server every time, a cheap conditional request that usually answers 304 not modified. Price the difference with small numbers. Say a page pulls 12 cached assets and a learner navigates 29 more times after the first load. Under revalidate-everything, that is 12 times 29, or 348 conditional requests; at roughly 600 bytes of headers each, about 203.9 KiB of pure overhead, and at 200 milliseconds of round-trip time, one extra validation round per navigation adds up to 5.8 seconds of waiting across the session. Under immutable assets, all 348 requests vanish. One platform trap: header rules can join values, and a joined cache-control like immutable plus no-cache is broken; reset the inherited value explicitly before setting a new one. And never make unhashed runtime files immutable - a version bump would pin stale bytes for a year.\n\n## Environment variables are build-time\n\nA static bundle has no server to read secrets at request time, so environment variables in a frontend are substituted at build time: the bundler replaces references with literal strings baked into the JavaScript. Two consequences follow. First, anything you inject is public - every visitor can read it in DevTools - so only public values like an API base URL belong there, never keys or secrets; the VITE_ prefix convention exists precisely to make accidental exposure harder. Second, changing a variable requires a rebuild and redeploy, because the old bundle still contains the old literal. Platforms let you set variables per environment so a preview build can point at a staging API while production points at the real one.\n\n{{widget:fe-deploy-static-widget-1}}\n\n## Choosing where to host\n\nThe trade-off above compares the four homes a solo frontend project usually picks between. There is no free square: GitHub Pages is unbeatable for zero-cost docs but has no native fallback and no header control; Cloudflare Pages pairs generous bandwidth with real header rules and the asset-404 mechanism this lesson used; Netlify makes redirects and previews pleasant within tier caps; Vercel is the smoothest path if the project is or will become a Next.js app, with a hobby tier that is explicitly non-commercial. Justify against what you will need in a year - custom headers, previews, a growing API - not against today's zero traffic. Free-tier limits change, so verify current numbers before committing a real product.\n\n## Previews, atomic deploys and rollbacks\n\nModern hosts build a complete copy of the site for every pull request - a preview deploy at its own URL - so review happens on the real artifact, not a screenshot. Production deploys are atomic: the host uploads the new build fully, then switches traffic to it in one step, so no visitor ever sees half a deploy. Rollback is the same switch pointed backwards: promote the previous build, which the host keeps, and the site is back in seconds without rebuilding. Keep the discipline anyway: deploy small changes often, watch the site after the switch, and treat a deploy you cannot roll back as a deploy you should not make. The stale-tab window is the one seam atomicity cannot close - at ten deploys a day, a twenty-minute session has roughly a 13 percent chance of spanning one - which is exactly why the guarded reload from earlier belongs in the app shell.\n\n## A first deploy checklist\n\nBefore calling a deploy done, walk the paths the way a visitor's browser will. Load a deep link directly and confirm the fallback renders it. Request a nonexistent asset URL and confirm a real 404, not HTML. Read the response headers on the HTML and on one hashed chunk and confirm no-cache versus immutable. Open the site, deploy again, and navigate to an unvisited page in the old tab to watch the recovery. Check the console for mixed-content or CSP complaints, and confirm the preview URL for your next change exists. Five minutes of walking the request path catches the failures that support tickets are made of.\n\n## Key takeaways\n\n- A build is files; hashed filenames promise immutable content, and index.html is the movable pointer - cache each accordingly.\n- The SPA fallback serves index.html for page routes only; missing assets must 404 honestly, or stale tabs fail in ways retry cannot fix.\n- Frontend env vars are public build-time literals; secrets never belong in the bundle.\n- Previews, atomic switches and keep-the-previous-build rollbacks make shipping routine; a guarded one-shot reload covers the stale-tab seam.",
+        "widgets": [
+          {
+            "id": "fe-deploy-static-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You are shipping a client-rendered SPA for a personal project with a public Git repo and no server code. Pick the host - and justify against what you will need in a year, not against today's zero traffic.",
+              "options": [
+                {
+                  "id": "github-pages",
+                  "name": "GitHub Pages",
+                  "description": "Free static hosting straight from the repo, with a project subpath by default.",
+                  "pros": [
+                    "Zero cost and zero extra accounts - the repo already lives there",
+                    "Simple publish-from-branch or Actions flow",
+                    "Fine for docs and demos whose paths never change"
+                  ],
+                  "cons": [
+                    "No native SPA fallback - deep links need a 404.html copy trick",
+                    "No response-header control, so no immutable cache policy",
+                    "Project sites live under a subpath, which complicates absolute asset URLs"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 6,
+                    "complexity": 2,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "cloudflare-pages",
+                  "name": "Cloudflare Pages",
+                  "description": "Static hosting on a CDN with a headers file, asset-directory 404s, preview deploys and generous free bandwidth.",
+                  "pros": [
+                    "Unlimited static bandwidth on the free tier under fair use",
+                    "Real header control: immutable hashed assets, no-cache HTML",
+                    "SPA fallback plus asset 404s so stale chunks fail honestly"
+                  ],
+                  "cons": [
+                    "No server runtime in the static product - SSR needs separate Workers work",
+                    "Free-tier build minutes are capped if you use their CI",
+                    "Platform-specific rules like header joining and the fallback you must learn"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "netlify",
+                  "name": "Netlify",
+                  "description": "Static hosting with redirects and headers files, deploy previews and add-on functions.",
+                  "pros": [
+                    "Redirect and header rules are simple text files",
+                    "Deploy previews per pull request",
+                    "Forms and identity add-ons for small products"
+                  ],
+                  "cons": [
+                    "Free-tier bandwidth and build-minute caps",
+                    "Function add-ons pull you toward their runtime model",
+                    "Pricing tiers change - recheck limits before committing"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "vercel",
+                  "name": "Vercel",
+                  "description": "Framework-aware hosting with previews and serverless functions, strongest for Next.js.",
+                  "pros": [
+                    "Zero-config for Next.js and many frameworks",
+                    "Preview deploys with shareable URLs",
+                    "Serverless functions available when the SPA grows an API"
+                  ],
+                  "cons": [
+                    "Hobby tier is non-commercial - a paid plan once money is involved",
+                    "Bandwidth and function-invocation limits on lower tiers",
+                    "Framework magic can hide what is actually deployed"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 2,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "There is no free square. GitHub Pages wins on zero friction but gives up the two mechanisms this lesson leaned on - the fallback and header control. Cloudflare Pages pairs generous bandwidth with exactly those mechanisms. Netlify makes the rules files pleasant inside tier caps. Vercel is the smoothest path if the project is or will become a Next.js app, with a hobby tier that is explicitly non-commercial. Free-tier limits change; verify current numbers before committing a real product.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-deploy-static-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One request at a static host",
+                "nodes": [
+                  {
+                    "id": "req",
+                    "label": "Request arrives",
+                    "type": "input",
+                    "description": "A browser asks the host for a path - a page route like /lesson/x or a file like /assets/index-abc123.js."
+                  },
+                  {
+                    "id": "exact",
+                    "label": "Exact file?",
+                    "type": "decision",
+                    "description": "The host first looks for a real file at that path in the deployed build output."
+                  },
+                  {
+                    "id": "serve",
+                    "label": "Serve the file",
+                    "type": "process",
+                    "description": "The matched file is returned as-is; content-hashed filenames never change bytes, so they can be cached immutably."
+                  },
+                  {
+                    "id": "headers",
+                    "label": "Apply headers",
+                    "type": "process",
+                    "description": "The host attaches the response headers configured for the path - cache policy, content type, security headers."
+                  },
+                  {
+                    "id": "out",
+                    "label": "200 response",
+                    "type": "output",
+                    "description": "The browser receives the file (or the SPA shell) with its headers."
+                  },
+                  {
+                    "id": "assets",
+                    "label": "Under /assets?",
+                    "type": "decision",
+                    "description": "No file matched. If the path points into the asset directory it should be a real 404 - never the HTML shell."
+                  },
+                  {
+                    "id": "notfound",
+                    "label": "404 not found",
+                    "type": "output",
+                    "description": "On Cloudflare Pages an asset-directory 404.html makes missing chunks fail honestly instead of returning the SPA shell with status 200."
+                  },
+                  {
+                    "id": "spa",
+                    "label": "SPA fallback",
+                    "type": "process",
+                    "description": "Page routes fall back to index.html so the client router can render the route; this must never apply to asset paths."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "req",
+                    "to": "exact"
+                  },
+                  {
+                    "from": "exact",
+                    "to": "serve",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "exact",
+                    "to": "assets",
+                    "label": "no"
+                  },
+                  {
+                    "from": "serve",
+                    "to": "headers"
+                  },
+                  {
+                    "from": "headers",
+                    "to": "out"
+                  },
+                  {
+                    "from": "assets",
+                    "to": "notfound",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "assets",
+                    "to": "spa",
+                    "label": "no"
+                  },
+                  {
+                    "from": "spa",
+                    "to": "out",
+                    "label": "index.html"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-deploy-platforms",
+      "title": "Hosting Platforms & the Edge",
+      "description": "What a CDN does and why the hit rate multiplies everything, TTLs with s-maxage and stale-while-revalidate, an edge cache-economics lab, what isolate-based edge functions can run, origin shields, versioned URLs versus purges, tier limits that decide fit, and choosing a platform shape - with a trade-off and the lab.",
+      "prerequisites": [
+        "fe-deploy-static",
+        "be-http-caching",
+        "sd-edge"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 40,
+        "tags": [
+          "cdn",
+          "edge",
+          "hosting",
+          "caching",
+          "platforms"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A hosting platform is the bundle of machinery that stands between your build output and your visitors: machines that serve files, a network that places them close to users, a build system that turns commits into deploys, and increasingly a runtime that can execute small pieces of your code at the network edge. Frontend engineers meet platforms as a field of shapes rather than a ranking - static hosts, full-stack platforms with functions, container hosts, and the do-it-yourself server - and the skill is matching the shape to the product's actual needs. This lesson covers what a content delivery network really does, how cache lifetimes and stale windows are priced, what edge functions can and cannot run, and how to choose a platform shape without being seduced by either the demo or the invoice. The backend caching lesson and the system-design edge lesson covered the HTTP mechanics and the global architecture; here the focus is the economics and the platform decisions a frontend owner makes.\n\n## What a CDN actually does\n\nA content delivery network is a fleet of caches spread across the world in locations called points of presence. When a visitor requests your file, the request is routed to a nearby point of presence - typically through anycast, where many machines share one address and the network picks the closest - and that cache either holds the file already, a hit, or fetches it from your origin, a miss. Hits are fast because distance is short and the origin does no work; misses pay the full trip to the origin plus the cache fill. The share of requests that are hits is the single most important number in the whole system, because it multiplies everything: origin load, latency, and cost. A 95 percent hit rate means only one request in twenty reaches your server, so a modest origin can serve traffic that looks enormous from the outside. What gets cached, and for how long, is decided by the cache key - usually the URL, sometimes plus selected headers - and by the cache-control headers you learned to set in the previous lesson.\n\n## TTLs, s-maxage and stale windows\n\nThe lifetime of a cached copy is its time to live. Cache-Control max-age speaks to every cache including the browser; s-maxage overrides it for shared caches like the CDN, letting you keep browsers cautious while the edge stays warm - for example max-age 60 with s-maxage 600 means a visitor's browser revalidates after a minute while the edge holds the copy for ten. stale-while-revalidate adds a grace window: after the copy expires, the cache may serve the stale version immediately while it refreshes in the background, so one unlucky visitor's miss never becomes everyone's latency. For content-hashed assets the whole discussion collapses to immutable, because the bytes never change; the nuanced lifetimes are for the HTML pointer, API responses, and anything unhashed. The failure mode to respect is caching something per-user at the shared layer: a personalized response stored under a URL-only key will be served to the next visitor, which is why private belongs on anything user-specific and why the Vary header exists.\n\n{{widget:fe-deploy-platforms-widget-2}}\n\n## The edge economics lab\n\nThe lab above turns the hit rate into numbers you can feel, using a declared model rather than a measurement: each origin worker handles one blocking request at a time, misses pay edge plus origin time, hits pay edge time only. At the defaults - 300 requests per second, a 95 percent hit rate, 120 milliseconds of origin work, 15 milliseconds at the edge - only 15 requests per second reach the origin, which needs about 2 concurrent workers against the 4 available, and the average visitor waits 21 milliseconds instead of the 135 a cold path would cost. That is 114 milliseconds saved per request, or 34200 milliseconds of user wait avoided every second. Now drag the hit rate to 50 percent and watch the shape invert: 150 requests per second reach the origin, concurrency jumps to 18 against 4 workers, and the verdict flips to origin overload - the cache was not an optimization, it was the load-bearing wall. The verdict ladder walks the regimes: overload when concurrency exceeds workers, miss-heavy below a 70 percent hit rate, edge-dominant at 90 percent and above with a fast average, balanced in between. Real systems have queues, keep-alive and async workers, so treat the numbers as a declared model that teaches the ratios, not a capacity plan.\n\n## Edge functions: what runs where\n\nEdge functions are small pieces of server code the platform runs inside its points of presence, close to the visitor, instead of in one central region. The mainstream runtimes are isolate-based - lightweight sandboxes of the JavaScript engine rather than full containers - which start in milliseconds and are cheap to run everywhere, at the price of a restricted environment: tight CPU and memory limits, standard web APIs rather than the full server runtime, and no long-lived state. They are excellent for request-shaped work - rewriting URLs, checking auth at the door, personalizing headers, A/B assignment, streaming a response - and poor for heavy computation, long jobs, or anything needing a persistent connection to a database in one region, because the function runs far from that database and every query pays the distance. The honest mental model: the edge is a smart front door, not a second data center. When a product needs real server work - queues, websockets, cron, heavy SSR - that work belongs in a region, and the platform field's container and full-stack shapes exist to host it.\n\n{{widget:fe-deploy-platforms-widget-1}}\n\n## Choosing a platform shape\n\nThe trade-off above frames the decision most growing frontends actually face: the SPA acquired marketing pages that want server rendering and an API with a database. Keeping the frontend on a static host with a separate API service preserves independence and cheap static serving at the cost of two pipelines and cross-origin care. A full-stack platform collapses everything into one pipeline with previews and co-located functions, at the cost of runtime limits and usage-based pricing. A container platform gives you a real long-running server and portable artifacts, at the cost of operating a server again. A rented box with nginx and a CDN in front maximizes control and flat cost, at the cost of owning patching, TLS, backups and monitoring yourself. Justify against your team's operating appetite and the product's shape - traffic pattern, statefulness, budget - rather than against the framework's marketing page.\n\n## Purge less, version more\n\nWhen content changes, a cached copy somewhere is now wrong, and there are two ways to fix it: tell every cache to forget it - a purge - or change the URL so the old copy is simply never requested again. Versioned URLs are the stronger tool because they are exact: the new HTML points at new hashed filenames, every cache fetches them fresh, and nothing stale can be served under the new name. Purges are eventually consistent across a global fleet and easy to get wrong - purge too little and users see mixed versions, purge everything and you have manufactured a thundering herd of misses against your origin. Reserve purges for the unhashed pointer and for emergencies, keep their scope narrow, and design so that the pointer's short lifetime does most of the invalidation work for you. The same logic explains why immutable plus hashing beats any purge strategy: the best invalidation is the one that never has to happen.\n\n## Origin shield and tiered caching\n\nA global fleet has a hidden cost: a popular file expiring at the same moment in fifty points of presence means fifty simultaneous misses against one origin. Tiered caching fixes this by inserting an upper layer - a small number of larger caches, often called an origin shield - between the edge fleet and your server. Edge locations miss to the shield, the shield misses to the origin once, and the fill fans back out, so the origin sees one fetch instead of fifty. Many platforms enable a shield by default or with one setting; knowing it exists explains dashboards where origin traffic is far lower than edge-miss counts suggest. The same reasoning argues for jittered lifetimes on unhashed content: if every copy expires on the same second, you have scheduled your own thundering herd.\n\n## Limits and costs that bite\n\nFree and cheap tiers are shaped by limits, and the limits - not the headline price - decide whether a platform fits. Static hosts cap what you can upload: Cloudflare Pages, at the time of writing, allows 20000 files per deploy and 25 MiB per file, which a normal build never approaches but a vendored runtime or a media folder can. Build systems cap minutes per month if you use their CI; local builds uploaded by the command line sidestep that meter. Function platforms meter invocations and CPU time; container platforms sleep free services or cap hours; bandwidth is either fair-use unlimited on some static hosts or a metered allowance on others. None of these is a reason to avoid a platform - they are the actual product you are buying. Read the limits page before the pricing page, estimate your usage against each meter, and re-check when the product grows, because the tier that fit a demo rarely fits a launch.\n\n## Reading a deploy like an operator\n\nAdopt the habit of verifying a deploy the way its machinery works. Check the response headers on the HTML and on a hashed asset and confirm the policies you intended actually arrived - joined or missing cache-control values are a classic platform misconfiguration. Confirm a missing asset URL returns a real 404 and a deep page link returns the shell. Look at the CDN's hit-rate dashboard after a deploy: a sudden collapse usually means the pointer or the cache keys changed, not that traffic did. Watch origin latency and error rate through the switch, keep the previous build one click away, and treat every preview as the real artifact it is. The platform is doing distributed systems on your behalf; the operator's job is to know which promises - atomic switch, honest 404s, immutable bytes, stale windows - you are relying on, and to test each one deliberately.\n\n## Key takeaways\n\n- A CDN multiplies everything by its hit rate; at 95 percent, one request in twenty reaches origin, and the lab's 21 ms average replaces a 135 ms cold path.\n- s-maxage separates edge lifetime from browser lifetime; stale-while-revalidate hides refresh latency; private and Vary keep per-user data out of shared caches.\n- Edge functions are a smart front door - isolate runtimes, web APIs, tight limits - not a second data center; stateful work stays regional.\n- Version URLs instead of purging; read the limits page before the pricing page; verify headers, 404s, hit rate and rollback on every deploy.",
+        "widgets": [
+          {
+            "id": "fe-deploy-platforms-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "The SPA grew: marketing pages want server rendering, an API needs a database, and the static app still exists. Pick the platform shape - and justify what you are optimizing for.",
+              "options": [
+                {
+                  "id": "static-plus-api",
+                  "name": "Static host + separate API",
+                  "description": "Keep the frontend on a CDN static host; run the API as its own service on a container host or VPS.",
+                  "pros": [
+                    "Each half scales and deploys independently",
+                    "The static side stays cheap and fast",
+                    "API technology choices are unconstrained"
+                  ],
+                  "cons": [
+                    "Two deploy pipelines and two bills to watch",
+                    "CORS and auth cookies across origins need care",
+                    "SSR needs a third home or a pre-render step"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "fullstack-paas",
+                  "name": "Full-stack PaaS",
+                  "description": "One platform of the Vercel or Netlify class hosts static, SSR and functions together.",
+                  "pros": [
+                    "One pipeline with previews for everything",
+                    "SSR and API co-located with the frontend",
+                    "Framework integration removes glue code"
+                  ],
+                  "cons": [
+                    "Function cold starts and execution limits",
+                    "Usage-based pricing can surprise at scale",
+                    "The runtime is their model, not a plain server"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "container-platform",
+                  "name": "Container platform",
+                  "description": "A Render or Railway class host: deploy the whole app as containers with managed databases.",
+                  "pros": [
+                    "A real long-running server - websockets, cron, queues",
+                    "Portable Dockerfile, no function limits",
+                    "Managed Postgres and Redis add-ons"
+                  ],
+                  "cons": [
+                    "You operate a server again - health, scaling, restarts",
+                    "Static assets served from one region unless you add a CDN",
+                    "Free tiers sleep or cap hours"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "self-host",
+                  "name": "VPS + nginx + CDN",
+                  "description": "Rent a server, configure nginx and TLS yourself, and put a CDN in front.",
+                  "pros": [
+                    "Full control of headers, caching and runtime",
+                    "Predictable flat cost",
+                    "No platform limits beyond the box"
+                  ],
+                  "cons": [
+                    "You own patching, TLS renewal, backups, monitoring",
+                    "Scaling is manual work",
+                    "One box is one failure domain until you build more"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 9,
+                    "scalability": 5
+                  }
+                }
+              ],
+              "explanation": "The honest answer depends on operating appetite and product shape. Static-plus-API preserves independence and cheap static serving at the cost of two pipelines and cross-origin care. A full-stack PaaS collapses the pipelines but meters your usage and constrains the runtime. Containers give a real server and portability but hand you server operations back. Self-hosting maximizes control and flat cost while making you the ops team. Justify against traffic pattern, statefulness, budget and who will carry the pager.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "fe-deploy-platforms-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "rps=300 hit=95 originms=120 edgems=15 workers=4",
+              "processFunction": "function process(input) {\n  var raw = String(input == null ? '' : input).toLowerCase();\n  var cfg = { rps: 300, hit: 95, originms: 120, edgems: 15, workers: 4 };\n  var seen = {};\n  var notes = [];\n  var ranges = { rps: [1, 10000], hit: [0, 100], originms: [1, 5000], edgems: [1, 1000], workers: [1, 64] };\n  var isSpace = function (c) { return c.charCodeAt(0) <= 32 || c === ',' || c === ';'; };\n  var isKey = function (c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c === '_'; };\n  var i = 0;\n  while (i < raw.length) {\n    while (i < raw.length && isSpace(raw[i])) { i++; }\n    if (i >= raw.length) { break; }\n    var k = '';\n    while (i < raw.length && isKey(raw[i])) { k += raw[i]; i++; }\n    while (i < raw.length && raw[i] === ' ') { i++; }\n    if (k.length === 0 || (raw[i] !== '=' && raw[i] !== ':')) {\n      while (i < raw.length && !isSpace(raw[i])) { i++; }\n      if (k.length > 0) { notes.push('ignored fragment near ' + k); }\n      continue;\n    }\n    i++;\n    while (i < raw.length && raw[i] === ' ') { i++; }\n    var v = '';\n    while (i < raw.length && !isSpace(raw[i])) { v += raw[i]; i++; }\n    if (['rps', 'hit', 'originms', 'edgems', 'workers'].indexOf(k) === -1) { notes.push('unknown key ' + k + ' ignored'); continue; }\n    seen[k] = true;\n    if (!/^[0-9]+$/.test(v)) { return 'rejected: ' + k + ' must be an integer in ' + ranges[k][0] + '..' + ranges[k][1] + ' (got ' + v + ')'; }\n    var num = parseInt(v, 10);\n    if (num < ranges[k][0] || num > ranges[k][1]) { return 'rejected: ' + k + ' must be in ' + ranges[k][0] + '..' + ranges[k][1] + ' (got ' + num + ')'; }\n    cfg[k] = num;\n  }\n  var missing = [];\n  for (var key in cfg) { if (!seen[key]) { missing.push(key); } }\n  if (missing.length > 0) { notes.push('defaults used for: ' + missing.join(', ')); }\n  var originRps = Math.floor(cfg.rps * (100 - cfg.hit) / 100);\n  var concurrency = Math.ceil(originRps * cfg.originms / 1000);\n  var full = cfg.originms + cfg.edgems;\n  var avg = Math.floor((cfg.hit * cfg.edgems + (100 - cfg.hit) * full) / 100);\n  var saved = full - avg;\n  var lines = [];\n  lines.push('traffic: ' + cfg.rps + ' req/s, cache hit ' + cfg.hit + ' percent');\n  lines.push('origin load: ' + originRps + ' req/s (misses); the edge serves the rest');\n  lines.push('origin concurrency: ' + concurrency + ' in flight vs ' + cfg.workers + ' workers (1 blocking request each, declared model)');\n  lines.push('average latency: ' + avg + ' ms (hit ' + cfg.edgems + ' ms, miss ' + full + ' ms)');\n  lines.push('saved per request vs no cache: ' + saved + ' ms; per second: ' + (saved * cfg.rps) + ' ms of wait avoided');\n  var verdict = '';\n  if (concurrency > cfg.workers) { verdict = 'ORIGIN OVERLOAD'; }\n  else if (cfg.hit < 70) { verdict = 'CACHE MISS HEAVY'; }\n  else if (cfg.hit >= 90 && avg <= 50) { verdict = 'EDGE DOMINANT'; }\n  else { verdict = 'BALANCED'; }\n  for (var j = 0; j < notes.length; j++) { lines.push('note: ' + notes[j]); }\n  lines.push('verdict: ' + verdict);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
