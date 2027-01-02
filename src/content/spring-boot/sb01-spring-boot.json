@@ -1,0 +1,280 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "spring-boot",
+    "title": "Spring Boot",
+    "description": "Enterprise Java with Spring: the IoC/DI container and AOP, Boot autoconfiguration and actuators, Spring MVC, Hibernate/JPA and Spring Data, Spring Security with OAuth2/JWT, Spring Cloud microservices, and testing - reusing the backend engineering fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "sb01-spring-boot",
+    "title": "Spring Boot: Autoconfiguration & Ops",
+    "order": 10,
+    "description": "Boot turns the container into a product: starters and conditional autoconfiguration decide which beans exist, the embedded server ships inside the jar with a computable capacity ceiling, and actuators expose health and metrics - with the probe, exposure and cardinality rules that keep production endpoints from becoming the incident."
+  },
+  "lessons": [
+    {
+      "id": "sb-boot-autoconfig",
+      "title": "Starters, Autoconfiguration & Embedded Server",
+      "description": "Curated starter bundles and version alignment, the three annotations inside @SpringBootApplication, the class/property/missing-bean guards with a worked DataSource, properties and precedence, and the embedded server's thread-pool ceiling - with a seven-switch autoconfig lab.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "spring-boot",
+          "starters",
+          "autoconfiguration",
+          "embedded-server",
+          "properties"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-aop",
+        "be-packages-server"
+      ],
+      "content": {
+        "markdown": "Spring Boot is the layer that turns the Spring container you just learned into a runnable product. You add one starter dependency, write a main method, and get a wired application with an embedded web server, a connection pool and sane defaults - no deployment ritual, no XML. The container rules from the previous module still hold; Boot's contribution is deciding, on your behalf, which beans should exist given the libraries you added and the properties you set. That decision machinery is called autoconfiguration, and it is the single most useful thing to understand in modern Java work, because every mystery bean and every silent default in a Boot app traces back to it.\n\n## Starters: Dependencies as Decisions\n\nA starter is a curated dependency bundle with no code of its own. Adding spring-boot-starter-web to your build pulls in Spring MVC, the Jackson JSON mapper, validation and an embedded Tomcat, all at versions that are tested together. Adding spring-boot-starter-data-jpa pulls Hibernate and the Spring Data machinery; spring-boot-starter-test pulls JUnit, Mockito and AssertJ. You declare intent - this is a web app, this app talks to a database - and the starter resolves the coordinates.\n\nThe version alignment is the quiet superpower. A Boot parent or BOM (bill of materials) pins compatible versions across hundreds of artifacts, so you never hand-pick a Jackson version that silently disagrees with your Spring version. This is the supply-chain discipline from the backend packages lesson applied to the Java ecosystem: one curated set, one upgrade lever, far fewer pairwise compatibility gambles. The cost is that you inherit the curated set's choices; overriding a single managed version is possible but should be a deliberate, reviewed act.\n\n## What @SpringBootApplication Actually Does\n\nThe entry point is an ordinary Java main method:\n\n    @SpringBootApplication\n    class ShopApplication {\n        public static void main(String[] args) {\n            SpringApplication.run(ShopApplication.class, args);\n        }\n    }\n\nThe annotation is three annotations in one. @SpringBootConfiguration marks the class as a configuration source. @ComponentScan scans this package and everything below it for annotated beans - which is why your services must live at or below the main class's package. @EnableAutoConfiguration imports Boot's candidate configurations from the classpath. SpringApplication.run then builds the ApplicationContext, runs the scan and the autoconfiguration, starts the embedded server if this is a web app, and hands you a running system.\n\n## Autoconfiguration Is Conditional, Not Magical\n\nAutoconfiguration is a list of ordinary configuration classes, each guarded by conditions that are evaluated at startup. Three condition families do most of the work. @ConditionalOnClass asks whether a class is on the classpath - is the driver, the library, the server present? @ConditionalOnMissingBean asks whether the container already has a bean of this type - did the user define their own? @ConditionalOnProperty asks whether a property is set to an expected value. A configuration contributes its beans only when every guard passes.\n\nThe order matters and is deliberate: your beans are registered first, autoconfiguration is evaluated against what already exists. That is why the rule is short - user configuration always wins. Boot is not overriding you; it is filling the gaps you left. When you define your own DataSource, the default one backs off. When you remove the driver, the datasource configuration skips entirely. The diagram below is one pass through exactly these gates.\n\n{{widget:sb-boot-autoconfig-widget-1}}\n\n## Worked Example: Where Your DataSource Comes From\n\nAdd the JPA starter and a PostgreSQL driver, set spring.datasource.url and credentials, and start the app. You never wrote a DataSource bean, yet one exists: the class condition saw the driver, the property condition saw the url, the missing-bean condition saw no user definition, so Boot registered its default - a HikariCP pool with 10 connections. Three guards, one bean, zero lines of configuration code.\n\nNow perturb each input and predict before you run the lab. Delete the url property: the property guard fails and no datasource is created - the app starts and the first repository call fails, which is the classic silent-skip incident. Define your own DataSource bean: the missing-bean guard fails and Boot backs off, pool size and everything else now yours. Remove the driver dependency: the class guard fails, same skip. Every datasource mystery in a Boot codebase is one of these three guards evaluating differently than the author assumed.\n\n## Properties, Profiles and Precedence\n\nConfiguration lives in application.properties or application.yml at the classpath root:\n\n    server.port=8081\n    spring.datasource.url=jdbc:postgresql://localhost:5432/shop\n    spring.datasource.username=shop\n\nProperty names bind relaxedly: server.port, SERVER_PORT and server-port reach the same setting, which is how environment variables configure containers without touching the artifact. Profiles split configuration by environment: application-prod.properties activates when the prod profile is on, and profile-specific values override the base file. The precedence ladder, simplified to the rungs you will actually use: command-line arguments beat environment variables, which beat profile-specific files, which beat the base application file. When a setting is not what you expect, walk that ladder top-down before blaming the framework - an inherited SERVER_PORT in a container image has ruined many afternoons.\n\n## From Zero to Running Locally\n\nThe guided path, once, on your own machine: generate a project at start.spring.io with the web starter and your build tool of choice - Maven and Gradle are both first-class - unzip it, and run it with the build tool's spring-boot run goal, or package the jar and run java -jar. The first startup prints the conditions story if you ask for it: run with the debug flag and the report lists every autoconfiguration under positive matches (it applied, and why) and negative matches (it backed off or skipped, and which guard failed). Read that report once for a trivial app and the machinery stops being folklore. Add the devtools dependency during development and the app restarts on recompile, which tightens the edit-run loop; it is automatically disabled in a packaged production jar. None of this runs in your browser - the site has no JVM - so treat this paragraph as the local homework that makes the lab's switches real.\n\n## The Embedded Server and Its Arithmetic\n\nBoot ships the server inside the jar. Tomcat is the default, listening on 8080, with a worker pool capped at 200 threads; Jetty or Undertow can replace it by swapping dependencies. The deployment artifact is one executable jar - java -jar shop.jar - and the server lifecycle is the application lifecycle, which is exactly what containers and platform-as-a-service hosts want.\n\nThe thread pool gives you a capacity ceiling you can compute. Each in-flight request occupies one worker thread for its duration, so the ceiling is threads times 1000 divided by milliseconds-per-request. At the default 200 threads and 50 ms of work per request, that is 200 x 1000 / 50 = 4000 requests per second. Let a slow dependency push requests to 500 ms and the same pool ceilings at 400; at 2000 ms it ceilings at 100. Nothing about the server changed - the arithmetic of occupancy did. Beyond the ceiling, requests queue, latency climbs, and eventually the accept queue refuses connections. The queue in front of the pool has a bounded length too, so overload arrives as refused connections, not as infinite patience. This is Little's Law from the backend latency lesson wearing a Tomcat costume, and it is why a slow downstream call takes your whole service down with it. Newer Java offers virtual threads, which relax the one-thread-per-request occupancy for waiting-heavy work; the ceiling math still applies to whatever genuinely occupies a carrier thread.\n\n{{widget:sb-boot-autoconfig-widget-2}}\n\n## Driving the Lab\n\nThe lab models the three datasource guards plus the server arithmetic with seven switches. Run the defaults and read the lines: embedded Tomcat on 8080, datasource created with a pool of 10, capacity 4000. Then walk the incidents. Set url=no and watch the datasource skip while the server still starts - the silent-skip shape. Set userds=yes and watch the verdict flip to USER BEAN WINS with your bean untouched. Set driver=no for the classpath variant of the same skip. Finally set web=no and watch the server line vanish: a Boot app without the web starter is just a container that runs and exits unless something keeps it alive. Move ms from 50 to 500 and read the ceiling collapse from 4000 to 400 - the whole slow-dependency incident in one keystroke.\n\n## Failure Mode: The Mystery Bean\n\nThe recurring incident: an app has two DataSource beans, or a pool size nobody set, or a server on a port nobody chose. The diagnosis tool is built in - start with debug=true (or the conditions evaluation report endpoint from the next lesson) and Boot prints which configurations matched, which backed off, and why, guard by guard. Read the report before adding annotations at random. When a default is genuinely wrong for you, the honest fixes are a property, your own bean, or excluding that specific autoconfiguration class - in that order of preference, because each step trades away more of the curated safety.\n\n## Honest Scope\n\nThe lab is a declared model of Boot's rules, not a JVM: the site cannot run Java, so the guards, the pool default and the thread arithmetic are faithfully ported to JavaScript for you to steer. The capacity figures assume every request occupies a thread for its full duration - true for classic blocking MVC, relaxed by virtual threads and reactive stacks, which this track does not teach. Real apps have more conditions than three; the three here are the load-bearing ones.\n\n## Check Yourself\n\nWithout scrolling: name the three annotations inside @SpringBootApplication and what each contributes; state the three datasource guards and what each failure looks like; and compute the thread-pool ceiling for 200 threads at 250 ms per request.\n\n## Key Takeaways\n\n- Starters are curated, version-aligned dependency bundles; declare intent and inherit the tested set.\n- Autoconfiguration is conditional configuration evaluated after your beans: class present, property set, bean missing - user configuration always wins.\n- Properties bind relaxedly and follow a precedence ladder; walk it top-down when a value surprises you.\n- The embedded server ships in the jar; its thread pool ceilings at threads x 1000 / ms, so slow dependencies shrink capacity without any config change.\n- Debug the conditions report before fighting a mystery bean; override with properties, then beans, then exclusions.\n",
+        "widgets": [
+          {
+            "id": "sb-boot-autoconfig-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One Autoconfigured Bean",
+                "nodes": [
+                  {
+                    "id": "main",
+                    "label": "main() runs",
+                    "type": "input",
+                    "description": "SpringApplication.run boots the context: your configuration class is the seed, and the scan plus the autoconfiguration imports begin."
+                  },
+                  {
+                    "id": "scan",
+                    "label": "Scan + imports",
+                    "type": "process",
+                    "description": "Component scan registers your beans first; then Boot's candidate autoconfigurations are imported from the classpath for evaluation."
+                  },
+                  {
+                    "id": "cls",
+                    "label": "Class present?",
+                    "type": "decision",
+                    "description": "@ConditionalOnClass checks the classpath: is the driver, library or server this configuration needs actually present?"
+                  },
+                  {
+                    "id": "skip",
+                    "label": "Skipped",
+                    "type": "process",
+                    "description": "A required class is absent, so this autoconfiguration contributes nothing. The app still starts; the bean simply never exists."
+                  },
+                  {
+                    "id": "user",
+                    "label": "User bean?",
+                    "type": "decision",
+                    "description": "@ConditionalOnMissingBean checks the registry: did you already define a bean of this type? Your definition always wins."
+                  },
+                  {
+                    "id": "backoff",
+                    "label": "Backs off",
+                    "type": "process",
+                    "description": "A user bean exists, so the default backs off. Pool size and every other choice now belong to your definition."
+                  },
+                  {
+                    "id": "create",
+                    "label": "Default bean",
+                    "type": "process",
+                    "description": "Every guard passed - class present, property set, no user bean - so Boot registers its default, such as a Hikari pool of 10."
+                  },
+                  {
+                    "id": "ready",
+                    "label": "Context ready",
+                    "type": "output",
+                    "description": "The context finishes with exactly one bean of the type: yours, Boot's default, or none - decided by the guards, not by luck."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "main",
+                    "to": "scan"
+                  },
+                  {
+                    "from": "scan",
+                    "to": "cls",
+                    "label": "evaluate"
+                  },
+                  {
+                    "from": "cls",
+                    "to": "skip",
+                    "label": "no"
+                  },
+                  {
+                    "from": "cls",
+                    "to": "user",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "user",
+                    "to": "backoff",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "user",
+                    "to": "create",
+                    "label": "no"
+                  },
+                  {
+                    "from": "skip",
+                    "to": "ready"
+                  },
+                  {
+                    "from": "backoff",
+                    "to": "ready"
+                  },
+                  {
+                    "from": "create",
+                    "to": "ready"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sb-boot-autoconfig-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Properties and autoconfig lab",
+              "initialState": "web=yes driver=yes url=yes userds=no port=8080 threads=200 ms=50",
+              "processFunction": "function process(input) {\n  var text = String(input == null ? '' : input);\n  var toks = text.split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  var cfg = { web: 'yes', driver: 'yes', url: 'yes', userds: 'no', port: 8080, threads: 200, ms: 50 };\n  var KEYS = ['web', 'driver', 'url', 'userds', 'port', 'threads', 'ms'];\n  var NUMS = ['port', 'threads', 'ms'];\n  var RANGE = { port: [1, 65535], threads: [1, 400], ms: [1, 10000] };\n  var YESNO = ['yes', 'no'];\n  var ENUMS = {};\n  var notes = [];\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    var key = null; var val = null;\n    if (t === '=' || t === ':') { i++; continue; }\n    var eq = t.indexOf('='); var co = t.indexOf(':');\n    var cut = -1;\n    if (eq >= 0 && (co < 0 || eq < co)) cut = eq; else if (co >= 0) cut = co;\n    if (cut === 0) { i++; continue; }\n    if (cut > 0) {\n      key = t.slice(0, cut); val = t.slice(cut + 1); i++;\n      if (val.length === 0 && i < toks.length) { val = toks[i]; i++; }\n    } else if (i + 1 < toks.length) {\n      var nx = toks[i + 1];\n      if (nx === '=' || nx === ':') {\n        if (i + 2 < toks.length) { key = t; val = toks[i + 2]; i += 3; } else { i += 2; continue; }\n      } else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { key = t; val = nx.slice(1); i += 2; }\n      else { key = t; val = nx; i += 2; }\n    } else { i++; continue; }\n    key = key.toLowerCase();\n    if (KEYS.indexOf(key) < 0) { notes.push('unknown key: ' + key); continue; }\n    if (NUMS.indexOf(key) >= 0) {\n      if (!/^[0-9]+$/.test(val)) { notes.push('guard: ' + key + ' must be a whole number'); continue; }\n      var v = parseInt(val, 10);\n      var r = RANGE[key];\n      if (v < r[0] || v > r[1]) { notes.push('guard: ' + key + ' must be ' + r[0] + '..' + r[1]); continue; }\n      cfg[key] = v; continue;\n    }\n    var allowed = ENUMS[key] ? ENUMS[key] : YESNO;\n    if (allowed.indexOf(val) < 0) { notes.push('guard: ' + key + ' must be ' + allowed.join('|')); continue; }\n    cfg[key] = val;\n  }\n  var webOn = cfg.web === 'yes';\n  var ds;\n  if (cfg.userds === 'yes') ds = 'backs off (user bean wins)';\n  else if (cfg.driver === 'no') ds = 'skipped (no driver class)';\n  else if (cfg.url === 'no') ds = 'skipped (no url property)';\n  else ds = 'created (Hikari pool 10)';\n  var workers = webOn ? cfg.threads : 0;\n  var capacity = webOn ? Math.floor(cfg.threads * 1000 / cfg.ms) : 0;\n  var verdict;\n  if (cfg.userds === 'no' && (cfg.driver === 'no' || cfg.url === 'no')) verdict = 'MISSING PIECES';\n  else if (cfg.userds === 'yes') verdict = 'USER BEAN WINS';\n  else if (!webOn) verdict = 'NO WEB LAYER';\n  else verdict = 'DEFAULTS APPLIED';\n  var lines = [];\n  lines.push('web=' + cfg.web + ' driver=' + cfg.driver + ' url=' + cfg.url + ' userds=' + cfg.userds + ' port=' + cfg.port + ' threads=' + cfg.threads + ' ms=' + cfg.ms);\n  lines.push('web-server: ' + (webOn ? 'embedded Tomcat on port ' + cfg.port : 'none (no web starter)'));\n  lines.push('datasource: ' + ds);\n  lines.push('worker-threads = ' + workers);\n  lines.push('capacity-rps = ' + capacity);\n  lines.push('verdict: ' + verdict);\n  for (var z = 0; z < notes.length; z++) lines.push(notes[z]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sb-actuators",
+      "title": "Actuators & Production Endpoints",
+      "description": "The actuator catalog and its narrow default, liveness versus readiness with the priced restart storm, custom health indicators, the cardinality bill computed to gigabytes, and the three containment levers - with an exposure lab and a payments-policy trade-off.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "actuator",
+          "health",
+          "metrics",
+          "exposure",
+          "operations"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-boot-autoconfig",
+        "be-observability"
+      ],
+      "content": {
+        "markdown": "Actuators are the production endpoints Spring Boot ships for operating a running service: is it healthy, what is it doing, what build is it, what does its environment look like. One starter dependency adds them, and that ease is exactly the danger - the same endpoints that answer an on-call engineer's questions at 03:00 answer an attacker's questions at 03:00 too. This lesson is about using the operational value while keeping the surface closed, and about the two classic incidents: the restart storm and the open actuator. The three-signal vocabulary - metrics, logs, traces - comes from the backend observability lesson; here it gets concrete Spring machinery.\n\n## What the Actuator Starter Adds\n\nAdding spring-boot-starter-actuator registers a set of HTTP endpoints under /actuator. Health aggregates the state of the components the app depends on. Metrics exposes measured numbers - request rates and latencies, JVM memory, pool usage - through Micrometer, a facade that speaks to Prometheus and other backends the way SLF4J speaks to loggers. Info serves build and git metadata. The rest of the catalog is diagnostic power: env for configuration, beans for the container's registry, conditions for the autoconfiguration report from the last lesson, threaddump and heapdump for the JVM's insides, loggers for changing log levels at runtime.\n\nTwo facts frame everything else. First, most of these endpoints are disabled for web exposure by default - in current Boot versions only health is exposed over HTTP unless you opt in. Second, exposure and existence are different switches: an endpoint can exist and be reachable internally while never being served on the public port. The safe default is narrow; every widening is your decision, and the rest of this lesson is how to make it deliberately.\n\n## Health Groups: Liveness Is Not Readiness\n\nThe health endpoint answers with UP or DOWN, aggregated from indicators - database reachable, disk space sufficient, broker connected. Under Kubernetes the endpoint splits into two groups with different jobs. Readiness asks should this pod receive traffic right now; when it fails, the pod is pulled from the load balancer's rotation but left running. Liveness asks is this pod broken beyond recovery; when it fails, the pod is killed and restarted.\n\nThe rule that prevents the classic incident: readiness may depend on downstreams, liveness must not. If the database is down, your pod cannot serve - readiness should fail and traffic should drain. But restarting your pod does not restart the database. If liveness also checks the database, a database blip kills every pod in the fleet, and they come back up into the same blip, and kill themselves again: a restart storm that turns a 40-second dependency outage into a rolling crash loop with cold caches and lost in-flight work.\n\n## Custom Health Indicators\n\nThe built-in indicators cover the standard dependencies; your own integrations need their own. Implement a HealthIndicator bean for, say, the payment provider: its health method performs a cheap check - a lightweight ping with a short timeout, never a real charge - and returns UP with a detail or DOWN with the error. Two rules keep it honest. First, register it in the readiness group, because a payment outage should drain traffic, not restart pods; the liveness group stays about the process. Second, keep the check cheap and bounded: a health check that takes five seconds under load becomes its own outage, and a check that does real work turns every probe interval into billable traffic. Name the indicator after the dependency so the aggregated JSON tells the operator exactly which integration is down without a log dive. The aggregate is only as trustworthy as its slowest indicator, which is why timeouts on health checks are not optional.\n\n## Worked Incident: The Restart Storm\n\nPrice it. Thirty pods, liveness probe every 10 seconds, failure threshold 3, and the liveness group wrongly includes the database indicator. A 40-second database blip exceeds 3 x 10 = 30 seconds of failures, so all 30 pods fail liveness and restart - 30 kills, 30 cold starts, connection pools re-established against a database that is itself recovering. With the correct split, the same blip fails readiness only: 30 pods drain from rotation, zero restarts, and traffic returns the moment the database does. Same outage, two architectures of probe, an order-of-magnitude difference in blast radius. The fix is configuration, not code: put the database indicator in the readiness group and keep liveness to the process itself.\n\n## Metrics and the Cardinality Bill\n\nThe metrics endpoint is a snapshot; a monitoring system scrapes it on an interval and stores the series. Micrometer meters - counters, timers, gauges - become time series, one per unique combination of tags, and the backend observability lesson's cardinality rule applies with full force: every tag value multiplies the series count.\n\nCompute a sane baseline and then the bomb. A service with 2000 series scraped every 15 seconds produces 4 samples per series per minute, so 8000 samples per minute; over a 30-day month of 43200 minutes that is 345,600,000 samples, and at a declared 2 bytes per stored sample about 691 MB - unremarkable. Now add a user-id tag with 100,000 users across 5 routes: 500,000 series, 2,000,000 samples per minute, 86,400,000,000 samples a month, about 172,800 MB - 172.8 GB from one tag, 250 times the baseline. The lab below lets you steer exactly these numbers, and its verdict names the bomb at a declared 50,000-series threshold. Per-user questions belong in logs and traces; the rule is the same one the backend track taught, now with a Spring-shaped price tag.\n\n## Exposure: The Default Is the Safe One\n\nExposure is controlled by include and exclude lists:\n\n    management.endpoints.web.exposure.include=health,metrics,info\n    management.endpoint.health.probes.enabled=true\n\nA second lever is placement: management.server.port moves every actuator endpoint to a separate port, so you can serve the app on 8080 publicly and the diagnostics on 8081 bound to the internal network, scraped by Prometheus and reachable by operators but never by customers. A third lever is authentication: Spring Security can require a role for every actuator request. Choose the include list by naming the consumer of each endpoint: the orchestrator needs health, the scraper needs metrics, operators need the rest. The layers compose - narrow include list, separate internal port, auth on what remains - and the policy you choose should follow from what an attacker gets if one layer fails.\n\n{{widget:sb-actuators-widget-1}}\n\n## Driving the Lab\n\nRun the defaults: standard exposure, auth required, probes on, 2000 series at a 15-second scrape - HEALTHY BASELINE, 8000 samples per minute. Then walk the failures in order. Set expose=all with auth=no and split=no: the verdict flips to OPEN CONTROL PLANE, because env, heapdump and threaddump are now public - a heap dump contains every secret in memory, so this is not a metrics problem, it is a breach. Set series=60000 and watch CARDINALITY BOMB name the storage line you just created. Set expose=minimal with probes=no for the opposite failure: BLIND SPOT, a surface so narrow the orchestrator cannot gate rollouts. Finally re-add split=yes to the open configuration and watch the verdict recover - placement alone can contain a wide include list, which is why the separate port is the workhorse pattern.\n\n## A Policy for a Payments API\n\nThe trade-off below prices four exposure policies for a payments service on Kubernetes. Read the metric direction first: cost and complexity are penalties, performance and scalability are gains. The anti-option - everything public - scores well on friction, and that is precisely its trap: its cost is paid in incident currency, not setup minutes. Weigh the other three against what the service actually needs: probes for the orchestrator, metrics for the on-call rotation, diagnostics for the rare hard day.\n\n{{widget:sb-actuators-widget-2}}\n\n## The Info Endpoint and Deploy Traceability\n\nThe info endpoint is small and disproportionately useful: wire build info and git metadata into it and every running instance can answer which commit am I. During an incident this collapses the worst ambiguity - are we running the fix or the version before it - from archaeology to one HTTP call. Expose it internally alongside metrics; it leaks version detail, which is useful to operators and to attackers fingerprinting known vulnerabilities, so it belongs behind the same boundary as the rest.\n\n## Failure Mode: The Open Actuator\n\nThe incident worth rehearsing: a team sets the exposure include list to everything to debug a staging issue, the setting rides a shared configuration file into production, and a scanner finds the heapdump endpoint within days. The dump contains database credentials, session tokens and customer data in memory; env reveals internal hostnames even with values sanitized. The response is rotation of every exposed secret, not just closing the endpoint - the data is already gone. The prevention is structural: keep the wide include list out of shared config, default to the narrow set, and put diagnostics on the internal management port so one mistaken line cannot publish them.\n\n## Honest Scope\n\nThe lab is a declared model: endpoint counts, the 2-byte sample cost, the 30-day month and the 50,000-series threshold are stated constants for comparing shapes, not measurements of any real backend, and exact endpoint catalogs vary by Boot version. The site runs no JVM; the probe semantics and exposure rules are ported faithfully to JavaScript. Micrometer's tracing side and the Prometheus query language belong to the backend observability module and the cloud module ahead.\n\n## Check Yourself\n\nWithout scrolling: state which probe group may depend on the database and why the other must not; compute the monthly sample count for 2000 series at a 15-second scrape; and name the three levers that contain the actuator surface.\n\n## Key Takeaways\n\n- Actuators are operational HTTP endpoints; existence and web exposure are separate switches, and the default exposure is deliberately narrow.\n- Readiness drains traffic and may check downstreams; liveness restarts the pod and must check only the process - mixing them builds restart storms.\n- Every metric tag multiplies series; a user-id tag turns a 691 MB baseline into 172.8 GB. Per-user questions belong in logs and traces.\n- Contain the surface in layers: narrow include list, separate internal management port, authentication on what remains.\n- A heap dump is a breach, not a leak: rotate every secret it could contain, and keep wide exposure out of shared configuration.\n",
+        "widgets": [
+          {
+            "id": "sb-actuators-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Exposure and probes lab",
+              "initialState": "expose=standard auth=yes split=no probes=yes series=2000 scrape=15",
+              "processFunction": "function process(input) {\n  var text = String(input == null ? '' : input);\n  var toks = text.split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  var cfg = { expose: 'standard', auth: 'yes', split: 'no', probes: 'yes', series: 2000, scrape: 15 };\n  var KEYS = ['expose', 'auth', 'split', 'probes', 'series', 'scrape'];\n  var NUMS = ['series', 'scrape'];\n  var RANGE = { series: [1, 1000000], scrape: [1, 60] };\n  var YESNO = ['yes', 'no'];\n  var ENUMS = { expose: ['minimal', 'standard', 'all'] };\n  var notes = [];\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    var key = null; var val = null;\n    if (t === '=' || t === ':') { i++; continue; }\n    var eq = t.indexOf('='); var co = t.indexOf(':');\n    var cut = -1;\n    if (eq >= 0 && (co < 0 || eq < co)) cut = eq; else if (co >= 0) cut = co;\n    if (cut === 0) { i++; continue; }\n    if (cut > 0) {\n      key = t.slice(0, cut); val = t.slice(cut + 1); i++;\n      if (val.length === 0 && i < toks.length) { val = toks[i]; i++; }\n    } else if (i + 1 < toks.length) {\n      var nx = toks[i + 1];\n      if (nx === '=' || nx === ':') {\n        if (i + 2 < toks.length) { key = t; val = toks[i + 2]; i += 3; } else { i += 2; continue; }\n      } else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { key = t; val = nx.slice(1); i += 2; }\n      else { key = t; val = nx; i += 2; }\n    } else { i++; continue; }\n    key = key.toLowerCase();\n    if (KEYS.indexOf(key) < 0) { notes.push('unknown key: ' + key); continue; }\n    if (NUMS.indexOf(key) >= 0) {\n      if (!/^[0-9]+$/.test(val)) { notes.push('guard: ' + key + ' must be a whole number'); continue; }\n      var v = parseInt(val, 10);\n      var r = RANGE[key];\n      if (v < r[0] || v > r[1]) { notes.push('guard: ' + key + ' must be ' + r[0] + '..' + r[1]); continue; }\n      cfg[key] = v; continue;\n    }\n    var allowed = ENUMS[key] ? ENUMS[key] : YESNO;\n    if (allowed.indexOf(val) < 0) { notes.push('guard: ' + key + ' must be ' + allowed.join('|')); continue; }\n    cfg[key] = val;\n  }\n  var names = { minimal: 'health', standard: 'health,metrics,info', all: 'all web endpoints (model: 14)' };\n  var counts = { minimal: 1, standard: 3, all: 14 };\n  var spm = Math.floor(cfg.series * 60 / cfg.scrape);\n  var month = spm * 43200;\n  var mb = Math.floor(month * 2 / 1000000);\n  var verdict;\n  if (cfg.expose === 'all' && cfg.auth === 'no' && cfg.split === 'no') verdict = 'OPEN CONTROL PLANE';\n  else if (cfg.series >= 50000) verdict = 'CARDINALITY BOMB';\n  else if (cfg.probes === 'no' && cfg.expose === 'minimal') verdict = 'BLIND SPOT';\n  else verdict = 'HEALTHY BASELINE';\n  var lines = [];\n  lines.push('expose=' + cfg.expose + ' auth=' + cfg.auth + ' split=' + cfg.split + ' probes=' + cfg.probes + ' series=' + cfg.series + ' scrape=' + cfg.scrape);\n  lines.push('endpoints: ' + names[cfg.expose]);\n  lines.push('endpoint-count = ' + counts[cfg.expose]);\n  lines.push('management: ' + (cfg.split === 'yes' ? 'separate port (internal)' : 'same port'));\n  lines.push('auth: ' + (cfg.auth === 'yes' ? 'required' : 'none'));\n  lines.push('probes: ' + (cfg.probes === 'yes' ? 'liveness+readiness enabled' : 'disabled'));\n  lines.push('samples-per-min = ' + spm);\n  lines.push('samples-per-month = ' + month);\n  lines.push('storage-mb = ' + mb);\n  lines.push('verdict: ' + verdict);\n  for (var z = 0; z < notes.length; z++) lines.push(notes[z]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "sb-actuators-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A payments API on Kubernetes needs its actuator policy: the orchestrator must gate rollouts, the on-call rotation needs metrics, and operators occasionally need deep diagnostics. Pick the exposure policy. Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better).",
+              "options": [
+                {
+                  "id": "minimal",
+                  "name": "Health only, public port",
+                  "description": "Expose just the health endpoint on the application port; everything else stays unexposed over HTTP.",
+                  "pros": [
+                    "Smallest possible attack surface",
+                    "Probes work, so rollouts are gated"
+                  ],
+                  "cons": [
+                    "No metrics scrape target: the rotation is blind",
+                    "No build info: deploy tracing becomes archaeology"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 2,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "standard",
+                  "name": "Health, metrics, info behind auth",
+                  "description": "A narrow include list on the application port, with Spring Security requiring an operator role for actuator requests.",
+                  "pros": [
+                    "Scraping and deploy traceability without deep diagnostics",
+                    "One port and one auth rule to reason about"
+                  ],
+                  "cons": [
+                    "Auth configuration is one more thing to maintain and audit",
+                    "A misrouted public request still reaches the actuator surface"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "separate",
+                  "name": "Internal management port",
+                  "description": "Move all actuators to a separate management port bound to the internal network; probes stay reachable, diagnostics never face customers.",
+                  "pros": [
+                    "Rich diagnostics with zero public surface",
+                    "Network policy contains a mistaken include list"
+                  ],
+                  "cons": [
+                    "Extra port, service and network-policy configuration",
+                    "Two surfaces to document and reason about"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "open",
+                  "name": "Everything, public",
+                  "description": "Expose the full endpoint catalog on the application port with no authentication - the debugging-first anti-option.",
+                  "pros": [
+                    "Zero setup friction",
+                    "Every diagnostic one URL away"
+                  ],
+                  "cons": [
+                    "A heap dump hands over every secret in memory",
+                    "Scanners find open actuators within days"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 6,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                }
+              ],
+              "explanation": "Security binds first: the open policy is disqualified regardless of its friction scores, because its cost is paid in incident currency - one heap dump is a breach. Among the rest, the service's needs decide: minimal blinds the rotation, standard works while the auth rule holds, and the separate internal port keeps rich diagnostics available while a network boundary contains mistakes. For a payments service the separate management port is the defensible default; name the axis that binds your choice before picking.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
