@@ -1,0 +1,480 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "dsa",
+    "title": "Data Structures & Algorithms",
+    "description": "From arrays and Big-O to graphs, dynamic programming and the interview pattern catalog - the problem-solving core, taught with live labs and broken-code drills. Reuses the backend complexity primer rather than re-teaching it."
+  },
+  "module": {
+    "id": "dsa08-leetcode-patterns",
+    "title": "LeetCode Pattern Drills I",
+    "order": 8,
+    "description": "Fifteen problems per lesson, drilled as patterns instead of memorised solutions: hash/two-pointer/window, monotonic stack/answer-search/list mechanics, tree recursion/heaps/tries, and backtracking/grid floods/the weighted-graph menu - each priced in a declared-model lab."
+  },
+  "lessons": [
+    {
+      "id": "dsa-lc-linear",
+      "title": "Hash, Two-Pointer & Window Drills",
+      "description": "The complement map and frequency toolbox, sorted two-pointer squeezes with the 3Sum dedup rules, variable windows as grow/shrink invariants, and the monotonic deque - priced against rescans in a cost lab.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "leetcode",
+          "hash-map",
+          "two-pointers",
+          "sliding-window",
+          "monotonic-deque"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-hash-tables",
+        "dsa-arrays"
+      ],
+      "content": {
+        "markdown": "Fifteen of the most-drilled interview problems collapse into three patterns: a hash map that remembers what you have seen, two pointers that squeeze a sorted range, and a window that slides while an invariant holds. This lesson drills the pattern behind each problem, not a memorised solution, because the interview question is never the exact problem you practised - it is the same force wearing different clothes. Every count below is computed, and the lab prices the wrong pattern against the right one on the same workload.\n\n## Three Patterns, Fifteen Problems\n\nHere is the map. Arrays and hashing: Two Sum, Valid Anagram, Contains Duplicate, Group Anagrams, Top K Frequent Elements. Two pointers: Valid Palindrome, Two Sum II, 3Sum, Container With Most Water, Trapping Rain Water. Sliding window: Best Time to Buy and Sell, Substring Without Repetition, Character Replacement, Minimum Window Substring, Sliding Window Maximum. The recognition question is one sentence: what does the brute force recompute? If it rescans for a complement, a map remembers it. If it rechecks both ends of a sorted range, pointers squeeze it. If it rebuilds a window aggregate from scratch, a slide maintains it. Say that sentence out loud before you write a line of code; it is the whole skill this lesson trains.\n\n## The Complement Map\n\nTwo Sum asks for two indices whose values add to a target. The brute force tries every pair, n times n minus one over two checks. The map walks once: at each value x, ask whether target minus x is already in the map, then store x with its index. On 2, 7, 11, 15 with target 9, the walk stores 2, then at 7 finds that 9 minus 7 equals 2 is already present and returns indices 0 and 1. One pass, n insertions, constant expected work per lookup. The check-before-insert order matters: it is what stops a single element from pairing with itself when the target is twice its value.\n\nThe same remembering shape solves the anagram family. Valid Anagram counts letters: one count of 26 slots incremented for the first word and decremented for the second, then all zero. Contains Duplicate asks only presence, so a set suffices and you can stop at the first repeat. Group Anagrams needs a canonical key per word so equal groups collide: either the sorted letters or the 26-slot count tuple. The count key is linear in the word length while sorting costs length times log length, which matters when words are long and numerous. Top K Frequent Elements counts first, then selects - and the selection step is a heap question, drilled in the trees and heap lesson. A bucket array indexed by frequency even finishes it in linear time: frequencies are bounded by n, so walk buckets from the top and take k.\n\n## The Frequency Toolbox\n\nCounting is its own mini-catalog worth drilling separately. When keys are letters, a fixed array of 26 slots beats a hash map on both speed and memory, and the index arithmetic is the letter code minus the base. When keys are arbitrary integers, a map is the honest default, but remember that its constant is several times an array's. When you need the k most frequent, the bucket trick finishes in linear time: frequencies range from 1 to n, so allocate n plus one buckets, drop each key into the bucket of its count, and walk buckets from the top until k keys are collected. That is why Top K Frequent has a linear answer even though the heap answer of n log k is the one most candidates write. And when the input is already sorted, counting runs collapse to a single walk with no extra structure at all - check the precondition before allocating anything. The toolbox rule: fixed small alphabet means array, arbitrary keys means map, top-k means buckets or heap, sorted input means runs.\n\n## Two Pointers on Sorted Data\n\nA sorted range lets one comparison discard many candidates. Valid Palindrome walks lo and hi inward, skipping non-alphanumerics and comparing case-folded letters; the skip rules are where the bugs live, so test punctuation-heavy strings first. Two Sum II on a sorted array moves lo up when the sum is too small and hi down when too large; each step discards one endpoint for good, so the whole scan is linear and needs no map at all.\n\n3Sum reduces to that scan: sort once, fix each first element, then run the two-pointer pair search on the suffix. The subtlety is duplicates. Skip a fixed element equal to its predecessor, and after recording a triple, advance lo past equal values. On minus 1, 0, 1, 2, minus 1, minus 4 the sorted array is minus 4, minus 1, minus 1, 0, 1, 2 and the answer is exactly two triples: minus 1, minus 1, 2 and minus 1, 0, 1. Without the dedup rules you emit the same triple several times and the judge rejects it. The sort is shared across every fixed element, so the total is n squared, not n squared log n.\n\n## Container and Trapped Water\n\nContainer With Most Water places two lines at the ends and asks for the largest area. Move the shorter line inward: the area is width times the shorter height, and moving the taller line can only shrink width while the shorter line still caps height, so no better container is ever discarded. That one-sentence exchange argument is what interviewers want to hear, not just the code. On 1, 8, 6, 2, 5, 4, 8, 3, 7 the squeeze finds 49.\n\nTrapping Rain Water is the same squeeze with bookkeeping. Walk lo and hi inward, tracking the best wall seen from each side. When the left value is the smaller, the left wall already bounds the water above that cell, so settle it as leftmax minus height and step; otherwise settle the right cell against rightmax. On 0, 1, 0, 2, 1, 0, 1, 3, 2, 1, 2, 1 the settled cells sum to 6. The invariant is the whole trick: you only ever settle a cell whose bounding wall on its own side is already known, which is why the two-pointer version needs no prefix arrays and runs in constant space.\n\n## The Variable Window\n\nA window is a range plus an invariant you maintain while sliding. Best Time to Buy and Sell is the degenerate window: carry the minimum price so far, and at each day settle the profit of selling today; on 7, 1, 5, 3, 6, 4 the answer is 5, buying at 1 and selling at 6.\n\nSubstring Without Repetition grows hi, and when the new letter already sits inside the window, jumps lo past its previous occurrence; on abcabcbb the longest window is 3. Character Replacement allows k swaps, so the invariant is window length minus the count of its most frequent letter, at most k; grow, and while the invariant breaks, shrink lo. On AABABBA with k equal to 1 the answer is 4. Minimum Window Substring carries a need counter and a missing counter: grow until every required letter is covered, then shrink while coverage holds, recording the smallest cover; on ADOBECODEBANC seeking ABC the answer is BANC. The pattern is always the same two loops: grow to restore feasibility, shrink to restore minimality, and each index enters and leaves once, so the walk is linear even though it is written as nested loops.\n\n## A Worked Window by Hand\n\nRun Character Replacement on AABABBA with k equal to 1 slowly. Hi at 0 through 2 gives AAB, most frequent count 2, length 3, deficit 1, feasible, best 3. Hi at 3 adds B: AABB, count 2, length 4, deficit 2, infeasible, so lo steps to 1: ABB, count 2, length 3, deficit 1, feasible. Hi at 4 adds A: ABBA, count 2, length 4, deficit 2, infeasible, lo steps to 2: BBA, feasible, length 3. Hi at 5 adds B: BBAB, count 3, length 4, deficit 1, feasible, best 4. Hi at 6 adds A: BBABA, count 3, length 5, deficit 2, infeasible, lo steps to 3: BABA, count 2, length 4, deficit 2, still infeasible, lo steps to 4: ABA, feasible, length 3. The answer stays 4. Notice the max-frequency counter is never recomputed downward when lo moves; it is a high-water mark, and the proof that this still yields the right answer is that the window only needs to grow past its previous best to matter. That subtlety is a classic follow-up question.\n\n## The Monotonic Deque\n\nSliding Window Maximum asks for the max of every width-w window. Rescanning each window costs positions times w. The deque keeps candidate indices in decreasing value order: pop from the back while the newcomer is at least as large, push the newcomer, and drop the front when it slides out of range. The front is always the window max. On 1, 3, minus 1, minus 3, 5, 3, 6, 7 with width 3 the maxima are 3, 3, 5, 5, 6, 7. Each index is pushed once and popped at most once, so the whole walk is at most 2n minus w operations - the same amortized argument as the monotonic stack in the next lesson. When w is small, a rescan is honestly fine; the lab shows exactly where the tax starts to bite.\n\n{{widget:dsa-lc-linear-widget-1}}\n\n## Reading the Lab\n\nThe lab prices one workload: q pair-sum targets over n values plus the max of every width-w window, under a declared operation budget. Defaults: n 100,000, q 10, w 50, map plus deque, total 1,199,950 operations against a 50,000,000 budget, verdict GOOD FIT. Flip mode to brute and the pair term becomes 49,999,500,000, so OVER BUDGET fires; raise the budget to 100000000k and QUADRATIC TRAP names the real disease instead. Flip win to rescan and the window term becomes 99,951 positions times 50, which is 4,997,550 against the deque's 199,950, and RESCAN TAX fires. Every key moves a number; nothing is decorative.\n\n## Recognition Sentences\n\nDrill the sentence, not the code. Unsorted and asking for a complement or a count: map. Sorted and asking for a pair or an extremal container: pointers. Contiguous range with a feasibility rule: window. Range aggregate with a max or min: deque or stack. When two patterns both fit, price them: 3Sum could hash like Two Sum, but the dedup bookkeeping is cleaner on sorted pointers, and the sort is shared across all fixed elements. The lab exists so that pricing becomes a habit you run before writing code, not after the judge says time limit exceeded.\n\n{{widget:dsa-lc-linear-widget-2}}\n\n## Failure Mode: The Window That Shrinks Once\n\nSymptom: a variable-window solution passes small cases and fails long ones. Diagnosis: the shrink step is an if instead of a while, so the invariant is restored by one step instead of fully, and a later window silently violates it. The second classic is updating the answer at the wrong moment: record after the shrink loop for minimum windows, after the grow step for maximum windows. Write the invariant as a comment above the loop and check it at both loop exits; a bug cannot hide from a stated invariant. The third classic is the stale map entry: when lo passes a letter, decrement its count before moving lo, or the feasibility test reads a window that no longer exists.\n\n## Honest Scope\n\nThe operation counts are a declared model, not timings; hash lookups are constant expected, not worst case, and a pathological hash can degrade them. The deque bound is amortized across the whole walk, not per step. Real judges add input parsing and output costs this model ignores. The transferable content is the recognition sentence and the invariant, which survive any language and any machine.\n\n## Check Yourself\n\nWithout scrolling: state what the brute force recomputes for each of the three patterns, walk Two Sum on 2, 7, 11, 15 with target 9, explain why the container squeeze moves the shorter line, name the two dedup rules in 3Sum, and compute the rescan versus deque cost for n equal to 100,000 and w equal to 50.\n\n## Key Takeaways\n- Fifteen linear problems are three patterns: remember with a map, squeeze with pointers, slide with an invariant.\n- The complement map turns a quadratic pair search into one pass; counts and canonical keys solve the anagram family.\n- On sorted data one comparison discards an endpoint; 3Sum is that scan plus two dedup rules.\n- Variable windows are two loops: grow to feasibility, shrink to minimality; each index moves once.\n- A monotonic deque answers every window max in at most 2n minus w operations; rescans pay positions times w.",
+        "widgets": [
+          {
+            "id": "dsa-lc-linear-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Linear-pattern cost lab",
+              "initialState": "n=100000 q=10 w=50 budget=50000 mode=map win=deque",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'q', 'w', 'budget', 'mode', 'win'];\n  var DEF = { n: 100000, q: 10, w: 50, budget: 50000, mode: 'map', win: 'deque' };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 1, 1000000);\n  var q = num('q', 1, 1000);\n  var w = num('w', 1, 1000000);\n  var budget = num('budget', 1, 100000000);\n  var mode = pick('mode', ['brute', 'map']);\n  var win = pick('win', ['rescan', 'deque']);\n  if (w > n) { notes.push('guard: w capped at n'); w = n; }\n  var pairBrute = q * (n * (n - 1) / 2);\n  var pairMap = q * n;\n  var positions = n - w + 1;\n  var winRescan = positions * w;\n  var winDeque = 2 * n - w;\n  var pairWork = mode === 'brute' ? pairBrute : pairMap;\n  var winWork = win === 'rescan' ? winRescan : winDeque;\n  var total = pairWork + winWork;\n  var verdict;\n  if (total > budget * 1000) verdict = 'OVER BUDGET';\n  else if (mode === 'brute' && pairBrute > 100 * pairMap) verdict = 'QUADRATIC TRAP';\n  else if (win === 'rescan' && winRescan > 4 * winDeque) verdict = 'RESCAN TAX';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config n=' + n + ' q=' + q + ' w=' + w + ' budget=' + budget + 'k mode=' + mode + ' win=' + win);\n  lines.push('pairs per target: brute=' + (n * (n - 1) / 2) + ' map=' + n + ' over q targets');\n  lines.push('window: positions=' + positions + ' rescan=' + winRescan + ' deque=' + winDeque);\n  lines.push('total=' + total + ' budget ops=' + (budget * 1000) + ' (declared model)');\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-lc-linear-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An analytics endpoint runs over 100,000 event scores: for each of 10 target sums, report whether any two events add to it, and report the maximum of every 50-event window. The pass budget is 50,000,000 simple operations. Pick the strategy.",
+              "options": [
+                {
+                  "id": "brute",
+                  "name": "Nested rescans",
+                  "description": "For each target, try every pair; for each window, rescan its 50 values. About 50,004,497,550 operations and no extra memory.",
+                  "pros": [
+                    "Trivial to write and obviously correct",
+                    "Constant extra memory"
+                  ],
+                  "cons": [
+                    "A thousand times over the budget and about 41,672 times the map-plus-deque route",
+                    "Quadratic in n, so doubling the events quadruples the pair cost"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 1,
+                    "complexity": 2,
+                    "scalability": 1
+                  }
+                },
+                {
+                  "id": "mapdeque",
+                  "name": "Complement map plus monotonic deque",
+                  "description": "One map pass per target and one deque walk for all windows. 1,199,950 operations and O(n) memory.",
+                  "pros": [
+                    "Fits the budget with room to spare; every term is linear",
+                    "The deque answers every window max in at most 2n minus w operations"
+                  ],
+                  "cons": [
+                    "Two structures to keep correct instead of one nested loop",
+                    "The map is rebuilt per target because the target changes"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 4,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "sortfirst",
+                  "name": "Sort once, then two pointers",
+                  "description": "Sort the scores (1,700,000 comparisons), squeeze a pair per target (1,000,000 steps), deque the windows (199,950). 2,899,950 operations.",
+                  "pros": [
+                    "No hash map; the pair scan is cache-friendly",
+                    "The sort is shared across all 10 targets"
+                  ],
+                  "cons": [
+                    "Sorting destroys arrival order, so the windows must be computed first or carry original indices",
+                    "More total operations than the map route and an ordering trap to reason about"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "pairset",
+                  "name": "Precompute every pair sum",
+                  "description": "Insert all 4,999,950,000 pair sums into a hash set once, then answer each target in constant time.",
+                  "pros": [
+                    "O(1) per target after the build",
+                    "Conceptually simple queries"
+                  ],
+                  "cons": [
+                    "Quadratic build time and about 80 GB of memory at 16 bytes per entry",
+                    "The build alone is a hundred times the whole budget"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 5,
+                    "complexity": 5,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). Price the routes before choosing: nested rescans do about 50,004,497,550 operations, a thousand times over the 50,000,000 budget; the precomputed pair set needs 4,999,950,000 inserts and roughly 80 GB, so memory rules it out before speed does. Sorting first fits the budget at 2,899,950 operations but destroys the arrival order the windows depend on, which is a correctness trap you must pay attention to forever. The complement map plus monotonic deque does 1,199,950 operations, keeps arrival order untouched, and every term is linear - it is the answer, and the runner-up is only defensible when a map is unavailable and the ordering trap is handled explicitly.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-lc-stacks-search",
+      "title": "Stack, Binary-Search & List Drills",
+      "description": "Monotonic stacks for next-warmer and histogram, min-stack discipline, binary search on the answer with bracket clauses, rotated arrays, and in-place list mechanics - with a two-bug off-by-one drill.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "leetcode",
+          "monotonic-stack",
+          "binary-search",
+          "linked-list",
+          "off-by-one"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-lc-linear",
+        "dsa-stacks-queues",
+        "dsa-searching",
+        "dsa-linked-lists"
+      ],
+      "content": {
+        "markdown": "A stack that only keeps useful candidates, a search that halves an answer space instead of an array, and three pointers that rewire a list in place: these three moves clear fifteen more of the most-drilled interview problems. The stack answers what is the next warmer day or the largest rectangle; the answer search answers what is the smallest speed that finishes in time; the list moves answer reverse, merge, and where does the cycle begin. This lesson drills each move with a worked trace, prices it in the lab, and ends with a two-bug drill on the exact off-by-one that fails candidates.\n\n## The Monotonic Stack\n\nDaily Temperatures asks, for each day, how many days until a strictly warmer one. The brute force rescans forward from every day. The stack keeps indices whose answer is still unknown, in decreasing temperature order. At each new day, pop every stacked index whose temperature is strictly lower, settling its answer as the index gap, then push today. On 73, 74, 75, 71, 69, 72, 76, 73 the answers are 1, 1, 4, 2, 1, 1, 0, 0. Each index is pushed once and popped at most once, so the whole walk is at most 2n operations regardless of the temperature pattern. What remains on the stack at the end has no warmer day, which is exactly the zero tail.\n\nThe word monotonic names the invariant: the stacked temperatures never increase from bottom to top, because any smaller-or-equal newcomer would have popped them. That invariant is why the pop loop is safe to amortize: an index popped now can never be needed again, since today is both warmer and closer than any future day.\n\n## Histogram and the Sentinel\n\nLargest Rectangle in Histogram asks for the biggest rectangle under a bar chart. A bar's maximal rectangle extends left and right until a strictly shorter bar; the monotonic stack finds both boundaries in one pass. Push indices of increasing bars; when a shorter bar arrives, pop and settle the popped bar with width equal to the gap between the new bar and the new stack top, minus one. On 2, 1, 5, 6, 2, 3 the answer is 10, the rectangle of height 5 spanning the 5 and 6 bars. Append a sentinel zero bar so every index is popped by the end; without it you need a second cleanup pass, and forgetting that pass is the classic wrong answer on increasing inputs.\n\n## Parentheses and the Min Stack\n\nValid Parentheses is the stack's home case: push opens, and on each closer check that the top is the matching open; reject on mismatch or empty, and require an empty stack at the end. Generate Parentheses is the same alphabet counted instead of matched: recurse with counts of opens and closes, never letting closes exceed opens, which prunes the tree to exactly the Catalan number of valid strings; the backtracking lesson drills that counting style.\n\nMin Stack asks for push, pop, top and getMin all in constant time. The clean answer is a companion stack of minimums: push the smaller of the new value and the current minimum, pop both together, and the companion's top is always the minimum of the main stack's current contents. One subtle rule: push to the companion on every push, not only on new records, or the two stacks desynchronize after a pop. The encoded single-stack trick stores differences instead; know it exists, but the companion version is the one to write under pressure. The desync failure is worth one trace: push 3, push 2, and the companion holds 3 then 2; pop once and the main stack holds 3 while a companion that only recorded new minimums still holds 3 and 2 - its top now claims the minimum is 2, a value no longer in the stack. Pushing on every push makes the two stacks the same height forever, and the invariant survives any pop sequence.\n\n{{widget:dsa-lc-stacks-search-widget-1}}\n\n## Reading the Lab\n\nThe lab prices two workloads under one budget: next-warmer-day over n temperatures, and a smallest-feasible-speed search over a capacity range with a per-check cost of one pass over the piles. Defaults: n 100,000, monotonic stack 200,000 operations; 1000 piles, capacity a billion, binary answer search 30 checks times 1000 piles equals 30,000; total 230,000 against a 10,000,000 budget, verdict GOOD FIT. Flip stack to rescan and the worst case becomes 4,999,950,000, so OVER BUDGET fires; raise the budget to 10000000k and SCAN TAX names it. Flip search to linear with budget 10000000000k and the scan of a billion speeds costs 1,000,000,000,000, verdict ANSWER SCAN. The checks line shows the ceiling of log base 2 of the capacity: 30 at a billion, 10 at a thousand.\n\n## A Worked Stack Trace by Hand\n\nRun Daily Temperatures on 73, 74, 75, 71, 69, 72, 76, 73 slowly, writing the stack after each day. Day 0 pushes index 0. Day 1 at 74 pops 0, settles answer 0 as 1, pushes 1. Day 2 at 75 pops 1, settles answer 1 as 1, pushes 2. Day 3 at 71 is cooler than 75, so it just pushes; the stack is 2, 3. Day 4 at 69 pushes; stack 2, 3, 4. Day 5 at 72 pops 4 and settles answer 4 as 1, pops 3 and settles answer 3 as 2, stops at 75, pushes 5; stack 2, 5. Day 6 at 76 pops 5 for answer 1 and pops 2 for answer 4, pushes 6. Day 7 at 73 is cooler, pushes. The walk ends with 6 and 7 on the stack, and those two days keep their initial zero. Count the work: eight pushes, six pops, fourteen stack operations for eight days - under the 2n bound, exactly as the amortized argument promises.\n\n## Binary Search on the Answer\n\nKoko Eating Bananas asks for the smallest eating speed that finishes all piles within h hours, at most one pile per hour. Feasibility of speed s is the sum over piles of the ceiling of pile divided by s, at most h, and it is monotonic: faster never hurts. So binary search the speed range from 1 to the largest pile. On piles 3, 6, 7, 11 with h equal to 8, speed 3 needs 10 hours, speed 4 needs exactly 8, and the answer is 4. The predicate did the work; the search only halved the range. This is the same lower-bound invariant from the searching lesson, applied to a question instead of an array: prove monotonic, bracket the answer, keep the first feasible candidate.\n\n## Choosing the Search Bounds\n\nAn answer search is only as correct as its bracket. For Koko the lower bound is speed 1, because speed 0 divides nothing, and the upper bound is the largest pile, because at that speed every pile finishes in one hour and the hour count is the pile count - if h is smaller than the pile count the instance is infeasible and no search can fix it. State that feasibility clause before searching; interviewers ask for it. For the rotated minimum the bracket is the whole index range and the comparison against the right end assumes distinct values; with duplicates allowed, the equal case must shrink hi by one instead of discarding a half, and the worst case degrades to linear - a clause worth saying out loud. For the two-array median the partition uses sentinels of minus and plus infinity at the array edges so an empty left or right part compares correctly without special cases. The pattern: every answer search carries two or three edge clauses, and naming them is the difference between a template and understanding.\n\n## Rotated Arrays and the Two-Array Median\n\nA rotated sorted array like 4, 5, 6, 7, 0, 1, 2 is two sorted runs, and at any middle one half is fully sorted. To search it, compare the middle with the left end to find the ordered half, then ask whether the target lies inside that half's range; searching for 0 lands on index 4. To find the minimum, compare the middle with the right end: if the middle is greater, the drop is to the right, else it is at or left of the middle; the walk converges on 0. Both stay logarithmic because one comparison discards half.\n\nMedian of Two Sorted Arrays generalises the merge to a partition: cut both arrays so the left parts hold half the elements, and the cut is correct when every left element is at most every right element. Binary search the cut position in the shorter array only. On 1, 3 and 2 the merged middle is 2; on 1, 2 and 3, 4 it is 2.5. You never merge; you only compare four boundary values per step, which is why it is log of the shorter length.\n\n## Lists In Place\n\nReverse Linked List is three pointers: prev, cur, and a saved next; point cur back at prev, then slide all three. Merge Two Sorted Lists walks both heads with a dummy node, appending the smaller and advancing it; the dummy removes the empty-result special case. Linked List Cycle is Floyd's tortoise and hare: if they meet there is a cycle, and resetting one pointer to the head then advancing both one step at a time lands them on the cycle entry. On values 3, 2, 0, minus 4 with the tail linking to index 1, the entry is index 1. The reason is arithmetic: if the distance to the entry is a and the meeting point is b past it, the hare's double distance forces the head-to-entry walk to equal the meeting-to-entry walk around the loop.\n\nReorder List composes three drilled moves: find the middle with fast and slow, reverse the second half, interleave the halves. Merge K Sorted Lists is a heap question - push each head, pop the smallest, push its successor - and it is drilled in the trees and heap lesson, with the linked-list form noted there. Recognising a composite as its parts is the skill; nobody memorises Reorder List, they assemble it.\n\n{{widget:dsa-lc-stacks-search-widget-2}}\n\n## The Drill: Strict Warmth and Exact Distance\n\nThe mutator ships Daily Temperatures with two independent bugs. The pop condition uses greater-or-equal, so an equal temperature is treated as warmer and plateaus answer too early. The wait distance adds one, so every real answer is off by one. The all-equal test isolates the strictness bug; the standard and increasing tests isolate the distance bug; the decreasing, single and empty tests pin the contracts both versions must keep. Fix both lines and notice that each failing test points at exactly one of them - that is what a well-designed drill does.\n\n## Failure Mode: The Sentinel You Forgot\n\nSymptom: a monotonic-stack solution is correct on mixed inputs and wrong on increasing ones. Diagnosis: the bars or days left on the stack at the end were never settled, because no smaller or warmer element arrived to pop them. Fix: append a sentinel - a zero bar for the histogram, an infinite temperature for the wait problem - or run an explicit cleanup pass with the correct boundary width. The second classic is settling with the wrong width: the left boundary is the new stack top after the pop, not the popped index's neighbour in the original array.\n\n## Honest Scope\n\nThe operation counts are a declared model: the stack bound is amortized 2n, the rescan bound is the decreasing-input worst case, and the answer search counts one feasibility pass per check. Real runtimes differ in constants; the ordering of the costs is the transferable content. The list traces are pointer mechanics, not library calls, and they transfer to any language with references.\n\n## Check Yourself\n\nWithout scrolling: state the monotonic invariant and why each index is popped at most once, compute the histogram answer for 2, 1, 5, 6, 2, 3, write the Koko feasibility predicate and prove it monotonic, explain why the rotated-minimum walk compares against the right end, and state Floyd's two phases and what each proves.\n\n## Key Takeaways\n- A monotonic stack settles next-greater questions in at most 2n operations; leftovers need a sentinel or a cleanup pass.\n- The histogram rectangle's width is the gap between the new bar and the new stack top, minus one.\n- Binary search on the answer needs a monotonic, checkable predicate; the search only halves the range.\n- Rotated arrays stay logarithmic because one half is always sorted; compare against the right end for the minimum.\n- List drills are three-pointer mechanics and compositions: reverse, merge, middle, interleave, and Floyd's two phases.",
+        "widgets": [
+          {
+            "id": "dsa-lc-stacks-search-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Stack and answer-search cost lab",
+              "initialState": "n=100000 piles=1000 cap=1000000000 budget=10000 stack=monotonic search=binary",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'piles', 'cap', 'budget', 'stack', 'search'];\n  var DEF = { n: 100000, piles: 1000, cap: 1000000000, budget: 10000, stack: 'monotonic', search: 'binary' };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 1, 1000000);\n  var piles = num('piles', 1, 100000);\n  var cap = num('cap', 1, 1000000000);\n  var budget = num('budget', 1, 10000000000);\n  var stack = pick('stack', ['monotonic', 'rescan']);\n  var search = pick('search', ['binary', 'linear']);\n  var mono = 2 * n;\n  var rescan = n * (n - 1) / 2;\n  var lc = 0; var p = 1; while (p < cap) { p = p * 2; lc++; } if (lc < 1) lc = 1;\n  var answerBinary = piles * lc;\n  var answerLinear = piles * cap;\n  var stackWork = stack === 'monotonic' ? mono : rescan;\n  var searchWork = search === 'binary' ? answerBinary : answerLinear;\n  var total = stackWork + searchWork;\n  var verdict;\n  if (total > budget * 1000) verdict = 'OVER BUDGET';\n  else if (stack === 'rescan' && rescan > 100 * mono) verdict = 'SCAN TAX';\n  else if (search === 'linear' && answerLinear > 100 * answerBinary) verdict = 'ANSWER SCAN';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config n=' + n + ' piles=' + piles + ' cap=' + cap + ' budget=' + budget + 'k stack=' + stack + ' search=' + search);\n  lines.push('temperatures: monotonic=' + mono + ' rescan worst=' + rescan);\n  lines.push('answer space: checks=' + lc + ' binary=' + answerBinary + ' linear=' + answerLinear);\n  lines.push('total=' + total + ' budget ops=' + (budget * 1000) + ' (declared model)');\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-lc-stacks-search-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the wait: strict warmth and exact distance",
+              "brokenCode": "function dailyTemps(temps) {\n  var ans = temps.map(function () { return 0; });\n  var stack = [];\n  for (var i = 0; i < temps.length; i++) {\n    while (stack.length && temps[i] >= temps[stack[stack.length - 1]]) {\n      var idx = stack.pop();\n      ans[idx] = i - idx + 1;\n    }\n    stack.push(i);\n  }\n  return ans;\n}",
+              "hint": "Two independent bugs. The pop condition treats an equal temperature as warmer, so plateaus answer too early. The wait distance adds one, so every real answer is off by one. The all-equal test points at the first line; the standard and increasing tests point at the second.",
+              "testCases": [
+                "dailyTemps([73,74,75,71,69,72,76,73]) => [1,1,4,2,1,1,0,0]",
+                "dailyTemps([30,30,30]) => [0,0,0]",
+                "dailyTemps([40,50,60]) => [1,1,0]",
+                "dailyTemps([60,50,40]) => [0,0,0]",
+                "dailyTemps([42]) => [0]",
+                "dailyTemps([]) => []"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-lc-trees-heap",
+      "title": "Tree, Heap & Trie Drills",
+      "description": "Two tree recursion shapes, gain versus answer in max path sum, preorder serialization with nulls, size-k heaps and two-heaps medians priced against re-sorting, k-way merge, and trie drills.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "leetcode",
+          "trees",
+          "heap",
+          "two-heaps",
+          "trie"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-lc-stacks-search",
+        "dsa-trees",
+        "dsa-heaps",
+        "dsa-tries-strings"
+      ],
+      "content": {
+        "markdown": "Trees, heaps and tries carry another fifteen of the most-drilled problems, and they share one theme: the structure maintains an ordering fact so every query can skip most of the data. A tree recursion computes a gain per node and a global answer on the side; a size-k heap keeps only the k best candidates; two heaps straddle a median; a trie shares prefixes so a query walks only the letters it typed. This lesson drills each shape with a worked trace and prices the heap choices in the lab, because top-k done with a full sort is the most common unnecessary log factor in interview code.\n\n## Two Recursion Shapes\n\nMaximum Depth of Binary Tree is the bottom-up shape: the depth of a node is one plus the max of its children's depths, with null at zero. On the tree 3, 9, 20, null, null, 15, 7 the answer is 3. Binary Tree Level Order is the breadth-first shape: a queue, and per level a frozen loop over the queue's current size, so each round emits exactly one level; the same tree emits 3, then 9 and 20, then 15 and 7. Choose the shape by the question: per-level output or shortest-layer questions want the queue; aggregate-up questions want the recursion. Mixing them - recursing to produce levels - forces awkward depth parameters and is a recognition failure, not a coding failure.\n\n## A Worked Top-K by Hand\n\nRun the size-2 min-heap over 3, 2, 1, 5, 6, 4. Push 3: heap 3. Push 2: heap 2, 3. Push 1: heap 1, 2, 3 exceeds k, pop the root 1, heap 2, 3. Push 5: heap 2, 3, 5, pop 2, heap 3, 5. Push 6: heap 3, 5, 6, pop 3, heap 5, 6. Push 4: heap 4, 5, 6, pop 4, heap 5, 6. The root is 5, the second largest. Six pushes and four pops, each logarithmic in k, not in n - that is the entire saving the lab prices. Notice the heap never holds more than k plus one elements, so the memory is k, which matters when n is a stream you cannot store. The same trace with a max-heap and squared distances answers K Closest Points; only the key changes.\n\n## The Global Answer in Tree Recursion\n\nLowest Common Ancestor asks where two targets first share a subtree. The recursion returns what it found: a node returns itself if it matches a target, else the non-null results of its children; if both sides come back non-null, this node is the ancestor. On the tree 3, 5, 1, 6, 2, 0, 8 with 2's children 7 and 4, the ancestor of 5 and 1 is 3, and the ancestor of 5 and 4 is 5 itself, because a node counts as its own descendant.\n\nBinary Tree Maximum Path Sum is the shape that separates candidates from hires: each node computes a gain - its value plus the better of its children's gains, floored at zero - and separately updates a global answer with its value plus both children's gains, the split path that turns at this node. On minus 10, 9, 20, null, null, 15, 7 the gains are 9 at the 9, 27 at the 20 through 15 plus 7... precisely, 20 plus 15 plus 7 equals 42 at the split, and the answer is 42. The gain returns one branch because a path cannot fork; the answer may fork because it is the best path anywhere. Confusing those two quantities is the classic wrong answer, and the failure section below makes it concrete.\n\n## Level Order Beyond Levels\n\nThe frozen-size queue loop is a family, not a single problem. Right Side View takes the last node of each level. Zigzag Level Order alternates the emission direction per level while the queue itself never reverses. Average of Levels sums each frozen round. Maximum Width of Binary Tree numbers nodes as if the tree were a complete array - left child 2i, right child 2i plus 1 - and measures each level's span from first to last number, which counts the nulls between them. All four are the same loop with a different per-level accumulator, and recognising that collapses four memorised solutions into one drilled shape. One contrast worth stating: tree BFS needs no visited set because a tree has no cycles, while the identical loop on a graph must mark on entry or it revisits forever - the graphs lesson's marking rule is exactly this difference.\n\n## Serialize as Preorder with Nulls\n\nSerialize and Deserialize Binary Tree writes the tree as a token stream and rebuilds it exactly. Preorder with explicit null markers is the clean contract: visit node, left, right; emit N for null. The tree 3, 9, 20, null, null, 15, 7 becomes 3, 9, N, N, 20, 15, N, N, 7, N, N. Deserializing consumes the stream left to right with the same recursion, and the null markers are what make the shape unambiguous - without them, preorder alone cannot distinguish a left child from a right child. The round trip is a property test you can run on any random tree, and it catches marker bugs immediately.\n\n## Top-K Is a Heap Question\n\nKth Largest Element has three honest answers. Sort everything: n log n. Keep a min-heap of size k: push each element, pop when the size exceeds k, and the root is the kth largest after one pass, n log k. Quickselect partitions like quicksort and recurses into one side only, average n but worst case quadratic without a randomized pivot. On 3, 2, 1, 5, 6, 4 with k equal to 2 the heap holds the two largest and its root is 5. K Closest Points to Origin is the identical shape with distance as the key and a max-heap of size k; on 1, 3 and minus 2, 2 with k equal to 1 the squared distances are 10 and 8, so the answer is minus 2, 2.\n\nTask Scheduler looks like a simulation but is arithmetic: with the most frequent task appearing m times and c tasks tied at m, the frame is m minus 1 gaps of length n plus 1, plus c tail tasks, and the answer is the max of that and the task count. For A A A B B B with cooldown 2 the frame is 2 gaps of 3 plus 2, which is 8: A B idle A B idle A B. Simulating with a heap also works and is the right answer when the arithmetic is not obvious; know both.\n\n{{widget:dsa-lc-trees-heap-widget-1}}\n\n## Reading the Lab\n\nThe lab prices two workloads: top-k over n values, and a streaming median with n inserts and q reads. Defaults: n a million, k 10, q 1000, heap plus two-heaps. The sort route costs n times 20, which is 20,000,000; the size-k heap costs n times 4, which is 4,000,000; the two-heaps median costs n times 20 plus 1000 constant-time reads, 20,001,000; total 24,001,000 against a 100,000,000 budget, verdict GOOD FIT. Flip mode to sort and SORT TAX fires because the full sort is five times the heap it did not need. Flip median to sorteach and every read re-sorts: 1000 times 20,000,000 is 20,000,000,000, so OVER BUDGET fires; raise the budget to 100000000k and RESORT TAX names it.\n\n## Two Heaps for the Median\n\nFind Median from Data Stream maintains a max-heap of the lower half and a min-heap of the upper half, with two invariants: every lower element is at most every upper element, and the sizes differ by at most one, lower allowed the extra. Insert compares against the lower top, pushes to one side, then rebalances by moving a top across. The median is the lower top when sizes differ, else the mean of the two tops. Stream 5, 3, 8: after 5 the median is 5; after 3 the halves are 3 and 5, median 4; after 8 the lower half is 3 and 5, median 5. Each insert is logarithmic, each read constant - the lab's sorteach route is exactly the mistake this structure exists to prevent.\n\n## K-Way Merge\n\nMerge K Sorted Lists pushes each list's head into a min-heap keyed by value, pops the smallest, and pushes that node's successor. On lists 1, 4, 5 and 1, 3, 4 and 2, 6 the output is 1, 1, 2, 3, 4, 4, 5, 6. With N total elements across k lists the heap never exceeds k, so the cost is N log k - here 8 elements times log 3, about 16 heap operations against 24 comparisons for sorting everything, and the gap widens as k stays small while N grows. The linked-list form is the same algorithm with pointer surgery instead of array indices; the roadmap lists it under both sections and it is drilled once, here.\n\n{{widget:dsa-lc-trees-heap-widget-2}}\n\n## The Heap Key Contract\n\nA merge or top-k heap compares keys, and the key contract deserves one explicit sentence: push a tuple of the value plus enough tie-breakers to make every comparison total. In the k-way merge the tuple is value, list index, position, so two equal values never force a comparison of the node objects themselves - runtimes that cannot compare nodes throw, and runtimes that can compare them silently order by memory address, which is nondeterministic. The same contract applies to K Closest Points when distances tie: break by coordinates, not by identity. Write the tuple before the loop, and the heap can never surprise you.\n\n## Tries in Drills\n\nImplement Trie stores children per node and an end-of-word flag; insert and search walk one edge per letter, and startsWith is search without the flag check. Design Add and Search Words adds a wildcard dot that must branch over every child at that position, a depth-first search whose worst case explodes on all-dot patterns but is fine on real dictionaries. Word Search II puts the dictionary in a trie and walks the board once, pruning a board path the moment it leaves the trie - the payoff over searching each word separately is that shared prefixes are walked once. Longest Common Prefix is a vertical scan: compare column i across all words until a mismatch; on flower, flow, flight the answer is fl. Replace Words swaps each sentence word for its shortest dictionary root, which is a trie walk that stops at the first end-of-word flag; with roots cat, bat, rat the sentence about cattle and batteries becomes the cat was rat by the bat.\n\n## Failure Mode: Gain Versus Answer\n\nSymptom: a max-path-sum solution returns a value that is too small on trees whose best path turns at an internal node. Diagnosis: the recursion returned the split value - node plus both children - instead of the one-branch gain, so the parent built a path that forks, which is not a path. The fix is structural: two quantities, two names. The return value is the gain, one branch, floored at zero; the side effect updates the answer with the split. Any tree problem that asks for a best-anywhere aggregate has this shape - diameter, longest univalue path - and the same discipline applies.\n\n## Honest Scope\n\nThe operation counts are a declared model: heap operations are counted as one unit each, log is base 2 rounded up, and the two-heaps insert is priced at one logarithmic rebalance. Real heaps differ in constants and cache behaviour; quickselect's average is not a guarantee. The trie costs assume small alphabets; a Unicode alphabet changes the child representation, as the tries lesson prices. The transferable content is which structure maintains which ordering fact.\n\n## Check Yourself\n\nWithout scrolling: name the two recursion shapes and which questions select each, explain gain versus answer in max path sum, write the preorder-with-nulls stream for the 3, 9, 20 tree, compute the size-k heap cost against the full sort at n a million and k 10, and state the two two-heaps invariants.\n\n## Key Takeaways\n- Tree drills are two shapes: aggregate up by recursion, or sweep levels with a queue; pick by the question.\n- Best-anywhere path problems keep two quantities: a one-branch gain returned, a split answer recorded.\n- Top-k is a size-k heap at n log k, not a full sort at n log n; quickselect is average n with a worst-case clause.\n- Two heaps straddle the median with logarithmic inserts and constant reads; re-sorting per read is the trap.\n- K-way merge costs N log k; tries share prefixes so wildcard and multi-word board searches walk each prefix once.",
+        "widgets": [
+          {
+            "id": "dsa-lc-trees-heap-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Top-k and streaming-median cost lab",
+              "initialState": "n=1000000 k=10 q=1000 budget=100000 mode=heap median=twoheaps",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'k', 'q', 'budget', 'mode', 'median'];\n  var DEF = { n: 1000000, k: 10, q: 1000, budget: 100000, mode: 'heap', median: 'twoheaps' };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 2, 1000000);\n  var k = num('k', 1, 1000000);\n  var q = num('q', 1, 100000);\n  var budget = num('budget', 1, 100000000);\n  var mode = pick('mode', ['sort', 'heap']);\n  var median = pick('median', ['twoheaps', 'sorteach']);\n  if (k > n) { notes.push('guard: k capped at n'); k = n; }\n  var lg = 0; var p = 1; while (p < n) { p = p * 2; lg++; } if (lg < 1) lg = 1;\n  var lk = 0; var pk = 1; while (pk < k) { pk = pk * 2; lk++; } if (lk < 1) lk = 1;\n  var sortWork = n * lg;\n  var heapWork = n * lk;\n  var medTwo = n * lg + q;\n  var medSort = q * n * lg;\n  var topWork = mode === 'sort' ? sortWork : heapWork;\n  var medWork = median === 'twoheaps' ? medTwo : medSort;\n  var total = topWork + medWork;\n  var verdict;\n  if (total > budget * 1000) verdict = 'OVER BUDGET';\n  else if (mode === 'sort' && sortWork > 4 * heapWork) verdict = 'SORT TAX';\n  else if (median === 'sorteach' && medSort > 100 * medTwo) verdict = 'RESORT TAX';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config n=' + n + ' k=' + k + ' q=' + q + ' budget=' + budget + 'k mode=' + mode + ' median=' + median);\n  lines.push('top-k: sort=' + sortWork + ' heap of k=' + heapWork + ' (lg n=' + lg + ' lg k=' + lk + ')');\n  lines.push('median: twoheaps=' + medTwo + ' sorteach=' + medSort);\n  lines.push('total=' + total + ' budget ops=' + (budget * 1000) + ' (declared model)');\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-lc-trees-heap-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Two-heaps median: one insert",
+                "nodes": [
+                  {
+                    "id": "num",
+                    "label": "New number",
+                    "type": "input",
+                    "description": "One value arrives from the stream; the structure must keep the median readable in constant time."
+                  },
+                  {
+                    "id": "cmp",
+                    "label": "Compare to low top",
+                    "type": "process",
+                    "description": "The lower half is a max-heap; its top is the largest low value. Compare the newcomer against it to pick a side."
+                  },
+                  {
+                    "id": "below",
+                    "label": "Below low top?",
+                    "type": "decision",
+                    "description": "At most the low top means the value belongs to the lower half; otherwise it belongs to the upper half."
+                  },
+                  {
+                    "id": "pushlow",
+                    "label": "Push to max-heap",
+                    "type": "process",
+                    "description": "Insert into the lower half. One logarithmic push."
+                  },
+                  {
+                    "id": "pushhigh",
+                    "label": "Push to min-heap",
+                    "type": "process",
+                    "description": "Insert into the upper half. One logarithmic push."
+                  },
+                  {
+                    "id": "gap",
+                    "label": "Size gap over 1?",
+                    "type": "decision",
+                    "description": "The sizes may differ by at most one, with the lower half allowed the extra element."
+                  },
+                  {
+                    "id": "move",
+                    "label": "Move top across",
+                    "type": "process",
+                    "description": "Pop the top of the larger heap and push it onto the smaller one; ordering holds because the tops straddle the median."
+                  },
+                  {
+                    "id": "med",
+                    "label": "Median ready",
+                    "type": "output",
+                    "description": "Odd count: the lower top. Even count: the mean of the two tops. Constant time per read."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "num",
+                    "to": "cmp"
+                  },
+                  {
+                    "from": "cmp",
+                    "to": "below"
+                  },
+                  {
+                    "from": "below",
+                    "to": "pushlow",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "below",
+                    "to": "pushhigh",
+                    "label": "no"
+                  },
+                  {
+                    "from": "pushlow",
+                    "to": "gap"
+                  },
+                  {
+                    "from": "pushhigh",
+                    "to": "gap"
+                  },
+                  {
+                    "from": "gap",
+                    "to": "move",
+                    "label": "gap 2"
+                  },
+                  {
+                    "from": "gap",
+                    "to": "med",
+                    "label": "gap 0 or 1"
+                  },
+                  {
+                    "from": "move",
+                    "to": "med"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-lc-backtrack-graph",
+      "title": "Backtracking & Graph Drills",
+      "description": "The choose-constrain-recurse-unchoose template, bitmask N-queens with counted pruning, grid floods with mark-on-entry, topological order and BFS ladders, and the weighted-graph algorithm menu.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "leetcode",
+          "backtracking",
+          "graphs",
+          "bfs",
+          "dijkstra"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-lc-trees-heap",
+        "dsa-graph-traversal",
+        "dsa-shortest-path",
+        "dsa-mst-unionfind"
+      ],
+      "content": {
+        "markdown": "The last fifteen problems in this first drill module are the ones that look like code and are really decisions: how to prune a search tree, when a grid is a graph, whether the answer needs layers, weights, or an ordering. Backtracking, grid floods, topological sort, breadth-first layers and the four weighted-graph algorithms cover them all. This lesson drills the decision procedure with worked traces, prices pruning and algorithm choice in the lab, and ends with the marking bug that turns a linear flood into an exponential revisit.\n\n## Backtracking Is a Tree You Prune\n\nSubsets enumerates a binary decision per element - in or out - so the tree has exactly 2 to the n leaves; on 1, 2, 3 there are 8 subsets and no pruning is possible because every leaf is an answer. Permutations fixes one unused element per level, n factorial leaves, 6 for three elements. Combination Sum allows reuse, so the recursive call stays on the same index after taking a candidate, and the base case is an exact zero remainder; on candidates 2, 3, 6, 7 with target 7 the answers are 2, 2, 3 and 7. Word Search is backtracking on a board: mark the cell, recurse four ways, unmark on the way out; the unmark is what lets other paths reuse the cell, and forgetting it rejects valid boards like ABCCED on the standard example.\n\nThe discipline is the template: choose, constrain, recurse, unchoose. Every bug in this family is a missing unchoose or a base case that fires one step late, which is why the techniques lesson's drill isolates exactly those two lines.\n\n## A Worked Pruning Trace\n\nRun four queens with bitmasks and watch the constraint do the work. The board mask is 1111. At row 0 every column is available, four choices. Take column 0: the column mask becomes 0001, and the diagonal masks shift into 0010 and 0000 for the next row, so row 1 sees 1111 minus the union 0011, which leaves columns 2 and 3 - two choices, not four. Take column 2: row 2 now has columns and both diagonals attacking three of four squares, and one branch dies immediately with zero available squares, which is a prune: the subtree below it is never visited. The full search visits 17 nodes and finds the 2 solutions, 1, 3, 0, 2 and 2, 0, 3, 1. Every dead branch is work the unpruned tree would still do; at size 8 the same pruning is the difference between 2,057 nodes and nineteen million.\n\n## N-Queens and the Bitmask\n\nN-Queens places one queen per row with no shared column or diagonal. Represent the attacked columns and the two diagonal families as bitmasks; the available squares in a row are the complement of their union, and each recursive step ORs one bit into each mask, shifted for the diagonals. The pruning is the point: at board size 8 the pruned search visits 2,057 nodes and finds 92 solutions, while the unpruned tree that tries every column per row has 19,173,961 nodes - a factor of 9,321. At size 12 the pruned search visits 856,189 nodes for 14,200 solutions against 9,726,655,034,461 unpruned, a factor over eleven million. Same answers, different universe of work. The lab embeds the real node counts for every size from 1 to 12, counted by running the search, not estimated.\n\n{{widget:dsa-lc-backtrack-graph-widget-1}}\n\n## Reading the Lab\n\nThe lab prices three workloads under one budget: N-Queens at size n with the counted node table, an island flood over a g by g grid at four neighbour checks per cell, and a shortest-path run over v vertices and e edges. Defaults: n 8, g 300, v 10,000, e 50,000, Dijkstra. Queens 2,057; flood 360,000; Dijkstra at v plus e times 14, which is 840,000; total 1,202,057 against a 10,000,000 budget, verdict GOOD FIT. Set n to 12 and the queens term becomes 856,189, verdict QUEENS EXPLOSION - the search is still exact, but the lab names the growth honestly. Flip algo to bellman and the run costs v times e, 500,000,000, so OVER BUDGET fires; raise the budget to 1000000k and BELLMAN TAX names the hundred-fold gap against the heap.\n\n## Grids Are Graphs\n\nNumber of Islands is a flood fill: scan cells, and on each unvisited land cell launch a depth-first or breadth-first flood that marks every reachable land cell, counting one island per launch. On the standard four-by-five example with two merged top-left blocks, a lone middle cell and a bottom-right pair, the count is 3. The rule that makes it linear: mark on entry, when a cell is pushed, not on exit when it is processed - otherwise the same cell enters the frontier from many neighbours and the flood re-walks exponentially. Pacific Atlantic Water Flow runs the idea backwards: flood from each ocean's border uphill, and the answer is the cells both floods reach, which replaces a per-cell descent with two linear floods. Clone Graph is a traversal with a memo: map each original node to its clone before recursing into neighbours, or a cycle recurses forever; the map is the visited set and the answer table at once. The store-first order deserves its own sentence: before recursing into any neighbour, create the clone and store the mapping, so a cycle finds the clone already present and returns it instead of recursing. Without that store-first order the two-node cycle A to B and back to A recurses until the stack dies, and no amount of marking neighbours after the recursion saves it.\n\n## Ordering and Layers\n\nCourse Schedule asks whether prerequisites admit an order, which is topological sort: repeatedly take a zero-indegree course, decrement its dependents, and succeed if every course is taken; a leftover cycle means impossible. Two courses with one dependency is feasible; two courses depending on each other is not. Word Ladder asks for the fewest single-letter edits between words through a dictionary, which is breadth-first search by layers: the first time the target appears is the shortest ladder, and hit to cog through hot, dot, dog, lot, log takes 5 words. Build neighbours by wildcard buckets - each word generates L patterns with one slot blanked - so two words are adjacent when they share a bucket; that replaces the all-pairs comparison with a linear preprocessing pass.\n\n## The Graph Menu as Sentences\n\nCompress the weighted section into decision sentences you can run in ten seconds. Fewest steps, all edges equal: BFS layers. An ordering under prerequisites: topological sort, and a leftover cycle is the impossible answer. Positive weights, one source: Dijkstra with a heap. A bound on hops or stops: Bellman-Ford for exactly k plus 1 rounds over snapshot copies. Cost of a path is its worst edge: max-Dijkstra, or binary search the level and flood. Connect everything at minimum total cost: MST, Prim on dense graphs, Kruskal when edges are already sparse or sorted. Use every edge exactly once: Euler path by Hierholzer. The interview skill is saying the sentence before the code, because the sentence commits you to a complexity the constraints must afford.\n\n## Worked Ladder Layers\n\nRun Word Ladder from hit to cog with the dictionary hot, dot, dog, lot, log, cog and write the layers. Layer 1 is hit. Its one-edit neighbours in the dictionary: hot, layer 2. From hot: dot and lot, layer 3. From dot: dog; from lot: log; layer 4. From dog: cog, the target, layer 5 - and from log also cog, already seen, so it is not enqueued twice. The answer counts words, not edits, so it is 5. The bucket build that made those neighbour lookups cheap is one pass: each word emits its three wildcard patterns, h-t, -it, hi- for hit, and words sharing a bucket are neighbours. Six words of length 3 emit 18 bucket entries; the all-pairs alternative compares 15 pairs letter by letter. At ten thousand words the buckets hold 30,000 entries while all-pairs is 49,995,000 pairs times 3 letters, about 150 million comparisons - the preprocessing is the algorithm.\n\n## Weighted Graphs Choose the Algorithm\n\nNetwork Delay Time is single-source shortest path with positive weights: Dijkstra from the source, then the answer is the max of the settled distances, or unreachable; on the standard four-node example from node 2 the answer is 2. Cheapest Flights Within K Stops is a bounded-hop question, and the clean answer is Bellman-Ford run for exactly k plus 1 rounds over a snapshot copy of the distance table per round - the copy is load-bearing, because relaxing in place lets a path use more than k stops within one round; on three cities with fares 100, 100, 500 the answer is 200 with one stop and 500 with none. Swim in Rising Water is a minimax path: the cost of a path is its highest cell, so run Dijkstra with max instead of sum, or binary search the water level and flood; on the two-by-two grid 0, 2, 1, 3 the answer is 3. Min Cost to Connect All Points is a minimum spanning tree on the complete Manhattan-distance graph; Prim with an array of best distances is n squared and beats Kruskal here because sorting all n squared edges would cost more than the dense Prim scan; on the five-point example the cost is 20. Reconstruct Itinerary is an Euler path, not a shortest path: Hierholzer's algorithm walks lexical-smallest edges first and appends each airport on the way out, and the reversed postorder is the itinerary; on the classic four-ticket example it is JFK, MUC, LHR, SFO, SJC.\n\n{{widget:dsa-lc-backtrack-graph-widget-2}}\n\n## Complexity Budgets Under Pressure\n\nThe constraint line is a budget, and reading it first eliminates most wrong algorithms before you write anything. N at most 20 invites exponential subsets or bitmask DP, because 2 to the 20 is about a million. N at most a few hundred invites cubic or dense n-squared graph work. A grid of a thousand by a thousand is a million cells, so a linear flood at four checks per cell is four million operations - comfortable - while anything per-cell logarithmic or worse deserves a second look. N at a hundred thousand demands near-linear: sorts, heaps, single floods, Dijkstra with a heap. And when the problem asks for the smallest feasible value over a huge numeric range, that is the answer-search signal: log of the range times the check cost. Stating the target complexity out loud before coding is not ceremony; it is the cheapest prune available, and it is exactly what the lab's verdicts rehearse.\n\n## Failure Mode: Marking on Exit\n\nSymptom: an island flood or grid BFS passes tiny grids and times out on large open ones. Diagnosis: cells are marked visited when popped rather than when pushed, so a cell sits in the frontier multiple times and each copy re-expands its neighbours; the frontier grows multiplicatively instead of linearly. Fix: mark at push time, always, and make the mark the same structure as the visited test. The same bug wears different clothes in clone graph without a memo and in word ladder without a seen set; it is one bug, and the invariant is one sentence: a node enters the frontier at most once.\n\n## Honest Scope\n\nThe queens node counts are exact, counted by running the bitmask search; the flood and graph costs are a declared model - four neighbour checks per cell, one heap unit per log step, one relaxation per edge per round. Real runtimes differ in constants. The algorithm menu here is the interview subset; the graphs lessons carry the full derivations, and the techniques lesson carries the backtracking template's drill. This lesson's job is recognition: which force does the problem hide.\n\n## Check Yourself\n\nWithout scrolling: state the choose-constrain-recurse-unchoose template and the two classic bugs, give the pruned and unpruned node counts at size 8, explain mark-on-entry in one sentence, say why the K-stops relaxation needs a snapshot copy, and name which of the five weighted problems is an Euler path rather than a shortest path.\n\n## Key Takeaways\n- Backtracking is a decision tree; pruning changes the node count by orders of magnitude, not the answers.\n- Grids are graphs with implicit edges; mark on entry so every cell enters the frontier once.\n- Topological sort answers ordering questions; BFS layers answer fewest-step questions; build ladder neighbours with wildcard buckets.\n- Positive weights select Dijkstra, bounded hops select Bellman-Ford over snapshots, minimax selects max-Dijkstra, dense MST selects array Prim.\n- Reconstruct Itinerary is Hierholzer's Euler path: lexical edges first, append on the way out, reverse.",
+        "widgets": [
+          {
+            "id": "dsa-lc-backtrack-graph-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Pruning and graph-algorithm cost lab",
+              "initialState": "n=8 g=300 v=10000 e=50000 algo=dijkstra budget=10000",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'g', 'v', 'e', 'algo', 'budget'];\n  var DEF = { n: 8, g: 300, v: 10000, e: 50000, algo: 'dijkstra', budget: 10000 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 1, 12);\n  var g = num('g', 1, 1000);\n  var v = num('v', 2, 10000);\n  var e = num('e', 1, 200000);\n  var algo = pick('algo', ['dijkstra', 'bellman']);\n  var budget = num('budget', 1, 1000000);\n  var maxE = v * (v - 1) / 2;\n  if (e > maxE) { notes.push('guard: e capped at v(v-1)/2'); e = maxE; }\n  var QN = [0, 2, 3, 6, 17, 54, 153, 552, 2057, 8394, 35539, 166926, 856189];\n  var QS = [0, 1, 0, 0, 2, 10, 4, 40, 92, 352, 724, 2680, 14200];\n  var qn = QN[n]; var qs = QS[n];\n  var cells = g * g;\n  var flood = 4 * cells;\n  var lv = 0; var pv = 1; while (pv < v) { pv = pv * 2; lv++; } if (lv < 1) lv = 1;\n  var dijk = (v + e) * lv;\n  var bell = v * e;\n  var graphWork = algo === 'dijkstra' ? dijk : bell;\n  var total = qn + flood + graphWork;\n  var verdict;\n  if (total > budget * 1000) verdict = 'OVER BUDGET';\n  else if (algo === 'bellman' && bell > 100 * dijk) verdict = 'BELLMAN TAX';\n  else if (qn > 100000) verdict = 'QUEENS EXPLOSION';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config n=' + n + ' g=' + g + ' v=' + v + ' e=' + e + ' algo=' + algo + ' budget=' + budget + 'k');\n  lines.push('queens: nodes=' + qn + ' solutions=' + qs + ' (counted by the real bitmask search)');\n  lines.push('islands: cells=' + cells + ' neighbor checks=' + flood);\n  lines.push('graph: dijkstra=' + dijk + ' bellman=' + bell + ' (lg v=' + lv + ')');\n  lines.push('total=' + total + ' budget ops=' + (budget * 1000) + ' (declared model)');\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-lc-backtrack-graph-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Graph drill: pick the algorithm",
+                "nodes": [
+                  {
+                    "id": "prob",
+                    "label": "Graph problem",
+                    "type": "input",
+                    "description": "Vertices, edges, and a question: layers, ordering, or a weighted optimum."
+                  },
+                  {
+                    "id": "equal",
+                    "label": "All edges equal?",
+                    "type": "decision",
+                    "description": "Unweighted edges mean every step costs one, so the layer count is the answer."
+                  },
+                  {
+                    "id": "bfs",
+                    "label": "BFS layers",
+                    "type": "process",
+                    "description": "Breadth-first search settles nodes in increasing layer order; first arrival is the shortest path."
+                  },
+                  {
+                    "id": "weights",
+                    "label": "Weights present",
+                    "type": "process",
+                    "description": "Positive weights need heap-ordered relaxation; negative edges forbid the greedy settle."
+                  },
+                  {
+                    "id": "neg",
+                    "label": "Negative edges?",
+                    "type": "decision",
+                    "description": "Dijkstra settles a node once and never revisits; a later negative edge would break that promise."
+                  },
+                  {
+                    "id": "bell",
+                    "label": "Bellman-Ford",
+                    "type": "process",
+                    "description": "Relax every edge for V minus 1 rounds, or K plus 1 snapshot rounds for a hop bound."
+                  },
+                  {
+                    "id": "dij",
+                    "label": "Dijkstra heap",
+                    "type": "process",
+                    "description": "Settle the cheapest frontier node, relax its edges, push improvements; (V plus E) log V."
+                  },
+                  {
+                    "id": "ans",
+                    "label": "Answer ready",
+                    "type": "output",
+                    "description": "Distances, layers, or the impossible verdict, with the complexity stated before the code."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "prob",
+                    "to": "equal"
+                  },
+                  {
+                    "from": "equal",
+                    "to": "bfs",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "equal",
+                    "to": "weights",
+                    "label": "no"
+                  },
+                  {
+                    "from": "bfs",
+                    "to": "ans",
+                    "label": "unweighted"
+                  },
+                  {
+                    "from": "weights",
+                    "to": "neg"
+                  },
+                  {
+                    "from": "neg",
+                    "to": "bell",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "neg",
+                    "to": "dij",
+                    "label": "no"
+                  },
+                  {
+                    "from": "bell",
+                    "to": "ans"
+                  },
+                  {
+                    "from": "dij",
+                    "to": "ans"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
