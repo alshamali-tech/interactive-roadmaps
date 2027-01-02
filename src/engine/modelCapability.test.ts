@@ -204,3 +204,14 @@ describe('logging', () => {
     expect(line).toContain('retries=3');
   });
 });
+
+describe('html-preview availability by tier', () => {
+  it('is offered to medium and strong tiers, not to weak', () => {
+    expect(getModelTierConfig('medium').allowedWidgets).toContain('html-preview');
+    expect(getModelTierConfig('strong').allowedWidgets).toContain('html-preview');
+    expect(getModelTierConfig('weak').allowedWidgets).not.toContain('html-preview');
+    expect(isWidgetAllowed('medium', 'html-preview')).toBe(true);
+    expect(isWidgetAllowed('strong', 'html-preview')).toBe(true);
+    expect(isWidgetAllowed('weak', 'html-preview')).toBe(false);
+  });
+});

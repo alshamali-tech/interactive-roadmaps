@@ -3,7 +3,7 @@ import { widgetRegistry } from './registry';
 
 describe('Widget Registry', () => {
   it('registry contains all required widget types', () => {
-    const requiredTypes = ['sandbox', 'mutator', 'trade-off', 'context-diagram', 'socratic-chat'];
+    const requiredTypes = ['sandbox', 'mutator', 'trade-off', 'context-diagram', 'socratic-chat', 'html-preview'];
     requiredTypes.forEach(type => {
       expect(widgetRegistry.has(type)).toBe(true);
     });
@@ -24,6 +24,6 @@ describe('Widget Registry', () => {
   });
 
   it('registry size matches expected count', () => {
-    expect(widgetRegistry.size).toBe(5);
+    expect(widgetRegistry.size).toBe(6);
   });
 });

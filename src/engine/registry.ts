@@ -30,6 +30,11 @@ const LazyMutator = lazy(() =>
 const LazyContextDiagram = lazy(() =>
   import('@/components/universal/ContextDiagram').then((m) => ({ default: m.ContextDiagram }))
 );
+// The live preview is small, but it is only used by a handful of lessons — keeping
+// it lazy means a lesson without one never pays for it.
+const LazyHtmlPreview = lazy(() =>
+  import('@/components/universal/HtmlPreview').then((m) => ({ default: m.HtmlPreview }))
+);
 
 // ─── Base Types ──────────────────────────────────────────────────────────────
 
@@ -346,4 +351,25 @@ widgetRegistry
    * - `interviewMode`: Boolean to enable structured interview format
    * - `maxTurns`: Maximum conversation turns before conclusion
    */
-  .register('socratic-chat', SocraticChat as unknown as WidgetComponent<WidgetProps>);
+  .register('socratic-chat', SocraticChat as unknown as WidgetComponent<WidgetProps>)
+
+  /**
+   * **HTML Preview Widget** (`html-preview`)
+   *
+   * A bounded live preview: the learner edits HTML/CSS/JS and sees the real browser
+   * result. Frontend lessons need this — describing what markup does is not the
+   * same as watching it happen.
+   *
+   * **Safety:** the markup renders in an iframe with `sandbox="allow-scripts"` and
+   * NO `allow-same-origin` (opaque origin: cannot read this page, its localStorage
+   * or the API keys), plus a `default-src 'none'` CSP inside the frame (no network,
+   * no remote images). See engine/previewDoc.ts. It is NOT a generic "render any
+   * HTML in the page" loader.
+   *
+   * **Required props:** `html` (starter markup).
+   * **Optional props:** `css`, `js`, `title`, `brief`, `height` (120..900 px).
+   *
+   * Code runs only on an explicit Run; Stop unmounts the frame, which is the escape
+   * hatch for a learner-written endless loop.
+   */
+  .register('html-preview', LazyHtmlPreview as unknown as WidgetComponent<WidgetProps>);

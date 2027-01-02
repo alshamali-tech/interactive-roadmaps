@@ -47,6 +47,7 @@ const W_MUTATOR = 'mutator';
 const W_TRADE_OFF = 'trade-off';
 const W_CONTEXT_DIAGRAM = 'context-diagram';
 const W_SOCRATIC_CHAT = 'socratic-chat';
+const W_HTML_PREVIEW = 'html-preview';
 
 const TIER_CONFIGS: Record<ModelTier, TierConfig> = {
   weak: {
@@ -65,6 +66,7 @@ const TIER_CONFIGS: Record<ModelTier, TierConfig> = {
       W_TRADE_OFF,
       W_CONTEXT_DIAGRAM,
       W_SOCRATIC_CHAT,
+      W_HTML_PREVIEW,
     ],
     maxRetries: 2,
     fillerStripping: true,
@@ -79,6 +81,7 @@ const TIER_CONFIGS: Record<ModelTier, TierConfig> = {
       W_TRADE_OFF,
       W_CONTEXT_DIAGRAM,
       W_SOCRATIC_CHAT,
+      W_HTML_PREVIEW,
     ],
     maxRetries: 2,
     fillerStripping: false,
