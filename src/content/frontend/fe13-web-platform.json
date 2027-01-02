@@ -1,0 +1,428 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe13-web-platform",
+    "title": "The Web Platform",
+    "description": "The browser APIs you ship no code for: storage and its costs, observers, workers and streams; custom elements with shadow DOM, templates and slots; and DevTools as a set of instruments for finding out what a running page is actually doing.",
+    "order": 13
+  },
+  "lessons": [
+    {
+      "id": "fe-web-apis",
+      "title": "Browser Web APIs",
+      "description": "Choose between the platform's storage, observer, worker and network APIs by their costs: which ones block the painting thread, which are evictable, and where shareable state belongs.",
+      "prerequisites": [
+        "fe-design-systems"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "web-apis",
+          "storage",
+          "indexeddb",
+          "observers",
+          "workers",
+          "streams"
+        ],
+        "version": "1.1.0"
+      },
+      "content": {
+        "markdown": "The browser ships a large library that you never install. It is already there when your first line of JavaScript runs: places to keep data, ways to watch the page without polling, a second thread for heavy work, and a streaming network client. These are the Web APIs, and knowing which one to reach for is the difference between a page that stays smooth and a page that freezes every time it saves a draft. This lesson maps the APIs you will actually use, explains the cost each one charges, and shows how to choose between them with numbers instead of habit.\n\n## The platform is a set of contracts, not a library\n\nA Web API is a contract the browser implements for you. You do not ship its code, so it costs nothing in your bundle, and you cannot change its behaviour, so you must design around its rules. Two rules matter more than any other. First, some APIs are synchronous: they run on the same thread that paints your interface, so every millisecond they take is a millisecond the page cannot respond. Second, some APIs are asynchronous and callback based: they hand work to the browser and call you back later, which keeps the thread free but means your code must tolerate the answer arriving after the moment you asked. Almost every mistake with platform APIs is a mismatch between those two models and what the caller expected.\n\n## Storage: four APIs with four different costs\n\nThere are four storage places worth knowing, and they are not interchangeable. localStorage keeps strings per origin and survives a restart, but every read and write is synchronous, so a large value blocks the thread while it is serialised. sessionStorage has the same synchronous cost and the same string-only shape, but it is scoped to one tab and disappears when the tab closes, which makes it right for a wizard in progress and wrong for anything you want tomorrow. IndexedDB stores structured values, including binary data, in transactions that run asynchronously, so a big write does not stall the frame; the price is a more verbose API and a mental shift to transactions. The Cache API stores request and response pairs and is designed to be read by a service worker, which is what makes an offline page possible.\n\nThe lab below turns that comparison into arithmetic. It uses a declared model, not a measurement of your browser: a five mebibyte string budget for the synchronous stores, a one hundred mebibyte allowance for the asynchronous ones, and a synchronous cost of one millisecond plus one more for every sixty-four kilobytes of value. Real quotas depend on the browser and the free disk, and real serialisation cost depends on the device. The point of the model is the shape of the trade: the same value that is harmless in IndexedDB can blow a frame in localStorage.\n\n{{widget:fe-web-apis-widget-1}}\n\nTry the defaults first, then set the mode to local and raise the value size until the per-write cost crosses the sixteen millisecond frame budget. That crossing is the whole lesson in one number: a draft saved on every keystroke into localStorage is a frame drop waiting for a long document.\n\n## Quotas, eviction, and the persistence grant\n\nBrowser storage is best effort by default. When the device runs low on space the browser may evict an origin's data, and it does not ask your permission. Asking for persistent storage changes that: the browser asks the user, or grants it based on engagement, and a granted origin is no longer evicted under pressure. Two consequences follow. Anything you cannot rebuild should either request persistence or live on a server, and anything you can rebuild, such as a cached list or a decoded image, is a perfect citizen of best-effort storage because losing it costs a refetch rather than a lost document. Writes can also fail outright when a quota is reached, and a synchronous store signals that by throwing, so a save path without a try block is a save path that can break the page.\n\n## Observers: work that does not block the frame\n\nPolling is the naive way to notice change: ask every hundred milliseconds whether an element is visible, whether a box resized, whether a node appeared. Every question costs layout work, and layout work on the main thread is exactly what you are trying to avoid. Observers invert the direction. IntersectionObserver tells you when an element crosses a visibility threshold you choose, which is how lazy loading and infinite lists are built without a scroll handler. ResizeObserver tells you when a box changes size, which is how a component reacts to its container rather than to the window. MutationObserver tells you when the tree changes, which is mostly useful inside libraries and integrations. All three deliver their records asynchronously, batched, so ten changes produce one callback rather than ten layout thrashes.\n\n## Workers: a second thread with no DOM\n\nA dedicated worker runs your JavaScript on another thread. It has no window, no document, and no access to the page's storage handles, so it cannot touch the interface directly; the only channel is message passing, and messages are copied by structured clone rather than shared. That isolation is a feature twice over. Heavy work such as parsing a large file, diffing two documents, or compressing an image stops competing with painting, and code you did not fully trust cannot read what the page can read. The cost is the copy: sending a hundred megabyte buffer by clone is expensive, so transferable objects exist to move ownership of a buffer instead of copying it. A shared worker serves several tabs, and a service worker is a different creature again, an event-driven proxy for network requests rather than a place to run your app logic.\n\n## fetch, streams, and backpressure\n\nfetch replaced the old request object with a promise-based one, and its response body is a stream. That matters when the payload is large or arrives slowly: you can read chunks as they land, render the first rows of a huge export before the last byte arrives, and let the consumer's pace slow the producer instead of buffering everything in memory. That last property is backpressure, and it is the reason a streaming reader survives a file that would exhaust a plain buffer. Two habits make fetch reliable. Check the response status yourself, because a 404 is a resolved promise, not a rejection. And pass an abort signal so a navigation or a superseded search can cancel the request rather than let it land late and overwrite newer state.\n\n## URL and History: state you can share\n\nThe URL is the most underrated storage API on the platform. It parses and serialises addresses, including query parameters, without string surgery, and the History API lets you change the address without a reload. Anything a user would want to bookmark, share, or return to with the back button belongs in the URL: the current filter, the open tab, the page number. Anything private or bulky does not. This is the same placement decision the state lesson made, now expressed with platform primitives instead of a library.\n\n{{widget:fe-web-apis-widget-2}}\n\nThe map is worth reading as a set of boundaries rather than a list of names. The page script owns the tree. Observers and the URL API are cheap neighbours on the same thread. Workers and the network live behind an asynchronous boundary. Storage sits under both, and the service worker is the only piece that can answer a request when the network is gone.\n\n## A worked example: an offline-capable image gallery\n\nConsider a gallery of two thousand images. Thumbnails are decoded off the main thread in a worker, so scrolling never waits on a decode. Visibility is decided by an IntersectionObserver with a small root margin, so images load just before they are needed and never all at once. The fetched responses go into the Cache API, so a second visit is instant and an offline visit still shows what was already seen. The current filter and page live in the URL, so a shared link opens the same view. The one thing kept in sessionStorage is the scroll position of the current tab, because it is small, synchronous reads are cheap at that size, and losing it on tab close is acceptable. Every choice follows from a cost, not from fashion.\n\n## Failure mode: the quota exception that ate the save button\n\nSymptom: a note-taking page saves fine for a week and then the save button silently stops working for one user, with an error in the console reading QuotaExceededError. Diagnosis: the draft was written to localStorage on every keystroke, the document grew past the origin's string budget, and the write threw; the throw happened inside an event handler, so nothing after it ran, including the code that re-enabled the button. Fix: wrap the write, catch the quota failure, and fall back to IndexedDB or to a server save with a visible retry; keep only a small pointer in the synchronous store. Verify by filling storage deliberately and confirming the interface still reports the failure. The general lesson is that a synchronous API can fail loudly at the worst moment, and the caller owns that failure.\n\n## Check yourself\n\nAnswer before moving on. First, which two storage APIs block the main thread, and what property of a value makes that blocking grow? Second, why does an IntersectionObserver cost less than a scroll handler that measures positions? Third, what can a dedicated worker not touch, and why is that a security feature as well as a performance one? Fourth, why is a 404 response not a rejected promise, and what should you pass to fetch so a superseded request cannot overwrite newer state?\n\n## What this lesson does not cover\n\nThe full IndexedDB transaction API, the service worker lifecycle, and the newest device APIs are beyond this pass; the service worker gets its own treatment in the progressive web app module. The lab is a declared cost model for choosing between APIs, not a benchmark, and its budgets are stated rather than measured.\n\n## Key takeaways\n\n- Web APIs are contracts you do not ship; the decisive question is whether an API is synchronous on the painting thread or asynchronous behind a callback.\n- localStorage and sessionStorage are synchronous string stores; IndexedDB and the Cache API are asynchronous and take structured values, so large data belongs there.\n- Storage is best effort until a persistence grant; keep rebuildable data local and anything precious on a server or behind a grant.\n- Observers replace polling, workers move heavy work off the frame, streams give you backpressure, and the URL is the right home for shareable state.",
+        "widgets": [
+          {
+            "id": "fe-web-apis-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "kb=256 writes=20 mode=idb persist=no",
+              "label": "Storage cost and quota lab",
+              "placeholder": "kb=256 writes=20 mode=idb persist=no",
+              "processFunction": "function process(input) {\n  var NL = String.fromCharCode(10);\n  function tokens(s) {\n    var out = [], cur = '';\n    for (var i = 0; i < s.length; i++) {\n      var c = s.charAt(i);\n      if (s.charCodeAt(i) <= 32 || c === ',') { if (cur.length) { out.push(cur); cur = ''; } }\n      else { cur += c; }\n    }\n    if (cur.length) out.push(cur);\n    return out;\n  }\n  function digits(v) {\n    if (!v.length) return false;\n    for (var i = 0; i < v.length; i++) { var d = v.charCodeAt(i); if (d < 48 || d > 57) return false; }\n    return true;\n  }\n  var text = String(input == null ? '' : input);\n  var cfg = { kb: 256, writes: 20, mode: 'idb', persist: 'no' };\n  var notes = [];\n  var parts = tokens(text);\n  for (var i = 0; i < parts.length; i++) {\n    var p = parts[i];\n    var eq = p.indexOf('=');\n    if (eq < 0) { notes.push('ignored ' + p + ' (expected key=value)'); continue; }\n    var k = p.slice(0, eq).toLowerCase();\n    var v = p.slice(eq + 1);\n    if (k === 'mode') {\n      if (['local', 'session', 'idb', 'cache'].indexOf(v) < 0) { notes.push('mode rejected: use local, session, idb or cache'); continue; }\n      cfg.mode = v;\n    } else if (k === 'persist') {\n      if (['yes', 'no'].indexOf(v) < 0) { notes.push('persist rejected: use yes or no'); continue; }\n      cfg.persist = v;\n    } else if (k === 'kb' || k === 'writes') {\n      if (!digits(v)) { notes.push(k + ' rejected: whole numbers only'); continue; }\n      var n = parseInt(v, 10);\n      var lo = k === 'kb' ? 1 : 0;\n      var hi = k === 'kb' ? 20000 : 1000;\n      if (n < lo || n > hi) { notes.push(k + ' rejected: allowed range ' + lo + ' to ' + hi); continue; }\n      cfg[k] = n;\n    } else {\n      notes.push('unknown key ' + k);\n    }\n  }\n  var syncStore = cfg.mode === 'local' || cfg.mode === 'session';\n  var budget = syncStore ? 5120 : 102400;\n  var sync = syncStore ? 1 + Math.floor(cfg.kb / 64) : 0;\n  var blocked = cfg.writes * sync;\n  var headroom = budget - cfg.kb;\n  var labels = {\n    local: 'local (synchronous string storage, blocks the painting thread)',\n    session: 'session (synchronous string storage, one tab only)',\n    idb: 'idb (asynchronous transactions, structured values)',\n    cache: 'cache (asynchronous request and response pairs)'\n  };\n  var verdict, next;\n  if (cfg.kb > budget) {\n    verdict = 'OVER QUOTA';\n    next = 'the write throws in a synchronous store; move the value to idb or to the server';\n  } else if (sync > 16) {\n    verdict = 'BLOCKS A FRAME';\n    next = 'each write costs more than one frame; batch the writes or use an asynchronous store';\n  } else if (cfg.persist === 'no') {\n    verdict = 'EVICTABLE';\n    next = 'request persistent storage, or keep only data you can rebuild';\n  } else {\n    verdict = 'FITS';\n    next = 'within budget and durable; keep the write path wrapped so a quota error is still reported';\n  }\n  var out = [];\n  out.push('storage lab - a declared cost model, not a browser measurement');\n  out.push('mode: ' + labels[cfg.mode]);\n  out.push('value: ' + cfg.kb + ' KB   writes per second: ' + cfg.writes);\n  out.push('budget for this mode: ' + budget + ' KB   headroom: ' + headroom + ' KB');\n  out.push('synchronous cost per write: ' + sync + ' ms   main thread blocked: ' + blocked + ' ms per second');\n  out.push('frame budget 16 ms per write: ' + (sync > 16 ? 'exceeded' : 'ok'));\n  out.push('durability: ' + (cfg.persist === 'yes' ? 'persistent grant requested - survives storage pressure' : 'best effort - the origin can be evicted under pressure'));\n  out.push('verdict: ' + verdict);\n  out.push('next: ' + next);\n  if (notes.length) {\n    out.push('notes:');\n    for (var j = 0; j < notes.length; j++) out.push('  - ' + notes[j]);\n  }\n  return out.join(NL);\n}"
+            }
+          },
+          {
+            "id": "fe-web-apis-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Web API capability map",
+                "nodes": [
+                  {
+                    "id": "page",
+                    "label": "Page script",
+                    "type": "input",
+                    "description": "Runs on the painting thread and owns the DOM. Every synchronous API it calls is time the page cannot spend responding to input."
+                  },
+                  {
+                    "id": "observers",
+                    "label": "Observers",
+                    "type": "service",
+                    "description": "Intersection, Resize and Mutation observers deliver batched records asynchronously, so noticing change costs no polling and no forced layout per event."
+                  },
+                  {
+                    "id": "url",
+                    "label": "URL + History",
+                    "type": "process",
+                    "description": "Parses and serialises addresses and query parameters, and changes the address without a reload. The right home for shareable, bookmarkable view state."
+                  },
+                  {
+                    "id": "worker",
+                    "label": "Worker",
+                    "type": "service",
+                    "description": "A second thread with no window, document or page storage handles. Messages are structured clones; transferables move a buffer instead of copying it."
+                  },
+                  {
+                    "id": "net",
+                    "label": "fetch + streams",
+                    "type": "service",
+                    "description": "Promise-based requests whose body is a stream. Check status yourself, pass an abort signal, and let the consumer pace the producer through backpressure."
+                  },
+                  {
+                    "id": "sw",
+                    "label": "Service worker",
+                    "type": "service",
+                    "description": "An event-driven proxy for network requests, not a place for app logic. It is the only piece that can answer a request when the network is gone."
+                  },
+                  {
+                    "id": "storage",
+                    "label": "Storage APIs",
+                    "type": "storage",
+                    "description": "local and session are synchronous string stores; IndexedDB and Cache are asynchronous. All are best effort until a persistence grant is given."
+                  },
+                  {
+                    "id": "ui",
+                    "label": "Rendered UI",
+                    "type": "output",
+                    "description": "The composed, painted result the user touches. Anything that delays it past a frame budget is felt as a stutter."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "page",
+                    "to": "observers",
+                    "label": "watch"
+                  },
+                  {
+                    "from": "observers",
+                    "to": "ui",
+                    "label": "lazy load"
+                  },
+                  {
+                    "from": "page",
+                    "to": "url",
+                    "label": "route state"
+                  },
+                  {
+                    "from": "page",
+                    "to": "worker",
+                    "label": "postMessage"
+                  },
+                  {
+                    "from": "worker",
+                    "to": "net",
+                    "label": "fetch"
+                  },
+                  {
+                    "from": "page",
+                    "to": "net",
+                    "label": "fetch"
+                  },
+                  {
+                    "from": "net",
+                    "to": "sw",
+                    "label": "intercept"
+                  },
+                  {
+                    "from": "sw",
+                    "to": "storage",
+                    "label": "cache read"
+                  },
+                  {
+                    "from": "storage",
+                    "to": "ui",
+                    "label": "hydrate"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-web-components",
+      "title": "Web Components, Shadow DOM & Templates",
+      "description": "Register a custom element and understand its upgrade path, encapsulate markup with a shadow root, clone inert templates, and implement the slot assignment rules that decide where a page's children render.",
+      "prerequisites": [
+        "fe-web-apis",
+        "be-browsers"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "web-components",
+          "custom-elements",
+          "shadow-dom",
+          "slots",
+          "templates"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A custom element is an HTML tag you define yourself. You register a name containing a hyphen, hand the browser a class, and from then on that tag behaves like a built-in one: the parser creates it, attributes reach it, and it can render its own internal markup. Shadow DOM is the boundary that keeps that internal markup and its styles from colliding with the page around it. Together with templates and slots they form the web components stack, and the reason to learn it is not to replace your framework but to understand what your framework's components are imitating, and to build the one thing frameworks are bad at: a widget that works in any page, with no build step and no shared runtime.\n\n## What a custom element actually is\n\nRegistration is a single call that associates a name with a class extending the built-in element base class. The name must contain a hyphen so the parser can never confuse your tag with a future standard tag. The class may define a constructor, and it may define lifecycle callbacks: one that fires when the element is inserted into a document, one when it is removed, one when it is moved, and one for each attribute you declare as observed. The browser, not your code, decides when those run. That inversion is the first thing to internalise: you are writing a participant in the parser's lifecycle, not a function you call yourself.\n\n## The upgrade path: defined before or after parsing\n\nIf the definition is registered before the parser reaches your tag, the element is created as your class immediately. If the parser reaches the tag first, it creates a generic element, marks it as undefined, and keeps going; when the definition finally arrives, the browser upgrades every matching element in place, running the constructor and then the connected callback. This is why a page can show your tags before your script loads and still end up correct, and why a definition that never arrives leaves an inert element that looks like nothing at all. The diagram below traces both paths, including the queue that holds elements until their definition exists.\n\n{{widget:fe-web-components-widget-2}}\n\nRead the decision node carefully, because it explains a whole class of bug reports. An element that renders as an empty box is usually not broken; it is waiting for a definition that a failed script or a typo in the tag name never delivered.\n\n## Shadow DOM: encapsulation with a boundary\n\nAttaching a shadow root to an element gives it a private tree. Styles declared inside apply inside; page selectors do not reach in, and inner selectors do not leak out. That is genuine encapsulation, the same guarantee a scoped stylesheet tries to approximate by naming discipline. The boundary is not a wall, though. Events cross it, retargeted so a listener outside sees the host as the target rather than an internal button. Inherited properties such as font and color pass through, because inheritance is not selection. And custom properties pass through deliberately, which is the sanctioned way to let a page theme your component without breaking encapsulation.\n\n## Templates: inert markup you clone\n\nA template element holds markup that the parser reads but does not render, does not fetch images for, and does not run scripts in. It is a stamp. You clone its content for each instance, which is far cheaper than parsing a string of markup per instance and safer than assembling markup by concatenation. The idiomatic constructor therefore does three things: attach a shadow root, clone the template into it, and cache references to the few internal nodes it will update later. Doing the clone once per instance rather than rebuilding markup on every update is the difference between a component that stays smooth in a long list and one that does not.\n\n## Slots and the composed tree\n\nA slot is a placeholder in your shadow tree where the page's own children are shown. The children stay in the light DOM, owned by the page, but they are rendered at the slot's position; the flattened result is called the composed tree. A slot with no name is the default slot and receives every child that did not ask for a named one. A named slot receives only children whose slot attribute matches its name. Two rules follow, and both are commonly got wrong. A child that names a slot which does not exist is simply not rendered; it never falls back to the default slot. And a declared slot with nothing assigned still exists in the composed tree, which matters because your layout may depend on it being there. The drill below asks you to implement exactly that assignment algorithm as plain data, so the rules are testable without a DOM.\n\n{{widget:fe-web-components-widget-1}}\n\nThe broken version passes the happy paths, which is why this bug survives review. It only shows itself when a slot is empty or a child asks for a slot that was never declared, and those are precisely the cases a page author will hit when they use your component in a way you did not demo.\n\n## Styling across the boundary\n\nThree mechanisms let a page influence a shadow tree without breaking it. Inherited properties arrive naturally, so setting a font on the host styles the internals. Custom properties are read inside with a fallback, so a page can set a color or a spacing token and the component honours it. And the host selector styles the element itself from inside, which is how a component sets its own display mode. Parts give a page a narrow, explicitly exported hook for styling a specific internal node. What does not work is reaching in with a descendant selector from the page, and that failure is the feature: it is why a component's internals can be refactored without breaking every consumer.\n\n## Attributes, properties, and lifecycle callbacks\n\nAttributes are strings in markup; properties are JavaScript values. Keeping them in sync is your job, and the clean pattern is a getter and setter pair for each property that reflects to an attribute when the value is a string or a boolean, plus an attribute-changed callback that parses incoming strings back into values. Declare only the attributes you actually observe, because every observed attribute adds a callback on every change. Do heavy work in the connected callback rather than the constructor, and undo it in the disconnected callback: add a listener on connect, remove it on disconnect, or a long-lived page will accumulate handlers for elements that no longer exist.\n\n## When a custom element is the right tool\n\nFrameworks already give you components, so wrapping every button in a custom element buys nothing and costs a boundary. The cases where the platform primitive genuinely wins are narrow and worth naming. A widget that must drop into pages you do not control, such as an embed on a customer's site or a legacy server-rendered admin, cannot assume a framework runtime is present. A design system shared by teams on different frameworks needs one implementation rather than three ports that drift. A leaf node with expensive internals, such as a chart or a code editor, benefits from owning its own styles and its own update path. Outside those cases, prefer your framework's component model and keep the custom element as an escape hatch. The cost you accept at the boundary is real: properties must be serialised or set imperatively, server rendering needs extra thought, and form participation is not automatic.\n\n## A worked example: a rating widget\n\nA star rating element declares an observed value attribute and a maximum. Its constructor attaches a shadow root and clones a template containing five buttons and a slot for a caption. A property setter clamps the value, reflects it to the attribute, and updates the pressed state of the buttons it cached at clone time. Clicking a button sets the property and dispatches a change event that crosses the boundary, so a plain form listener on the host hears it. The page themes it by setting a custom property for the filled color, and passes a caption as a light-DOM child that lands in the default slot. There is no framework, no build step, and no shared runtime: the same tag works in a static page, a server-rendered template, and a single-page app.\n\n## Failure mode: the element that never upgraded\n\nSymptom: a component appears as an empty inline box in production but works in development, and the console shows no error. Diagnosis: the tag name in the markup and the name passed to the registration call differ by one character, so the parser created an undefined element and no definition ever matched it; in development a hot reload had registered the correct name earlier in the session, hiding the mismatch. Fix: derive the tag name from one constant used by both the definition and the templates, and assert at startup that the definition exists for every tag you render. Verify by querying the element and checking that its constructor is your class rather than the generic undefined element. The general lesson is that upgrade is name matching, and name matching fails silently.\n\n## Check yourself\n\nAnswer before moving on. First, why must a custom element name contain a hyphen, and what happens to a tag whose definition never arrives? Second, which three things cross a shadow boundary by design, and which one deliberately does not? Third, a child asks for a slot named footer but the component declares only a default slot and a header slot: where does that child render, and why? Fourth, why is cloning a template cheaper and safer than assembling a markup string per instance?\n\n## What this lesson does not cover\n\nForm-associated custom elements, declarative shadow DOM in server-rendered HTML, and the constructable-stylesheet API are beyond this pass. The drill models the slot assignment algorithm as plain data so it can run without a document; it is not a shadow-root polyfill, and the real platform also handles text nodes and reassignment on mutation.\n\n## Key takeaways\n\n- A custom element is a hyphenated name bound to a class; the browser owns its lifecycle, and elements parsed before registration are upgraded in place when the definition arrives.\n- Shadow DOM encapsulates markup and styles; inheritance, custom properties, and retargeted events cross the boundary deliberately, while page selectors do not.\n- Templates are inert stamps you clone once per instance; slots place the page's children into the composed tree.\n- A named child with no matching slot is unassigned, never a guest of the default slot, and an empty declared slot still exists.",
+        "widgets": [
+          {
+            "id": "fe-web-components-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the slot assignment",
+              "brokenCode": "function assignSlots(slots, children) {\n  var out = {};\n  for (var i = 0; i < children.length; i++) {\n    var child = children[i];\n    var target = child.slot;\n    if (slots.indexOf(target) < 0) target = '';\n    if (slots.indexOf(target) < 0) continue;\n    if (!out[target]) out[target] = [];\n    out[target].push(child.id);\n  }\n  return out;\n}",
+              "hint": "Two rules are missing. A child that names a slot which was never declared is unassigned - it is not a guest of the default slot. And every declared slot exists in the composed tree even when nothing lands in it.",
+              "testCases": [
+                "assignSlots(['', 'header'], [{ id: 'a', slot: '' }, { id: 'b', slot: 'header' }]) => { '': ['a'], header: ['b'] }",
+                "assignSlots([''], [{ id: 'a', slot: '' }, { id: 'b', slot: '' }]) => { '': ['a', 'b'] }",
+                "assignSlots(['header', 'footer'], [{ id: 'a', slot: 'footer' }, { id: 'b', slot: 'header' }]) => { header: ['b'], footer: ['a'] }",
+                "assignSlots(['', 'header'], [{ id: 'a', slot: '' }]) => { '': ['a'], header: [] }",
+                "assignSlots(['', 'header'], [{ id: 'a', slot: 'footer' }, { id: 'b', slot: 'header' }]) => { '': [], header: ['b'] }",
+                "assignSlots(['header'], [{ id: 'a', slot: '' }]) => { header: [] }"
+              ]
+            }
+          },
+          {
+            "id": "fe-web-components-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Custom element upgrade path",
+                "nodes": [
+                  {
+                    "id": "parse",
+                    "label": "Parser sees tag",
+                    "type": "input",
+                    "description": "The parser meets a hyphenated tag. It creates an element immediately, whether or not a definition for that name exists yet."
+                  },
+                  {
+                    "id": "defined",
+                    "label": "Defined yet?",
+                    "type": "decision",
+                    "description": "Has a definition been registered for this exact name? Name matching is the whole test, and a one-character mismatch fails silently."
+                  },
+                  {
+                    "id": "wait",
+                    "label": "Queue upgrade",
+                    "type": "process",
+                    "description": "The element stays undefined and inert. The browser keeps it on a list and upgrades it in place when the definition finally arrives."
+                  },
+                  {
+                    "id": "upgrade",
+                    "label": "Upgrade element",
+                    "type": "process",
+                    "description": "The element becomes an instance of your class. Constructor runs first, then the connected callback if it is in a document."
+                  },
+                  {
+                    "id": "ctor",
+                    "label": "attachShadow",
+                    "type": "process",
+                    "description": "Attach a shadow root so internal markup and styles are encapsulated. Do heavy work in the connected callback, not here."
+                  },
+                  {
+                    "id": "tpl",
+                    "label": "Clone template",
+                    "type": "process",
+                    "description": "Clone the inert template content once per instance and cache the few internal nodes you will update later."
+                  },
+                  {
+                    "id": "slots",
+                    "label": "Assign slots",
+                    "type": "process",
+                    "description": "Place the page's light-DOM children at their slots. Unmatched named children are unassigned; empty declared slots still exist."
+                  },
+                  {
+                    "id": "render",
+                    "label": "Composed tree",
+                    "type": "output",
+                    "description": "The flattened tree the browser paints: shadow markup with the page's children rendered at their slot positions."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "parse",
+                    "to": "defined"
+                  },
+                  {
+                    "from": "defined",
+                    "to": "upgrade",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "defined",
+                    "to": "wait",
+                    "label": "no"
+                  },
+                  {
+                    "from": "wait",
+                    "to": "upgrade",
+                    "label": "later"
+                  },
+                  {
+                    "from": "upgrade",
+                    "to": "ctor"
+                  },
+                  {
+                    "from": "ctor",
+                    "to": "tpl"
+                  },
+                  {
+                    "from": "tpl",
+                    "to": "slots"
+                  },
+                  {
+                    "from": "slots",
+                    "to": "render"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-devtools",
+      "title": "DevTools: Debugging & Inspection",
+      "description": "Pick the right instrument for the symptom: the live tree in Elements, questions in Console, the network waterfall, a paused scope in Sources, and a recorded timeline of long tasks in Performance.",
+      "prerequisites": [
+        "fe-web-components"
+      ],
+      "metadata": {
+        "difficulty": "beginner",
+        "estimatedMinutes": 25,
+        "tags": [
+          "devtools",
+          "debugging",
+          "network",
+          "performance",
+          "breakpoints"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "DevTools is the set of instruments built into your browser for looking at a running page. It is not one screen but several, and each answers a different question: what the tree actually looks like right now, what your code logged, where the network time went, what a function was doing when it stopped, and what the main thread was busy with during a slow interaction. Learning which instrument to open is a skill of its own, because most debugging time is lost not to hard bugs but to looking in the wrong place with confidence.\n\n## DevTools is a set of instruments, not one screen\n\nOpen DevTools with the keyboard shortcut your browser uses, or from the menu, and you will see a row of panels. Think of them as a doctor's instruments rather than a dashboard. A thermometer and an x-ray are both useful, but you choose based on the symptom. The same is true here: a layout that looks wrong is an Elements question, a value that is unexpectedly undefined is a Sources question, a page that feels slow is a Network and Performance question. The triage lab below makes that choice concrete by splitting a page's load time into network time and main-thread time and telling you which panel the numbers point at.\n\n## Elements: the live tree, not your source\n\nThe Elements panel shows the tree as it exists right now, after your JavaScript has run, not the HTML your server sent. That distinction is the first thing beginners miss. If a script inserted a node, it is here; if a script removed one, it is gone; if the browser corrected malformed markup, you see the correction. You can edit text and attributes live, toggle rules on and off, and read the computed values that survived the cascade, which is the fastest way to settle an argument about which rule won. The panel also shows accessibility information for the selected node, so you can check the name a screen reader would announce.\n\n## Console: questions, not decoration\n\nThe console is a live JavaScript prompt in the page's context, which makes it a place to ask questions rather than a place to leave permanent noise. Log an object and you get a live reference you can expand; log a table of rows and you get a table. Two features save real time. Grouping collapses related output so a loop does not bury the message you care about, and the timing helpers measure a span without you writing date arithmetic. The habit to build is to remove or downgrade debug logging before shipping, because a console full of chatter hides the one warning that mattered.\n\n## Network: the waterfall tells you where time went\n\nThe Network panel lists every request with a bar broken into phases: waiting for the first byte, then downloading the body. That breakdown is the whole diagnostic. A long wait before the first byte points at the server or the connection, not at your JavaScript. A long download points at payload size or throughput. A request that never appears points at your code not sending it. Disable the cache while measuring, and throttle the connection to a realistic mobile profile, because a page that is fast on your laptop and your office network tells you almost nothing about a phone on a cellular connection.\n\n{{widget:fe-devtools-widget-1}}\n\nThe lab uses exact integers and a stated model: download time is the payload divided by throughput, rounded up to whole milliseconds, and the page total is the network time plus the main-thread script time. Try the defaults, then cut the throughput to see the verdict move from a long task to a network problem, and raise the script time until the main thread dominates. The verdict is a routing decision, not a score.\n\n## Sources: stop the world and look\n\nThe Sources panel lets you pause execution and inspect the exact state at that moment: the call stack, the local variables, the closure values. A breakpoint on a line stops every time; a conditional breakpoint stops only when an expression you write is true, which is how you catch the one bad row in a thousand without clicking through the rest. When a pause is too blunt, watch expressions and the scope pane answer the question directly. Source maps are what make this usable in a built application: they map the bundled file back to the files you wrote, so you set breakpoints in your own code rather than in minified output.\n\n## Performance: a recording, not a guess\n\nThe Performance panel records what the main thread did over a span of time, then shows it as a timeline of tasks. Long tasks, the ones over fifty milliseconds, are the ones a user feels as a stutter, because they delay the next paint and the response to input. Recording an interaction rather than a page load is the important habit: most modern slowness is in interactions, not in the first paint. Read the recording bottom-up to find which function consumed the time, and look for repeated layout work, which usually means code that reads a measurement and then writes a style in a loop.\n\n{{widget:fe-devtools-widget-2}}\n\nThe exercise below is a decision, not a puzzle with one right answer. Read the scenario, choose the instrument you would reach for first, and write down why before revealing the comparison. The justification is the part that trains judgment.\n\n## A worked triage: the slow product page\n\nA product page takes about six seconds to become usable on a mid-range phone. Open Network first with the cache disabled and a mobile throttle: the document waits eight hundred milliseconds for its first byte, and a single script bundle takes another three seconds to download. That is a network and payload problem, so the first fixes are a smaller bundle and a faster server response, not a rewrite of your components. Record Performance next while scrolling the loaded page: a two hundred millisecond task appears on every scroll event, caused by a handler that measures then writes in a loop. That is a main-thread problem with a different fix. Two panels, two different causes, and neither would have been found by staring at the code.\n\n## Failure mode: measuring the wrong thing\n\nSymptom: a page measures fast in every test you run, and users still report that it feels slow. Diagnosis: you measured a warm load on a fast desktop connection with the cache enabled, while users arrive cold on a phone; the numbers you collected described a different page than the one they use. Fix: measure the way users arrive, with a cold cache, a realistic device profile, and a throttled connection, and record an interaction rather than only the load. Verify by comparing the two recordings side by side. The general lesson is that a measurement is only meaningful together with the conditions it was taken under, and DevTools lets you set those conditions deliberately.\n\n## Check yourself\n\nAnswer before moving on. First, why does the Elements panel show a different tree than your server sent? Second, a request spends most of its time waiting for the first byte: is that a JavaScript problem, and which panel told you? Third, what makes a conditional breakpoint better than an ordinary one when a bug happens on one row in a thousand? Fourth, why is recording an interaction usually more informative than recording only the page load?\n\n## What this lesson does not cover\n\nThe Memory, Application, and Lighthouse panels, remote debugging of a real device, and the coverage tool are beyond this pass; performance measurement gets a full module later in the track. The lab is an integer model for routing your attention, not a substitute for a recording on a real device.\n\n## Key takeaways\n\n- Each DevTools panel answers a different question; choosing the instrument is the first debugging decision, not an afterthought.\n- Elements shows the live tree after your scripts ran; Console is a prompt for asking questions, not a place to leave noise.\n- The Network waterfall separates waiting from downloading, which separates server and payload problems from your code.\n- Sources pauses execution to inspect real state, and Performance records tasks so you can find the long ones that users feel.",
+        "widgets": [
+          {
+            "id": "fe-devtools-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "ttfb=200 kb=300 kbps=150 script=120",
+              "label": "Network or main thread triage lab",
+              "placeholder": "ttfb=200 kb=300 kbps=150 script=120",
+              "processFunction": "function process(input) {\n  var NL = String.fromCharCode(10);\n  function tokens(s) {\n    var out = [], cur = '';\n    for (var i = 0; i < s.length; i++) {\n      var c = s.charAt(i);\n      if (s.charCodeAt(i) <= 32 || c === ',') { if (cur.length) { out.push(cur); cur = ''; } }\n      else { cur += c; }\n    }\n    if (cur.length) out.push(cur);\n    return out;\n  }\n  function digits(v) {\n    if (!v.length) return false;\n    for (var i = 0; i < v.length; i++) { var d = v.charCodeAt(i); if (d < 48 || d > 57) return false; }\n    return true;\n  }\n  var text = String(input == null ? '' : input);\n  var cfg = { ttfb: 200, kb: 300, kbps: 150, script: 120 };\n  var ranges = { ttfb: [0, 60000], kb: [1, 100000], kbps: [1, 100000], script: [0, 600000] };\n  var notes = [];\n  var parts = tokens(text);\n  for (var i = 0; i < parts.length; i++) {\n    var p = parts[i];\n    var eq = p.indexOf('=');\n    if (eq < 0) { notes.push('ignored ' + p + ' (expected key=value)'); continue; }\n    var k = p.slice(0, eq).toLowerCase();\n    var v = p.slice(eq + 1);\n    if (!(k in ranges)) { notes.push('unknown key ' + k); continue; }\n    if (!digits(v)) { notes.push(k + ' rejected: whole numbers only'); continue; }\n    var n = parseInt(v, 10);\n    if (n < ranges[k][0] || n > ranges[k][1]) { notes.push(k + ' rejected: allowed range ' + ranges[k][0] + ' to ' + ranges[k][1]); continue; }\n    cfg[k] = n;\n  }\n  var download = Math.ceil(cfg.kb * 1000 / cfg.kbps);\n  var network = cfg.ttfb + download;\n  var total = network + cfg.script;\n  var verdict, open;\n  if (cfg.script > 50 && cfg.script >= network) {\n    verdict = 'MAIN THREAD';\n    open = 'Performance panel: record the interaction, then read the long tasks bottom-up';\n  } else if (total > 2500) {\n    verdict = 'NETWORK';\n    open = 'Network panel: read the waterfall, separate waiting from downloading, then cut payload or server time';\n  } else if (cfg.script > 50) {\n    verdict = 'LONG TASK';\n    open = 'Performance panel: the load fits the budget but one task still stalls input';\n  } else {\n    verdict = 'WITHIN BUDGET';\n    open = 'nothing to chase here; record an interaction instead, because load time is not interaction time';\n  }\n  var out = [];\n  out.push('load triage lab - exact integer model');\n  out.push('ttfb: ' + cfg.ttfb + ' ms   payload: ' + cfg.kb + ' KB   throughput: ' + cfg.kbps + ' KB per second');\n  out.push('download: ' + download + ' ms   network total: ' + network + ' ms');\n  out.push('main thread script: ' + cfg.script + ' ms   page total: ' + total + ' ms');\n  out.push('lcp budget 2500 ms: ' + (total > 2500 ? 'exceeded' : 'within'));\n  out.push('long task threshold 50 ms: ' + (cfg.script > 50 ? 'exceeded' : 'within'));\n  out.push('verdict: ' + verdict);\n  out.push('open: ' + open);\n  if (notes.length) {\n    out.push('notes:');\n    for (var j = 0; j < notes.length; j++) out.push('  - ' + notes[j]);\n  }\n  return out.join(NL);\n}"
+            }
+          },
+          {
+            "id": "fe-devtools-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An intermittent bug: on a mid-range Android phone over a slow connection the checkout button sometimes does nothing, roughly one attempt in twenty. It never reproduces on your laptop. You have one hour. Choose the instrument you would reach for first, and be ready to say why.",
+              "options": [
+                {
+                  "id": "log-refresh",
+                  "name": "Add console.log and refresh",
+                  "description": "Sprinkle logging around the click handler and reload until the failure appears, reading the console each time.",
+                  "pros": [
+                    "No setup at all; you can start in seconds",
+                    "Useful once you already know which function to inspect"
+                  ],
+                  "cons": [
+                    "Changes timing, so a race can disappear while you watch it",
+                    "Cannot show what the main thread or the network were doing at the moment of failure",
+                    "Logs left behind become noise that hides the next real warning"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "breakpoints",
+                  "name": "Conditional breakpoint in Sources",
+                  "description": "Set a breakpoint on the handler guarded by an expression that is true only for the failing case, then inspect the real scope when it stops.",
+                  "pros": [
+                    "Stops on the one bad case instead of a thousand good ones",
+                    "Shows the actual variables and call stack, not your guess about them"
+                  ],
+                  "cons": [
+                    "Pausing freezes the page, so a timeout or animation race can behave differently",
+                    "Needs a source map to be readable in a built bundle"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 5,
+                    "complexity": 4,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "record",
+                  "name": "Record a Performance trace on the device",
+                  "description": "Attach the real phone, record while reproducing the tap, and read the long tasks and network bars around the moment it failed.",
+                  "pros": [
+                    "Captures the conditions users actually have: slow CPU, slow network, cold cache",
+                    "Shows whether the handler never ran or ran and was blocked",
+                    "Evidence you can attach to the bug report"
+                  ],
+                  "cons": [
+                    "Takes setup: device debugging enabled and a reproducible path",
+                    "A trace is a large artefact to read, and reading it is a skill"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "repro",
+                  "name": "Write a failing test with a trace",
+                  "description": "Encode the reproduction as an end-to-end test with CPU and network throttling, run it until it fails, and keep the trace it records.",
+                  "pros": [
+                    "Turns a one-in-twenty ghost into a repeatable command",
+                    "The fix is verified by the same test, and the case never regresses silently"
+                  ],
+                  "cons": [
+                    "Highest upfront cost, and you must first guess the right conditions",
+                    "A wrong reproduction gives false confidence that the bug is gone"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 9,
+                    "complexity": 7,
+                    "scalability": 9
+                  }
+                }
+              ],
+              "explanation": "There is no universally correct answer, but there is a defensible order. The symptom is intermittent and device-specific, so the first job is to observe the real conditions rather than to change them: a trace on the throttled device tells you whether the handler never fired, fired and threw, or fired and was blocked by a long task. Logging and pausing both perturb timing, which is exactly what an intermittent failure is sensitive to. Once the trace names the cause, a conditional breakpoint confirms the state, and a throttled test locks the case down so the fix stays fixed. Spending the hour on logs first is the common mistake: it feels productive and often destroys the evidence.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
