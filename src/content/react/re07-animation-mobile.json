@@ -1,0 +1,369 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "react",
+    "title": "React",
+    "description": "Build modern React UIs: components and rendering, hooks in depth, client routing and state, styling and component libraries, data fetching and forms, types and testing, meta-frameworks and server APIs, animation and React Native - reusing the frontend/backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "re07-animation-mobile",
+    "title": "Animation & Cross-Platform",
+    "description": "Motion as an explanation of change: tweens versus springs, what each frame costs on the compositor versus the main thread, layout animation without paying for layout, and reduced motion as a requirement - then React Native, where the tree describes real platform views and every capability gap lives at the boundary.",
+    "order": 70
+  },
+  "lessons": [
+    {
+      "id": "re-animation",
+      "title": "Animation: Framer Motion & react-spring",
+      "description": "A tween is a schedule and a spring is a simulation, which is why only one of them survives interruption. Transform and opacity are compositor work while geometry forces layout every frame, FLIP buys layout animation for one reflow, and reduced motion is a requirement rather than a preference.",
+      "prerequisites": [
+        "re-server-apis",
+        "fe-core-web-vitals",
+        "fe-a11y-semantics"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "animation",
+          "framer-motion",
+          "react-spring",
+          "performance",
+          "accessibility"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Motion in an interface is not decoration. It is the explanation of a change: where a thing came from, where it went, and whether the system is still busy. A panel that appears instantly leaves the user to work out what happened; a panel that slides in from the edge tells them. The engineering question is not whether to animate but which model of motion you are choosing, what each frame costs on the device your user actually holds, and what happens when the user changes their mind halfway through. This lesson is about those three decisions, because most animation complaints in production are cost complaints or interruption complaints rather than taste complaints.\n\n## Two models of motion\n\nA tween is a schedule. You declare a start value, an end value, a duration and an easing curve, and the library interpolates between them over that fixed time. It is predictable, it is easy to reason about, and it is the right tool when the motion is a transition between two known states: a fade, a colour change, a drawer sliding a known distance. Its weakness is that the duration is a promise the animation cannot break. If the target changes mid-flight, a tween has to either restart from the current position with a new schedule or snap, and both look wrong.\n\nA spring is a simulation. You declare physical parameters - stiffness, damping and mass - and the library integrates the motion forward until the value settles. There is no duration, because the motion ends when the physics says it has ended. That sounds like a small difference and it is the whole reason springs feel better for direct manipulation. When a user drags a card and releases it, the card already has a velocity. A spring inherits that velocity and continues from it; a tween throws the velocity away and starts a new schedule from zero. The eye reads that discontinuity as a stutter even when every frame is on time.\n\nThe practical rule follows from the mechanics. Use tweens for state transitions where the endpoints are known and the timing is a design decision. Use springs for anything the user's finger drives: drag, swipe, rubber-band overscroll, a sheet that follows the thumb. Framer Motion gives you both under one declarative API and adds layout animation; react-spring is built around the physics model and exposes the animated values directly, which is useful when you want to drive something outside React's render cycle.\n\n## What a frame actually costs\n\nA browser frame has a budget. At sixty hertz that budget is sixteen milliseconds, and at one hundred and twenty hertz it is eight. Everything the main thread does - your JavaScript, style calculation, layout, paint - has to fit inside it, or the frame is late and the user sees a hitch.\n\nThe single most important animation decision is which property you animate. Transform and opacity can be handled by the compositor: the browser rasterises the element once, then moves or fades that texture on the graphics hardware without asking the main thread to do anything. Width, height, top, left, margin and anything else that changes geometry force layout, which means the browser must recompute positions for the affected subtree and repaint it, every frame, on the main thread.\n\nTake a declared cost of one millisecond of main-thread work per layout-animating element per frame. Twenty-four cards animating their height therefore cost twenty-four milliseconds per frame against a sixteen millisecond budget. Every frame is late. The animation is not slow because the phone is slow; it is slow because the work does not fit, and no amount of easing-curve tuning will change that. Animate the transform instead and the same twenty-four cards cost zero milliseconds of main-thread work, because the compositor moves twenty-four textures without involving your thread at all.\n\n{{widget:re-animation-widget-1}}\n\nThe lab makes that arithmetic explicit. Change the property from layout to transform and the main-thread work collapses to zero. Raise the refresh rate and watch the budget shrink, which is why an animation that looked fine on a sixty hertz laptop can hitch on a one hundred and twenty hertz phone. Increase the item count and watch a layout animation cross the budget line. The spring option uses a declared settle time of twice the nominal tween duration, because a spring asymptotes towards its target rather than stopping on a schedule. The lesson is not that layout animation is forbidden; it is that it is a per-item cost you must count before you ship it to a list.\n\n## Layout animation without paying for layout\n\nSometimes you genuinely need an element to change size or position in the document - an expanding accordion, a grid that reflows when an item is removed. The technique that makes this affordable is usually called FLIP: first, last, invert, play. Measure the element's position before the change and after it, apply a transform that puts it back where it started, then animate that transform to zero. The document lays out once, at the end state, and the visible motion is a compositor-only transform.\n\nThat is what a layout animation library is doing for you. The value is not the syntax; it is that the measurement and the inversion happen in the right order, in the right frame, without you writing a layout-thrashing loop that reads a position, writes a style, reads again and forces a synchronous reflow each time. If you implement it yourself, batch every read before every write.\n\n## Interruption is the real test\n\nAn animation that cannot be interrupted is a small hostage situation. The user taps a toggle, the panel starts opening, they change their mind and tap again - and a tween-based implementation either ignores the second tap until the first finishes, or restarts from the current position with a fresh duration, which makes the motion feel heavier the more the user interacts.\n\nA spring handles this by construction: retarget it and the simulation continues from the current position and velocity. This is why the choice of model matters more than the choice of library. When you evaluate an animation tool, the question to ask is what happens on the second tap, not what the demo looks like on the first.\n\n{{widget:re-animation-widget-2}}\n\nThe trade-off puts one team in front of a dashboard with drag-to-reorder, a marketing page with scroll reveals, and a component library that both consume. There is no universally correct answer and the metrics are declared judgements rather than measurements. What matters is that you can name the axis you are optimising: bundle cost, interruption fidelity, or the amount of motion code your team has to maintain.\n\n## Reduced motion is a requirement\n\nSome users get motion sickness from large movement, and the platform gives them a switch to say so. Honoring that switch is not a nicety; it is the difference between a usable product and one that makes a person ill. The correct response is usually not to remove all animation but to remove the movement: replace a slide with a cross-fade, replace a parallax with nothing, keep a short opacity change so the state change is still legible.\n\nRead the preference from the platform and treat it as a first-class input to your motion system, not as a media query buried in one stylesheet. In the lab, turning reduced motion on collapses the duration to zero and the work to zero, which is the honest upper bound: an instant state change costs nothing and harms nobody. If your design cannot survive an instant state change, the design is relying on motion to explain something it should explain with layout.\n\n## Orchestrating many elements\n\nStaggering a list of twenty items looks delightful and costs twenty animations. Two rules keep it affordable. Animate transform and opacity only, so the compositor does the work. And bound the total: a stagger delay multiplied by the item count is the time before the last item finishes, so twenty items at forty milliseconds of stagger is eight hundred milliseconds of waiting after the first item appeared. Cap the stagger, or animate the container rather than the children.\n\nThe other rule is about what you do not animate. A list that is being scrolled should not also be running entrance animations, because the two compete for the same frames and the user is trying to read. Animate on mount, not on every render, and never animate an element that is off-screen.\n\n## Failure mode: the drag that stutters on one device class\n\nSymptom: drag-to-reorder is smooth on the developer's machine and visibly janky on a mid-range phone. Diagnosis: the drag handler animates the card's top offset and writes a React state update on every pointer move, so each frame does a layout plus a render. Twenty cards means twenty layouts per frame against an eight millisecond budget on a high-refresh screen. Fix: drive the drag with a transform updated outside React's render cycle, commit the new order to state only on release, and let a layout animation handle the single reflow at the end. Prevention: measure on the slowest device you support before choosing which property to animate, and treat any per-frame state update as a design smell.\n\n## Retrieval prompt\n\nClose the page and answer aloud: what does a spring inherit that a tween discards, which properties can the compositor animate without the main thread, what are the four steps of FLIP, and what should change when a user has asked for reduced motion?\n\n## Key takeaways\n\n- Tweens are schedules with a fixed duration; springs are simulations that inherit position and velocity, which is why they survive interruption.\n- Transform and opacity are compositor work; geometry properties force layout and paint on the main thread every frame.\n- Count the per-item cost against the frame budget before animating a list, and remember the budget halves at one hundred and twenty hertz.\n- FLIP turns a layout change into one layout plus a compositor transform; batch reads before writes if you implement it yourself.\n- Reduced motion means removing movement, not necessarily removing every transition; an instant state change must still be legible.\n- Bound stagger and total duration, animate on mount rather than on every render, and never animate what is off-screen.\n\nScope: the lab is a declared cost model with stated inputs, not a measurement of your device. The site does not run Framer Motion, react-spring or React itself, and the physics parameters are described rather than simulated.",
+        "widgets": [
+          {
+            "id": "re-animation-widget-1",
+            "type": "sandbox",
+            "props": {
+              "label": "Animation timing lab",
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "mode=tween ms=300 items=24 hz=60 prop=layout reduced=no",
+              "processFunction": "function process(input) {\n  var KEYS = ['mode', 'ms', 'items', 'hz', 'prop', 'reduced'];\n  var DEF = { mode: 'tween', ms: '300', items: '24', hz: '60', prop: 'layout', reduced: 'no' };\n  var RANGE = { ms: [100, 2000], items: [1, 240], hz: [30, 144] };\n  var ENUM = { mode: ['tween', 'spring'], prop: ['transform', 'layout'], reduced: ['yes', 'no'] };\n  var text = String(input == null ? '' : input);\n  var toks = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var got = {};\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    if (t === '=' || t === ':') { i += 1; continue; }\n    var k = t;\n    var v = '';\n    var p = t.search(/[=:]/);\n    if (p > 0) {\n      k = t.slice(0, p);\n      v = t.slice(p + 1);\n      if (v === '') { i += 1; v = toks[i] || ''; }\n    } else {\n      i += 1;\n      v = toks[i] || '';\n      if (v === '=' || v === ':') { i += 1; v = toks[i] || ''; }\n    }\n    i += 1;\n    v = v.replace(/^[=:]+/, '');\n    k = k.toLowerCase();\n    if (KEYS.indexOf(k) >= 0 && got[k] === undefined) got[k] = v;\n  }\n  var notes = [];\n  var cfg = {};\n  for (var n = 0; n < KEYS.length; n += 1) {\n    var key = KEYS[n];\n    var val = got[key];\n    if (val === undefined) { cfg[key] = DEF[key]; continue; }\n    val = String(val).toLowerCase();\n    if (RANGE[key]) {\n      var lo = RANGE[key][0];\n      var hi = RANGE[key][1];\n      if (!/^[0-9]+$/.test(val) || Number(val) < lo || Number(val) > hi) {\n        notes.push('guard: ' + key + ' must be a whole number ' + lo + '..' + hi);\n        cfg[key] = DEF[key];\n      } else { cfg[key] = val; }\n    } else {\n      if (ENUM[key].indexOf(val) < 0) { notes.push('guard: ' + key + ' must be ' + ENUM[key].join(' or ')); cfg[key] = DEF[key]; }\n      else { cfg[key] = val; }\n    }\n  }\n  if (Object.keys(got).length === 0) notes.push('no recognised keys - showing the default configuration');\n  var items = Number(cfg.items);\n  var hz = Number(cfg.hz);\n  var ms = Number(cfg.ms);\n  var budget = Math.floor(1000 / hz);\n  var perItem = cfg.prop === 'layout' ? 1 : 0;\n  var perFrame = items * perItem;\n  var dur = cfg.reduced === 'yes' ? 0 : (cfg.mode === 'spring' ? ms * 2 : ms);\n  var frames = Math.ceil(dur * hz / 1000);\n  var work = frames * perFrame;\n  var verdict;\n  if (cfg.reduced === 'yes') verdict = 'MOTION REMOVED';\n  else if (perFrame > budget) verdict = 'DROPPED FRAMES';\n  else if (perItem > 0) verdict = 'MAIN THREAD BOUND';\n  else verdict = 'COMPOSITOR SMOOTH';\n  var lines = [];\n  lines.push('mode: ' + cfg.mode + '   duration: ' + dur + 'ms   items: ' + items + '   refresh: ' + hz + 'Hz   property: ' + cfg.prop + '   reduced: ' + cfg.reduced);\n  lines.push('frame budget: ' + budget + 'ms   main-thread work per frame: ' + perFrame + 'ms');\n  lines.push('frames: ' + frames + '   total main-thread work: ' + work + 'ms');\n  lines.push('verdict: ' + verdict);\n  for (var f = 0; f < notes.length; f += 1) lines.push(notes[f]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "re-animation-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "One team owns a dashboard with drag-to-reorder cards, a marketing page with scroll reveals, and a component library both consume. Motion has so far been ad-hoc CSS, the drag stutters on mid-range phones, and a designer wants coordinated transitions. Which animation approach do you standardise on?",
+              "options": [
+                {
+                  "id": "css-only",
+                  "name": "CSS transitions only",
+                  "description": "Keep motion in stylesheets: transitions and keyframes, toggled by class names, no animation runtime.",
+                  "pros": [
+                    "Zero added bundle cost and no runtime to learn",
+                    "Compositor handles transform and opacity for free",
+                    "Simplest to audit for reduced-motion support"
+                  ],
+                  "cons": [
+                    "Fixed durations cannot inherit drag velocity, so interruption snaps",
+                    "Layout animation and shared-element transitions need hand-written FLIP",
+                    "Coordinated sequences become class-name bookkeeping"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 9,
+                    "complexity": 8,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "framer",
+                  "name": "Framer Motion",
+                  "description": "One declarative API for tweens, springs, gestures, exit animations and automatic layout transitions.",
+                  "pros": [
+                    "Layout and shared-element animation handled for you",
+                    "Exit animations and orchestration are declarative",
+                    "Gesture and drag support with velocity handoff"
+                  ],
+                  "cons": [
+                    "Largest bundle of the four options",
+                    "Easy to animate layout properties by accident",
+                    "API surface is broad enough to need team conventions"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "spring",
+                  "name": "react-spring",
+                  "description": "Physics-first animated values that can be driven outside React's render cycle.",
+                  "pros": [
+                    "Springs inherit velocity, so drag and release feel continuous",
+                    "Animated values can bypass per-frame React renders",
+                    "Smaller than a full orchestration library"
+                  ],
+                  "cons": [
+                    "No built-in layout or shared-element transitions",
+                    "Exit animations and sequencing need more manual work",
+                    "Physics parameters are less intuitive than a duration"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "waapi",
+                  "name": "Web Animations API + small hooks",
+                  "description": "Drive the platform's own animation engine from a thin in-house hook, no third-party runtime.",
+                  "pros": [
+                    "Platform engine, so compositor-friendly and no library weight",
+                    "Full control over playback, reversal and finish promises",
+                    "Exactly the API surface your team needs"
+                  ],
+                  "cons": [
+                    "You own layout animation, orchestration and gesture handoff",
+                    "In-house code needs its own tests and documentation",
+                    "Every new hire must learn your hook instead of a public API"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 5
+                  }
+                }
+              ],
+              "explanation": "The drag stutter is the trigger, and it is an interruption problem rather than a speed problem: a fixed-duration transition discards the release velocity, so the card restarts from zero. That points at a physics model for anything the finger drives. The competing pressure is the marketing page and the shared library, where layout transitions and coordinated sequences are the expensive part to hand-write. Score against which of those two costs your team pays most often, and against the bundle you are willing to ship to every user - not against which library has the nicer demo. Reduced-motion support is a requirement in all four options, so it is not a differentiator.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-react-native",
+      "title": "Mobile: React Native",
+      "description": "React Native renders real platform views, not a web view. The old bridge serialized asynchronous messages where the newer architecture calls directly, navigation is a platform stack rather than a URL, business logic shares while the OS edge does not, and releases are signed binaries with long-lived old clients.",
+      "prerequisites": [
+        "re-animation",
+        "fe-mobile",
+        "fe-desktop"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "react-native",
+          "mobile",
+          "expo",
+          "navigation",
+          "jsi"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "React Native lets a team write React and ship an application that renders with the platform's own widgets. It is not a web view, and it is not a browser: there is no document object model, no cascading style sheets, and no HTML elements. You write components that describe a tree, and the runtime turns that tree into real platform views - the same view classes a native developer would use. Understanding exactly where the JavaScript ends and the platform begins is the whole skill, because every performance problem and every capability gap in React Native lives at that boundary.\n\n## What React Native actually renders\n\nA React Native component named View is not a div. On iOS it becomes a platform view object; on Android it becomes a view group. A Text component becomes a real text view with the platform's own text rendering, which is why font metrics and line breaking differ slightly between the two systems even with identical code. There is no CSS cascade: styling is a JavaScript object with a fixed set of supported properties, and layout is computed by a layout engine that implements a subset of flexbox rather than the full browser box model.\n\nThat has three practical consequences. First, your web CSS knowledge transfers as a mental model but not as code, and properties like float, grid and most selectors simply do not exist. Second, the default flex direction is column rather than row, which surprises every web developer on their first screen. Third, everything is a native view, so scrolling, text selection and gesture behaviour feel like the platform rather than like a web page - which is the entire point of choosing this runtime over a wrapper.\n\n## The old bridge and the new architecture\n\nFor years React Native ran two worlds separated by a bridge. Your JavaScript ran on one thread, the platform ran on another, and every instruction crossed between them as serialized messages sent asynchronously in batches. That design worked, and it also had a ceiling: a large burst of messages could saturate the queue, and the asynchronous hop meant a gesture could not synchronously ask the platform a question and act on the answer within the same frame.\n\nThe newer architecture removes that hop for most work. A direct interface lets JavaScript hold references to platform objects and call their methods synchronously, so a measurement or a property update no longer needs a serialized round trip. The renderer became concurrent-capable, and the layout engine is shared native code rather than a copy running in each world. The practical effect is that the boundary is still there - JavaScript is still JavaScript and the platform is still the platform - but crossing it is now cheap enough that the old advice about minimizing every call is mostly obsolete.\n\n{{widget:re-react-native-widget-1}}\n\nThe diagram traces one tap. The event reaches your JavaScript handler, which decides what should change. Under the old architecture that decision becomes a queued, serialized message; under the new one it is a direct call. Both paths converge on the same place: a shadow tree is diffed, layout is computed, and only the changed views are mounted or updated on the platform. The arrow worth studying is the one that does not exist - your JavaScript never paints anything. It describes; the platform draws.\n\n## Navigation is not routing\n\nOn the web a route is a URL, and the browser owns the history stack. In a native application the navigation stack is a real stack of screens with platform transitions, a hardware back button on Android, and an edge swipe on iOS. A navigation library manages that stack and maps it onto the platform's own navigation controllers, which is why a native push animation feels correct in a way a CSS transition does not.\n\nThe consequence for architecture is that deep links, state restoration and the back gesture are navigation problems, not routing problems. You must decide what the back button does on a modal, what happens when the application is relaunched from a notification, and which screen owns which piece of state. Libraries in this space differ mainly in how much of the platform behaviour they expose versus reimplement, and that is the axis to evaluate rather than the syntax of the route definition.\n\n## What shares and what does not\n\nThe shareable layer is larger than people expect: business logic, data fetching, validation, state management, formatting, and most of your component structure. If your web application already keeps its domain logic in plain modules, those modules move across untouched.\n\nThe platform edge does not share at all. Permissions are requested through platform APIs with different flows on each system. Secure storage uses the platform keychain or keystore rather than browser storage. Push notifications go through the platform's own delivery service. Background execution is granted by the operating system under rules that have no web equivalent, and a task you expect to run every minute may simply not be scheduled. Camera, bluetooth, biometrics and file access all sit behind native modules, which is why the ecosystem around a runtime matters as much as the runtime itself.\n\n{{widget:re-react-native-widget-2}}\n\nThe trade-off puts a team of web engineers in front of a six-month deadline for both mobile platforms. There is no universally correct answer, and the metrics are declared judgements. The axis that usually decides it is not rendering fidelity but the platform edge: how much of your product is ordinary screens and lists, and how much is deep operating-system integration that someone on the team will have to write in a language they do not currently know.\n\n## Lists, images and the usual performance suspects\n\nAlmost every React Native performance report is one of three things. A long list rendered all at once instead of through a virtualized list component, so hundreds of views exist when only ten are visible. An image loaded at full resolution into a small view, so memory and decode time explode. Or a render cascade where a parent's state update re-renders every row because the row component is not memoized and its props are recreated each time.\n\nThe fixes are the same ideas you already know from the web, applied to a different cost model. Virtualize. Size images to their display box. Keep row props referentially stable and memoize the row. The difference is that the penalty is paid in native views and native memory rather than in DOM nodes, and the platform's own scrolling machinery is doing the compositing - so a well-built list is genuinely as smooth as a native one.\n\n## Managed or bare: who owns the native project\n\nBefore any of the shipping questions matter, you decide who owns the native project directories. A managed workflow keeps them generated: you declare plugins and configuration, a build service produces the binaries, and you never open the platform IDE. A bare workflow checks those directories into your repository, and from that moment every platform upgrade, every dependency that links native code and every build setting is yours to maintain.\n\nThe managed path is dramatically cheaper for a team of web engineers, and it is no longer the toy it once was - custom native modules can be built through the same configuration system. The honest cost is that when you need something the plugin system does not expose, you either write a plugin or leave the managed path, and leaving is a one-way door in practice because the generated directories become hand-edited immediately.\n\nChoose managed by default and name the specific capability that would force you out. If you cannot name one, you do not need bare. If you can, write it in the decision record with the date you expect to hit it, because the migration is far cheaper when it is planned than when it happens during a release week.\n\n## Shipping is a different pipeline\n\nA web deploy is a folder of files. A mobile release is a signed binary submitted to a store, reviewed, and then rolled out to users who may not update for weeks. That changes three things you must plan for. Build and signing are per-platform and need certificates that expire. Review adds latency measured in days, so a hotfix cannot be shipped the way a web hotfix can. And old versions stay in the field, so your backend must keep serving clients whose code you shipped months ago.\n\nOver-the-air updates of the JavaScript bundle are the usual escape hatch, and they are legitimately useful for fixing logic quickly. They are also bounded: you cannot change native code that way, and store policies constrain what a bundle update may alter. Treat them as a fast lane for small corrections, not as a substitute for a release process, and keep the version handshake between client and server explicit.\n\n## Failure mode: the list that scrolls badly on one platform only\n\nSymptom: a feed scrolls smoothly on iOS and drops frames on Android. Diagnosis: each row renders a full-resolution remote image and a shadow, and the row component re-renders on every parent update because its props include a freshly created callback. Android's view hierarchy pays more for the extra layers, so the same code crosses the frame budget on one platform first. Fix: virtualize the list, request images at the display size, memoize the row and stabilize its callbacks, and replace the per-row shadow with a single divider. Prevention: profile on the slower platform first, and treat per-row work as a budget rather than an aesthetic choice.\n\n## Retrieval prompt\n\nClose the page and answer aloud: what does a View become on the platform, what did the old bridge serialize that the newer interface does not, why is navigation a stack rather than a URL, and which three fixes cover most React Native performance reports?\n\n## Key takeaways\n\n- React Native renders real platform views, not a web view; there is no DOM and no CSS cascade, and the default flex direction is column.\n- The old bridge serialized asynchronous messages; the newer architecture allows direct synchronous calls, so the boundary is cheap but still real.\n- Navigation is a platform stack with back gestures and deep links, not a URL history, and state restoration must be designed.\n- Business logic and component structure share; permissions, secure storage, push and background work do not.\n- Most performance reports are unvirtualized lists, oversized images or unstable row props; the fixes are the web ideas at a native cost model.\n- Releases are signed binaries with review latency and long-lived old clients, so plan the version handshake and treat bundle updates as a fast lane.\n\nScope: the diagram describes the architecture at the level of responsibilities, not a specific version's internals. The site does not run React Native, and platform behaviour is described rather than executed.",
+        "widgets": [
+          {
+            "id": "re-react-native-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One tap from JS to a native view",
+                "nodes": [
+                  {
+                    "id": "tap",
+                    "label": "Touch event",
+                    "type": "input",
+                    "description": "The platform delivers a touch to the running application."
+                  },
+                  {
+                    "id": "js",
+                    "label": "JS handler runs",
+                    "type": "process",
+                    "description": "Your React code decides what should change on screen."
+                  },
+                  {
+                    "id": "arch",
+                    "label": "New architecture?",
+                    "type": "decision",
+                    "description": "Is this app running the direct-call architecture or the old bridge?"
+                  },
+                  {
+                    "id": "jsi",
+                    "label": "JSI direct call",
+                    "type": "process",
+                    "description": "JavaScript holds a reference and calls the platform synchronously."
+                  },
+                  {
+                    "id": "queue",
+                    "label": "Async JSON bridge",
+                    "type": "process",
+                    "description": "Instructions are serialized and sent in asynchronous batches."
+                  },
+                  {
+                    "id": "shadow",
+                    "label": "Shadow tree diff",
+                    "type": "process",
+                    "description": "The shared renderer diffs the tree and computes layout."
+                  },
+                  {
+                    "id": "mount",
+                    "label": "Native view mount",
+                    "type": "process",
+                    "description": "Only changed views are created or updated on the platform."
+                  },
+                  {
+                    "id": "pixels",
+                    "label": "Platform widgets",
+                    "type": "output",
+                    "description": "Real platform views draw; JavaScript never paints anything."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "tap",
+                    "to": "js"
+                  },
+                  {
+                    "from": "js",
+                    "to": "arch"
+                  },
+                  {
+                    "from": "arch",
+                    "to": "jsi",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "arch",
+                    "to": "queue",
+                    "label": "no"
+                  },
+                  {
+                    "from": "jsi",
+                    "to": "shadow"
+                  },
+                  {
+                    "from": "queue",
+                    "to": "shadow"
+                  },
+                  {
+                    "from": "shadow",
+                    "to": "mount"
+                  },
+                  {
+                    "from": "mount",
+                    "to": "pixels"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "re-react-native-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Five web engineers, six months, one product that must ship on iOS and Android. Most screens are lists, forms and detail views; the roadmap includes push notifications, offline drafts and a biometric login. Which runtime do you commit to?",
+              "options": [
+                {
+                  "id": "expo-rn",
+                  "name": "React Native, managed workflow",
+                  "description": "React and TypeScript across both platforms with generated native projects and a hosted build service.",
+                  "pros": [
+                    "Reuses the team's React, state and data-fetching skills directly",
+                    "Real platform widgets, so scrolling and gestures feel native",
+                    "Native projects stay generated, so upgrades are configuration work"
+                  ],
+                  "cons": [
+                    "Styling is a flexbox subset, not CSS, so web styles do not port",
+                    "Deep OS integration may need a custom native module",
+                    "Store review and signed builds add release latency"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 8,
+                    "complexity": 7,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "flutter",
+                  "name": "Flutter",
+                  "description": "One Dart codebase rendering with its own engine rather than platform widgets.",
+                  "pros": [
+                    "Pixel-identical output across platforms and strong animation tooling",
+                    "Excellent list and scrolling performance out of the box",
+                    "One language and one toolchain for the whole team"
+                  ],
+                  "cons": [
+                    "Nobody on the team knows Dart, so the six months starts with learning",
+                    "Self-rendered widgets can feel subtly un-platform-like",
+                    "Web reuse is near zero, so domain logic is rewritten"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 9,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "native-twice",
+                  "name": "Native twice: Swift and Kotlin",
+                  "description": "Two platform codebases written by the same team, sharing only a specification.",
+                  "pros": [
+                    "Full platform capability and the earliest access to new OS features",
+                    "Best possible fidelity and performance ceiling",
+                    "No cross-platform runtime to debug"
+                  ],
+                  "cons": [
+                    "Two codebases and two skill sets for a team of five",
+                    "Every feature is implemented and tested twice",
+                    "Slowest path to a first release by a wide margin"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 10,
+                    "complexity": 3,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "pwa-wrapper",
+                  "name": "PWA in a thin native wrapper",
+                  "description": "Ship the existing web application inside a web view with a small native shell for store presence.",
+                  "pros": [
+                    "Maximum reuse: the web app is the product",
+                    "One deploy pipeline and instant updates without store review",
+                    "Cheapest first release for a web-strong team"
+                  ],
+                  "cons": [
+                    "Web-view scrolling and gestures feel un-native on lists",
+                    "Biometrics, offline drafts and push need bridged native code anyway",
+                    "Store policies constrain thin wrappers around web content"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 4,
+                    "complexity": 8,
+                    "scalability": 5
+                  }
+                }
+              ],
+              "explanation": "The roadmap is the deciding input, not the rendering engine. Push, offline drafts and biometric login are platform-edge features, so the web-wrapper option pays for a native bridge regardless and keeps the web view's scrolling feel on the lists that dominate the product. Native twice buys the highest ceiling at roughly double the implementation cost, which a five-person team cannot absorb in six months. Flutter is technically excellent but spends the first weeks teaching Dart to everyone. Managed React Native reuses the skills the team already has and reaches the platform edge through maintained modules - the axis to weigh is how much of your roadmap is ordinary screens versus deep OS integration someone must write in a language they do not know.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
