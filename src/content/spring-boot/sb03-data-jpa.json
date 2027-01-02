@@ -1,0 +1,288 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "spring-boot",
+    "title": "Spring Boot",
+    "description": "Enterprise Java with Spring: the IoC/DI container and AOP, Boot autoconfiguration and actuators, Spring MVC, Hibernate/JPA and Spring Data, Spring Security with OAuth2/JWT, Spring Cloud microservices, and testing - reusing the backend engineering fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "sb03-data-jpa",
+    "title": "Persistence: Hibernate & Spring Data",
+    "order": 30,
+    "description": "The persistence machinery under every Spring service: the JPA persistence context as a first-level cache and unit of work, the four entity states, owning sides and lazy associations with the N+1 arithmetic - then Spring Data's generated repositories, derived queries, projections and pagination costs, and the choice between JPA, JDBC and MongoDB."
+  },
+  "lessons": [
+    {
+      "id": "sb-hibernate-jpa",
+      "title": "Hibernate/JPA: Entities, Relationships, Transactions",
+      "description": "JPA versus Hibernate, the persistence context as a unit of work, the four entity states, dirty checking and flush order, owning sides and lazy associations, the N+1 arithmetic with a fetch-planning drill, and where the @Transactional boundary really lives.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "hibernate",
+          "jpa",
+          "entity-lifecycle",
+          "transactions",
+          "n-plus-one"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-jsp",
+        "be-transactions",
+        "be-orms-n1"
+      ],
+      "content": {
+        "markdown": "Every Spring service you have written so far eventually has to remember something. The moment it does, you inherit a machine with its own memory, its own timing, and its own ideas about when SQL runs: the JPA persistence context. Most of the confusion engineers report with Hibernate - the update that never happened, the exception thrown while serializing to JSON, the endpoint that issues two hundred queries for twenty rows - is not a Hibernate bug. It is the machine working exactly as documented while the caller assumed something else. This lesson gives you the machine's actual rules, and the backend SQL, index and transaction lessons supply the relational side underneath.\n\n## JPA Is the Specification, Hibernate Is the Engine\n\nJPA is a specification: annotations, interfaces, and a defined contract for mapping Java objects to relational tables. Hibernate is the implementation that Spring Boot wires by default. The distinction matters when you read documentation or search an error: jakarta.persistence annotations and the EntityManager interface are the standard, while Session, flush modes and batch-size settings are Hibernate's own surface. Spring Data adds a third layer on top of both. Three layers, three vocabularies, one stack - and knowing which layer a symbol belongs to tells you which documentation to open.\n\n## The Entity and Its Mapping\n\nAn entity is a class the persistence context can track. It needs an identity, a no-argument constructor, and a mapping that names the table and columns.\n\n    @Entity\n    class Order {\n        @Id\n        @GeneratedValue\n        private Long id;\n\n        private String status;\n\n        @ManyToOne\n        private Customer customer;\n\n        protected Order() {}\n    }\n\nTwo rules bite immediately. The class cannot be final and its fields cannot be final, because Hibernate may create a proxy subclass to stand in for a not-yet-loaded object. And identity is the database's job, not yours: with a generated id, a freshly constructed object has no id until it is persisted, which is exactly why comparing entities by id before saving is a bug. Use the business key for equality when you need it, and never let a null id decide whether two objects are the same order.\n\n## The Persistence Context Is a Unit of Work\n\nThe EntityManager holds a persistence context: a map from identity to managed instance, plus a record of what each instance looked like when it was loaded. It is a first-level cache and a change tracker in one object. Read the same order twice inside one context and the second read issues no SQL at all - you get the same Java instance back, which is why identity comparison works inside a transaction and fails across two.\n\nThe context is not the database. Changing a managed entity changes memory only. SQL happens at flush, and flush happens before commit, or before a query whose results could be affected by pending changes. That timing is the whole reason a save can appear to succeed and produce no row: the flush never ran, or the object was never managed in the first place.\n\n## Four States, and the Transitions Between Them\n\nAn entity is in exactly one of four states. Transient: constructed with new, unknown to any context, no row. Managed: attached to an open context, tracked, and flushed automatically. Detached: it was managed once, but the context closed or the entity was evicted - the object still holds data, and nothing is watching it. Removed: scheduled for deletion at flush.\n\nThe diagram is one transaction traced through these states, including the first-level-cache branch that skips a SELECT. Notice where the danger lives: after commit, every entity you returned is detached. Hand it to a JSON serializer that touches an unloaded association and you get the exception the next sections explain.\n\n{{widget:sb-hibernate-jpa-widget-2}}\n\n## Dirty Checking and the Flush Order\n\nBecause the context remembers the loaded snapshot, it can compare current field values against it at flush and emit an UPDATE for exactly the entities that changed. You never call an update method; you change a field inside a transaction and the write follows. This is elegant and it has a price: a context holding thousands of managed entities pays a comparison cost at every flush, which is why bulk read-only work should use a projection or a read-only transaction rather than loading full entities.\n\nFlush also has a documented statement order: inserts first, then updates, then collection changes, then deletes last. Engineers who expect their code's call order to be the SQL order get surprised - deleting a parent and inserting a replacement in the same transaction can violate a unique constraint if you assume the delete runs first. When order truly matters, flush explicitly at the point you need it.\n\n## Relationships and the Owning Side\n\nAssociations are where mapping mistakes concentrate. A many-to-one from Order to Customer is the natural direction: the orders table holds the foreign key. The inverse one-to-many on Customer is a convenience view of the same fact, and it must be marked as the non-owning side with mappedBy. Only the owning side's state is written to the database. Add an order to a customer's collection but leave the order's customer field null, and the foreign key is never set - the code looks right and the column stays empty.\n\nThe habit that prevents this: set both sides in one helper method on the entity, so the in-memory graph and the foreign key can never disagree. Default every to-one association to lazy explicitly, because the JPA defaults are inconsistent - to-one is eager by default, to-many is lazy - and an eager default quietly joins tables you did not ask for.\n\n## Lazy Loading, and the Exception It Causes\n\nA lazy association is a placeholder. Touch it while the context is open and Hibernate issues the SELECT that fills it. Touch it after the context closed and there is no way to load anything: LazyInitializationException. The classic shape is a service method that returns an entity, a transaction that ends at the method boundary, and a controller or serializer that reads the collection afterwards.\n\nThree fixes exist and only two are honest. Fetch what the caller needs inside the transaction - a join fetch, an entity graph, or a batch fetch. Or map the result to a DTO inside the transaction so nothing lazy escapes. The third option, enabling the open-session-in-view filter so the context stays open through rendering, silences the exception by moving the boundary; it also holds a database connection for the whole request and hides N+1 problems behind a working page. Turn it off and fix the fetch instead.\n\n## The N+1 Problem, Counted\n\nLoading twenty orders and reading each order's line items issues one SELECT for the orders plus one per order: twenty-one statements. At a declared one millisecond per round trip that is twenty-one milliseconds of pure waiting for a page that could be one query. Batch fetching with a declared size of ten collapses the twenty into two, so three statements total; a join fetch collapses everything into one.\n\nThe drill below models exactly these rules in plain JavaScript, because the site runs no JVM. It also pins the subtlety that separates people who have read about lazy loading from people who have debugged it: a join-fetched collection is already initialized, so a closed session does not throw for it. Two bugs, six tests, three failing.\n\n{{widget:sb-hibernate-jpa-widget-1}}\n\n## Transactions: Where the Boundary Lives\n\n@Transactional marks the boundary, and Spring implements it with the proxy you met in the AOP lesson. Three consequences follow directly from that mechanism. Calling a transactional method from another method on the same object bypasses the proxy, so no transaction starts - self-invocation is the single most common reason an annotation appears to do nothing. A private or final method cannot be proxied at all. And by default only unchecked exceptions roll back; a checked exception commits unless you name it in rollbackFor.\n\nPropagation defaults to REQUIRED: join the caller's transaction or start one. REQUIRES_NEW suspends the caller and starts an independent transaction, which is what an audit log needs so it survives the caller's rollback. Mark read-only work as readOnly so the provider can skip dirty checking and the driver can hint the database. Keep transactions short: a transaction that spans a remote HTTP call holds a connection and locks for the duration of someone else's latency.\n\n## Failure Mode: The Save That Did Nothing\n\nThe report is always the same: I called save and the row did not change. Walk it in order. The entity was detached - constructed in a controller or deserialized from JSON - and merged into a context that then never flushed because no transaction was active. The method was called through self-invocation, so the annotation never applied. The exception was checked, so the transaction committed the partial work. Or the field was changed on a non-owning side, so no column was ever dirty. Each cause has a different fix and the same symptom, which is why you diagnose by asking which of the four states the object was in and whether a flush ran, not by adding more save calls.\n\n## Honest Scope\n\nThe drill is a declared model of fetch planning, not Hibernate: real batch fetching groups by uninitialized collection and real join fetching interacts with pagination in ways the next lesson prices. Version-specific defaults - the open-session-in-view setting, dialect behavior, exact flush ordering details - drift between releases; the four states, the owning-side rule and the proxy boundary are the stable parts. Second-level caching, optimistic locking and inheritance mapping are real topics this lesson does not cover.\n\n## Check Yourself\n\nWithout scrolling: name the four entity states and the transition that causes LazyInitializationException; state why setting only the inverse side of a bidirectional association writes nothing; and compute the statement count for twenty orders with lazy items, with a batch size of ten, and with a join fetch.\n\n## Key Takeaways\n\n- The persistence context is a first-level cache and a unit of work; changes are memory-only until flush, and flush runs before commit.\n- Transient, managed, detached, removed - most persistence bugs are a wrong assumption about which state an object is in.\n- Only the owning side writes the foreign key; set both sides in one helper and default to-one associations to lazy.\n- N+1 is arithmetic: one plus N statements. Fix it with join fetch, an entity graph or batch size, or return a DTO - not with open-session-in-view.\n- @Transactional is a proxy: self-invocation and private methods bypass it, checked exceptions commit by default, and readOnly skips dirty checking.\n",
+        "widgets": [
+          {
+            "id": "sb-hibernate-jpa-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "const fetchPlan = (n, mode, open) => {\n  if (mode === 'batch') return { selects: 1 + Math.ceil(n / 10), error: null };\n  return { selects: 1 + n, error: null };\n};",
+              "hint": "A join fetch initializes the collection inside the first statement, so it needs no extra selects and cannot fail on a closed session. A lazy collection touched after the session closed cannot load at all. The function checks neither case.",
+              "testCases": [
+                "fetchPlan(3, 'lazy', true) => { selects: 4, error: null }",
+                "fetchPlan(3, 'lazy', false) => { selects: 1, error: 'LazyInitializationException' }",
+                "fetchPlan(3, 'join', true) => { selects: 1, error: null }",
+                "fetchPlan(0, 'lazy', true) => { selects: 1, error: null }",
+                "fetchPlan(25, 'batch', true) => { selects: 4, error: null }",
+                "fetchPlan(2, 'join', false) => { selects: 1, error: null }"
+              ],
+              "title": "Fix the Fetch Plan"
+            }
+          },
+          {
+            "id": "sb-hibernate-jpa-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "One Transaction, One Context",
+                "nodes": [
+                  {
+                    "id": "begin",
+                    "label": "Transaction begins",
+                    "type": "input",
+                    "description": "A proxied @Transactional method opens a transaction and an EntityManager; the persistence context starts empty and begins tracking."
+                  },
+                  {
+                    "id": "ctx",
+                    "label": "Persistence context",
+                    "type": "process",
+                    "description": "Identity map plus loaded snapshots: a first-level cache and a change tracker in one object, scoped to this unit of work."
+                  },
+                  {
+                    "id": "hit",
+                    "label": "Already managed?",
+                    "type": "decision",
+                    "description": "Finding by id checks the identity map first: a managed instance is returned with no SQL, otherwise the row must be loaded."
+                  },
+                  {
+                    "id": "load",
+                    "label": "SELECT and manage",
+                    "type": "process",
+                    "description": "One SELECT loads the row, the instance becomes managed, and its field values are snapshotted for later dirty checking."
+                  },
+                  {
+                    "id": "work",
+                    "label": "Mutate in memory",
+                    "type": "process",
+                    "description": "Your code changes fields on managed instances. Nothing is written yet; lazy associations load only if touched while the context is open."
+                  },
+                  {
+                    "id": "flush",
+                    "label": "Flush: dirty check",
+                    "type": "process",
+                    "description": "Current values are compared with the snapshots; statements are queued in the documented order - inserts, updates, collection changes, deletes last."
+                  },
+                  {
+                    "id": "commit",
+                    "label": "Commit and close",
+                    "type": "output",
+                    "description": "Queued SQL runs and the transaction commits; the context closes, so nothing is tracked from this point on."
+                  },
+                  {
+                    "id": "detached",
+                    "label": "Detached entity",
+                    "type": "output",
+                    "description": "Returned instances are now detached: touching an unloaded association throws LazyInitializationException, and edits are no longer flushed."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "begin",
+                    "to": "ctx",
+                    "label": "open"
+                  },
+                  {
+                    "from": "ctx",
+                    "to": "hit",
+                    "label": "find by id"
+                  },
+                  {
+                    "from": "hit",
+                    "to": "work",
+                    "label": "yes: cached"
+                  },
+                  {
+                    "from": "hit",
+                    "to": "load",
+                    "label": "no"
+                  },
+                  {
+                    "from": "load",
+                    "to": "work",
+                    "label": "managed"
+                  },
+                  {
+                    "from": "work",
+                    "to": "flush",
+                    "label": "at commit"
+                  },
+                  {
+                    "from": "flush",
+                    "to": "commit",
+                    "label": "writes SQL"
+                  },
+                  {
+                    "from": "commit",
+                    "to": "detached",
+                    "label": "context gone"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sb-spring-data",
+      "title": "Spring Data: JPA, JDBC, MongoDB",
+      "description": "The repository ladder and derived-query grammar, when to escalate to @Query or a fragment, projections that prune columns, List/Slice/Page as a cost decision with a query-cost lab, the join-fetch pagination trap, and the JPA/JDBC/MongoDB module choice.",
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "spring-data",
+          "repositories",
+          "derived-queries",
+          "projections",
+          "pagination"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-hibernate-jpa",
+        "be-indexes",
+        "be-document-kv"
+      ],
+      "content": {
+        "markdown": "Spring Data removes the boilerplate between your domain and its store. You declare an interface, the framework generates the implementation at startup, and a method name becomes a query. That convenience is real and it is also a trap surface: a generated query you never read is a query you cannot reason about, and the difference between a fast endpoint and an incident is often one word in a method name or one return type. This lesson covers the repository abstraction, the derived-query grammar and its limits, projections and pagination as cost decisions, and the three store modules you actually choose between.\n\n## The Repository Abstraction\n\nThe interface hierarchy is a ladder of capability. Repository is the empty marker. CrudRepository adds save, findById, existsById, delete and count. ListCrudRepository returns lists rather than iterables. PagingAndSortingRepository adds sorted and paged findAll. JpaRepository adds JPA-specific operations such as flush and saveAndFlush, and batch delete. Extend the rung you need and no more: an interface that extends JpaRepository has promised your callers flush semantics, which is a design decision, not a default.\n\nYour own interface adds finders. Nothing implements it - Spring Data creates a proxy backed by a store-specific repository implementation, and every call goes through the same transaction and exception-translation machinery as the rest of the stack.\n\n## Derived Queries: The Name Is the Query\n\nThe parser reads a method name as a subject, a predicate, and optional modifiers.\n\n    interface OrderRepository extends JpaRepository<Order, Long> {\n        List<Order> findByStatus(String status);\n        List<Order> findByStatusAndCustomerCity(String status, String city);\n        Optional<Order> findFirstByStatusOrderByCreatedAtDesc(String status);\n        long countByStatus(String status);\n        boolean existsByStatus(String status);\n    }\n\nThe grammar is small and worth memorising: And and Or join predicates; Between, LessThan, GreaterThan, Like, StartingWith, Containing and In express operators; IgnoreCase and OrderBy are modifiers; First or Top with a number caps results; countBy, existsBy and deleteBy change the subject from selecting entities to counting, testing or removing. Property traversal walks associations - customerCity means the city of the associated customer, which silently produces a join.\n\nTwo failure modes come free with this power. A property path that resolves differently than you intended still parses, so the query runs and returns plausible wrong answers. And a derived name that grows past four predicates is unreadable; at that point the name has stopped being documentation and started being a puzzle.\n\n## When to Stop Deriving\n\nThree escape hatches, in escalating order of explicitness. @Query with JPQL writes an object-oriented query against your entity model - portable across databases, still aware of mappings. @Query with nativeQuery writes real SQL, which is the right tool for window functions, common table expressions and vendor features the backend SQL lessons cover; the cost is portability and manual mapping. And a custom repository fragment - an interface plus an implementation class - lets you build a query programmatically when even SQL text is not enough, such as a filter with twenty optional criteria.\n\nThe rule of thumb: derive for one to three predicates, @Query when the name stops being readable, native when the database feature demands it. Never let a method name become a place where a complex query hides.\n\n## Projections: Stop Loading What You Do Not Render\n\nA list screen showing twenty order summaries does not need twenty fully managed entities with their associations. A closed interface projection declares only the getters the screen uses, and Spring Data selects exactly those columns.\n\n    interface OrderSummary {\n        Long getId();\n        String getStatus();\n    }\n\nClosed projections are the fast path: no entity, no persistence-context entry, no dirty checking, and no lazy association to trip over later. Open projections use expression evaluation and give up that column pruning, so they are a convenience rather than an optimization. A DTO with a constructor expression achieves the same pruning explicitly and works in @Query too. For read-heavy endpoints, a projection is usually a bigger win than any caching you could add, because it removes work rather than repeating it more cheaply.\n\n## Pagination: List, Slice, Page\n\nThe return type is a cost decision. List fetches everything matching - correct for small bounded sets, an outage for a growing table. Page carries a total count and page count, which requires a second COUNT query over the same predicate. Slice fetches one extra row to answer only is there a next page, and issues no count.\n\nPrice it. A page of twenty from a predicate matching one hundred thousand rows ships twenty rows plus a count that must examine all one hundred thousand. On a wide table with a join, that count can cost more than the data query it accompanies. If the user interface only needs next and previous, Slice removes the expensive half of the request. If it needs a total, make the count cheap with a covering index, or estimate it, or cache it - but know that you are paying for it.\n\n{{widget:sb-spring-data-widget-1}}\n\n## Driving the Lab\n\nRun the defaults: a derived findByStatus, one thousand matching rows, a page of twenty, batch fetching at size four, three items per order. Seven statements - one select, one count, five collection batches - and eighty rows shipped. Then walk the failures. Set fetch=lazy and the collection selects become twenty: the N+1 STORM verdict, twenty-two statements for the same page. Set fetch=join with ret=page and the verdict becomes IN-MEMORY PAGING: the count of statements drops, but every matching row is read. Set total=100000 and COUNT DOMINATES names the count query as the expensive half. Set ret=slice and watch that line disappear. Finally set q=count to see an aggregate call: one statement, no entities, no collection fetch at all.\n\n## The Join-Fetch Pagination Trap\n\nThat IN-MEMORY PAGING verdict is a documented Hibernate behavior, not a lab invention. A collection join fetch multiplies rows - one row per child - so SQL LIMIT would cut a page of rows rather than a page of parents. Hibernate therefore cannot apply the limit in SQL: it reads the whole result set and paginates in memory, logging a warning to say so. On a small table nobody notices. On a growing one it is the endpoint that gets slower every week until it takes the service down.\n\nTwo honest fixes. Paginate the parents first with a scalar query, then fetch the collections for that page of ids in a second query - two statements, bounded work, correct page. Or use batch fetching, which achieves nearly the same statement count without the row multiplication. The general lesson: pagination and collection fetching are two features that each work alone and conflict together, and the fix is to separate them into two queries.\n\n## Spring Data JDBC: The Deliberately Smaller Machine\n\nSpring Data JDBC offers the same repository programming model without the persistence context. There is no lazy loading, no dirty checking, and no session: you load an aggregate, you change it, you call save, and the module writes it. Aggregates are the unit - one root entity with the children it owns, loaded and saved together, and references to other aggregates by id only.\n\nThat is a real design constraint and a real benefit. The constraint: you cannot lazily wander a graph, so you must design aggregate boundaries that match your use cases, which is exactly the domain-driven design discipline the architecture track teaches. The benefit: every save is explicit, so the detached-entity and flush-timing failure modes from the previous lesson cannot occur. For a team that wants predictable SQL and clear boundaries, this is often the better default than full JPA.\n\n## Spring Data MongoDB: Documents, Not Rows\n\nThe MongoDB module maps entities to documents in a collection, with the id mapped to the document key. The repository surface looks identical - derived queries, projections, pagination - but the storage model is different: an order and its line items can be one document, so the read that took twenty-one statements in JPA takes one document fetch here.\n\nThe cost lands elsewhere. Cross-document reporting requires aggregation pipelines rather than joins, multi-document transactions exist but are the exception rather than the default, and embedding a child that also needs independent access duplicates a fact the relational model would store once. The backend NoSQL lessons price this properly; the Spring-specific point is that a familiar repository interface can hide a completely different consistency and query model.\n\n{{widget:sb-spring-data-widget-2}}\n\n## Failure Mode: The Name That Meant Something Else\n\nThe incident worth rehearsing: a repository method named findByCustomerNameContaining was meant to search a customer's display name, but the entity had both a name and a username on the associated customer, and a later refactor renamed the property the path resolved to. The method still parsed, still ran, and returned a plausible list - wrong results with no error. The prevention is a test that asserts on known rows, not on the absence of an exception, plus a habit of reading the generated SQL once for every derived finder you add. Turn on SQL logging in development and look at what your names actually became.\n\n## Honest Scope\n\nThe lab is a declared cost model: statement counts, the one-row-per-child multiplication, the twenty-parent storm threshold and the hundred-thousand-row count threshold are stated constants for comparing shapes, not measurements of any database. Exact repository interfaces and method keywords vary slightly by Spring Data version and store module; the derivation grammar, the projection idea and the pagination trade-off are stable. Querydsl, auditing, and reactive repositories are real features this lesson does not cover.\n\n## Check Yourself\n\nWithout scrolling: state which return type issues a COUNT query and which does not; explain why a collection join fetch cannot be paginated in SQL; and name the two things Spring Data JDBC removes that make the detached-entity bug impossible.\n\n## Key Takeaways\n\n- Extend the repository rung you need; derived method names are queries, so keep them to a few readable predicates and escalate to @Query or a fragment.\n- Closed projections and DTOs select only the columns you render: no entity, no dirty checking, no lazy trap.\n- Page pays for a count over the whole predicate; Slice pays only for one extra row. Choose by what the interface actually shows.\n- Collection join fetch plus pagination reads every row and paginates in memory; paginate parents first, then fetch children.\n- Spring Data JDBC drops lazy loading and dirty checking for explicit aggregates; MongoDB trades joins and multi-row consistency for one-document reads.\n",
+        "widgets": [
+          {
+            "id": "sb-spring-data-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Repository query-cost lab",
+              "initialState": "q=find total=1000 size=20 ret=page fetch=batch items=3 batch=4",
+              "processFunction": "function process(input) {\n  var text = String(input == null ? '' : input);\n  var toks = text.split(String.fromCharCode(9)).join(' ').split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ').split(',').join(' ').split(' ').filter(function (s) { return s.length > 0; });\n  var cfg = { q: 'find', total: 1000, size: 20, ret: 'page', fetch: 'batch', items: 3, batch: 4 };\n  var KEYS = ['q', 'total', 'size', 'ret', 'fetch', 'items', 'batch'];\n  var NUMS = ['total', 'size', 'items', 'batch'];\n  var RANGE = { total: [1, 1000000], size: [1, 1000], items: [1, 100], batch: [1, 100] };\n  var ENUMS = { q: ['find', 'findAnd', 'top', 'count', 'exists'], ret: ['page', 'slice', 'list'], fetch: ['lazy', 'join', 'batch'] };\n  var notes = [];\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    var key = null; var val = null;\n    if (t === '=' || t === ':') { i++; continue; }\n    var eq = t.indexOf('='); var co = t.indexOf(':');\n    var cut = -1;\n    if (eq >= 0 && (co < 0 || eq < co)) cut = eq; else if (co >= 0) cut = co;\n    if (cut === 0) { i++; continue; }\n    if (cut > 0) {\n      key = t.slice(0, cut); val = t.slice(cut + 1); i++;\n      if (val.length === 0 && i < toks.length) { val = toks[i]; i++; }\n    } else if (i + 1 < toks.length) {\n      var nx = toks[i + 1];\n      if (nx === '=' || nx === ':') {\n        if (i + 2 < toks.length) { key = t; val = toks[i + 2]; i += 3; } else { i += 2; continue; }\n      } else if (nx.charAt(0) === '=' || nx.charAt(0) === ':') { key = t; val = nx.slice(1); i += 2; }\n      else { key = t; val = nx; i += 2; }\n    } else { i++; continue; }\n    key = key.toLowerCase();\n    if (KEYS.indexOf(key) < 0) { notes.push('unknown key: ' + key); continue; }\n    if (NUMS.indexOf(key) >= 0) {\n      if (!/^[0-9]+$/.test(val)) { notes.push('guard: ' + key + ' must be a whole number'); continue; }\n      var v = parseInt(val, 10);\n      var r = RANGE[key];\n      if (v < r[0] || v > r[1]) { notes.push('guard: ' + key + ' must be ' + r[0] + '..' + r[1]); continue; }\n      cfg[key] = v; continue;\n    }\n    var allowed = ENUMS[key];\n    if (allowed.indexOf(val) < 0) { notes.push('guard: ' + key + ' must be ' + allowed.join('|')); continue; }\n    cfg[key] = val;\n  }\n  var NAMES = { find: 'findByStatus', findAnd: 'findByStatusAndCustomerCity', top: 'findTop5ByStatusOrderByCreatedAtDesc', count: 'countByStatus', exists: 'existsByStatus' };\n  var agg = (cfg.q === 'count' || cfg.q === 'exists');\n  var parents = 0; var countQ = 0; var collSel = 0; var selects = 1;\n  var shipped = 0; var rows = 1; var scan = 0; var limitSql = 'n/a'; var verdict = 'BOUNDED QUERY';\n  if (agg) {\n    scan = (cfg.q === 'count') ? cfg.total : Math.min(1, cfg.total);\n  } else {\n    var joinPaging = (cfg.fetch === 'join' && cfg.q !== 'top' && cfg.ret !== 'list');\n    if (cfg.q === 'top') { parents = Math.min(5, cfg.total); countQ = 0; }\n    else {\n      parents = (cfg.ret === 'list') ? cfg.total : Math.min(cfg.size, cfg.total);\n      countQ = (cfg.ret === 'page') ? 1 : 0;\n    }\n    if (cfg.fetch === 'join') collSel = 0;\n    else if (cfg.fetch === 'lazy') collSel = parents;\n    else collSel = Math.ceil(parents / cfg.batch);\n    selects = 1 + countQ + collSel;\n    shipped = joinPaging ? cfg.total : parents;\n    rows = (cfg.fetch === 'join') ? shipped * cfg.items : shipped + parents * cfg.items;\n    scan = countQ ? cfg.total : 0;\n    limitSql = joinPaging ? 'no: in-memory' : 'yes';\n    if (joinPaging) verdict = 'IN-MEMORY PAGING';\n    else if (cfg.fetch === 'lazy' && parents >= 20) verdict = 'N+1 STORM';\n    else if (scan >= 100000) verdict = 'COUNT DOMINATES';\n    else verdict = 'BOUNDED QUERY';\n  }\n  var lines = [];\n  lines.push('q=' + cfg.q + ' total=' + cfg.total + ' size=' + cfg.size + ' ret=' + cfg.ret + ' fetch=' + cfg.fetch + ' items=' + cfg.items + ' batch=' + cfg.batch);\n  lines.push('derived: ' + NAMES[cfg.q]);\n  lines.push('predicates: ' + (cfg.q === 'findAnd' ? 2 : 1));\n  lines.push('parents-fetched = ' + parents);\n  lines.push('count-query = ' + (countQ ? 'yes' : 'no'));\n  lines.push('collection-selects = ' + collSel);\n  lines.push('select-statements = ' + selects);\n  lines.push('parent-rows-shipped = ' + shipped);\n  lines.push('rows-shipped = ' + rows);\n  lines.push('count-scan = ' + scan);\n  lines.push('sql-limit = ' + limitSql);\n  lines.push('verdict: ' + verdict);\n  for (var z = 0; z < notes.length; z++) lines.push(notes[z]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "sb-spring-data-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "An orders service on a rich relational schema - orders, line items, customers, shipments - with heavy cross-entity reporting, one aggregate that must be written atomically, and a team fluent in SQL. Pick the persistence module. Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better).",
+              "options": [
+                {
+                  "id": "jpa",
+                  "name": "Spring Data JPA",
+                  "description": "Full ORM: managed entities, lazy associations, dirty checking and derived finders over the existing relational schema.",
+                  "pros": [
+                    "Navigates the existing entity graph without hand-written joins",
+                    "Mature ecosystem: locking, auditing, projections, entity graphs"
+                  ],
+                  "cons": [
+                    "Session lifecycle and flush timing are a real mental load",
+                    "N+1 and detached-state bugs are easy to introduce silently"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "jdbc",
+                  "name": "Spring Data JDBC",
+                  "description": "Same repository model without a persistence context: load an aggregate, change it, save it explicitly; references across aggregates by id.",
+                  "pros": [
+                    "No lazy loading or dirty checking, so no detached-entity bugs",
+                    "Every write is explicit and the SQL is predictable"
+                  ],
+                  "cons": [
+                    "Aggregate boundaries must be designed before coding",
+                    "Cross-aggregate reporting needs hand-written queries"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "mongo",
+                  "name": "Spring Data MongoDB",
+                  "description": "Embed the line items in one order document; the familiar repository surface over a document store.",
+                  "pros": [
+                    "One order with its items is a single document read",
+                    "No join-fetch or pagination interaction to reason about"
+                  ],
+                  "cons": [
+                    "Cross-entity reporting becomes aggregation pipelines",
+                    "Facts shared across orders get duplicated or need multi-document transactions"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 8,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "template",
+                  "name": "JdbcTemplate and row mappers",
+                  "description": "Hand-written SQL with explicit row mappers and no repository generation - the smallest, most explicit layer.",
+                  "pros": [
+                    "Total control over every statement and its plan",
+                    "Nothing hidden: no proxies, no generated queries"
+                  ],
+                  "cons": [
+                    "Mapping and CRUD boilerplate on every entity",
+                    "No derived finders, projections or pagination support"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "Name the binding axis before scoring. The workload is a rich relational schema with cross-entity reporting and an atomic multi-table write, so the store is already decided - the question is how much machinery sits above it. JPA buys graph navigation and pays in session-lifecycle complexity; Spring Data JDBC keeps the same schema and the same repository ergonomics while removing lazy loading and dirty checking, which makes it the defensible default when aggregate boundaries are clear and the team reads SQL comfortably. MongoDB scores well on single-aggregate reads and scalability, and that is exactly its trap here: it wins the read that was already cheap and loses the reporting and atomicity the service actually needs - choose it only if the aggregate is genuinely self-contained and reporting moves to a separate pipeline. JdbcTemplate is the honest floor: unbeatable control, paid for in boilerplate on every entity. State which axis binds your choice and why the highest-scoring option is not automatically the right one.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
