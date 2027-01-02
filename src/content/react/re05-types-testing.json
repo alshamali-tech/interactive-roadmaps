@@ -1,0 +1,214 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "react",
+    "title": "React",
+    "description": "Build modern React UIs: components and rendering, hooks in depth, client routing and state, styling and component libraries, data fetching and forms, types and testing, meta-frameworks and server APIs, animation and React Native - reusing the frontend/backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "re05-types-testing",
+    "title": "Types, Validation & Testing",
+    "description": "The contract and the proof: TypeScript stops at the build boundary, so a schema parse is the runtime guard the compiler cannot emit and a never check makes a forgotten union member fail the build; then the test layers that prove a React app works - role queries, the get/query/find contract, honest async, and a thin real-browser cap.",
+    "order": 50
+  },
+  "lessons": [
+    {
+      "id": "re-types-validation",
+      "title": "TypeScript & Schema Validation: Zod, Valibot",
+      "description": "Types are build-time proofs that are erased before the browser runs: discriminated unions and a never check inside the zone, a schema parse at every boundary where data enters, and the two classic defects - truthiness and an unchecked enum - that an as-cast can never catch.",
+      "prerequisites": [
+        "re-forms-validation",
+        "fe-type-checkers",
+        "fe-react-state"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "typescript",
+          "zod",
+          "valibot",
+          "validation",
+          "types"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "TypeScript is the most misunderstood tool in a React codebase, because it looks like a runtime guarantee and is actually a build-time one. The compiler checks your code against a set of claims, erases every one of those claims, and ships plain JavaScript. Nothing you wrote in a type annotation exists when the browser runs. That single fact explains both why TypeScript is worth having and why teams that trust it at the wrong boundary still ship the same crashes they had before they adopted it. This lesson draws the boundary precisely, then builds the two habits that make types pay: exhaustive unions inside the app, and a real parse at every edge where data enters it.\n\n## What the compiler actually does\n\nA type is a claim about a value, and the compiler is a proof checker for those claims. When you annotate a prop as a string, the compiler verifies that every call site passes a string, and then it deletes the annotation. The emitted JavaScript is identical to what you would have written by hand. There is no runtime check, no coercion, and no error thrown when a wrong value arrives from somewhere the compiler cannot see.\n\nThat last phrase is the whole lesson. The compiler can see your code. It cannot see a network response, a localStorage read, a URL parameter, a postMessage payload, or the return value of a library typed as any. At every one of those seams, a value enters your program with no proof attached, and the type you assert for it is a promise you made to yourself, not a fact the machine verified.\n\nSo the honest mental model is two zones. Inside the zone, types are proofs and you can lean on them completely. At the boundary, types are guesses until something checks them. Most TypeScript bugs in production are boundary bugs wearing an inside-zone costume.\n\n## Typing props and hooks without ceremony\n\nFor components, let inference do the work. Annotate the props interface once, and let the compiler infer the rest. Children is a prop like any other; type it as ReactNode when you accept anything renderable, and as a function when you are doing render props. Event handlers should use the synthetic event types React exports rather than the bare DOM types, because the pooling and currentTarget semantics differ.\n\nGeneric components are worth the syntax when a component genuinely works over many shapes - a list, a select, a table. Declare one type parameter, thread it through the props and the callback, and the call site gets full inference without a cast. If you find yourself writing a generic that only ever instantiates at one type, delete it; the abstraction is not earning its complexity.\n\nFor hooks, the rule is to annotate the state, not the setter. useState with a union or a null initial value needs an explicit type argument, because the compiler cannot widen from null to the shape you intend. Everything else - the tuple, the setter, the dependency array - infers correctly and should be left alone.\n\nThe payoff is combinatorial. A component with five boolean props and a three-way variant has ninety-six distinct prop combinations. You will never click through all of them. The compiler enumerates them for free and rejects the impossible ones before a single test runs. That is the leverage types buy inside the zone.\n\n## Discriminated unions make illegal states unrepresentable\n\nThe four request states from the data lesson - loading with no data, refreshing with data, success, error - should not be four booleans. Four booleans allow sixteen combinations, twelve of which are nonsense, and every consumer has to defensively check for the nonsense. Model them instead as one union where each member carries exactly the fields that member needs: a loading member has no data field at all, an error member has an error and optionally stale data, a success member has data and no error.\n\nNow the compiler narrows. When you check the discriminant, the other members are eliminated, and accessing a field that does not exist on the surviving member is a compile error rather than a runtime undefined. The illegal states are not merely discouraged; they cannot be written.\n\nThe remaining risk is the member you forgot. Add a fifth state next quarter and every switch that handled four is silently incomplete. The fix is an exhaustiveness check: a default branch that assigns the discriminant to a variable of type never. If any member is unhandled, that assignment fails to compile, and the build tells you exactly which switch to update. The lab below prices what happens when you skip that check.\n\n{{widget:re-types-validation-widget-2}}\n\nThe default configuration is the common mistake: a six-member union, four branches handled, a catch-all default, and no never check. Two members are unhandled, coverage is sixty-six percent, and forty of a hundred and twenty transitions a minute - a full third - land in a branch nobody designed. Set handled equal to cases and the verdict is EXHAUSTIVE. Turn the never check on and the verdict becomes COMPILE CATCHES: the gap is now a build error, so zero bad transitions ship. Turn the fallback off without the check and you get RUNTIME BLANK, where the un-designed path renders nothing at all.\n\n## unknown, any, and the assertion that lies\n\nany disables checking. It is not a type; it is an escape hatch that silently infects everything it touches, because any is assignable to everything and everything is assignable to any. unknown is the honest opposite: it means a value of unknown shape, and the compiler forces you to narrow it before use. At a boundary, parse into unknown, then narrow. Never reach for any to silence an error you do not understand.\n\nA type assertion - the as keyword - is the third option and the most dangerous, because it looks like narrowing but performs no check. It tells the compiler to trust you. When you are right, nothing happens. When you are wrong, you have converted a compile-time error into a runtime crash and removed the only warning you were going to get. Assertions are legitimate at a genuinely proven boundary, such as a value you just validated, and illegitimate everywhere else.\n\n## Parse, do not cast: the runtime boundary\n\nThe fix for every boundary is the same shape: a function that takes unknown and returns either a validated value or a structured error. That function is the runtime guard the compiler cannot emit. A schema library generates it from a description of the shape, so the check and the static type come from one source and cannot drift.\n\nZod and Valibot are the two common choices. You describe the shape once - fields, types, ranges, enums - and the library gives you both a parse function and an inferred TypeScript type. Call parse on the response, and from that line onward the value is genuinely inside the zone: the compiler knows its shape because a runtime check just proved it. The drill below is what this looks like when the check is missing.\n\n{{widget:re-types-validation-widget-1}}\n\nThe broken parser has two defects, both classic. It tests the name with truthiness, so a string of spaces passes as present. And it copies the role straight through without ever checking it against the allowed set, so an unknown role - or a missing one - sails into the app wearing a valid type. Fix both and all six tests pass; each bug is isolated by its own test, which is what makes the drill diagnosable. Notice that this function is exactly what an as-cast compiles down to: nothing. The cast was never going to catch either bug.\n\nZod offers a fluent, batteries-included API and the largest ecosystem; Valibot is modular and tree-shakable, so you ship only the validators you use. The choice is about bundle and ergonomics, not correctness - both infer the static type from the schema, and both belong at the same seams. Share the schema between client and server where you can, but remember the forms lesson: client validation is user experience, and the server must validate again regardless.\n\n## Failure mode: the crash that types promised could not happen\n\nSymptom: a screen throws cannot read a property of undefined on a field the interface declares as required. Diagnosis: the value came from an API typed with an assertion, the backend changed or returned a partial row, and no runtime check stood at the seam. The type was a claim nobody verified. Fix: replace the assertion with a schema parse at the fetch boundary, handle the error case explicitly, and let the inferred type flow inward from the parse. Add a test that feeds the parser a malformed payload and asserts it rejects rather than passes.\n\n## Retrieval prompt\n\nClose the page and answer aloud: what exists at runtime after the compiler finishes, why is an as-cast not a check, what does a never assignment prove, and where must a parse live that a type annotation cannot?\n\n## Key takeaways\n\n- Types are build-time proofs that are erased before the browser runs; nothing you annotate exists at runtime.\n- Inside the zone lean on types completely; at every boundary a value is unproven until something checks it.\n- Model request states as a discriminated union so illegal combinations cannot be written, and add a never check so a new member fails the build.\n- Prefer unknown and narrowing over any; an as-cast removes the warning without adding a check.\n- Parse at the seam with a schema that also infers the static type, so the check and the type cannot drift.\n- Trim before testing presence and validate enums against the allowed set; truthiness and pass-through are the two classic boundary defects.\n\nScope: the lab is a declared transition-count model over a union, not a profiler, and the site does not run TypeScript, Zod or Valibot. The drill runs plain JavaScript with the same semantics the widget uses; the parse function stands in for what a schema library generates.",
+        "widgets": [
+          {
+            "id": "re-types-validation-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the boundary parser",
+              "brokenCode": "function parseUser(raw) {\n  if (!raw || typeof raw !== 'object') return { ok: false, error: 'shape' };\n  if (!raw.name || typeof raw.name !== 'string') return { ok: false, error: 'name' };\n  if (typeof raw.age !== 'number' || !Number.isInteger(raw.age) || raw.age < 0 || raw.age > 120) return { ok: false, error: 'age' };\n  return { ok: true, user: { name: raw.name, age: raw.age, role: raw.role } };\n}",
+              "hint": "Two defects. Presence is tested with truthiness, so a whitespace-only name passes. And the role is copied through without ever being checked against the allowed set.",
+              "testCases": [
+                "parseUser({ name: 'Ada', age: 30, role: 'member' }) => { ok: true, user: { name: 'Ada', age: 30, role: 'member' } }",
+                "parseUser({ name: '   ', age: 30, role: 'member' }) => { ok: false, error: 'name' }",
+                "parseUser({ name: 'Ada', age: 30, role: 'root' }) => { ok: false, error: 'role' }",
+                "parseUser({ name: 'Ada', age: '30', role: 'member' }) => { ok: false, error: 'age' }",
+                "parseUser({ name: 'Ada', age: 0, role: 'guest' }) => { ok: true, user: { name: 'Ada', age: 0, role: 'guest' } }",
+                "parseUser({ name: 'Ada', age: 30 }) => { ok: false, error: 'role' }"
+              ]
+            }
+          },
+          {
+            "id": "re-types-validation-widget-2",
+            "type": "sandbox",
+            "props": {
+              "label": "Union exhaustiveness lab",
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "cases=6 handled=4 events=120 fallback=yes never=no",
+              "processFunction": "function process(input) {\n  var KEYS = ['cases', 'handled', 'events', 'fallback', 'never'];\n  var DEF = { cases: '6', handled: '4', events: '120', fallback: 'yes', never: 'no' };\n  var RANGE = { cases: [2, 12], handled: [0, 12], events: [1, 600] };\n  var text = String(input == null ? '' : input);\n  var toks = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var got = {};\n  var i = 0;\n  while (i < toks.length) {\n    var t = toks[i];\n    if (t === '=' || t === ':') { i += 1; continue; }\n    var k = t;\n    var v = '';\n    var p = t.search(/[=:]/);\n    if (p > 0) {\n      k = t.slice(0, p);\n      v = t.slice(p + 1);\n      if (v === '') { i += 1; v = toks[i] || ''; }\n    } else {\n      i += 1;\n      v = toks[i] || '';\n      if (v === '=' || v === ':') { i += 1; v = toks[i] || ''; }\n    }\n    i += 1;\n    v = v.replace(/^[=:]+/, '');\n    k = k.toLowerCase();\n    if (KEYS.indexOf(k) >= 0 && got[k] === undefined) got[k] = v;\n  }\n  var notes = [];\n  var cfg = {};\n  for (var n = 0; n < KEYS.length; n += 1) {\n    var key = KEYS[n];\n    var val = got[key];\n    if (val === undefined) { cfg[key] = DEF[key]; continue; }\n    val = String(val).toLowerCase();\n    if (RANGE[key]) {\n      var lo = RANGE[key][0];\n      var hi = RANGE[key][1];\n      if (!/^[0-9]+$/.test(val) || Number(val) < lo || Number(val) > hi) {\n        notes.push('guard: ' + key + ' must be a whole number ' + lo + '..' + hi);\n        cfg[key] = DEF[key];\n      } else { cfg[key] = val; }\n    } else {\n      if (val !== 'yes' && val !== 'no') { notes.push('guard: ' + key + ' must be yes or no'); cfg[key] = DEF[key]; }\n      else { cfg[key] = val; }\n    }\n  }\n  if (Object.keys(got).length === 0) notes.push('no recognised keys - showing the default configuration');\n  if (Number(cfg.handled) > Number(cfg.cases)) { notes.push('guard: handled cannot exceed cases'); cfg.handled = cfg.cases; }\n  if (cfg.never === 'yes' && cfg.fallback === 'no') { notes.push('guard: never=yes needs fallback=yes'); cfg.never = 'no'; }\n  var cases = Number(cfg.cases);\n  var handled = Number(cfg.handled);\n  var events = Number(cfg.events);\n  var unhandled = cases - handled;\n  var cover = Math.floor(handled * 100 / cases);\n  var silent = unhandled > 0 && cfg.never !== 'yes' ? Math.floor(events * unhandled / cases) : 0;\n  var verdict;\n  if (unhandled === 0) verdict = 'EXHAUSTIVE';\n  else if (cfg.never === 'yes') verdict = 'COMPILE CATCHES';\n  else if (cfg.fallback === 'yes') verdict = 'DEFAULT MASKS';\n  else verdict = 'RUNTIME BLANK';\n  var lines = [];\n  lines.push('union members: ' + cases + '   handled: ' + handled + '   transitions/min: ' + events + '   fallback: ' + cfg.fallback + '   never check: ' + cfg.never);\n  lines.push('unhandled members: ' + unhandled);\n  lines.push('branch coverage: ' + cover + '%');\n  if (verdict === 'COMPILE CATCHES') lines.push('build: blocked by the never check (0 transitions ship)');\n  else lines.push('transitions into an un-designed branch/min: ' + silent);\n  lines.push('verdict: ' + verdict);\n  for (var f = 0; f < notes.length; f += 1) lines.push(notes[f]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-testing-react",
+      "title": "Testing React: Vitest, Testing Library, Cypress, Playwright",
+      "description": "The runner is not the query layer: role queries as a free accessibility audit, the get/query/find contract drilled as a two-bug fix, honest async and what to mock, and a thin real-browser cap priced against CI time and compounded flakiness.",
+      "prerequisites": [
+        "re-types-validation",
+        "fe-component-testing",
+        "fe-e2e"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "react",
+          "testing",
+          "vitest",
+          "testing-library",
+          "playwright",
+          "cypress"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Testing a React app is not one activity but three, and most of the pain comes from asking one layer to do another layer's job. A unit test can prove a function maps inputs to outputs. A component test can prove a rendered tree responds to a user the way the contract says. An end-to-end test can prove a real browser, a real server and a real network agree about a journey. None of the three can substitute for the others, and a suite that confuses them is either slow, blind, or both. This lesson assumes the pyramid economics from the testing lessons and goes straight to the React-specific mechanics: the query contract, honest async, what to mock, and where the real-browser cap belongs.\n\n## The runner is not the query layer\n\nVitest and Jest are runners. They discover test files, provide assertions and mocks, and report results. Neither knows anything about React. Testing Library is the query layer: it renders a component into a DOM and gives you queries that find elements the way a user or an assistive technology would - by role, by accessible name, by label text - rather than by class name or test id.\n\nThe separation matters because the two choices are independent. Vitest with Testing Library and Jest with Testing Library write nearly identical tests; the difference is the runner's speed and configuration, not the queries. On a Vite codebase, Vitest reuses the same transform pipeline and is usually the faster, lower-friction choice. Jest remains reasonable where a team already has it. What you should not do is reach for enzyme-style shallow rendering or query by implementation detail, because those tests break when you refactor internals that the user never sees.\n\nThe DOM the component tests run in is jsdom, which is a JavaScript implementation of the browser APIs, not a browser. It has no layout, no real painting, and approximated events. That is fine for logic and structure and wrong for anything that depends on actual rendering - which is exactly the seam where the end-to-end cap earns its place.\n\n## Queries by role, and the get / query / find contract\n\nQuery by role first. A button is getByRole with name, a heading is getByRole with level, an input is getByRole or getByLabelText. These queries double as a free accessibility audit: if the query cannot find the element, a screen reader probably cannot either. Reach for getByText or getByTestId only when no role fits.\n\nThe three prefixes are a contract about absence and timing, and mixing them up is the single most common source of confusing test failures. get expects the element to be present now and throws if it is not - use it when absence is a bug. query returns null when the element is absent and never throws - use it to assert that something is not there. find returns a promise and retries until the element appears or a timeout elapses - use it for anything that arrives asynchronously.\n\nThe drill below models that contract as a pure function over a sequence of DOM snapshots, so you can see exactly what each variant does when the element is missing or late.\n\n{{widget:re-testing-react-widget-2}}\n\nThe broken version has two defects. It returns a not-found result for get instead of the error the contract demands, so a test that should fail loudly passes quietly. And its find variant reads only the first snapshot instead of waiting across frames, so an element that appears a moment later is reported absent. Fix both and all six tests pass; the get-absent test isolates the first bug and the two find tests isolate the second. The model encodes a throw as an error object because the drill compares return values, but the real getBy throws, queryBy returns null, and findBy awaits - the shapes differ, the contract is identical.\n\n## Async: await the user, await the appearance\n\nTwo habits remove most flakiness. First, use user-event and await every interaction, because it fires the full sequence of real events asynchronously; a bare fireEvent followed by a synchronous assertion races the render. Second, never assert on something that arrives later with a get query and a manual sleep. Use findBy or waitFor, which poll with a timeout, and let the library decide when the condition is met. A fixed sleep is either too short, and flaky, or too long, and slow.\n\nIf a test warns about an update not wrapped in act, the cause is almost always an unawaited state update - a promise that resolved after the assertion, or a timer that fired late. The fix is to await the thing that changes, not to wrap more code in act until the warning stops.\n\n## What to mock, and what to leave real\n\nMock at the network boundary, not at the component. Intercept the request - with a handler library or the runner's fetch mock - and return a controlled response. That exercises the real data hook, the real cache, the real error path. If you mock the hook itself, you have tested your mock and learned nothing about the integration.\n\nLeave the router, the store and the component under test real. Wrap the component in the providers it needs and drive it through its public surface. The more you replace with doubles, the more your suite certifies a fantasy version of the app. The rule of thumb: double the things you do not own and cannot run in a test - the network, the clock, randomness - and keep everything you do own real.\n\n## Where the real-browser cap belongs\n\nThe component layer cannot see a full journey: a redirect through an identity provider, a payment iframe, a file download, a second tab. Those need a real browser, and the two tools are Cypress and Playwright. Cypress runs inside the browser with an interactive time-travel debugger and a gentle learning curve; its component testing uses a real browser but is slower than jsdom, and parallelisation is tied to its service. Playwright drives the browser from outside, supports multiple tabs and origins natively, shards cleanly across machines, and captures traces and video on failure. For a thin cap over a fast component middle, Playwright is the common choice; the trade-off below makes you commit to a setup and defend it.\n\n{{widget:re-testing-react-widget-1}}\n\nPrice the cap honestly. Two hundred and forty component tests at forty milliseconds are under ten seconds. A dozen end-to-end journeys at nine seconds each are a hundred and eight seconds serial, or twenty-seven across four shards. And flakiness compounds: twelve journeys each ninety-eight percent reliable give a seventy-eight and a half percent green run, which means one run in five is red for no real reason. A single automatic retry per journey lifts that to ninety-nine and a half percent - but a retry budget is a budget, and a journey that needs two retries is a bug to fix, not a setting to raise.\n\n## Testing the package, not just the app\n\nThe scenario in the trade-off is a design-system package plus an app, and the package deserves its own contract tests. Test the public API, not the internals: render each component through its documented props, assert the roles and accessible names it promises, and drive its keyboard contract - tab order, focus trapping in a dialog, arrow keys in a menu. Those tests are the package's warranty, and they run in the same fast jsdom layer as the app's component tests.\n\nTwo things belong outside that layer. Visual regression - does the button still look right - needs real pixels, so it belongs in the browser cap or a dedicated screenshot service, not in jsdom where there is no layout to compare. And cross-component composition, the way the app actually assembles the package, is an app-level test; the package cannot know every arrangement it will be placed in.\n\nSnapshot tests are the cheap middle: useful for catching an accidental structural change in a stable component, useless as a correctness proof, and actively harmful when a team updates them without reading the diff. Keep them few, keep them small, and review every change as if it were code - because it is.\n\n## Failure mode: the test that passes alone and fails in the suite\n\nSymptom: a test is green in isolation and red when the whole file runs. Diagnosis: shared state leaked between tests - a store not reset, a mock not restored, a timer still pending, or a network handler that a previous test overrode. The test is order-dependent, which means it is not actually testing what it claims. Fix: reset the store and restore mocks in a beforeEach, use fake timers and run them out explicitly, and give each test its own network handlers. Run the file in random order once to surface the dependency, then remove it.\n\n## Retrieval prompt\n\nClose the page and answer aloud: what does each of get, query and find do when the element is absent, why is jsdom not a browser, what should you mock and what must stay real, and why does a fixed sleep produce either flakiness or slowness?\n\n## Key takeaways\n\n- The runner and the query layer are separate choices; query by role and accessible name so tests double as an accessibility audit.\n- get throws on absence, query returns null, find awaits appearance; pick the prefix that matches the assertion you mean.\n- Await every user interaction and every asynchronous appearance; a fixed sleep is either flaky or slow.\n- Mock the network, the clock and randomness; keep the router, the store and the component under test real.\n- Keep a thin real-browser cap for journeys the component layer cannot see, and shard it to bound CI time.\n- Flakiness multiplies across a suite; a retry budget buys stability but a repeatedly-retrying test is a bug.\n\nScope: the drill is a plain-JavaScript model of the query contract over DOM snapshots, not Testing Library itself, and the site does not run Vitest, Jest, Cypress or Playwright. The timing and reliability figures are declared models with the stated inputs, not measurements of your suite.",
+        "widgets": [
+          {
+            "id": "re-testing-react-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A team of four ships a design-system package plus a product app. CI is about nine minutes, and a checkout regression escaped to production last month because no test drove the real payment redirect. Which test setup do you standardise on?",
+              "options": [
+                {
+                  "id": "vitest-rtl",
+                  "name": "Vitest + Testing Library only",
+                  "description": "Fast jsdom component tests for the app and the library, no real-browser layer.",
+                  "pros": [
+                    "Fastest feedback loop and one runner for app and library",
+                    "Role queries double as an accessibility audit",
+                    "Lowest CI cost and simplest configuration"
+                  ],
+                  "cons": [
+                    "jsdom is not a browser, so layout and real events are approximated",
+                    "No coverage of cross-page journeys like the payment redirect",
+                    "The escaped regression class stays untested"
+                  ],
+                  "metrics": {
+                    "cost": 9,
+                    "performance": 9,
+                    "complexity": 8,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "jest-rtl",
+                  "name": "Jest + Testing Library",
+                  "description": "The mature jsdom pairing, familiar to most hires, with snapshot tooling.",
+                  "pros": [
+                    "Mature ecosystem and mocking utilities",
+                    "Familiar to most engineers you will hire",
+                    "Strong snapshot and coverage tooling"
+                  ],
+                  "cons": [
+                    "Slower transform pipeline on a Vite codebase",
+                    "ESM and config friction alongside modern tooling",
+                    "Same jsdom fidelity ceiling as the Vitest option"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 6,
+                    "complexity": 6,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "vitest-playwright",
+                  "name": "Vitest + RTL, Playwright cap",
+                  "description": "Fast jsdom middle for components, a thin real-browser Playwright layer for the journeys that cost money.",
+                  "pros": [
+                    "Real browser for checkout, auth redirects and downloads",
+                    "Traces and video on failure, clean sharding across machines",
+                    "Keeps the fast component loop and covers the escaped class"
+                  ],
+                  "cons": [
+                    "Two runners to maintain and two mental models",
+                    "Browser installs and a flake budget to manage in CI",
+                    "More setup than a single-runner option"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "cypress-all",
+                  "name": "Cypress for everything",
+                  "description": "One interactive runner for both component tests and end-to-end journeys.",
+                  "pros": [
+                    "One runner and an interactive time-travel debugger",
+                    "Component tests run in a real browser",
+                    "Gentle learning curve for the whole team"
+                  ],
+                  "cons": [
+                    "Component runs are slower than jsdom",
+                    "Parallelisation is tied to the Cypress service",
+                    "Weaker multi-tab and multi-origin stories than Playwright"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 5,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                }
+              ],
+              "explanation": "The escaped checkout regression is the trigger: a real payment redirect needs a real browser, so a jsdom-only setup leaves the exact failure class uncovered. The question is where to pay for that fidelity. A thin Playwright cap over a fast jsdom middle keeps the feedback loop and covers the money path; the single-runner options trade either fidelity or speed. Score against your CI budget and the cost of the next escaped regression, not against tool fashion.",
+              "requireJustification": true
+            }
+          },
+          {
+            "id": "re-testing-react-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the query contract",
+              "brokenCode": "function queryContract(frames, text, variant) {\n  var limit = 1;\n  var tried = 0;\n  for (var i = 0; i < limit; i += 1) {\n    tried += 1;\n    if (frames[i].indexOf(text) >= 0) return { found: true, frame: i, tried: tried };\n  }\n  return { found: false, tried: tried };\n}",
+              "hint": "Two defects. The get variant must report an error when the element is absent, not a plain not-found result. And the find variant must wait across snapshots, not read only the first.",
+              "testCases": [
+                "queryContract([['Saved'], ['Saved']], 'Saved', 'get') => { found: true, frame: 0, tried: 1 }",
+                "queryContract([['Empty'], ['Empty']], 'Saved', 'get') => { error: 'not-found', tried: 1 }",
+                "queryContract([['Empty']], 'Saved', 'query') => { found: false, tried: 1 }",
+                "queryContract([['Empty'], ['Empty'], ['Saved']], 'Saved', 'find') => { found: true, frame: 2, tried: 3 }",
+                "queryContract([['Empty'], ['Empty'], ['Empty']], 'Saved', 'find') => { found: false, tried: 3 }",
+                "queryContract([['Saved'], ['Saved']], 'Saved', 'find') => { found: true, frame: 0, tried: 1 }"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
