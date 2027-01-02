@@ -1,0 +1,258 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "react",
+    "title": "React",
+    "description": "Build modern React UIs: components and rendering, hooks in depth, client routing and state, styling and component libraries, data fetching and forms, types and testing, meta-frameworks and server APIs, animation and React Native - reusing the frontend/backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "re08-mastery",
+    "title": "Retrieval & React Interview",
+    "description": "The exit of the track: spaced retrieval over the React spine with an offline eight-question bank and a maintenance-strategy trade-off, then the machine-coding round rehearsed on a clock - contract questions, an undo/redo state contract with its two forgotten bookkeeping steps, and a six-question offline interview bank.",
+    "order": 80
+  },
+  "lessons": [
+    {
+      "id": "re-review-retrieval",
+      "title": "Spaced Retrieval: React Core",
+      "description": "Convert the track from material you have read into material you can retrieve: the testing effect, the one-three-seven-sixteen-thirty-five ladder against a six-week deadline, second-layer questions across the six core areas, an offline eight-question bank, honest self-scoring and the weekly blank-file drill.",
+      "prerequisites": [
+        "re-react-native",
+        "re-testing-react",
+        "fe-review-core"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 40,
+        "tags": [
+          "react",
+          "retrieval",
+          "spaced-repetition",
+          "review",
+          "mastery"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "You finished the React track, and reading these lessons now feels easy. That feeling is the trap. Following an explanation is recognition, and recognition is cheap: the page supplies the structure and your brain supplies the feeling of familiarity. An interview, a production incident and a blank editor supply none of that structure. They ask the question in the reverse direction - here is a symptom, produce the model - and the only way to practise that direction is to practise it. This lesson converts the track from material you have read into material you can retrieve, using a schedule you can keep and a bank you can run offline.\n\n## The testing effect\n\nThe single most robust finding in the science of learning is that retrieving an answer strengthens memory more than re-exposing yourself to it. Reading a chapter twice feels productive because the second read is fluent, and fluency is exactly what your brain misreads as mastery. Attempting to answer a question cold - and failing, then checking - produces a stronger and more durable trace than the fluent reread, even though it feels worse while it happens.\n\nFor an engineer the mechanism has a practical shape. Every retrieval attempt is a rehearsal of the exact operation the job requires: produce the model from a cue, without the answer in front of you. When you force yourself to state why an index key breaks a reordered list before you check, you are running the same computation an interviewer's follow-up will demand. When you reread the keys section instead, you are running a different, easier computation - following someone else's computation - and it does not transfer.\n\nThe uncomfortable corollary is that the study method that feels hardest is the one that works, and the method that feels smoothest is the one that quietly wastes your evening. Plan for the discomfort rather than avoiding it.\n\n## A schedule you can keep\n\nSpacing is the second lever. A review done just before you would have forgotten is worth more than one done while the answer is still warm, so the schedule should expand as the memory strengthens. The Review queue on this site runs a Leitner ladder: a card you pass is reviewed after one day, then three, then seven, then sixteen, then thirty-five. Those intervals sum to sixty-two days from first pass to graduation.\n\nWork the calendar against a real deadline. Six weeks is forty-two days. A card you pass today comes back on day one, day four, day eleven and day twenty-seven - four spaced repetitions before the interview - and its fifth review would land on day sixty-two, after the event, which is fine: by then the card has done its job. A card you miss drops back to the one-day box, which is the schedule telling you the truth about that item instead of averaging it away.\n\nBudget the sessions honestly. The bank below has eight questions; at two and a half minutes each - answer aloud, check, score - a full pass is twenty minutes. Twenty minutes a day for six weeks is fourteen hours, and it is fourteen hours of retrieval rather than fourteen hours of highlighting.\n\n## The six areas, recalled cold\n\nThe track has a spine, and the bank samples it. Before you run the bank, here is the map with the second-layer question for each area - the follow-up that separates a memorised slogan from a model.\n\nComponents and keys. A component is a pure function of props; state is the memory React keeps between calls; a key is the identity React uses to match list items across renders. The slogan is that index keys break reordered lists. The second-layer question: break how, exactly? Answer: with an index key, React matches the item at position zero before and after the reorder, so the component instance - and its local state - stays at the position while the data moves. The input keeps the old text because the instance was reused for a different row. A stable id key makes identity follow the data.\n\nState and effects. A state update is a request against a snapshot, not a mutation of a variable; React batches requests and re-renders from the next snapshot. Effects synchronise with something outside React and must clean up after themselves. The second-layer question: why does reading state twice in one handler give the same value both times, and what are the two fixes? Answer: the handler closes over one render's snapshot, so both reads see it; either queue a functional update that receives the pending value, or compute the next value once before setting.\n\nRouting and state placement. Server state, client state and URL state are three different problems with three different homes. The second-layer question: a filter must survive refresh and be shareable in a link - where does it live and why not in a store? Answer: the URL, because the URL is the only store that refresh and copy-paste both preserve; a global store dies with the tab and cannot be pasted into a message.\n\nData and forms. A query cache is keyed by everything the response depends on; mutations either invalidate or optimistically update with rollback. The second-layer question: what breaks if the tenant id is missing from a query key? Answer: two tenants share one cache entry, so the second tenant reads the first tenant's data until the window expires - a correctness bug wearing a performance costume. Forms: controlled inputs pay a render per keystroke; the schema belongs at the boundary, not in the change handler of every field.\n\nTypes and testing. TypeScript types are erased at build time; a schema parse is the runtime gate. Tests query by role and name, and the get, query and find variants differ in absence and waiting. The second-layer question: why can a perfectly typed program still crash on a fetch response? Answer: the type is a compile-time claim about a value the network produces at runtime; nothing checks the claim unless a parser does.\n\nServer boundaries and motion. The server and client boundary is a serialization boundary; Suspense and error boundaries are regional, not global; animation cost is per item and split between the compositor and the main thread. The second-layer question: why does one error boundary at the root lose seven healthy panels, and what must a retry button do to actually recover? Answer: the boundary unmounts its whole subtree, so scope it per panel; a retry must remount the subtree - a key bump - because clearing a flag reuses the failed instance.\n\n{{widget:re-review-retrieval-widget-1}}\n\n## Running the bank honestly\n\nThe bank runs offline as a self-check: no provider, no network, the questions and model answers are authored. The protocol matters more than the tool. Read the question, look away, and answer aloud in full sentences before you reveal anything. If you catch yourself thinking that you basically know this, that is the fluency illusion speaking - say the answer or score it as a miss.\n\nScore each item zero, one or two: zero for wrong or blank, one for the right shape with a missing mechanism, two for the mechanism stated cleanly. Anything below two goes back to the one-day box. Be a strict examiner now so the interview is not your first strict examiner.\n\n## The blank-file drill\n\nOnce a week, replace one retrieval session with a build. Open an empty file and rebuild a small component from the track from memory - a keyed list with local state, a debounced search, a disclosure with correct attributes. Three passes: first write the contract as comments, then the code, then the tests you would want in review. Only after all three do you open the original lesson to diff your attempt.\n\nThree passes at twenty-five minutes is seventy-five minutes a week, and the diff is the feedback: every place your version diverges is a retrieval miss with a concrete artefact attached, which is exactly the kind of miss the schedule should see again soon.\n\n{{widget:re-review-retrieval-widget-2}}\n\nThe trade-off puts four maintenance strategies in front of the same six-week deadline. The metrics are declared judgements, not measurements: performance means retention per hour invested, cost means hours consumed, complexity means setup friction, and scalability means coverage of the whole track rather than one corner. Read them in that direction before you score.\n\n## Interleaving beats blocking\n\nA session of eight questions from one area is easier than eight questions sampled across the track, and that ease is a warning. Blocked practice lets you load one model and apply it eight times; the interview never tells you which model the next question needs. Interleaved practice - a keys question, then an effect question, then a cache question - forces the extra step of selecting the model before applying it, which is precisely the step a symptom-shaped question demands.\n\nSo shuffle the bank rather than sorting it by module, and when a question arrives, name the area before you answer. If you cannot name the area, that is the miss to log, even if you later produce a decent answer - recognition of the right tool is half of what the round is testing.\n\n## Calibrating your scores\n\nKeep a miss log with one line per item: the question, your score, and the mechanism you failed to state. After two weeks the log has a shape - most people find one or two areas carry most of their misses - and that shape is your study plan. Spend the next week's sessions there instead of spreading effort evenly across material you already retrieve cleanly.\n\nCross-check the log against the blank-file drill. If you score yourself two on effects questions but your from-memory disclosure forgets its cleanup, the self-score is inflated and the drill is the honest instrument. The gap between what you claim and what you can build is the most useful number in this whole lesson, and shrinking it is the actual goal.\n\n## Failure mode: fluency without recall\n\nSymptom: you reread the track, everything felt familiar, and the first mock interview went badly on questions you were sure you knew. Diagnosis: every study session was recognition - the answer was always on screen - so the retrieval path was never exercised, and the feeling of knowing was measuring the wrong thing. Fix: convert sessions to retrieval-first, run the bank cold, let the schedule surface the misses, and treat the discomfort as the signal that the right computation is running. Prevention: never schedule a reread when a question would do; the bank exists precisely so the default session has no answer on screen.\n\n## What this lesson is not\n\nThis is not new React content. Every model referenced here was taught in its own module, and the pointers are deliberate: the bank samples the spine, it does not replace the lessons. It is also not a certificate - passing the bank means you can retrieve today, and the schedule exists because today is not forever. The self-check form is a real rehearsal, not a placeholder: the bank is authored, so the exercise works with no provider configured.\n\n## Retrieval prompt\n\nClose the page and answer aloud: why does retrieval beat rereading, what are the five intervals of the ladder and their sum, where does a shareable filter live, why must a tenant id be in a query key, and what must a retry do that clearing a flag does not?\n\n## Key takeaways\n\n- Recognition is following an answer; recall is producing one. Only the second transfers to interviews and incidents.\n- Retrieval-first sessions feel worse and work better; plan for the discomfort instead of avoiding it.\n- The ladder is one, three, seven, sixteen and thirty-five days - sixty-two to graduation - and a miss drops the card to day one.\n- Eight questions at two and a half minutes is a twenty-minute session; six weeks of sessions is fourteen hours of actual practice.\n- Score cold answers zero, one or two, and send anything below two back to the one-day box.\n- The weekly blank-file drill turns misses into artefacts you can diff against the source lesson.\n\nScope: the schedule and the bank are study tooling over material taught elsewhere in the track. The site does not run React itself, and the retention claims describe the mechanism, not a measured percentage for you personally.",
+        "widgets": [
+          {
+            "id": "re-review-retrieval-widget-1",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "challenge",
+              "difficulty": "senior",
+              "timeLimit": 20,
+              "challengeQuestions": [
+                {
+                  "question": "You render a list of rows, each with an uncontrolled input, keyed by array index. The user reorders the list and the inputs show the wrong text. Explain the mechanism and the fix.",
+                  "modelAnswer": "With an index key React matches by position, so after the reorder the component instance at position zero is reused for a different row and its local input state stays behind. Identity must follow the data: key each row by a stable id from the record, never by position, whenever rows can be inserted, removed or reordered."
+                },
+                {
+                  "question": "Inside one click handler you read count, call setCount(count + 1) twice, and the value only rises by one. Why, and what are the two correct fixes?",
+                  "modelAnswer": "The handler closes over one render's snapshot, so both reads see the same count and both requests set the same next value. Either queue functional updates - setCount(c => c + 1) twice - so each receives the pending value, or compute the next value once and set it a single time."
+                },
+                {
+                  "question": "A chat component subscribes to a room in an effect. After switching rooms, every message arrives twice. Diagnose the effect.",
+                  "modelAnswer": "The effect re-runs on the room change but never unsubscribed from the old room, so two subscriptions are live. Return a cleanup that unsubscribes, and include the room id in the dependency array so cleanup and re-subscribe happen as a pair on every change."
+                },
+                {
+                  "question": "A dashboard filter must survive a page refresh and be shareable as a link. Where does the filter state live, and why not in a global store?",
+                  "modelAnswer": "In the URL - search params or the path - because the URL is the only state container that refresh and copy-paste both preserve. A global store dies with the tab and cannot be pasted into a message; server state belongs in the query cache, ephemeral UI state in the component."
+                },
+                {
+                  "question": "Two tenants use the same dashboard and the second tenant briefly sees the first tenant's numbers. The query key is ['stats', range]. What is the bug?",
+                  "modelAnswer": "The cache key omits a variable the response depends on - the tenant id - so both tenants share one cache entry. Include every input that changes the response in the key: ['stats', tenantId, range]. A key that under-specifies identity is a correctness bug, not a performance tuning issue."
+                },
+                {
+                  "question": "A perfectly typed TypeScript app crashes reading user.profile.name after a fetch. Why did the types not prevent this, and what does?",
+                  "modelAnswer": "Types are erased at build time; the fetch response is a runtime value the compiler never sees, so the annotation is an unchecked claim. Parse the response with a runtime schema at the boundary - Zod or Valibot - and let the parsed type flow inward from the parse, not from a hand-written assertion."
+                },
+                {
+                  "question": "An error boundary wraps the whole dashboard. One panel throws and all eight vanish; the retry button clears the error flag but the panel crashes again. Fix both problems.",
+                  "modelAnswer": "Scope boundaries per panel so a failure unmounts one region, not seven healthy siblings. A retry must remount the failed subtree - bump a key on the boundary's child - because clearing the flag alone reuses the same failed instance and its state; also cap attempts so a permanent failure cannot loop."
+                },
+                {
+                  "question": "Which CSS properties can the compositor animate without main-thread work, and what must change for a user who prefers reduced motion?",
+                  "modelAnswer": "Transform and opacity - the compositor moves or fades an already-rasterised texture. Geometry properties force layout and paint every frame on the main thread. Reduced motion means removing movement: replace slides with cross-fades or instant state changes, keep the change legible, and read the preference as a first-class input."
+                }
+              ]
+            }
+          },
+          {
+            "id": "re-review-retrieval-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "You finished the React track two weeks ago and can feel details fading. Interviews start in six weeks - forty-two days. How do you keep the material?",
+              "options": [
+                {
+                  "id": "reread",
+                  "name": "Reread the lessons end to end",
+                  "description": "Two full passes over the track, highlighting what feels important.",
+                  "pros": [
+                    "Comfortable and fluent from the first minute",
+                    "Complete coverage of every module in order"
+                  ],
+                  "cons": [
+                    "Trains recognition, not the recall the interview demands",
+                    "Fluency inflates confidence exactly where recall is weakest",
+                    "Hours consumed scale with track length, not with your misses"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "rewatch",
+                  "name": "Rewatch a video course at double speed",
+                  "description": "A structured external course as a refresher, watched passively.",
+                  "pros": [
+                    "Zero setup - press play",
+                    "A different instructor's phrasing can clarify one or two topics"
+                  ],
+                  "cons": [
+                    "The answer is always on screen, so no retrieval ever happens",
+                    "No feedback loop - misses are invisible",
+                    "Coverage follows the course's syllabus, not your weak areas"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 2,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "retrieval",
+                  "name": "Spaced retrieval plus drills",
+                  "description": "Daily twenty-minute cold runs of the bank on the Review ladder, plus a weekly blank-file build.",
+                  "pros": [
+                    "Practises the exact operation interviews and incidents require",
+                    "The schedule concentrates effort on proven misses",
+                    "The blank-file diff calibrates self-scores against real output"
+                  ],
+                  "cons": [
+                    "Feels harder than rereading, every session",
+                    "Requires honest scoring - inflating scores silently breaks the schedule"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "rebuild",
+                  "name": "Rebuild one large project from scratch",
+                  "description": "Six weeks rebuilding a single ambitious app without notes.",
+                  "pros": [
+                    "Deep integration of everything the one project touches",
+                    "Produces a portfolio artefact as a side effect"
+                  ],
+                  "cons": [
+                    "Coverage is whatever the project happens to exercise",
+                    "Slow feedback loop - a miss can hide for days inside a build",
+                    "No spacing schedule, so early material fades while late material is fresh"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 5
+                  }
+                }
+              ],
+              "explanation": "The metrics are declared judgements: performance is retention per hour invested (a gain), cost is hours consumed (a penalty), complexity is setup friction (a penalty), and scalability is coverage of the whole track (a gain). The deadline is the deciding input. Forty-two days fits four spaced repetitions of every card on the ladder, and the miss log aims those repetitions at your weakest areas. Rereading and rewatching spend more hours training the wrong direction; the big rebuild is excellent engineering practice with uneven coverage and no spacing - a strong complement after the interviews, not the maintenance plan before them.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "re-react-interview",
+      "title": "React Machine-Coding Interview",
+      "description": "Rehearse the build-under-a-clock round: the five-axis rubric, the forty-five minute protocol, clarifying questions that change the state shape, a worked undo/redo contract whose two forgotten bookkeeping steps break the second-undo demo, narration as a scorable skill, and a six-question offline interview bank.",
+      "prerequisites": [
+        "re-review-retrieval",
+        "fe-interview-machine-coding"
+      ],
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 50,
+        "tags": [
+          "react",
+          "interview",
+          "machine-coding",
+          "undo-redo",
+          "state"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A machine-coding round asks you to build a small, real component in front of another engineer - an autocomplete, a modal, an undoable editor - in thirty to forty-five minutes. It looks like a speed test and it is not. The interviewer is sampling how you turn a vague request into a contract, how you shape state before you write JSX, and whether the thing you demo survives the second click. This lesson rehearses that round: the scoring, the clock, a worked contract with its invariants, and a drill where two forgotten bookkeeping steps break a demo that looks perfect on the first pass.\n\n## What the round is actually scoring\n\nA useful rubric weights five axes. Correctness of the core flow is forty points: does the component do the thing, including the unhappy path. State shape is twenty: is there one source of truth, are impossible states unrepresentable, is derived data derived rather than stored. Edge cases are twenty: empty, loading, error, rapid input, unmount mid-flight. Accessibility is ten: keyboard operability and correct semantics, not as a bonus but as part of the contract. Communication is ten: did you clarify, narrate decisions, and leave the interviewer able to follow your reasoning. The weights sum to one hundred, and notice what is absent: visual polish is not on the list. A plain component that scores ninety beats a beautiful one that scores fifty.\n\n## The forty-five minute protocol\n\nBudget the clock before you touch the keyboard. Five minutes of clarification: restate the request, ask the three or four questions that change the build, agree on the scope out loud. Twenty-five minutes of build: state shape first as a comment, then the core flow end to end, then the edges. Ten minutes of hardening: run the failure list - empty, error, rapid input, keyboard - and fix what breaks. Five minutes of demo and summary: show the core flow, name what you would do next, and say what you deliberately left out. Five plus twenty-five plus ten plus five is forty-five, and the structure is the point: candidates who skip clarification spend their twenty-five minutes building the wrong thing.\n\nIf the round is thirty minutes, compress rather than amputate: four to clarify, eighteen to build, five to harden, three to demo. The interview widget below runs the longer format with six questions at seven and a half minutes each, and its offline bank means the rehearsal works with no provider configured.\n\n{{widget:re-react-interview-widget-1}}\n\n## Questions that change the build\n\nFor an undoable editor, the clarifying questions are not ceremony - each one changes the state shape. How deep is the history: unbounded, or capped at fifty entries? What happens to the redo branch when the user undoes and then types: discarded, or kept as a tree? Do keystrokes coalesce into entries, or is every character an entry? Does history survive refresh? Is there one undo stack per document or per field? You do not need all the answers to start, but you need to ask, because an interviewer who hears you ask about the branch on edit is hearing you say that you have built this before.\n\n## Reading the request like a contract\n\nThe clarification habit transfers to every prompt, and a second worked example makes it concrete. The request is a toast queue. The questions that change the build: how many toasts are visible at once - say three - and do extras queue or get dropped? Does hovering pause the dismiss timer, and does the timer resume with its remaining time or restart? Are toasts dismissible by click, and does an error toast persist until acknowledged? What does a screen reader hear - a polite live region for success, an assertive one for errors?\n\nEach answer lands in the state shape. A visible cap plus a queue means two lists, not one. Pause-on-hover means each toast owns a timer with remaining time, cleaned up on unmount and on dismiss. An assertive error channel means severity is part of the toast object, not a styling afterthought. Five minutes of these questions converts a vague demo into a spec you can defend, and the interviewer scores the questions themselves.\n\n## Worked contract: an undo and redo editor\n\nState is three values: past, present and future. Past is a stack of previous snapshots, present is the current value, future is a stack of snapshots that were undone. The whole feature is three transitions with two bookkeeping rules that everyone forgets under time pressure.\n\nSet, when the user edits: push the present onto past, install the new value as present, and clear future. That last step is the branch-on-edit rule - once the user types after an undo, the old redo branch is gone, because keeping it would let redo resurrect a value that is no longer downstream of anything.\n\nUndo: if past is empty, do nothing. Otherwise move present to the front of future and pop past into present. Redo: if future is empty, do nothing. Otherwise push present onto past and take the front of future into present. The push is the second forgotten rule: redo must record where you came from, or the next undo cannot return there.\n\nThe invariants are worth saying aloud in the interview because they are your test plan. After any sequence, undo followed by redo returns to the same present. A set after an undo always leaves future empty. Neither stack operation ever runs on an empty stack. And the demo that kills candidates is exactly the one these rules protect: edit, undo, redo, undo - with the missing push, the second undo silently does nothing and the editor is stuck.\n\nBound the memory too. Fifty snapshots at two kilobytes each is one hundred kilobytes of history; five hundred uncoalesced keystroke snapshots at the same size is one thousand kilobytes, a megabyte for one field. Coalescing fixes the count before the cap does: five hundred keystrokes typed over a minute, merged into half-second windows, become at most one hundred and twenty entries instead of five hundred. The drill below models the two transitions without the cap, and the cap is the follow-up you should offer before the interviewer asks.\n\n{{widget:re-react-interview-widget-2}}\n\n## State shape before JSX\n\nWrite the state as a comment before the first element: the three stacks, the action names, the invariants. This is not stalling; it is the highest-leverage thirty seconds in the round. A reducer with named actions makes every transition reviewable, makes the two bookkeeping rules visible as lines of code rather than vibes, and gives the interviewer a place to point when they ask what happens if. Components that grow from JSX backwards tend to accumulate boolean flags - isUndoing, canRedo, historyMode - and every flag doubles the state space you must now keep consistent.\n\nOne concrete derivation rule for this component: canUndo and canRedo are never stored. They are the lengths of past and future compared to zero, computed at render. Store them and every transition must remember to update two extra booleans, which is exactly the class of bookkeeping bug the drill below is built from. Derive them and the buttons cannot lie about the stacks.\n\n## The async trap\n\nIf your component fetches - a typeahead, a save indicator - the round has a hidden second question: what happens when responses arrive out of order. Keep a monotonic request id in a ref, increment on every issue, and drop any payload whose id is not the latest; or abort the previous request when issuing a new one. The frontend mastery lesson drills this guard in detail, so here it is enough to name it, implement it without being prompted, and say why network arrival order is not a contract you can rely on.\n\n## Accessibility is in the contract\n\nFor the editor: a labelled textarea, undo and redo as real buttons with disabled states that reflect the stacks, and keyboard shortcuts that do not swallow the platform's own. For a modal: focus moves in on open, Tab cycles inside, Escape closes, focus returns to the trigger. For a rating: a radio group with arrow keys, not five clickable divs. Ten points of the rubric live here, and more importantly the interviewer reads missing semantics as missing engineering, because the semantics are the API of your component for every user who is not holding a mouse.\n\n## Narration is a scorable skill\n\nTen points of the rubric are communication, and most of them are earned while your hands are busy. Say the state shape as you write it. Say the trade-off as you make it - I am storing the queue separately so the visible cap is one slice, not a filter on every render. Say the assumption when you are unsure - I am assuming one document, so one history; if it were per field I would key the stacks by field id. Silence reads as stuck even when you are thinking clearly, and a narrated decision gives the interviewer a chance to redirect you before you spend ten minutes on the wrong branch.\n\nWhen you genuinely are stuck, narrate that too, then shrink the contract out loud: name the simplest version that works, build it, and say what the upgrade path is. A working small thing with a named extension beats a broken ambitious thing every time.\n\n## Failure mode: the demo that dies on the second undo\n\nSymptom: the editor demos perfectly - type, undo, redo - and then a reviewer types, undoes, redoes and undoes again, and the last undo does nothing. Diagnosis: redo moved the value from future to present but never pushed the old present onto past, so the undo stack is one entry short and the final undo finds an empty past. Fix: push present onto past inside redo before taking from future. Prevention: state the round-trip invariant - undo then redo returns you to the same present, and redo then undo does too - and test it as a sequence, not as isolated clicks, because the bug only exists in the sequence.\n\n## The pre-submit checklist\n\nBefore you say done: run the core flow once more end to end; run the failure list - empty input, error response, rapid typing, unmount mid-fetch; operate the whole component with the keyboard only; check that no state update fires after unmount; and read your own state shape for stored values that should be derived. Then narrate the two things you would do next - for the editor, the history cap and coalescing - because a named limitation reads as judgement, while a discovered one reads as a gap.\n\n## Practising alone\n\nYou do not need a partner to rehearse. Set a timer for forty-five minutes, pick one prompt from the bank, and record your screen while you build in a real editor. Afterwards, watch the recording against the rubric and score each axis honestly - the recording is merciless about dead air, skipped clarification and demos that only exercise the happy path.\n\nRun one full mock a week and two twenty-minute drills on the transitions you keep fumbling. The offline interview widget makes the rehearsal provider-free: the questions and model answers are authored, so the self-run form is a real interview rather than a placeholder. Compare your spoken answers to the model answers mechanism by mechanism, not vibe by vibe.\n\n## Retrieval prompt\n\nClose the page and answer aloud: what are the three transitions and their two forgotten bookkeeping steps, what does a set after an undo do to future, why must redo push onto past, what is the request-id guard for, and how does the forty-five minute budget split?\n\n## Key takeaways\n\n- The round scores correctness, state shape, edges, accessibility and communication - not visual polish.\n- Clarify first: depth cap, branch-on-edit, coalescing and persistence each change the state shape.\n- Past, present, future; set pushes and clears future; undo and redo move values and record where they came from.\n- Test sequences, not clicks: edit, undo, redo, undo is the demo that exposes the missing push.\n- Bound history and coalesce keystrokes; a megabyte of undo stack for one field is a design bug.\n- Name your limitations before the interviewer finds them; a named gap is judgement, a found gap is a miss.\n\nScope: the drill models the history transitions as plain data, not a rendered editor - the site does not run React itself. The rubric weights and time budgets are declared rehearsal structure, not a claim about any specific company's process.",
+        "widgets": [
+          {
+            "id": "re-react-interview-widget-1",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "interview",
+              "topic": "React machine coding",
+              "difficulty": "senior",
+              "timeLimit": 45,
+              "maxQuestions": 6,
+              "challengeQuestions": [
+                {
+                  "question": "Build an undoable text buffer in forty-five minutes. State the contract questions, the state shape and the invariants before you write JSX.",
+                  "modelAnswer": "Ask: history depth cap, branch-on-edit versus a tree, keystroke coalescing, persistence, per-field versus per-document. Shape: past, present, future. Set pushes present onto past and clears future; undo moves present to future and pops past; redo pushes present onto past and shifts future. Invariants: undo-then-redo is a round trip, set-after-undo empties future, no operation on an empty stack, canUndo and canRedo derived from stack lengths."
+                },
+                {
+                  "question": "Build a toast system: at most three visible, extras queue, auto-dismiss after five seconds, hover pauses the timer. What are the state and timer decisions?",
+                  "modelAnswer": "Two lists: a queue and a visible slice capped at three; dismissing promotes the next queued toast. Each visible toast owns a timer id and remaining time; hover clears the timer and stores the remainder, leave restarts it with that remainder. Clean up every timer on dismiss and unmount. Severity decides the live region: polite for success, assertive for errors; keys are toast ids, never indices."
+                },
+                {
+                  "question": "Build accessible tabs with roving focus. What semantics and keys does the contract require?",
+                  "modelAnswer": "A tablist role with tabs owning their panels via aria-controls and aria-selected; exactly one tab has tabindex zero, the rest minus one. Left and Right arrows move focus and selection, Home and End jump to the ends, Tab enters and leaves the whole strip as one stop. The active panel is labelled by its tab; inactive panels are hidden, not merely off-screen."
+                },
+                {
+                  "question": "Build a three-step checkout form where Back preserves entries and Submit cannot double-charge. Name the state and the guard.",
+                  "modelAnswer": "One form state object across steps with per-step schema validation on Next; Back never clears fields. Errors attach to fields and a summary; the first invalid field takes focus. Submit disables while in flight and carries an idempotency key so a retry or double click produces one order; the server dedupes by the key. Store nothing derivable - validity is computed from values and the schema."
+                },
+                {
+                  "question": "Build a file-upload list with per-file progress, cancel and retry, safe under unmount. What does each row own?",
+                  "modelAnswer": "Each upload owns an id, status, progress and an AbortController. Cancel aborts the request and marks the row cancelled; retry issues a fresh request under the same id. Progress events update only that row's state; a guard drops updates after unmount or abort. The list keys by upload id, and the aggregate progress is derived from rows, never stored separately."
+                },
+                {
+                  "question": "Build a data table with sorting and filtering that survive refresh, staying smooth at ten thousand rows. Where does each piece of state live?",
+                  "modelAnswer": "Sort column, direction and filter text live in URL search params so refresh and share preserve the view. Visible rows are derived - filter then sort, memoised on the inputs - never stored as a second copy. Rows key by record id. Ten thousand rows need windowing so the DOM stays bounded; the empty state is a designed row with a clear-filters action, reachable by keyboard."
+                }
+              ]
+            }
+          },
+          {
+            "id": "re-react-interview-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the history reducer",
+              "brokenCode": "const editHistory = (initial, actions) => {\n  let past = [];\n  let present = initial;\n  let future = [];\n  for (const action of actions) {\n    if (action[0] === 'set') {\n      past.push(present);\n      present = action[1];\n    } else if (action[0] === 'undo') {\n      if (past.length === 0) continue;\n      future.unshift(present);\n      present = past.pop();\n    } else if (action[0] === 'redo') {\n      if (future.length === 0) continue;\n      present = future.shift();\n    }\n  }\n  return { past: past, present: present, future: future };\n};",
+              "hint": "Two transitions forget a bookkeeping step. What must a new edit do to the redo branch after an undo? And what must redo record so the next undo can return where it came from?",
+              "testCases": [
+                "editHistory('a', [['set','b'],['set','c']]) => {past:['a','b'],present:'c',future:[]}",
+                "editHistory('a', [['set','b'],['undo']]) => {past:[],present:'a',future:['b']}",
+                "editHistory('a', [['undo'],['redo']]) => {past:[],present:'a',future:[]}",
+                "editHistory('a', [['set','b'],['undo'],['set','c']]) => {past:['a'],present:'c',future:[]}",
+                "editHistory('a', [['set','b'],['undo'],['set','c'],['redo']]) => {past:['a'],present:'c',future:[]}",
+                "editHistory('a', [['set','b'],['undo'],['redo'],['undo']]) => {past:[],present:'a',future:['b']}"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
