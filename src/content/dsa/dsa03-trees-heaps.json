@@ -1,0 +1,416 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "dsa",
+    "title": "Data Structures & Algorithms",
+    "description": "From arrays and Big-O to graphs, dynamic programming and the interview pattern catalog - the problem-solving core, taught with live labs and broken-code drills. Reuses the backend complexity primer rather than re-teaching it."
+  },
+  "module": {
+    "id": "dsa03-trees-heaps",
+    "title": "Trees, BSTs & Heaps",
+    "order": 3,
+    "description": "Tree anatomy and the four traversals priced by their height and width bills, the binary search tree invariant with its degenerate case and the three families of repair, and the binary heap as an array with a linear-time build - each taught through a lab, a drill or a decision you must justify."
+  },
+  "lessons": [
+    {
+      "id": "dsa-trees",
+      "title": "Tree Anatomy & Traversals",
+      "description": "Root, leaf, height and depth; the four traversal sequences and what each is for; recursion versus an explicit stack; the height bill of depth-first against the width bill of level-order; and rebuilding a tree from two sequences.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "trees",
+          "traversal",
+          "dfs",
+          "bfs",
+          "recursion"
+        ],
+        "version": "1.0.1"
+      },
+      "prerequisites": [
+        "dsa-searching",
+        "dsa-stacks-queues"
+      ],
+      "content": {
+        "markdown": "Trees are where the linear structures stop being enough. An array gives you index access and a linked list gives you cheap splicing, but neither can keep data ordered and still search it in logarithmic time. A tree can, and almost every index, parser, file system and priority queue you will ever meet is a tree wearing a different name. This lesson builds the vocabulary, the four traversals, and the two cost bills that decide which traversal you can afford.\n\n## Anatomy and the Counting Facts\n\nA tree is a set of nodes with one distinguished root and exactly one path from the root to every other node. That single-path rule is the whole definition: it forbids cycles and it forbids a node having two parents. The size is the number of nodes. The depth of a node is the number of edges from the root to it, so the root has depth zero. The height of the tree is the largest depth. A leaf is a node with no children; an internal node has at least one.\n\nTwo counting facts do most of the work later. A binary tree of height h holds at most two to the power h plus one minus one nodes, so a complete tree of height 9 holds 1023 nodes. Inverting that, a binary tree holding n nodes has height at least the floor of log base two of n. At a million nodes that is 19 edges, twenty levels. The same n arranged as a chain has height 999,999. Same node count, same structure type, five orders of magnitude difference in the worst path. Every performance claim about trees is really a claim about height, and height is a property of the shape, not of the node count.\n\nA binary tree just limits each node to two children. It says nothing about order. A binary search tree adds the ordering invariant, and a heap adds a different, weaker one. Keeping those three ideas separate is the single most common confusion in this topic, so hold them apart: shape, order, and partial order are three different constraints.\n\n## The Four Traversals\n\nDepth-first search goes as deep as it can before backing up. It has three flavours, and the only difference between them is when you visit the current node relative to its two subtrees. Pre-order visits the node first, then left, then right. In-order visits left, then the node, then right. Post-order visits left, then right, then the node. All three visit every node exactly once, so all three cost n visits; they differ only in the sequence they produce.\n\nBreadth-first search, also called level-order, visits the root, then every node at depth one, then every node at depth two. It is not a recursion at all in its natural form: it is a queue. Dequeue a node, emit it, enqueue its children. That one change of data structure, stack to queue, is the entire difference between depth-first and breadth-first.\n\nThe sequences are not interchangeable. In-order on a binary search tree emits the keys in sorted order, which is why it is the traversal you use to print an index or to validate one. Pre-order emits a parent before its children, which is exactly the order you need to copy a tree or to serialise it so that a reader can rebuild it top down. Post-order emits children before their parent, which is what you need to delete a tree, compute a subtree size, or evaluate an expression tree, because you cannot finish a parent before its inputs exist. Level-order emits by distance from the root, which is what you need for a shortest unweighted path or for printing a tree row by row.\n\n{{widget:dsa-trees-widget-1}}\n\n## A Worked Traversal by Hand\n\nTake the seven-node tree with root 4, whose left child is 2 with children 1 and 3, and whose right child is 6 with children 5 and 7. It is complete, height 2, and it happens to be a valid binary search tree.\n\nPre-order is 4, 2, 1, 3, 6, 5, 7: the root, then the whole left subtree in the same rule, then the whole right subtree. In-order is 1, 2, 3, 4, 5, 6, 7, sorted, exactly as the invariant promises. Post-order is 1, 3, 2, 5, 7, 6, 4, with the root last. Level-order is 4, 2, 6, 1, 3, 5, 7, read row by row.\n\nNotice what the four sequences share and what they do not. Every one contains all seven keys exactly once. None of them can be reconstructed from the node count alone. And a single sequence is not enough to recover the tree: pre-order 4, 2, 1 could be a left chain or a root with two children. You need two sequences, and one of them must be in-order, because in-order is the only one that tells you where the root splits the keys into left and right.\n\n## Recursion, the Call Stack, and the Explicit Rewrite\n\nThe recursive form of depth-first search is three lines and it is the right default. What it costs is stack frames: one per level of the current path, so the peak is the height plus one. On a balanced tree of a million nodes that is twenty frames, which is nothing. On a degenerate chain of a million nodes it is a million frames, and most runtimes will throw a stack overflow somewhere between ten thousand and a hundred thousand. The recursion did not get slower; it ran out of a resource you did not budget.\n\nThe explicit-stack rewrite removes that ceiling. Push the root. While the stack is not empty, pop a node, emit it, and push its children in reverse of the order you want to visit them. The peak stack is still proportional to the height for depth-first, but it now lives in heap memory you control rather than in a fixed call stack, so a deep chain becomes a memory question instead of a crash. For in-order the rewrite is slightly subtler: walk left pushing every node, then pop, emit, and move to the right child, repeating until both the stack and the cursor are empty.\n\nThere is a third option worth naming. Morris traversal threads the tree temporarily through unused right pointers and achieves constant extra space, at the cost of mutating the tree during the walk and being genuinely hard to get right. It is awareness here, not a drill: reach for it only when memory is the binding constraint and you have tests.\n\n## Level-Order and the Width Bill\n\nBreadth-first search trades the height bill for a width bill. Its queue holds one full level at its widest. In a perfect tree the last level holds exactly half the nodes plus one half, and in a complete tree the widest level is whichever is larger of the last level and the one above it. At a million nodes the lab computes 475,713 queued entries. Depth-first on the same tree peaks at twenty. So the two traversals are not two ways to do the same thing at the same cost: on a wide, shallow tree, breadth-first can be tens of thousands of times heavier in memory while doing exactly the same n visits.\n\nThat is the trade the lab below makes visible. Choose level-order on a large balanced tree and watch the peak jump from a handful of frames to half the node count. Choose a chain and watch depth-first become the dangerous one instead. Neither traversal is universally cheaper; the shape of your tree decides, and you should be able to say which before you write the loop.\n\n{{widget:dsa-trees-widget-2}}\n\n## Reading the Lab\n\nThe lab prices a traversal under a declared model. The default is 1023 nodes in a balanced shape, in-order, recursive, with a 2000-slot budget: height 9, ten frames, peak ten slots, verdict GOOD FIT. Set shape to chain and n to 20000 with impl recursive and the frame count becomes 20000, past the declared ten-thousand-frame ceiling, verdict OVERFLOW RISK. Switch impl to explicit at n 5000 in a chain and the crash becomes a memory bill of 5000 slots against the 2000 budget, verdict OVER BUDGET. Set order to level with n 100000 balanced and the queue width is 34,465, verdict QUEUE HEAVY. Every traversal still reports n visits, because the work is identical and only the peak differs.\n\n## Reconstructing a Tree From Two Traversals\n\nThe classic interview question follows directly from the worked example. Given pre-order and in-order, rebuild the tree. The first pre-order key is the root. Find it in the in-order sequence; everything to its left is the left subtree and everything to its right is the right subtree. Count those sizes, slice the pre-order sequence accordingly, and recurse. With a hash map from key to in-order index the whole reconstruction is linear; with a linear scan for the root it degrades to quadratic, which is the difference between passing and timing out on a large input. Pre-order plus post-order does not determine a unique tree unless the tree is full, because a single child could be left or right and both sequences look the same.\n\n## Full, Complete, Perfect and Balanced Are Four Different Words\n\nThese adjectives are used loosely in conversation and precisely in analysis, so pin them down. A full binary tree gives every node either zero or two children. A complete binary tree fills every level except possibly the last, and fills that level from the left with no gaps; this is the shape a binary heap uses, and it is what makes an array layout possible without pointers. A perfect binary tree fills every level completely, so it has exactly two to the power h plus one minus one nodes. A balanced tree only promises that height stays proportional to log n; it need not be full, complete or perfect. The lab's balanced shape is complete, which is the friendliest case for both bills, so treat its numbers as a lower bound on what a merely balanced tree might cost.\n\n## Augmenting Nodes: Carrying a Subtree Size\n\nA traversal computes a property of every subtree, and you can cache that computation on the node instead of repeating it. Store the size of each subtree at its root and update it along the insert path, and you get order statistics for free: the k-th smallest key is found by comparing k against the left subtree size at each step, descending left or right accordingly, in time proportional to height rather than the n visits a full in-order walk would need. The same trick carries subtree sums, minima and heights. The cost is that every mutation must now maintain the cached field, and a stale cached size is a silent wrong answer rather than a crash, which is why augmentation belongs behind a tested interface rather than sprinkled through calling code.\n\n## Failure Mode: The Sorted Insert That Built a Chain\n\nSymptom: a tree-backed index that was fast in testing becomes linear in production, and a recursive traversal eventually throws a stack overflow. Diagnosis: keys arrived in sorted order and every insert went to the same side, so the tree is a chain of height n rather than a balanced tree of height log n. The traversal is innocent; the shape is the bug. Fix: use a self-balancing tree, which is the next lesson, or randomise the insert order, or rebuild periodically. Verify by measuring height, not by timing a small sample, because a chain of a thousand nodes still looks fast.\n\n## Honest Scope\n\nThe frame and slot counts here are a declared model with a stated ten-thousand-frame ceiling; real runtimes differ, some optimise tail calls, and JavaScript engines have their own limits. The lab assumes a complete binary tree for the balanced shape, which is the best case for width and the best case for height; a merely balanced tree can be somewhat wider at its last level. Morris traversal and threaded trees are named as awareness. The transferable content is the vocabulary, the four sequences and the two cost bills, none of which depend on a language.\n\n## Check Yourself\n\nWithout scrolling: define height and depth and state the minimum height of a binary tree with a million nodes; name the four traversals and say which one sorts a binary search tree, which one serialises it, and which one deletes it; explain why a single traversal sequence cannot rebuild a tree; and state which traversal is memory-heavy on a wide shallow tree and which is dangerous on a chain.\n\n## Key Takeaways\n- Every performance claim about a tree is a claim about height, and height depends on shape, not on node count.\n- Pre-order copies and serialises, in-order sorts a binary search tree, post-order deletes and aggregates, level-order walks by distance.\n- Depth-first pays a height bill in stack frames; breadth-first pays a width bill in queue slots, and on a complete tree that width is about half the nodes.\n- An explicit stack converts a stack-overflow crash into a memory budget you can reason about.\n- Rebuilding a tree needs two sequences and one of them must be in-order; index the in-order positions to keep the rebuild linear.",
+        "widgets": [
+          {
+            "id": "dsa-trees-widget-1",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "Choosing a tree traversal",
+                "nodes": [
+                  {
+                    "id": "ask",
+                    "label": "The question",
+                    "type": "input",
+                    "description": "Start from what the answer needs: sorted keys, a copy, a deletion, or distance from the root."
+                  },
+                  {
+                    "id": "lvl",
+                    "label": "Level by level?",
+                    "type": "decision",
+                    "description": "Does the answer depend on distance from the root rather than on subtree order?"
+                  },
+                  {
+                    "id": "bfs",
+                    "label": "BFS with a queue",
+                    "type": "process",
+                    "description": "Dequeue a node, emit it, enqueue its children. Peak memory is the widest level."
+                  },
+                  {
+                    "id": "when",
+                    "label": "Root position?",
+                    "type": "decision",
+                    "description": "Depth-first differs only in when the current node is visited relative to its two subtrees."
+                  },
+                  {
+                    "id": "pre",
+                    "label": "Pre-order DFS",
+                    "type": "process",
+                    "description": "Node, left, right. Copies and serialises a tree top down."
+                  },
+                  {
+                    "id": "ino",
+                    "label": "In-order DFS",
+                    "type": "process",
+                    "description": "Left, node, right. Emits a binary search tree in sorted order."
+                  },
+                  {
+                    "id": "post",
+                    "label": "Post-order DFS",
+                    "type": "process",
+                    "description": "Left, right, node. Deletes and aggregates, because children finish before the parent."
+                  },
+                  {
+                    "id": "out",
+                    "label": "Order and cost",
+                    "type": "output",
+                    "description": "Every traversal visits n nodes; they differ in sequence and in peak memory, not in work."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "ask",
+                    "to": "lvl"
+                  },
+                  {
+                    "from": "lvl",
+                    "to": "bfs",
+                    "label": "yes"
+                  },
+                  {
+                    "from": "lvl",
+                    "to": "when",
+                    "label": "no"
+                  },
+                  {
+                    "from": "when",
+                    "to": "pre",
+                    "label": "first"
+                  },
+                  {
+                    "from": "when",
+                    "to": "ino",
+                    "label": "between"
+                  },
+                  {
+                    "from": "when",
+                    "to": "post",
+                    "label": "last"
+                  },
+                  {
+                    "from": "bfs",
+                    "to": "out"
+                  },
+                  {
+                    "from": "pre",
+                    "to": "out"
+                  },
+                  {
+                    "from": "ino",
+                    "to": "out"
+                  },
+                  {
+                    "from": "post",
+                    "to": "out"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "dsa-trees-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Traversal height and width lab",
+              "initialState": "n=1023 shape=balanced order=in impl=recursive budget=2000",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'shape', 'order', 'impl', 'budget'];\n  var DEF = { n: 1023, shape: 'balanced', order: 'in', impl: 'recursive', budget: 2000 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 1, 1000000);\n  var budget = num('budget', 1, 1000000);\n  var shape = pick('shape', ['balanced', 'chain']);\n  var order = pick('order', ['in', 'pre', 'post', 'level']);\n  var impl = pick('impl', ['recursive', 'explicit']);\n  var lg = 0; var p = 1; while (p * 2 <= n) { p = p * 2; lg++; }\n  var height = shape === 'balanced' ? lg : n - 1;\n  var frames = height + 1;\n  var width = 1;\n  if (shape === 'balanced') { var last = n - (p - 1); var prev = lg >= 1 ? p / 2 : 1; width = Math.max(last, prev); }\n  var peak = order === 'level' ? width : frames;\n  var verdict;\n  if (impl === 'recursive' && order !== 'level' && frames > 10000) verdict = 'OVERFLOW RISK';\n  else if (order === 'level' && width > budget) verdict = 'QUEUE HEAVY';\n  else if (peak > budget) verdict = 'OVER BUDGET';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config n=' + n + ' shape=' + shape + ' order=' + order + ' impl=' + impl + ' budget=' + budget);\n  lines.push('visits=' + n + ' height=' + height + ' (declared model)');\n  lines.push('stack frames=' + frames + ' queue width=' + width + ' peak slots=' + peak);\n  if (order === 'in') lines.push('in-order on a binary search tree emits sorted keys');\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-bst-balanced",
+      "title": "BSTs, AVL & B-Trees",
+      "description": "The ordering invariant and what it buys, the three delete cases, the degenerate chain priced on sorted input, rotations and the four imbalance cases, AVL against red-black, and why wide B+ tree nodes win on block storage.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "bst",
+          "avl",
+          "red-black",
+          "b-tree",
+          "rotations"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-trees",
+        "be-indexes"
+      ],
+      "content": {
+        "markdown": "A binary search tree is one invariant and everything else follows from it. The invariant is local to state and global in effect: for every node, every key in its left subtree is smaller and every key in its right subtree is larger. That single sentence buys ordered search, ordered iteration, predecessor and successor, and range queries, all in time proportional to height. It also carries a trap, because the invariant says nothing about height, and a tree that satisfies it perfectly can still be a linked list. This lesson builds the operations, prices the degenerate case, and then walks the three families of repair: rotations, self-balancing rules, and wide disk-oriented nodes.\n\n## What the Invariant Buys\n\nSearch is a walk. Compare the target with the current key; go left if smaller, right if larger, stop on equality or on a null child. Each step discards an entire subtree, so the cost is the height, not the size. On a balanced tree of a million keys that is at most twenty comparisons. Insert is the same walk with one extra step: when you fall off the tree, hang the new node there. Both are proportional to height, and neither needs to move any existing element, which is the structural advantage over a sorted array where an insert shifts on average half the elements.\n\nThe ordered operations are where a tree beats a hash table outright. In-order traversal emits sorted keys. The successor of a node is the leftmost node of its right subtree, or the nearest ancestor whose left subtree contains it. A range query walks to the lower bound and then walks the in-order sequence until it passes the upper bound, costing height plus the number of results. A hash table cannot do any of these without scanning everything, which is why an ordered index and a hash index are different tools rather than competing implementations of the same tool.\n\n## Delete Is Three Cases, Not One\n\nRemoving a leaf is trivial: detach it. Removing a node with one child splices that child into its place. Removing a node with two children is the interesting case, and the standard solution is to replace the node's key with its in-order successor, the minimum of its right subtree, and then delete that successor node instead, which is guaranteed to have at most one child. The alternative uses the in-order predecessor symmetrically. Always taking the successor is correct but can slowly skew the tree under adversarial workloads, which is one more reason production trees are self-balancing rather than plain.\n\nNotice that delete can raise nothing but can lower the height, and that is exactly why deletion is the harder operation for balanced trees: an insert violates balance at one place and one repair fixes it, while a delete can cascade repairs up the path.\n\n## The Degenerate Case, Priced\n\nInsert the keys one through a thousand in sorted order into a plain binary search tree. Every key is larger than every previous key, so every insert goes right, and the result is a chain of height 999. A search now costs up to a thousand comparisons and averages about 500, against about ten for a balanced tree of the same size. At a million keys the chain averages 500,000 comparisons against twenty. That is a factor of 25,000, produced by input order alone, with no bug in the code.\n\nThis is not an exotic input. Sorted arrival is the normal case for auto-increment identifiers, timestamps, append-only feeds and re-imports. Any plain binary search tree fed a monotonic key stream will degenerate, which is why no serious library ships one as its default ordered map.\n\nThe invariant is also easy to check wrongly, and that is the drill below. A validator that compares each node only with its immediate children accepts trees that violate an ancestor's bound. The correct check carries an interval down the recursion, narrowing it at every step, and rejects a node that falls outside it.\n\n{{widget:dsa-bst-balanced-widget-1}}\n\n## Rotations: The Local Repair\n\nA rotation is a constant-time rearrangement of two nodes and three subtrees that changes the shape while preserving the in-order sequence. A right rotation at a node promotes its left child and demotes the node into that child's right slot; a left rotation is the mirror. Because the in-order sequence is unchanged, the search invariant survives automatically, which is what makes rotations safe to apply anywhere.\n\nThe four imbalance cases are named by the path that caused them. Left-left and right-right are straight paths and need one rotation. Left-right and right-left are zig-zag paths and need two: rotate the child first to straighten the path, then rotate the node. After an insert, at most one single or double rotation is needed to restore AVL balance. After a delete, repairs can propagate up the whole path, so a delete may perform a logarithmic number of rotations.\n\n## AVL, Red-Black, and What Each Optimises\n\nAn AVL tree stores a balance factor at each node, the height difference of its two subtrees, and requires it to be minus one, zero or one. That is a strict rule, and it keeps height close to the theoretical minimum: the worst AVL height is about 1.44 times log base two of n, so a million keys sit at roughly 28 levels rather than the perfect 20. Lookups are as fast as a tree can be.\n\nA red-black tree instead colours nodes and enforces that no root-to-leaf path has two reds in a row and that every path has the same number of blacks. Its height bound is looser, at most twice log base two of n plus one, but its insert and delete repairs are bounded by a small constant number of rotations plus recolouring. The honest summary: AVL favours read-heavy workloads, red-black favours write-heavy ones, and most standard libraries chose red-black or a variant because writes are the operation that must not spike.\n\nBoth are the same idea wearing different bookkeeping: keep height logarithmic by paying a small, bounded amount of work per mutation. Which bookkeeping you pick is a tuning decision, not a correctness one.\n\n## B-Trees and B+ Trees: The Disk Argument\n\nRotations optimise comparisons. On disk or SSD, comparisons are free and block reads are not, so the objective changes completely. A B-tree makes each node enormous: one node is one disk page, holding hundreds of keys and hundreds of child pointers. With an 8 KB page and a 16-byte key-plus-pointer pair the fanout is 512. A billion rows then need about four levels, so a point lookup is four page reads. A binary tree over the same billion rows needs about thirty node visits, and if each visit touches a different page that is thirty reads. The win is not asymptotic, it is a factor of about seven in the only currency that matters.\n\nA B+ tree pushes all the actual records into the leaves and keeps only keys in the internal nodes, then links the leaves into a chain. That makes internal fanout even higher and turns a range scan into a sequential walk of the leaf chain, which is exactly the access pattern a database index needs. This is the structure behind the indexes you already use; the backend indexing lesson covers the operational side, and this one covers why the shape is what it is.\n\n{{widget:dsa-bst-balanced-widget-2}}\n\n## Choosing: A Decision Procedure\n\nWrite down three facts before choosing: whether the data lives in memory or on block storage, whether you need ordered operations at all, and the read-to-write ratio. If you need only exact-match lookups, a hash table wins on simplicity and constant time and you should not build a tree. If you need order in memory, use your language's built-in ordered map, which is a red-black tree or a skip list, and do not hand-roll it. If you need order on disk, use a B+ tree, which in practice means using a database or an embedded storage engine rather than writing one. Hand-rolled balanced trees are a learning exercise and an interview topic; in production they are almost always a mistake, because the delete path is where subtle bugs live.\n\n## A Worked Rotation by Hand\n\nInsert 3, then 2, then 1 into an empty tree. Each key is smaller than the last, so you get a left chain: root 3, its left child 2, and 2's left child 1. The balance factor at the root is two, which breaks the AVL rule, and the path that caused it is left-left. One right rotation at 3 repairs it: 2 is promoted to the root, 3 becomes 2's right child, and 2's former right subtree, empty here, becomes 3's left subtree. The result is root 2 with children 1 and 3. The in-order sequence was 1, 2, 3 before and is 1, 2, 3 after, which is the property that makes the repair safe. Height fell from two to one.\n\nNow insert 3, then 1, then 2. The path is left-right, a zig-zag, and one rotation cannot fix it. Left-rotate at 1 first, which lifts 2 into 1's place with 1 as its left child, straightening the path into left-left. Then right-rotate at 3 as before. Two rotations, same final shape, and the general rule falls out: straighten the zig-zag, then rotate the imbalanced node.\n\n## Duplicate Keys Need a Policy, Not an Accident\n\nThe strict invariant says smaller and larger, which leaves equal keys undefined, and undefined is where bugs live. Choose one of three policies deliberately. Reject duplicates, which makes the structure a set. Store a count at the node, which makes it a multiset without growing the tree. Or allow equals on one fixed side and relax that side's comparison to non-strict, which keeps insertion simple but means a search for all occurrences must keep walking rather than stopping at the first match. Whichever you pick, the validator must use the same strictness, or it will reject trees your insert accepts.\n\n## What Balance Costs Per Mutation\n\nSelf-balancing is not free, and the cost is worth stating precisely. Each node carries extra bookkeeping: a balance factor or a height for AVL, one colour bit for red-black. Each insert walks a path, updates that bookkeeping on the way back up, and performs at most one single or double rotation for AVL, or a bounded number of rotations plus recolouring for red-black. Each delete may cascade: AVL can rotate at every level on the way up, while red-black's repair is bounded by a small constant. So the asymptotic cost stays logarithmic either way, but the constant on writes differs, and that difference is the entire reason both variants exist.\n\n## Failure Mode: The Validator That Passed a Broken Tree\n\nSymptom: a tree passes its own validity check but range queries return keys out of order. Diagnosis: the checker compared each node only with its children, so a node deep in the left subtree that exceeds an ancestor's bound was accepted. The tree really is invalid; the test was too weak. Fix: carry an explicit lower and upper bound down the recursion and reject any node outside the open interval, then add the grandparent-violation case to the test suite, because that is the exact shape a local check cannot see.\n\n## Honest Scope\n\nThe comparison and page counts are a declared model. The AVL and red-black height bounds are the standard worst-case bounds, not measured heights of typical trees. Fanout depends on key and pointer widths and on page size, all of which vary by engine. Skip lists are named as the probabilistic alternative and are covered later in the track. Treaps and splay trees are awareness here. No claim is made that any particular library uses a particular variant; check your runtime's documentation before quoting it.\n\n## Check Yourself\n\nWithout scrolling: state the binary search tree invariant precisely, describe the three delete cases, explain why sorted insertion produces a chain and price the search difference at a million keys, say what a rotation preserves, contrast the AVL and red-black height bounds and what each optimises, and explain why a B+ tree beats a binary tree on disk even though both are logarithmic.\n\n## Key Takeaways\n- The invariant is about ancestors, not just children, which is why a correct validator carries an interval down the recursion.\n- Plain binary search trees degenerate to chains on sorted input, and sorted input is the common case, not the exotic one.\n- A rotation changes shape and preserves in-order, so it repairs balance without touching correctness.\n- AVL is stricter and faster to read; red-black is looser and cheaper to write; both keep height logarithmic.\n- On block storage the cost is page reads, so wide B+ tree nodes with linked leaves beat tall binary trees by a large constant.",
+        "widgets": [
+          {
+            "id": "dsa-bst-balanced-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the validator: carry the ancestor bounds",
+              "brokenCode": "function isBST(root) {\n  function ok(node, lo, hi) {\n    if (node === null) return true;\n    if (lo !== null && node.key < lo) return false;\n    if (hi !== null && node.key >= hi) return false;\n    return ok(node.left, lo, null) && ok(node.right, null, hi);\n  }\n  return ok(root, null, null);\n}",
+              "hint": "Two independent bugs. The recursion drops the ancestor interval, so a node deep in a subtree is only checked against its own parent. The lower-bound comparison is strict where it must also reject a key equal to the bound. Each failing test points at one of the two lines.",
+              "testCases": [
+                "isBST(null) => true",
+                "isBST({key:5,left:null,right:null}) => true",
+                "isBST({key:5,left:{key:3,left:null,right:null},right:{key:8,left:null,right:null}}) => true",
+                "isBST({key:10,left:{key:5,left:null,right:{key:12,left:null,right:null}},right:null}) => false",
+                "isBST({key:10,left:null,right:{key:15,left:{key:8,left:null,right:null},right:null}}) => false",
+                "isBST({key:10,left:null,right:{key:10,left:null,right:null}}) => false"
+              ]
+            }
+          },
+          {
+            "id": "dsa-bst-balanced-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A product catalogue holds one billion rows on SSD with 8 KB pages. The service needs point lookups by product id and range scans by price, with a steady stream of inserts arriving in id order. Pick the index structure.",
+              "options": [
+                {
+                  "id": "hash",
+                  "name": "Hash index",
+                  "description": "A hash table on product id. Constant-time exact match, no ordering at all.",
+                  "pros": [
+                    "Fastest possible point lookup",
+                    "Simple and cheap to build"
+                  ],
+                  "cons": [
+                    "Cannot answer a price range without scanning all one billion rows",
+                    "No ordered iteration, no successor, no predecessor"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 2,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "plain",
+                  "name": "Plain binary search tree",
+                  "description": "One node per row, no rebalancing. Logarithmic only while the shape stays balanced.",
+                  "pros": [
+                    "Ordered operations are available",
+                    "No rebalancing code to write"
+                  ],
+                  "cons": [
+                    "Ids arrive in order, so it degenerates into a chain and lookups become linear",
+                    "About thirty page-touching visits even when balanced"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 2,
+                    "complexity": 3,
+                    "scalability": 1
+                  }
+                },
+                {
+                  "id": "rb",
+                  "name": "In-memory red-black tree",
+                  "description": "Self-balancing ordered tree. Height at most twice log base two of n, bounded rotations per write.",
+                  "pros": [
+                    "Guaranteed logarithmic search and ordered iteration",
+                    "Cheap writes with a bounded repair"
+                  ],
+                  "cons": [
+                    "One node per row does not fit memory at a billion rows",
+                    "Each of about thirty visits may touch a different page"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 6,
+                    "scalability": 4
+                  }
+                },
+                {
+                  "id": "bplus",
+                  "name": "B+ tree on 8 KB pages",
+                  "description": "Fanout 512 with records in linked leaves. About four page reads per lookup and a sequential leaf walk for ranges.",
+                  "pros": [
+                    "Four page reads instead of about thirty node visits",
+                    "Range scans walk the linked leaf chain sequentially",
+                    "Wide nodes are designed for block storage"
+                  ],
+                  "cons": [
+                    "More complex split and merge logic",
+                    "Needs a page cache and a storage engine, so use one rather than write one"
+                  ],
+                  "metrics": {
+                    "cost": 7,
+                    "performance": 9,
+                    "complexity": 7,
+                    "scalability": 9
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). Two constraints bind. The workload needs ranges, which eliminates the hash index outright regardless of its lookup speed. And the data lives on block storage, where the currency is page reads rather than comparisons: a B+ tree with fanout 512 reaches a billion rows in about four levels, while any one-node-per-key tree needs about thirty visits that may each touch a different page. The plain binary search tree is additionally disqualified by the sorted id arrival, which turns it into a chain. The red-black tree is the right answer for an ordered index that fits in memory, and the wrong one here. Choose the B+ tree, which in practice means choosing a storage engine that already implements it.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dsa-heaps",
+      "title": "Heaps & Priority Queues",
+      "description": "The shape and order properties, the pointer-free array layout, sift-up and sift-down, the counting argument that makes bottom-up heapify linear, top-k and two-heaps patterns, heapsort, and decrease-key.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "heap",
+          "priority-queue",
+          "heapify",
+          "top-k",
+          "sift-down"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "dsa-bst-balanced",
+        "dsa-arrays"
+      ],
+      "content": {
+        "markdown": "A heap is the cheapest structure that answers one question well: what is the smallest thing in here right now. It does not keep everything sorted, it cannot search for an arbitrary key, and it does not support ordered iteration. What it does is give you the extreme element in constant time and let you insert or remove in logarithmic time, using nothing but an array. That narrow contract is exactly what a scheduler, a k-way merge, a top-k query and Dijkstra's algorithm need, which is why the heap is one of the most used structures you will ever write.\n\n## Two Properties, One Array\n\nA binary heap satisfies a shape property and an order property. The shape property is that the tree is complete: every level is full except possibly the last, which is filled from the left with no gaps. The order property is that every parent is no greater than its children, for a min-heap, or no less, for a max-heap. Note how much weaker the order property is than a binary search tree's: siblings are unordered, and the second-smallest element could be anywhere in the second level.\n\nThe shape property is what makes the array layout possible. Store the root at index zero, and for any index i the parent is at the floor of i minus one over two, the left child at two i plus one and the right child at two i plus two. Index 4 has parent 1 and children 9 and 10. There are no pointers at all: the tree is implicit in the arithmetic, which means no allocation per node, perfect cache locality at the top of the tree, and a structure you can serialise by copying the array.\n\n## Sift-Up and Sift-Down\n\nTwo primitives maintain the order property, and they mirror each other. Sift-up, used after appending a new element at the end, compares the element with its parent and swaps while it is smaller, climbing toward the root. It stops at the root or as soon as the parent is no greater. Its cost is at most the height, so logarithmic.\n\nSift-down, used after removing the root, moves the last element into the root slot, shrinks the array by one, and then repeatedly swaps it with its smaller child until both children are no smaller. Choosing the smaller child is load-bearing: swapping with the larger one would immediately break the order property on the other side. Its cost is also at most the height.\n\nPeek is a read of index zero and costs nothing. Insert is an append plus a sift-up. Extract-min is a root replacement plus a sift-down. That is the entire interface, and it is worth being able to write both primitives from memory because they are the substrate for several interview patterns.\n\n## Why Building a Heap Is Linear\n\nThe obvious way to build a heap from n unsorted elements is n inserts, each costing up to log n. That is n log n, and it is what most people assume heap construction costs. It is not the best you can do, and the reason is a beautiful piece of counting.\n\nBuild bottom-up instead: place all n elements in the array in any order, then sift-down every internal node, starting from the last parent and walking backwards to the root. The leaves need no work at all, and there are about n over two of them. The nodes one level up need at most one swap each, and there are about n over four. The next level needs at most two, and there are about n over eight. The total is n times the sum over h of h over two to the power h plus one, and that series converges to two. So the whole build is bounded by two n comparisons: linear, not linearithmic.\n\nThe asymmetry is the insight. Insert sifts up, and most nodes are deep, so most inserts climb a long way. Heapify sifts down, and most nodes are shallow, so most sift-downs are trivial. Same tree, same primitive family, different direction, different complexity class. At 100,000 elements the insert path costs 1,468,946 comparisons under the exact sum of floor of log base two of i, while heapify is bounded by 200,000: a factor of about 7.3, and the gap widens with n.\n\n{{widget:dsa-heaps-widget-1}}\n\n## Reading the Lab\n\nThe lab prices a priority-queue workload under a declared model. The default is 100,000 elements, k equal to 10, top-k, built by heapify, against a five-million-operation budget: build 200,000, extraction 320, total 200,320, verdict GOOD FIT. Set build to inserts and the build cost becomes 1,468,946, verdict BUILD WITH HEAPIFY, which is the linear-versus-linearithmic lesson made visible. Raise k to 50,000 and the bounded k-heap becomes cheaper than extracting from a full heap, verdict USE K-HEAP. Drop the budget to 100 thousand operations and the verdict is OVER BUDGET. The lab also prints the slot count for each strategy, because the k-heap's real advantage is often memory rather than comparisons.\n\n## Top-K and the Bounded Heap\n\nTo find the k largest of n elements you have two honest options. Build a heap of everything and extract k times, costing about two n plus two k log n. Or keep a min-heap of size k and stream the input: if a new element beats the heap's root, replace the root and sift down. That costs about two k plus, in the worst case, one comparison and one sift per remaining element, but it never holds more than k items.\n\nThe comparison count alone often favours the full heap when k is tiny. The memory bill favours the bounded heap decisively: k slots instead of n. When n is a stream you cannot hold at all, the bounded heap is not an optimisation, it is the only option that works, and that is the version worth knowing by heart.\n\n## Two Heaps for a Running Median\n\nKeep a max-heap of the lower half and a min-heap of the upper half, and keep their sizes within one of each other. The median is then either the root of the larger heap or the average of the two roots. Each insert goes into one heap, possibly moves its root across to the other, and rebalances by moving one root back, all logarithmic. This is the standard streaming-median pattern and it is worth recognising on sight, because the moment a problem says median of a stream, the two-heap shape is the answer.\n\n## Heapsort, and Why It Is Not the Default\n\nHeapsort is heapify followed by n extract operations, about two n plus two n log n comparisons, in place, with a guaranteed worst case and no quadratic cliff. That is a strictly better worst-case story than quicksort. It is still not the default library sort, because its memory access pattern jumps between distant array indices as it sifts, which defeats the cache, while quicksort's partition loop walks memory sequentially. The asymptotic guarantee is real and the constant factor is worse. Heapsort earns its place as introsort's fallback, where the guarantee is exactly what you need.\n\n{{widget:dsa-heaps-widget-2}}\n\n## Decrease-Key and the Index Map\n\nDijkstra and Prim need one operation the plain heap does not offer: lower the priority of an element already inside. Finding that element is a linear scan unless you maintain a map from element identity to array index, updated on every swap. With the map, decrease-key is a sift-up from a known position and costs log n. Without it, each decrease-key is linear and the whole algorithm quietly degrades. Many practical implementations skip the map entirely and push duplicate entries instead, ignoring stale ones when they are popped, trading a larger heap for simpler code. Both are defensible; know which one you are reading.\n\n## A Worked Heap by Hand\n\nInsert 5, 3, 8 and 1 into an empty min-heap. After 5 the array is just 5. Appending 3 gives 5, 3; index 1's parent is index 0, and 5 is greater than 3, so they swap, giving 3, 5. Appending 8 gives 3, 5, 8; its parent is 3, which is already smaller, so the sift-up stops immediately. Appending 1 gives 3, 5, 8, 1; index 3's parent is index 1 holding 5, so swap to get 3, 1, 8, 5, and then index 1's parent is index 0 holding 3, so swap again to get 1, 3, 8, 5. Two swaps, which is the height of the tree, exactly as the bound promises.\n\nNow extract the minimum. Return 1, move the last element 5 into the root slot and shrink to 5, 3, 8. The children of index 0 are 3 and 8; the smaller is 3, and 5 is greater, so swap to get 3, 5, 8. Index 1 has no children within the array, so the sift-down stops. Notice that choosing the larger child 8 instead would have produced 8, 3, 5, which looks like a heap at the root and is broken underneath.\n\n## A Worked Heapify by Hand\n\nTake the unsorted array 5, 3, 8, 1, 4. The last parent is at index one. Sift it down: its children are 1 and 4, the smaller is 1, so swap, giving 5, 1, 8, 3, 4. Move to index zero: its children are 1 and 8, the smaller is 1, so swap, giving 1, 5, 8, 3, 4; the moved 5 now sits at index one with children 3 and 4, so swap with 3, giving 1, 3, 8, 5, 4. Three swaps and six comparisons for five elements, comfortably inside the two n bound of ten. Half the nodes were leaves and were never touched, which is the whole reason this is linear rather than linearithmic.\n\n## Merging K Sorted Streams\n\nA heap of size k holding the current head of each of k sorted streams is the standard k-way merge. Pop the smallest, emit it, and push the next element from the stream it came from. Each of N total elements costs one extract and one insert, so about two N log k comparisons. Merging one hundred streams holding a million elements in total costs roughly fourteen million comparisons, while merging them one at a time into a growing accumulator re-reads the accumulated prefix every time and costs about fifty million. The heap version also uses k slots rather than a growing buffer, which is why external sorts and log-structured storage engines are built around exactly this loop.\n\n## Failure Mode: The Heap That Sifted With the Wrong Child\n\nSymptom: extract-min returns elements out of order after a few operations, while peek looks correct. Diagnosis: sift-down swaps with the left child unconditionally rather than with the smaller of the two, so the larger child ends up above a smaller one and the order property is broken below the root. The bug hides on small inputs and on heaps where the left child happens to be smaller. Fix: compare the two children first and pick the smaller, and add a property test that extracts everything and asserts the sequence is non-decreasing, which catches this in one line where example tests miss it.\n\n## Honest Scope\n\nThe operation counts are a declared model: heapify is priced at its two n upper bound and the insert path at the exact sum of floor of log base two of i, which is the number of levels climbed in the worst case rather than a measured average. Real sift-down implementations often move the hole down without swapping and do one final sift-up, which halves the comparison count; that refinement is named, not modelled. Fibonacci heaps offer constant amortised decrease-key and are awareness only. The transferable content is the array arithmetic, the two primitives, the bottom-up counting argument and the pattern recognition.\n\n## Check Yourself\n\nWithout scrolling: state the shape and order properties, give the parent and child index formulas, explain why sift-down must choose the smaller child, reproduce the counting argument that makes bottom-up heapify linear, and name the two structures you would use for a streaming median and for top-k over a stream you cannot store.\n\n## Key Takeaways\n- A heap is a complete tree in an array with no pointers; parent and child positions are arithmetic.\n- Insert is append plus sift-up, extract is root replacement plus sift-down, peek is free, and search is not supported.\n- Bottom-up heapify is linear because most nodes are shallow, while n inserts is linearithmic because most nodes are deep.\n- A bounded k-heap wins on memory and is the only option for a stream; two heaps give a running median.\n- Decrease-key needs an index map or a duplicate-entry strategy, or the algorithm quietly becomes linear per update.",
+        "widgets": [
+          {
+            "id": "dsa-heaps-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "label": "Heap build and top-k cost lab",
+              "initialState": "n=100000 k=10 op=topk build=heapify budget=5000",
+              "processFunction": "function process(input) {\n  var KEYS = ['n', 'k', 'op', 'build', 'budget'];\n  var DEF = { n: 100000, k: 10, op: 'topk', build: 'heapify', budget: 5000 };\n  var text = String(input == null ? '' : input);\n  var tokens = text.split(/[\\s,]+/).filter(function (t) { return t.length > 0; });\n  var notes = []; var seen = {}; var RAW = {}; var pending = '';\n  function assign(key, val) {\n    if (KEYS.indexOf(key) === -1) { notes.push('unknown key ' + key + ' ignored'); return; }\n    if (seen[key]) return; seen[key] = true; RAW[key] = val;\n  }\n  function drop() { if (pending) { notes.push('dangling key ' + pending + ' ignored'); pending = ''; } }\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (t === '=' || t === ':') continue;\n    var s = t.search(/[=:]/);\n    if (s > 0) { var k = t.slice(0, s); var v = t.slice(s + 1); drop(); if (v.length === 0) { pending = k; } else { assign(k, v); } }\n    else if (s === 0) { if (pending) { assign(pending, t.slice(1)); pending = ''; } else { notes.push('stray separator ignored'); } }\n    else if (pending) { assign(pending, t); pending = ''; }\n    else { pending = t; }\n  }\n  drop();\n  function num(key, lo, hi) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (!/^[0-9]+$/.test(rawv)) { notes.push('guard: ' + key + ' must be a whole number'); return DEF[key]; }\n    var v = parseInt(rawv, 10);\n    if (v < lo || v > hi) { notes.push('guard: ' + key + ' must be ' + lo + '..' + hi); return DEF[key]; }\n    return v;\n  }\n  function pick(key, allowed) {\n    var rawv = RAW[key];\n    if (rawv === undefined) return DEF[key];\n    if (allowed.indexOf(rawv) === -1) { notes.push('guard: ' + key + ' must be ' + allowed.join(' or ')); return DEF[key]; }\n    return rawv;\n  }\n  var n = num('n', 1, 1000000);\n  var k = num('k', 1, 1000000);\n  var budget = num('budget', 1, 100000);\n  var op = pick('op', ['topk', 'sort']);\n  var build = pick('build', ['heapify', 'inserts']);\n  if (k > n) { notes.push('guard: k cannot exceed n'); k = n; }\n  var lgRaw = 0; var p = 1; while (p * 2 <= n) { p = p * 2; lgRaw++; }\n  var lg = lgRaw < 1 ? 1 : lgRaw;\n  var lgk = 0; var q = 1; while (q < k) { q = q * 2; lgk++; } if (lgk < 1) lgk = 1;\n  var insertSum = (n + 1) * lgRaw - 2 * p + 2;\n  var heapifyCost = 2 * n;\n  var buildCost = build === 'heapify' ? heapifyCost : insertSum;\n  var extractCost = op === 'sort' ? 2 * n * lg : 2 * k * lg;\n  var total = buildCost + extractCost;\n  var kheapCost = 2 * k + (n - k) * (1 + lgk);\n  var best = op === 'topk' ? Math.min(total, kheapCost) : total;\n  var verdict;\n  if (best > budget * 1000) verdict = 'OVER BUDGET';\n  else if (build === 'inserts' && insertSum > heapifyCost) verdict = 'BUILD WITH HEAPIFY';\n  else if (op === 'topk' && kheapCost < total) verdict = 'USE K-HEAP';\n  else verdict = 'GOOD FIT';\n  var lines = [];\n  lines.push('config n=' + n + ' k=' + k + ' op=' + op + ' build=' + build + ' budget=' + budget + 'k');\n  lines.push('build=' + buildCost + ' (heapify bound=' + heapifyCost + ' insert sum=' + insertSum + ')');\n  lines.push('extract=' + extractCost + ' total=' + total + ' k-heap alternative=' + kheapCost);\n  lines.push('slots: full heap=' + n + ' bounded heap=' + k);\n  lines.push('verdict: ' + verdict);\n  for (var j = 0; j < notes.length; j++) lines.push(notes[j]);\n  return lines.join(String.fromCharCode(10));\n}"
+            }
+          },
+          {
+            "id": "dsa-heaps-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A job scheduler holds about one million pending tasks. It inserts constantly, pulls the earliest-due task many times per second, and must reprioritise a task already in the queue when an operator escalates it. Pick the backing structure.",
+              "options": [
+                {
+                  "id": "unsorted",
+                  "name": "Unsorted array",
+                  "description": "Append in constant time; find the minimum by scanning every element.",
+                  "pros": [
+                    "Insert is a single append",
+                    "Trivial to implement"
+                  ],
+                  "cons": [
+                    "Each extract scans one million entries, so a thousand extracts per second is a billion comparisons",
+                    "Reprioritising also needs a scan to find the task"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 1,
+                    "complexity": 1,
+                    "scalability": 1
+                  }
+                },
+                {
+                  "id": "sorted",
+                  "name": "Sorted array",
+                  "description": "Keep the array ordered so the minimum is always at one end.",
+                  "pros": [
+                    "Extract-min is constant time",
+                    "Ordered iteration is free"
+                  ],
+                  "cons": [
+                    "Each insert shifts about 500,000 elements on average",
+                    "The insert rate is the dominant cost here, so this is the wrong trade"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 3,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "heap",
+                  "name": "Binary heap with an index map",
+                  "description": "Array heap plus a map from task id to array position, updated on every swap.",
+                  "pros": [
+                    "Insert, extract-min and decrease-key are all about twenty steps at a million tasks",
+                    "No pointers, one contiguous array, cache-friendly at the top"
+                  ],
+                  "cons": [
+                    "The index map must be maintained on every swap or decrease-key silently scans",
+                    "No ordered iteration and no arbitrary search"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 9,
+                    "complexity": 5,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "tree",
+                  "name": "Balanced search tree",
+                  "description": "A red-black tree keyed by due time, giving ordered access to everything.",
+                  "pros": [
+                    "Logarithmic insert, extract-min and reprioritise",
+                    "Also supports ordered iteration and range queries the heap cannot"
+                  ],
+                  "cons": [
+                    "One allocated node per task and pointer chasing on every step",
+                    "More memory and a larger constant than the array heap for the same three operations"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                }
+              ],
+              "explanation": "Metric direction: cost and complexity are penalties (lower is better); performance and scalability are gains (higher is better). The binding fact is that all three operations are hot: insert, extract-min and decrease-key. The unsorted array makes extract linear, the sorted array makes insert linear, and at a million tasks either choice costs six orders of magnitude more work per operation than a logarithmic structure. Between the two logarithmic options the heap wins on the operations actually required: about twenty steps, one contiguous array, no per-node allocation. The balanced tree is the honest answer only if you also need ordered iteration or range queries over due times, which this workload does not. Choose the heap, and pay for the index map, because without it decrease-key degrades to a linear scan and quietly erases the whole advantage.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
