@@ -1,0 +1,299 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "spring-boot",
+    "title": "Spring Boot",
+    "description": "Enterprise Java with Spring: the IoC/DI container and AOP, Boot autoconfiguration and actuators, Spring MVC, Hibernate/JPA and Spring Data, Spring Security with OAuth2/JWT, Spring Cloud microservices, and testing - reusing the backend engineering fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "sb06-testing",
+    "title": "Testing & Spring Interview",
+    "order": 60,
+    "description": "The exit of the track: how Spring tests actually work - slices that load only what a question needs, the application-context cache whose key decides suite speed, MockMvc that drives the web layer without a socket, and Testcontainers for the paths that earn real infra - then a timed Spring architecture interview with an offline bank across the container, data, security, and cloud."
+  },
+  "lessons": [
+    {
+      "id": "sb-testing",
+      "title": "Testing Spring: @SpringBootTest, MockMvc, @MockBean, JPA Tests",
+      "description": "Slices versus a full context, the application-context cache and the key that decides suite speed, MockMvc without a socket, DataJpaTest and the dialect trap, Testcontainers for the paths that earn it, and a worked order-service pyramid - with a context-cache-key drill and a testing-strategy trade-off.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "testing",
+          "springboottest",
+          "mockmvc",
+          "mockbean",
+          "testcontainers"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-resilience-observability",
+        "be-testing-pyramid",
+        "be-test-doubles",
+        "be-cicd"
+      ],
+      "content": {
+        "markdown": "A Spring test is mostly a question about wiring, not about logic. A plain unit test of a discount rule needs no framework: you call the method and check the number. But most Spring bugs do not live in the method body. They live in the space between objects - a bean that was never injected, a transaction that never started because a proxy was bypassed, a JSON field that serializes under the wrong name, a query that runs on the test database and fails on the real one. This lesson is about choosing the cheapest test that can actually see the failure you are worried about, and about the one performance fact, the application-context cache, that decides whether your suite finishes in seconds or in minutes. The backend testing-pyramid and test-doubles lessons supply the theory; here it becomes Spring annotations, a cache key you can compute, and a strategy you can defend in a review.\n\n## The Three Questions a Spring Test Answers\n\nEvery Spring test is really asking one of three questions. First, does the wiring hold: do the beans exist, are the dependencies injected, does the transaction advice actually run, does the security filter chain let this request through. Second, does the data access hold: does the generated SQL do what you think, does the mapping round-trip, does the query use the index, does it behave the same on the production database dialect. Third, does the HTTP contract hold: does the controller bind the request, validate it, serialize the response with the right field names and status codes. A test that cannot see the question you care about is theatre, however green it looks. The whole discipline is matching the test's scope to the question, so you pay for exactly the machinery that can answer it and no more.\n\n## Slices: Load Only What the Question Needs\n\nSpring Boot ships test slices that load a subset of the application context. The full annotation, SpringBootTest, starts the entire application context and, optionally, a real embedded server on a random port; it is the integration test, the one that proves the whole thing boots and the pieces connect. WebMvcTest loads only the web layer - controllers, controller advice, the MVC infrastructure, filters - and not your repositories or services, so it is fast and focused on the HTTP contract. DataJpaTest loads only entities and repositories, configures a database, and wraps each test in a transaction that rolls back. JsonTest loads only the JSON serializers to check that an object maps to the bytes you expect. Each slice is a deliberate narrowing: it refuses to load the parts of the system irrelevant to its question, which is what makes it both fast and honest about what it proves.\n\n## The Context Cache and Its Key\n\nHere is the fact that governs suite speed. Building an application context is expensive - component scanning, bean instantiation, autoconfiguration, database setup - often a second or several. Spring does not pay that per test. It builds a context once for a given configuration and caches it, reusing it across every test class that shares the same configuration. The cache key is the merged context configuration: the component classes or locations, the active profiles, the property-source properties, the context initializers, the set of MockBean and SpyBean definitions, and the web environment. Two test classes reuse one cached context if and only if every part of that key matches. The default cache holds thirty-two contexts and evicts the least recently used when it fills.\n\nCompute the consequence rather than guessing. Forty test classes that all share one configuration build one context, pay the startup once, and reuse it thirty-nine times. Forty classes that each declare a different MockBean build forty distinct contexts, because the mock set is part of the key, so you pay forty startups before a single assertion runs. At two seconds a context that is eighty seconds of pure startup, and it is the most common reason a Spring suite feels slow while every individual test reports a few milliseconds. The drill below is exactly this computation: count the distinct contexts a set of test configurations forces.\n\n{{widget:sb-testing-widget-1}}\n\n## MockBean and Why It Busts the Cache\n\nMockBean replaces a bean in the context with a Mockito mock and registers it as part of the cache key, which is why two classes that mock different beans cannot share a context. It is the right tool for isolating a controller from its service, and the wrong tool to sprinkle everywhere, because each unique combination multiplies your context builds. The discipline is to align configurations so classes share contexts, push mocks down to the few tests that truly need them, and prefer a slice - which loads less and starts faster - over a full context with a pile of mocks. When you must mock, mock the same set across the classes that can share it, so the cache does the work it was designed to do.\n\n## MockMvc: The Controller Without a Socket\n\nAutoConfigureMockMvc gives you a MockMvc that drives the DispatcherServlet directly, with no network port opened. You perform a request, and it runs the real argument resolvers, message converters, validation, and controller advice, then lets you assert on status, headers, and the JSON body. With the security-test support it also runs the real filter chain, so a 401 versus 403 versus 200 is exercised, not assumed. This is the sweet spot for the HTTP contract: it is faithful to everything the web layer does, and it is fast because it skips the socket and the rest of the application. A WebMvcTest plus MockMvc plus a mocked service is the canonical controller test, and it answers the third question completely while refusing to pay for the data layer it does not need.\n\n## DataJpaTest and the Dialect Trap\n\nDataJpaTest scans only entities and repositories, configures an embedded database by default, and rolls each test back so tests do not pollute one another. It is fast and isolated and perfect for checking a derived query or a mapping. The trap is the embedded database. H2 is not Postgres. Dialect-specific SQL, sequence handling, JSON and array columns, case sensitivity, and locking all differ, so a query that passes on H2 can fail on the production engine. The fix is not to abandon the slice but to swap its database: point DataJpaTest at a real Postgres through Testcontainers for the queries whose dialect behavior is the risk, and keep the embedded database for the simple mappings where it is genuinely equivalent.\n\n## Testcontainers: Real Infra for the Paths That Earn It\n\nTestcontainers starts a real dependency - Postgres, a message broker, a cache - in a Docker container for the duration of the test, and Spring wires itself to that real instance. It is the highest-fidelity answer to the data and integration questions, because it exercises the actual dialect and the actual broker semantics rather than a convenient stand-in. The cost is real: Docker must be available in CI, container startup adds seconds, and you own the lifecycle. So spend it deliberately. Use Testcontainers for the few paths where the real database or broker behavior is the thing that breaks, and use fast slices for everything else. A suite that runs every controller against a fresh container is as wasteful as one that mocks the database entirely; the judgement is in the allocation.\n\n## Worked Example: The Order Service Pyramid\n\nTake an order service with a REST controller, a JPA repository over Postgres, and a synchronous call to a payment provider. The controller gets a WebMvcTest with MockMvc and a mocked service: dozens of fast tests covering binding, validation, status codes, and the security rules. The repository gets a DataJpaTest, and the one custom reporting query that uses Postgres-specific syntax runs against a Testcontainers Postgres so the dialect is real. The payment client gets a contract or stub test at the HTTP seam, not a real charge. Finally, one SpringBootTest smoke boots the whole context and hits a single real endpoint, proving the wiring connects. Many fast slices, a handful of container tests, one smoke: the pyramid shape, priced so CI stays quick and the failures that matter are actually seen.\n\n{{widget:sb-testing-widget-2}}\n\n## Failure Mode: The Green Suite That Proves Nothing\n\nTwo opposite mistakes produce the same incident. The first mocks every collaborator: the suite runs in milliseconds and proves nothing about wiring, SQL, serialization, or security, so it stays green while production breaks on a missing bean or a wrong column name. The second uses SpringBootTest for everything with a different MockBean per class: forty context builds make CI crawl, and the embedded database still hides the Postgres-specific bug. Both are the same failure wearing different clothes - the test does not exercise the failure it claims to guard. The prevention is to name, for each test, the question it answers, and to check that the scope can actually see that question: a mock cannot see wiring, an embedded database cannot see a dialect, and a slice cannot see cross-layer integration.\n\n## Web Environment: Mock Versus a Real Port\n\nSpringBootTest takes a webEnvironment. MOCK, the default, builds a mock servlet environment so MockMvc works without a socket; it is fast and right for most integration tests. RANDOM_PORT starts a real embedded server on a free port, and you call it with TestRestTemplate over real HTTP, which is what you want when the thing under test is the server itself - filters that only run on a real request, error pages, compression. DEFINED_PORT pins a fixed port, and NONE skips the web layer entirely. The choice is part of the context cache key, so a class using RANDOM_PORT cannot share a context with one using MOCK; pick the environment per question and keep it consistent across the classes that can share it.\n\n## Transactions in Tests: The Rollback You Did Not Expect\n\nDataJpaTest and a SpringBootTest marked Transactional wrap each test in a transaction that rolls back at the end, which keeps tests independent. The trap is that rollback changes what the code under test can see. A method that opens its own transaction with REQUIRES_NEW, or work handed to another thread, runs outside the test transaction and cannot see its uncommitted writes, so a test that passes synchronously can fail when the real code is asynchronous. Flush is not commit: the persistence context may hold changes a second transaction cannot read until commit. When you genuinely need committed state, mark the test to commit or split it into an integration test that owns its data lifecycle; do not paper over the mismatch with a sleep.\n\n## Filling the Slice: Import and Test Configuration\n\nA slice deliberately omits collaborators, so a WebMvcTest whose controller needs a service will fail to start until you provide one. MockBean supplies a mock; Import brings in a real component or a TestConfiguration that defines exactly the beans the slice needs. Prefer a real, narrow TestConfiguration when the collaborator is simple and part of the question, and a mock when it is a boundary you want to control. The mistake is to reach for SpringBootTest to make the error go away, which loads the whole application to satisfy one missing bean and quietly turns a fast slice into a slow integration test.\n\n## Honest Scope\n\nNothing here runs a JVM in your browser. The drill models Spring's context-cache-key rule in plain JavaScript so you can compute distinct-context counts; it is a declared model, not a measurement of your machine. Annotation names, defaults, and the exact slice contents drift between Boot versions, so read the reference for your version before quoting a detail in a review; the cache-key composition, the slice contract, and the dialect trap are the stable parts. Testcontainers lifecycle, consumer-driven contract testing, and mutation testing are each their own lesson, and the security filter chain's internals belong to the security module.\n\n## Check Yourself\n\nWithout scrolling: name the three questions a Spring test answers and the slice that answers each; explain why two classes with different MockBean fields build two contexts; compute the startup cost of forty distinct contexts at two seconds each; and say why a query that passes on H2 can still fail in production.\n\n## Key Takeaways\n\n- Match the test's scope to the question: wiring, data, or HTTP contract - a test that cannot see the failure is theatre.\n- Slices load only what they need: WebMvcTest for the web layer, DataJpaTest for persistence, JsonTest for serialization, SpringBootTest for the whole thing.\n- Spring caches the context by its full merged configuration, including the MockBean set and the web environment; differences build new contexts, and the default cache holds thirty-two.\n- MockMvc drives the real web layer without a socket; DataJpaTest rolls back but its embedded database is not your production dialect.\n- Spend Testcontainers on the few paths where real dialect or broker behavior is the risk, and keep fast slices for the rest.\n- A suite that mocks everything proves no wiring; a suite of full contexts with scattered mocks is slow and still hides the dialect bug - both are the same failure.\n",
+        "widgets": [
+          {
+            "id": "sb-testing-widget-1",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "brokenCode": "function contextBuilds(classes) {\n  var seen = {};\n  var builds = 0;\n  for (var i = 0; i < classes.length; i++) {\n    var c = classes[i];\n    var key = c.cfg + '|' + c.profiles;\n    if (!seen[key]) { seen[key] = true; builds++; }\n  }\n  return builds;\n}",
+              "hint": "Spring caches the ApplicationContext by its full merged configuration, so two test classes share one cached context only when every part of the key matches. The MockBean set and the web environment are both part of that key. Which fields is this key dropping?",
+              "testCases": [
+                "contextBuilds([{cfg:'full',mocks:'',web:'MOCK',profiles:''}]) => 1",
+                "contextBuilds([{cfg:'full',mocks:'',web:'MOCK',profiles:''},{cfg:'full',mocks:'',web:'MOCK',profiles:''}]) => 1",
+                "contextBuilds([{cfg:'full',mocks:'',web:'MOCK',profiles:''},{cfg:'full',mocks:'repo',web:'MOCK',profiles:''}]) => 2",
+                "contextBuilds([{cfg:'full',mocks:'',web:'MOCK',profiles:''},{cfg:'full',mocks:'',web:'RANDOM_PORT',profiles:''}]) => 2",
+                "contextBuilds([{cfg:'full',mocks:'',web:'MOCK',profiles:''},{cfg:'full',mocks:'',web:'RANDOM_PORT',profiles:''},{cfg:'full',mocks:'a',web:'MOCK',profiles:''}]) => 3",
+                "contextBuilds([{cfg:'full',mocks:'',web:'MOCK',profiles:'dev'},{cfg:'full',mocks:'',web:'MOCK',profiles:'prod'}]) => 2"
+              ],
+              "title": "Fix the context cache key"
+            }
+          },
+          {
+            "id": "sb-testing-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A Spring Boot order service has a REST controller, a JPA repository over Postgres, and a synchronous call to an external payment provider. The suite must gate every pull request. Choose the testing strategy. Metric direction: cost and complexity are penalties (lower is better); performance (feedback speed) and scalability (confidence that survives a growing suite) are gains (higher is better).",
+              "options": [
+                {
+                  "id": "full",
+                  "name": "Full SpringBootTest for every test",
+                  "description": "Start the whole application context for each test class, use an embedded H2 database, and drive controllers with MockMvc.",
+                  "pros": [
+                    "Highest wiring fidelity: the whole context boots and the pieces connect",
+                    "One annotation to learn, no slice boundaries to reason about"
+                  ],
+                  "cons": [
+                    "A different MockBean per class busts the thirty-two-entry context cache, so CI rebuilds contexts constantly",
+                    "H2 hides Postgres-specific SQL, so dialect bugs pass"
+                  ],
+                  "metrics": {
+                    "cost": 8,
+                    "performance": 3,
+                    "complexity": 5,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "slices",
+                  "name": "Slice tests plus a thin full-context smoke",
+                  "description": "WebMvcTest for controllers, DataJpaTest for repositories, and one SpringBootTest smoke that boots the whole context.",
+                  "pros": [
+                    "Fast feedback: each slice loads only what its question needs",
+                    "A smoke still catches cross-layer wiring"
+                  ],
+                  "cons": [
+                    "Slices miss integration between layers the smoke does not cover",
+                    "The embedded database still hides dialect-specific behavior"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "containers",
+                  "name": "Slices plus Testcontainers for the critical paths",
+                  "description": "Fast slices for the many, a real Postgres and broker in Docker for the few integration-critical paths, and a thin smoke.",
+                  "pros": [
+                    "Real dialect and real broker behavior on the paths that actually break",
+                    "Bounded cost: containers only where the risk is real"
+                  ],
+                  "cons": [
+                    "Docker must be available in CI and container startup adds seconds",
+                    "A container lifecycle to own and keep reliable"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "mocks",
+                  "name": "Pure unit tests, mock every collaborator",
+                  "description": "Plain Mockito with no Spring context: every dependency is a mock and nothing wires together.",
+                  "pros": [
+                    "Milliseconds per test and no infrastructure to run",
+                    "Trivial to run anywhere, even without Docker"
+                  ],
+                  "cons": [
+                    "Proves nothing about wiring, SQL, serialization, or the security filter chain",
+                    "Green suite, production breaks on a missing bean or a wrong column"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 2
+                  }
+                }
+              ],
+              "explanation": "Name the binding axis before scoring: it is what each level can prove versus its cost, not raw speed. Mocking everything is the cheapest and fastest and is exactly the trap - it scores best on feedback speed and worst on confidence, because a mock cannot see wiring, an embedded database cannot see a dialect, and no context means the security chain never runs. Full SpringBootTest for everything is the opposite trap: maximum fidelity, but a different MockBean per class misses the context cache and CI crawls, while H2 still hides the Postgres bug. The defensible default is the pyramid - fast slices for the many, Testcontainers on the few paths where real dialect or broker behavior is the risk, and one smoke for wiring. State which question each test answers and why the fastest option is not automatically the right one.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sb-spring-interview",
+      "title": "Spring Architecture Interview",
+      "description": "A timed senior mock across the container, persistence, security, and cloud: the five scored axes, the forty-five minute protocol, worked reps on the slow-suite and self-invocation questions, the memorized-answer failure mode, and a six-question offline interview bank - plus an injection-style trade-off.",
+      "metadata": {
+        "difficulty": "advanced",
+        "estimatedMinutes": 45,
+        "tags": [
+          "interview",
+          "spring",
+          "architecture",
+          "mock",
+          "ioc"
+        ],
+        "version": "1.0.0"
+      },
+      "prerequisites": [
+        "sb-testing",
+        "be-interview-system"
+      ],
+      "content": {
+        "markdown": "A Spring architecture interview is a conversation in which another engineer watches you reason about a framework you claim to know. It is not a trivia quiz. The interviewer asks why a bean failed to start, why a transaction did not roll back, why a suite is slow, or how you would revoke a token, and then pushes on your answer until they find the edge of your understanding. What they are sampling is whether you know the machinery - the container, the proxy, the cache, the filter chain - well enough to predict its behavior under a change, and whether you can say what a choice costs. This lesson rehearses that round across the whole track: the container and injection, persistence and transactions, security, and the cloud and resilience layer. The interview widget runs a timed mock with an offline bank, so the rehearsal works with no provider configured.\n\n## What the Round Actually Scores\n\nA useful rubric weights five axes. Mechanism is thirty points: do you know what the container, the proxy, or the cache is actually doing, not just the annotation name. Diagnosis is twenty-five: given a symptom, can you name the cause and the test that would confirm it. Trade-off judgement is twenty: can you state what an option costs and when it is the wrong choice. Communication is fifteen: do you clarify the question, reason out loud, and admit what you do not know. Correctness under follow-up is ten: does your answer survive the second and third question, or collapse. The weights sum to one hundred, and notice what is absent - memorizing annotation lists scores nothing, because the interviewer is probing the model behind the annotations, not the vocabulary.\n\n## The Forty-Five Minute Protocol\n\nBudget the clock. Five minutes to clarify the scenario and agree the constraints out loud - is this a monolith or a fleet, is the database relational, what is the latency budget. Ten minutes on the first question, reasoning from mechanism to answer. Then rotate through the areas, spending roughly seven minutes each, always stating the mechanism before the recommendation. Reserve the last five minutes to summarize your decisions and name their costs. Candidates who answer with an annotation name and stop spend the round shallow; the points are in the because, and the because is the mechanism. If the round is thirty minutes, compress each segment rather than dropping an area, because breadth across the container, data, security, and cloud is exactly what a Spring architecture round samples.\n\n{{widget:sb-spring-interview-widget-1}}\n\n## Container and Injection Questions\n\nExpect the circular dependency. Two beans that need each other in their constructors cannot be created: the container is partway through building the first when it needs the second, which needs the first, and it throws rather than looping. Constructor injection surfaces this at startup, which is a feature - it turns a latent design problem into a loud failure. The fixes are to extract the shared logic into a third bean, to mark one injection point Lazy so a proxy is injected and resolved later, or to redesign the dependency to be one-directional, often with an application event. Setter injection can mask the cycle, but Boot disables circular references by default, so masking it is not a fix. Then expect injection style: constructor injection makes required dependencies explicit and fields final, and a growing constructor is a visible smell; field injection is concise but hides dependencies and cannot be unit-tested without reflection or a container.\n\n## Persistence and Transaction Questions\n\nExpect the N plus one. Listing twenty orders, each with a lazy collection of line items, issues one query for the orders and one per order for its items - twenty-one statements. Name the mechanism, then give fixes with their costs: a join fetch collapses it to one query but breaks pagination, because Hibernate paginates the cartesian result in memory; a batch size turns the N into a handful of batched queries and keeps pagination; a projection or DTO query fetches exactly the columns you need. Then expect the self-invocation trap. A Transactional method called from another method of the same bean does not start a transaction, because Spring applies the annotation through a proxy and a this-dot call bypasses the proxy. The same proxy model explains why the annotation is ignored on private or final methods. The fix is to move the method to another bean, inject the proxy of self, or use compile-time weaving - not to add another annotation and hope.\n\n## Security Questions\n\nExpect token revocation. A self-contained JWT is valid by its signature until it expires, and a resource server validates it locally without consulting the issuer per request, so a revoked token is honored until expiry. That is the binding trade-off: pure stateless JWT wins throughput and loses the revocation window. The strategies are short-lived access tokens with refresh, which bounds the window to the access-token lifetime; opaque tokens with introspection, which checks authority per request at the cost of latency and a dependency; or a denylist keyed by token id checked per request, which reintroduces state. Expect the filter chain too: it is an ordered list, first match wins, and a rule declared too broadly shadows a later specific one, which is the same ordering discipline as the MVC handler mapping and the gateway routes.\n\n## Cloud and Resilience Questions\n\nExpect the retry storm. A Feign call to a slow dependency times out, retries multiply the load, and the worker pool saturates. The containment is the Resilience4j decorator order: retry sits outside the circuit breaker, which sits outside the time limiter and bulkhead. Because retry is outside, every attempt is a separate recorded call, so a three-attempt request contributes three entries to the breaker window and it opens sooner than request volume suggests; once open, it rejects fast and a fallback answers. Expect discovery staleness: Eureka is a cached, eventually consistent registry, so a dead instance lingers for the lease plus the eviction timer plus the client fetch interval, which is why the call path must tolerate dead instances rather than trust the registry. The mechanism, not the annotation, is the answer.\n\n## Worked Rep: Why Is CI Slow\n\nThe interviewer says two SpringBootTest classes each run fast but the suite crawls. Reason from mechanism. Spring caches the application context by its merged configuration, and the MockBean set is part of that key, so two classes with different mocks build two contexts instead of sharing one. Each context build is a second or more of scanning and autoconfiguration. The diagnosis is a cache miss per class; the confirmation is the context-cache statistics in the test logs. The fix is to align configurations so classes share contexts, prefer slices that load less, and isolate mocks to the few tests that need them. Say the number: forty distinct contexts at two seconds is eighty seconds of startup before any assertion, which is the whole slowdown.\n\n## Worked Rep: The Transaction That Did Not Roll Back\n\nThe interviewer shows a service where a public method calls a Transactional method on the same bean and the rollback never happens. Do not guess at propagation first. State the proxy model: the annotation is applied by a proxy that wraps the bean, and a call from inside the bean to another of its own methods goes through this, not the proxy, so no transaction advice runs. The confirmation is to check whether the call crosses the proxy boundary. The fix is to move the transactional method to a separate bean so the call goes through its proxy, or to inject the bean's own proxy. Naming the mechanism before the fix is what separates a senior answer from a memorized one, and it is exactly what the follow-up - why is it ignored on a private method - is testing.\n\n{{widget:sb-spring-interview-widget-2}}\n\n## Bean Scope and State Questions\n\nExpect the shared-field bug. The default bean scope is singleton, one instance per container, so a mutable field on a service is shared by every request thread and a read-modify-write on it loses updates under concurrency - the same race the backend concurrency lesson priced. The fix is to keep services stateless and pass state as parameters or method-local variables, not to reach for a wider scope. Expect scope questions: request and session scopes create an instance per request or session, and injecting a shorter-lived bean into a singleton needs a scoped proxy so the singleton resolves the current instance at call time rather than capturing one at construction. A prototype injected into a singleton is resolved once, at construction, which is the trap - the singleton holds one prototype forever unless a proxy or a lookup intervenes.\n\n## Autoconfiguration and Starter Questions\n\nExpect how a starter works. A starter is a curated set of dependencies plus autoconfiguration that activates on conditions: a class on the classpath, a missing bean, a property. The user-bean-wins rule is ConditionalOnMissingBean - declare your own bean and the autoconfigured one backs off, which is why defining a DataSource overrides the default. When wiring surprises you, the conditions evaluation report, printed in debug, says exactly which autoconfigurations matched and which did not and why, so you read it rather than guess. Expect the version question too: a starter's managed versions are a tested set, and overriding one dependency's version can pull an untested combination, which is why you override deliberately and rarely.\n\n## Failure Mode: The Memorized Answer That Collapses\n\nThe common failure is an answer that is a keyword rather than a model. The candidate says use Transactional for rollback, and the interviewer asks why it did not roll back on a self-call, and there is nothing underneath. Or they say JWT is stateless and scalable, and the interviewer asks how they revoke one in five seconds, and the scalability claim meets the revocation wall. The prevention is to learn each feature as a mechanism with a cost: the proxy and its self-invocation blind spot, the cache and its key, the filter chain and its order, the token and its revocation window. An answer built on a mechanism survives the follow-up because you can derive the next step; an answer built on a keyword dies at the first why.\n\n## The Practice Protocol\n\nRehearse the way you will be tested. Answer out loud, from mechanism to recommendation to cost, on a clock. For each feature, write the one-sentence mechanism and the one failure it causes, then say both without notes. Do a timed mock with the offline bank below and record yourself; listen for the places you said an annotation name instead of a because. Revisit cold after a few days, because an answer you can follow is not an answer you can produce under pressure. Cover breadth - container, data, security, cloud - rather than drilling one area, since the round samples all four and a shallow area is where the follow-up goes.\n\n## Honest Scope\n\nThe rubric weights and time budgets here are declared rehearsal structure, not a measurement of any company's process. The interview widget's questions and model answers are authored, so the self-run form is a genuine rehearsal rather than a placeholder; a live provider, if you configure one, is a separate path whose behavior is yours to verify. The Spring mechanisms named - the proxy, the context cache, the filter chain, the decorator order - are stable across versions, but exact annotation names, defaults, and property keys drift, so confirm them against the reference for your version before quoting a number in a real review.\n\n## Check Yourself\n\nClose the page and answer aloud: why does constructor injection surface a circular dependency at startup, why does a self-invoked Transactional method not roll back, why do two classes with different MockBean fields slow the suite, how would you revoke a JWT within seconds and what does it cost, and why does a three-attempt request open the breaker sooner than request volume suggests.\n\n## Key Takeaways\n\n- The round scores mechanism, diagnosis, trade-off judgement, communication, and survival under follow-up - not annotation vocabulary.\n- Answer from mechanism to recommendation to cost; the because is where the points are.\n- The proxy explains self-invocation and private-method blind spots; the cache key explains slow suites; the filter order explains shadowed rules.\n- A self-contained JWT cannot be revoked without a strategy that costs latency, state, or a short expiry - name the binding axis.\n- Resilience4j records every retry attempt, so the breaker opens on attempts, not requests; discovery is a stale hint, so the call path must tolerate it.\n- Learn each feature as a mechanism with a cost, and a memorized answer becomes one that survives the follow-up.\n",
+        "widgets": [
+          {
+            "id": "sb-spring-interview-widget-1",
+            "type": "socratic-chat",
+            "props": {
+              "mode": "interview",
+              "topic": "Spring Boot architecture: IoC, data, security, and cloud",
+              "difficulty": "senior",
+              "timeLimit": 45,
+              "maxQuestions": 6,
+              "challengeQuestions": [
+                {
+                  "question": "A Spring Boot service fails to start with a circular dependency between two beans that need each other in their constructors. Explain what the container is doing, why constructor injection surfaces this at startup, and three ways to resolve it without disabling the check.",
+                  "modelAnswer": "The container is partway through constructing the first bean when it needs the second, which needs the first, so it cannot finish either and throws rather than looping. Constructor injection surfaces this at startup because the dependency is required to build the object at all, which turns a latent design problem into a loud failure. Three fixes: extract the shared logic into a third bean both depend on; mark one injection point Lazy so a proxy is injected and the real bean resolved later; or redesign the dependency to be one-directional, often by publishing an application event instead of calling back. Setter injection can mask the cycle, but Boot disables circular references by default, so masking is a workaround, not a fix."
+                },
+                {
+                  "question": "An endpoint lists twenty orders, each with a lazy collection of line items, and issues twenty-one SQL statements. Name the problem, explain the mechanism, and give three fixes with their trade-offs.",
+                  "modelAnswer": "This is the N plus one problem: one query loads the orders, then one query per order loads its lazy collection. Fixes with costs: a join fetch collapses it to one query but breaks pagination, because Hibernate paginates the cartesian result in memory; a batch size, via BatchSize or the default batch fetch size, turns the N into a handful of batched queries and keeps pagination; a projection or DTO query fetches exactly the columns needed and avoids the entity graph entirely. The join-fetch cartesian product and in-memory pagination are the trap to name, and batch fetching is usually the safest default when pagination must survive."
+                },
+                {
+                  "question": "A resource server must reject a revoked JWT within seconds. Explain why a stateless JWT cannot do this alone and design a revocation strategy, naming the binding trade-off.",
+                  "modelAnswer": "A self-contained JWT is valid by its signature until it expires, and the resource server validates it locally without consulting the issuer per request, so a revoked token is honored until expiry. The binding axis is the revocation window versus per-request cost. Strategies: short-lived access tokens with refresh bound the window to the access-token lifetime; opaque tokens with introspection check authority per request, adding latency and a dependency; a denylist keyed by token id checked per request reintroduces state. Pure long-lived JWT wins throughput and loses the revocation SLA, so you choose the strategy by the window the business requires, not by which is most stateless."
+                },
+                {
+                  "question": "Your Feign call to a slow dependency is timing out and the container thread pool saturates. Explain the decorator order that contains this and why every retry attempt is a separate recorded call.",
+                  "modelAnswer": "Resilience4j wraps retry outside the circuit breaker, which sits outside the time limiter and bulkhead. The time limiter bounds the wait, the bulkhead caps concurrency by Little's Law, and the breaker opens after the failure-rate threshold over a full window and then rejects fast so a fallback answers. Because retry is outside the breaker, each attempt is a separate recorded call, so a three-attempt request contributes three entries to the window and the breaker opens sooner than request volume suggests. Without a breaker, retries amplify load into a dying dependency and saturate the pool; the containment is the order, not a bigger timeout."
+                },
+                {
+                  "question": "Two SpringBootTest classes each run fast, but the whole suite is slow. Explain the mechanism and how to keep the suite fast.",
+                  "modelAnswer": "Spring caches the application context by its merged configuration, and the MockBean set, active profiles, properties, and web environment are all part of that key. Two classes with different MockBean fields produce different keys, so each builds a fresh context rather than reusing the cached one, and each build is a second or more of scanning and autoconfiguration. The default cache holds thirty-two contexts. Forty distinct contexts at two seconds is eighty seconds of startup before any assertion. Keep contexts shared by aligning configuration, prefer slices that load less, and isolate mocks to the few tests that need them; confirm with the context-cache statistics in the logs."
+                },
+                {
+                  "question": "A public method calls a Transactional method on the same bean and the rollback never happens. Explain why, and how the proxy model also explains why the annotation is ignored on a private method.",
+                  "modelAnswer": "Spring applies Transactional through a proxy that wraps the bean. A call from inside the bean to another of its own methods goes through this, not the proxy, so no transaction advice runs and nothing rolls back. The same proxy model explains the private-method case: the default proxy mechanism cannot intercept private or final methods, so the annotation is silently ignored there. The fix is to move the transactional method to a separate bean so the call crosses its proxy, to inject the bean's own proxy, or to use compile-time AspectJ weaving. Naming the proxy before the fix is what makes the answer survive the follow-up."
+                }
+              ]
+            }
+          },
+          {
+            "id": "sb-spring-interview-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "In a Spring interview you must choose how a service with five collaborators, two of them optional, receives its dependencies, and defend the choice under pushback. Metric direction: cost and complexity are penalties (lower is better); performance (ease of unit testing without a container) and scalability (clarity and safety as the dependency count grows) are gains (higher is better).",
+              "options": [
+                {
+                  "id": "field",
+                  "name": "Field Autowired injection",
+                  "description": "Annotate each field with Autowired and let the container set them by reflection.",
+                  "pros": [
+                    "The least code to write and read at a glance",
+                    "Fast to add a new dependency"
+                  ],
+                  "cons": [
+                    "Dependencies are hidden and fields cannot be final",
+                    "Unit testing needs reflection or a Spring context, and a sixth dependency slips in unnoticed"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 2,
+                    "complexity": 4,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "constructor",
+                  "name": "Constructor injection with final fields",
+                  "description": "Take every required dependency through one constructor and store it in a final field.",
+                  "pros": [
+                    "Required dependencies are explicit and enforced at construction",
+                    "Fields are final and the class unit-tests with a plain new"
+                  ],
+                  "cons": [
+                    "More lines than field injection",
+                    "A long constructor is a visible smell - which is the point, not a defect"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 9,
+                    "complexity": 3,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "setter",
+                  "name": "Setter injection for everything",
+                  "description": "Expose a setter for each dependency and let the container call them after construction.",
+                  "pros": [
+                    "Optional dependencies read clearly",
+                    "The object can be reconfigured after construction"
+                  ],
+                  "cons": [
+                    "The object can exist half-wired and fields are mutable",
+                    "Required dependencies are not enforced"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 6,
+                    "complexity": 6,
+                    "scalability": 5
+                  }
+                },
+                {
+                  "id": "mix",
+                  "name": "Constructor for required, setter for optional",
+                  "description": "Enforce the required dependencies through the constructor and expose the two optional ones as setters.",
+                  "pros": [
+                    "Required is enforced and optional is explicit - the documented Spring guidance",
+                    "Still unit-tests with a plain new for the required path"
+                  ],
+                  "cons": [
+                    "Two styles to read in one class",
+                    "Slightly more code than constructor-only"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                }
+              ],
+              "explanation": "Name the binding axis: required-dependency enforcement and testability without a container, not brevity. Field injection is the cheapest to type and is the trap - it hides dependencies, forbids final fields, and cannot be unit-tested without reflection or a Spring context, so it scores best on cost and worst on the axes that matter. Constructor injection makes required dependencies explicit and enforced at construction, allows final fields, and unit-tests with a plain new; a growing constructor is a useful smell that the class is doing too much. The mixed style adds setter injection for the two optional dependencies, which is the documented Spring recommendation. Whichever you pick, say why the least-code option is not the most maintainable one.",
+              "requireJustification": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
