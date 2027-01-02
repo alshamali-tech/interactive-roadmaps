@@ -1,0 +1,612 @@
+{
+  "kind": "track-module",
+  "track": {
+    "id": "frontend",
+    "title": "Frontend Engineering",
+    "description": "Build for the browser: semantic HTML and modern CSS, JavaScript and the DOM, React and the framework field, state and data, SSR/SSG, testing, performance, accessibility, security, deployment, PWAs, and AI-assisted workflows - reusing the backend web fundamentals rather than re-teaching them."
+  },
+  "module": {
+    "id": "fe11-state-data",
+    "title": "State, Data Fetching & Auth",
+    "description": "Where every value lives and who owns it: server versus client versus URL state, query caches with fresh and stale windows, optimistic mutations and rollback, GraphQL normalized caches and fragments, and browser authentication - where a credential can live, who can read it, and how it is renewed.",
+    "order": 11
+  },
+  "lessons": [
+    {
+      "id": "fe-state-management",
+      "title": "Client State Management",
+      "description": "Server, client and URL state are three different problems. Place each by ownership, understand what context and selector stores cost in renders, and normalize entities so one edit reaches every screen.",
+      "prerequisites": [
+        "fe-react-routing"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 30,
+        "tags": [
+          "state-management",
+          "react",
+          "context",
+          "stores",
+          "url-state",
+          "normalization"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Open a dashboard you have built and ask a deceptively simple question about every value on the screen: who owns this, and how many copies of it exist right now? Client state management is the discipline of answering that question on purpose instead of by accident. It matters because almost every confusing frontend bug is a state bug in disguise: a filter that resets when you share a link, a list that shows a deleted row, a badge that disagrees with the page it sits on. None of those are rendering problems. They are ownership problems. This lesson gives you a taxonomy you can apply in an afternoon, a placement rule for each kind of state, and an honest account of what each home costs you in re-renders and in code.\n\n## The three kinds of state\n\nMost arguments about state management disappear once you separate three categories that behave nothing alike.\n\nServer state is data your app does not own. Rows, profiles, prices and search results live in a database behind an API. Your copy is a cache of somebody else's truth, and it can go stale without your app doing anything at all. The hard problems here are freshness, invalidation and deduplication, not storage.\n\nClient state is data your app genuinely owns and that exists only in this session: is the drawer open, which tab is selected, what has the user typed into a box they have not submitted. Nobody else can make it stale. The hard problem is scope: how far up the tree does this value need to travel.\n\nURL state is the part of the interface you want to be addressable: the current filter, the active tab, the page number, the search query. It is client state with an extra requirement, namely that it must survive a reload and travel inside a link. The hard problem is serialization, because a URL holds strings and nothing else.\n\nNotice that these categories are defined by ownership and lifetime, not by which library you happen to use. That is why one store for everything feels tidy and then hurts: it forces three different problems through one mechanism.\n\n## Why one global store became a trap\n\nThe first generation of large React apps put everything into a single store. That was a reasonable reaction to prop drilling, where a value is passed through five components that do not use it just to reach the sixth. But a single store quietly hands you a job you did not want: you are now responsible for keeping server data fresh. Every mutation must remember which slices to update. Every refetch must merge into the right place. Every delete must remove the row from every list that contains it. That is cache invalidation, and it is the same problem a query cache solves generically.\n\nThe second trap is render fan-out. If six components subscribe to one big object and any part of it changes, all six re-render unless you write selectors that narrow what each one watches. The fe-react-state lesson covered why a component re-renders when the values it reads change; a store does not remove that rule, it just gives you a place to control it. Skipping selectors is how a store-based app ends up slower than the naive version it replaced.\n\nNone of this means stores are bad. It means a store is the right home for client state that many components share, and the wrong home for a cache of somebody else's database.\n\n## Placement rules that survive a real app\n\nHere is the rule set I would defend in a review. If the server owns it, put it in a query cache keyed by the request, and let invalidation be a call rather than a hand-written merge. If it must be shareable or survive a reload, put it in the URL query string and treat the URL as the source of truth. If exactly one component and its children need it, keep it local and lift it only when a second reader appears. If many unrelated components need the same client value, use a store with selectors, or a narrowly scoped context.\n\nThe order matters. Ownership first, addressability second, scope third. Reaching for a global store before asking who owns the value is how teams end up with a beautiful architecture diagram and a list that shows deleted rows.\n\n{{widget:fe-state-management-widget-1}}\n\n## Context, stores and selectors\n\nContext and a store are not rivals; they solve different halves of the problem. Context is a delivery mechanism: it makes a value available to a subtree without passing props. A store is an ownership mechanism: it holds a value outside the tree and lets components subscribe to a slice of it.\n\nThe practical difference shows up in renders. When a context provider's value changes, every component that reads that context re-renders, whether or not the field it cares about changed. A selector store lets a component subscribe to a derived slice and re-render only when that slice changes. With six readers and four writes a minute, context costs twenty-four component renders a minute; a store where only two components actually select the changing slice costs eight. Neither number is dangerous at this scale. Multiply the readers by twenty and the writes by ten and the same choice becomes a jank report.\n\nThe lab below lets you feel that arithmetic rather than take my word for it. Change the home, the reader count and the write rate, and watch the copies, the render fan-out and the verdict move.\n\n{{widget:fe-state-management-widget-2}}\n\n## A worked placement pass\n\nTake the dashboard from the exercise. Rows come from the API, so they go into a query cache under a key that includes the filter values. Filters must be shareable, so they live in the query string; the cache key is derived from them, which means changing a filter naturally produces a different cache entry rather than a manual reset. The details drawer is opened by one screen, so it stays local to that screen.\n\nNow count. Six components read the filters. Because the filters live in the URL, a change is a navigation, and the subtree that reads them re-renders: six readers times four writes is twenty-four renders a minute, which is nothing. If you had instead put the filters in a context alongside the rows, every row consumer would also re-render on every filter change, and you would be paying for reads nobody asked for. The lab reports the same twenty-four and eight figures for the context and selector-store homes, so you can check the reasoning against the tool.\n\n## Normalization: one entity, one home\n\nWhen the same entity appears in several places, normalization is the technique that keeps them consistent. Instead of storing three lists that each contain a full copy of product 42, you store one record for product 42 keyed by its type and id, and the lists hold references to it. An edit writes one record. Every list that references it now shows the new value, with no extra wiring.\n\nThis is exactly what a normalized query cache does for server data, and it is why the GraphQL lesson later in this module spends so much time on ids. The cost is indirection: you can no longer read a list without resolving references, and debugging means looking in two places. Apply it to entities with a stable identity. Do not normalize a boolean that says whether a drawer is open; giving ephemeral UI state an id is ceremony with no payoff.\n\n## What belongs in the URL, and what does not\n\nPut a value in the query string when a colleague pasting your link should land on the same view: filters, sort order, page number, the selected entity id, an open tab. Keep it out when the value is private to this session or too large to serialize honestly: an unsent draft, a scroll offset, a multi-megabyte selection set. Encode with URLSearchParams rather than string concatenation so escaping is handled for you, and parse defensively on load, because a URL is user input that anyone can edit. Give every parameter a default and drop it from the string when it equals that default; a clean URL is one a human can read and edit. When a value grows past a handful of scalars, that is the signal it is session state, not address.\n\n## Failure mode: the stale duplicate\n\nSymptom: a user renames a product on the detail page, goes back to the list, and the old name is still there until a hard refresh. Diagnosis: the list and the detail page each fetched the product into their own local state, so there are two copies of one truth and only one of them was updated. This is the DRIFT RISK verdict in the lab, and it is the single most common state bug in component-based apps. Fix: move the product into a cache keyed by its identity, or normalize it so both screens read one record; then make the mutation invalidate or write that record. Prevention: whenever you are about to call a setter for something the server owns, stop and ask which cache entry that value belongs to.\n\n## Check yourself\n\nAnswer before reading on. First, name the three kinds of state and the defining question for each. Second, why does a context provider re-render consumers that do not care about the changed field, and what does a selector do about it? Third, your filter resets when a colleague opens the link you sent them: which placement rule was violated, and what is the fix?\n\n## What this lesson does not cover\n\nThe mechanics of fetching, staleness windows and optimistic mutations are the next lesson in this module. Normalized caching over a GraphQL graph gets its own lesson after that. Persistence across sessions, undo history and offline conflict resolution are real topics that this track does not attempt; treat them as separate design problems rather than features of a store.\n\n## Key takeaways\n\n- Separate server state, client state and URL state by ownership and lifetime before choosing any library.\n- Server data belongs in a query cache keyed by the request; hand-writing invalidation in a global store is doing that library's job badly.\n- Shareable, reload-surviving values belong in the URL; the URL is a source of truth, not a side effect.\n- Context delivers a value to a subtree and re-renders all its readers; a selector store narrows the fan-out to the components that actually read the changing slice.\n- Normalize entities with a stable id so one edit reaches every screen; never normalize ephemeral UI flags.",
+        "widgets": [
+          {
+            "id": "fe-state-management-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A dashboard has three kinds of state at once: rows fetched from the API, a filter bar whose settings must survive a shared link, and a details drawer that only one screen opens. Six components read the filters and the filters change about four times a minute. Where do you put each kind?",
+              "requireJustification": true,
+              "explanation": "The defensible split is by ownership, not by convenience: server rows belong to a query cache keyed by the request, shareable filters belong in the URL, and the drawer belongs to the closest component that needs it. One global store for everything works but makes you hand-write invalidation the cache would have done for free, and it re-renders widely unless you add selectors. Context for everything is the worst fit here because every consumer re-renders on every write. Normalizing all state is a real technique, but normalizing ephemeral UI state buys nothing.",
+              "options": [
+                {
+                  "id": "split",
+                  "name": "Split by ownership",
+                  "description": "Server rows in a query cache, filters in the URL query string, drawer state local to the screen that owns it.",
+                  "pros": [
+                    "Each value has exactly one owner and one invalidation rule",
+                    "Filters survive reload and travel in a link for free"
+                  ],
+                  "cons": [
+                    "Three mechanisms to learn instead of one",
+                    "You must decide ownership for every new piece of state"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 8,
+                    "complexity": 4,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "global",
+                  "name": "One global store",
+                  "description": "Every value, including fetched rows, lives in a single client store with actions and reducers.",
+                  "pros": [
+                    "One place to inspect all state, easy time-travel debugging",
+                    "Predictable update path for every change"
+                  ],
+                  "cons": [
+                    "You hand-write cache invalidation and refetch logic",
+                    "Boilerplate for trivial local state like a drawer flag"
+                  ],
+                  "metrics": {
+                    "cost": 5,
+                    "performance": 6,
+                    "complexity": 7,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "context",
+                  "name": "Context for everything",
+                  "description": "A handful of React contexts hold rows, filters and UI flags, consumed with useContext.",
+                  "pros": [
+                    "No extra dependency beyond React",
+                    "Very little ceremony to add a new value"
+                  ],
+                  "cons": [
+                    "Every consumer re-renders on any provider write",
+                    "No built-in answer for staleness or refetching"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 3,
+                    "complexity": 3,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "norm",
+                  "name": "Normalize everything",
+                  "description": "All state, server and UI alike, goes into a normalized entity store with ids and selectors.",
+                  "pros": [
+                    "One entity has one record, so updates fan out correctly",
+                    "Selectors keep render fan-out narrow"
+                  ],
+                  "cons": [
+                    "Ephemeral UI state gains ids and structure it does not need",
+                    "Highest conceptual load for a small team"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 8,
+                    "complexity": 8,
+                    "scalability": 7
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "fe-state-management-widget-2",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "readers=6 writes=4 sel=2 home=context share=no server=yes",
+              "processFunction": "function process(input) {\n  var DEF = { readers: 6, writes: 4, sel: 2, home: 'context', share: 'no', server: 'yes' };\n  var HOMES = ['local', 'context', 'store', 'url', 'cache'];\n  var KEYS = ['readers', 'writes', 'sel', 'home', 'share', 'server'];\n  var text = String(input == null ? '' : input).toLowerCase();\n  text = text.split(':').join('=');\n  text = text.replace(/ *= */g, '=');\n  text = text.replace(/[^a-z0-9=]+/g, ' ');\n  var tokens = text.split(' ');\n  var got = {};\n  var unknown = [];\n  var bad = [];\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (!t) continue;\n    var p = t.indexOf('=');\n    if (p < 1) continue;\n    var k = t.slice(0, p);\n    var v = t.slice(p + 1);\n    if (!v) continue;\n    if (k === 'home') {\n      if (HOMES.indexOf(v) < 0) { bad.push('home must be local, context, store, url or cache (got ' + v + ')'); continue; }\n      got.home = v; continue;\n    }\n    if (k === 'share' || k === 'server') {\n      if (v !== 'yes' && v !== 'no') { bad.push(k + ' must be yes or no (got ' + v + ')'); continue; }\n      got[k] = v; continue;\n    }\n    if (k === 'readers' || k === 'writes' || k === 'sel') {\n      if (!/^[0-9]+$/.test(v)) { bad.push(k + ' must be a whole number (got ' + v + ')'); continue; }\n      var n = parseInt(v, 10);\n      var lo = k === 'writes' ? 0 : 1;\n      var hi = k === 'writes' ? 1000 : 200;\n      if (n < lo || n > hi) { bad.push(k + ' must be between ' + lo + ' and ' + hi + ' (got ' + n + ')'); continue; }\n      got[k] = n; continue;\n    }\n    unknown.push(k);\n  }\n  var cfg = {};\n  var missing = [];\n  for (var j = 0; j < KEYS.length; j++) {\n    var kk = KEYS[j];\n    if (got[kk] === undefined) { cfg[kk] = DEF[kk]; missing.push(kk); } else { cfg[kk] = got[kk]; }\n  }\n  if (cfg.sel > cfg.readers) {\n    bad.push('sel (' + cfg.sel + ') cannot exceed readers (' + cfg.readers + '); using readers');\n    cfg.sel = cfg.readers;\n  }\n  var readers = cfg.readers;\n  var writes = cfg.writes;\n  var sel = cfg.sel;\n  var home = cfg.home;\n  var copies = home === 'local' ? readers : 1;\n  var renders = writes;\n  if (home === 'context' || home === 'url' || home === 'cache') renders = writes * readers;\n  if (home === 'store') renders = writes * sel;\n  var storeRenders = writes * sel;\n  var verdict = 'GOOD FIT';\n  var why = 'One source of truth, a bounded render fan-out, and the home matches who owns the value.';\n  if (cfg.share === 'yes' && home !== 'url') {\n    verdict = 'NOT SHAREABLE';\n    why = 'The value must survive a reload and travel in a link, but only the URL does that. Put it in the query string.';\n  } else if (cfg.server === 'yes' && home !== 'cache') {\n    verdict = 'SERVER COPY DRIFTS';\n    why = 'The server owns this value. A second hand-written copy goes stale on every mutation; use a query cache keyed by the request.';\n  } else if (home === 'local' && readers > 1) {\n    verdict = 'DRIFT RISK';\n    why = 'Each reader keeps its own copy, so a write in one component leaves the others showing an older value.';\n  } else if (home === 'context' && renders >= 60) {\n    verdict = 'RENDER STORM';\n    why = 'Every consumer of the provider re-renders on every write. Split the provider or move to a selector store.';\n  }\n  var lines = [];\n  lines.push('State placement lab');\n  lines.push('home=' + home + '  readers=' + readers + '  writes/min=' + writes + '  selector subscribers=' + sel);\n  lines.push('copies of the truth: ' + copies);\n  lines.push('re-renders/min in this home: ' + renders);\n  lines.push('if moved to a selector store: ' + storeRenders + ' re-renders/min');\n  lines.push('if left in local state: ' + readers + ' copies, ' + (readers - 1) + ' can drift');\n  lines.push('must survive reload and link sharing: ' + cfg.share);\n  lines.push('this home survives reload and sharing: ' + (home === 'url' ? 'yes' : 'no'));\n  lines.push('server-owned value: ' + cfg.server);\n  lines.push('verdict: ' + verdict);\n  lines.push(why);\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  if (unknown.length) lines.push('Ignored unknown keys: ' + unknown.join(', '));\n  if (bad.length) lines.push('Rejected: ' + bad.join('; '));\n  return lines.join('\\n');\n}",
+              "label": "State placement lab",
+              "widgetId": "fe-state-lab"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-data-fetching",
+      "title": "Data Fetching, Caching & Mutations",
+      "description": "Query keys, fresh and stale windows, deduplication of a mount burst, and the three mutation strategies including optimistic updates with rollback - with the cache arithmetic worked out loud.",
+      "prerequisites": [
+        "fe-state-management",
+        "be-http-caching"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "data-fetching",
+          "caching",
+          "swr",
+          "react-query",
+          "mutations",
+          "optimistic-updates"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "A data layer is the part of a frontend that decides when to ask the server for something, what to show while it waits, and what to do when the answer arrives late or fails. Written naively it is a fetch call inside an effect, and it works right up to the moment two components want the same thing. Then you get duplicate requests, spinners that flicker on every navigation, and an edit that appears to succeed and then silently reverts. A query cache is the standard answer: a small in-memory store keyed by the request, with rules about freshness and a single place to say that something changed. This lesson builds the model behind those rules, with numbers you can check in the lab.\n\n## What a query cache actually stores\n\nThe unit of a query cache is not a component or a screen. It is a key, and the key describes the request: the resource plus every input that changes the answer. A product list filtered by category and sorted by price is a different key from the same list sorted by name. Get the key wrong and you get the classic bug where changing a filter shows the previous filter's rows for a moment, because the cache believes the two requests are the same question.\n\nFor each key the cache holds the last successful result, a timestamp, a status, and the set of components currently watching it. Three behaviours fall out of that structure. Deduplication: if a request for a key is already in flight, a second caller joins it instead of starting another. Sharing: every watcher of a key sees the same result, so one fetch serves eight components. Invalidation: marking a key stale is a single call that reaches every watcher, which is what makes an edit on one screen appear on another.\n\n## Fresh, stale, and the two clocks\n\nTwo windows govern the behaviour, and confusing them is the most common source of surprise. The fresh window is how long a cached result is considered current; inside it, a new caller gets the cached value and no network request happens at all. The stale window is how long an expired result may still be shown immediately while a background refetch runs. This is the stale-while-revalidate idea, and it is why a well-configured app feels instant on navigation: you are looking at slightly old data for a few hundred milliseconds instead of a spinner.\n\nThe arithmetic is simple enough to do on paper. With a fresh window of thirty seconds, a key is refetched at most once every thirty seconds, so about two network requests a minute regardless of how many components read it. If the app reads that key one hundred and twenty times a minute, one hundred and eighteen of those reads are served from memory: a hit rate of ninety-eight point three percent, and seven thousand and eighty network requests avoided per hour. Shrink the fresh window to one second and the same key refetches sixty times a minute, the hit rate collapses to fifty percent, and the cache is barely earning its keep.\n\n{{widget:fe-data-fetching-widget-1}}\n\nSet the stale window to zero and you get a different failure: the first request after expiry blocks for a full round trip, which at two hundred milliseconds is a visible stall on every thirtieth second. Set the fresh window to zero and you have no cache at all, only deduplication. Both settings are legitimate for some data; the point is to choose them deliberately per key rather than accept a library default for your whole app.\n\n## Dedupe, keys and the mount burst\n\nDeduplication is worth its own paragraph because the failure it prevents is invisible in development. Eight components mount together on a fast machine and each fires the same request. In the network panel that is eight identical rows; on a slow connection it is eight times the latency budget and, on a metered API, eight times the cost. With dedupe the burst collapses to one request and seven joins. The lab reports exactly that: eight requests without dedupe, one with, seven saved.\n\nKeys also decide what a refetch means. If your key omits a variable that changes the answer, you will serve the wrong data with total confidence. If your key includes something irrelevant, like a timestamp captured at render, every render creates a new key and the cache never hits. A good key is a pure function of the question being asked, and nothing else.\n\n## Mutations, optimistic updates and rollback\n\nReads are the easy half. A mutation changes server state, which means every cached key whose answer depends on that state is now wrong. There are three honest strategies. Invalidate and refetch: simplest, always correct, and the user waits for a round trip. Write the result into the cache: when the server returns the updated entity, write it under its key so every watcher updates at once. Optimistic update: apply the expected result immediately, keep a snapshot, and roll back if the request fails.\n\nOptimistic updates are where a real data layer earns its dependency. You need the snapshot, the rollback, the error surface, and a rule for what happens when two edits to the same entity overlap. Writing that by hand once is educational; writing it for every mutation in a product is how bugs get shipped. Whichever strategy you pick, the mutation must name the keys it affects. A mutation that does not invalidate anything is the stale-list bug from the previous lesson, wearing a different hat.\n\n{{widget:fe-data-fetching-widget-2}}\n\n## A worked budget\n\nTake the numbers from the lab and turn them into a decision. Eight readers, one hundred and twenty reads a minute, a thirty-second fresh window and a sixty-second stale window. Network traffic for this key is two requests a minute. A cold miss costs two hundred milliseconds; a stale hit costs zero and refreshes behind the scenes; data is served stale for at most ninety seconds after the fetch that produced it. If the product can tolerate ninety-second-old prices, this configuration is close to free. If prices must be exact at the moment of purchase, the answer is not a shorter cache window on the list; it is a fresh, uncached read at the checkout step, where correctness actually matters. Cache policy is a per-question decision, not a global virtue.\n\n## Loading, error and empty are three different states\n\nA screen that shows a spinner whenever there are no rows is lying to the user, because no rows and not-yet-rows are different facts. Model them separately: loading with no cached data, loading with cached data already on screen, error with cached data, error with nothing, and success with an empty list. Each deserves a different interface. A background refetch should not replace a visible list with a skeleton; that is the flicker people mean when they say an app feels jumpy. An error while cached data is on screen is usually a small banner, not a full-page failure, because the user can still read something true. Write these five cases down for your first screen and the rest of the app inherits the pattern.\n\n## Retries, focus refetch and when to stop\n\nAutomatic retry is a kindness that turns into an outage if it is unbounded. Retry a failed read a small number of times with increasing delays, and stop; a server that is down does not recover faster because eight hundred tabs are hammering it. Refetching when the window regains focus is genuinely useful for a dashboard left open all day, and genuinely wasteful for a screen whose data changes once a week. Both behaviours are per-key policy, like the freshness windows. The honest default is a bounded retry for reads, no automatic retry for mutations the user did not ask to repeat, and focus refetch only where staleness has a real cost.\n\n## Failure mode: the refetch loop\n\nSymptom: the network panel fills with the same request repeating several times a second, and the page feels warm. Diagnosis: the cache key is unstable. Something in it changes on every render, most often an object or array literal rebuilt inline, or a value derived from the current time. Each render produces a new key, each new key is a miss, and each miss triggers a state update that renders again. Fix: make the key a stable serialization of the actual inputs, hoist object literals out of the render path, and never put a clock reading in a key. Prevention: log the key once per fetch during development; if it changes when nothing the user did changed, you have found the loop before your users do.\n\n## Check yourself\n\nAnswer before moving on. First, what is the difference between the fresh window and the stale window, and what does a user experience when each expires? Second, with a thirty-second fresh window and one hundred and twenty reads a minute, how many network requests does the key produce, and what is the hit rate? Third, name the three mutation strategies and say which one needs a snapshot and why.\n\n## What this lesson does not cover\n\nHTTP-level caching, cache-control headers and validator tokens are the backend lesson be-http-caching, which is a recommended prerequisite; the cache here is in memory inside one tab and disappears on reload. Retry policy with backoff, offline persistence and cross-tab synchronization are real extensions that this lesson deliberately leaves out. GraphQL's normalized cache is the next lesson but one, and it changes the unit of caching from a request to an entity.\n\n## Key takeaways\n\n- The unit of a query cache is a key that describes the request; a wrong key is either stale data or a cache that never hits.\n- Fresh means no request at all; stale means show it now and refetch behind it. Choose both windows per key.\n- Dedupe collapses a mount burst of eight identical requests into one, which is invisible on a fast machine and expensive on a slow one.\n- Every mutation must name the keys it affects: invalidate, write the result, or apply optimistically with a snapshot and rollback.\n- An unstable key is a refetch loop; keys must be a pure function of the question, never of the clock or a fresh object literal.",
+        "widgets": [
+          {
+            "id": "fe-data-fetching-widget-1",
+            "type": "sandbox",
+            "props": {
+              "inputType": "text",
+              "outputType": "text",
+              "initialState": "readers=8 req=120 ttl=30 swr=60 rtt=200",
+              "processFunction": "function process(input) {\n  var DEF = { readers: 8, req: 120, ttl: 30, swr: 60, rtt: 200 };\n  var KEYS = ['readers', 'req', 'ttl', 'swr', 'rtt'];\n  var LIMITS = { readers: [1, 1000], req: [1, 100000], ttl: [0, 3600], swr: [0, 3600], rtt: [1, 60000] };\n  var text = String(input == null ? '' : input).toLowerCase();\n  text = text.split(':').join('=');\n  text = text.replace(/ *= */g, '=');\n  text = text.replace(/[^a-z0-9=]+/g, ' ');\n  var tokens = text.split(' ');\n  var got = {};\n  var unknown = [];\n  var bad = [];\n  for (var i = 0; i < tokens.length; i++) {\n    var t = tokens[i];\n    if (!t) continue;\n    var p = t.indexOf('=');\n    if (p < 1) continue;\n    var k = t.slice(0, p);\n    var v = t.slice(p + 1);\n    if (!v) continue;\n    if (KEYS.indexOf(k) < 0) { unknown.push(k); continue; }\n    if (!/^[0-9]+$/.test(v)) { bad.push(k + ' must be a whole number (got ' + v + ')'); continue; }\n    var n = parseInt(v, 10);\n    var lo = LIMITS[k][0];\n    var hi = LIMITS[k][1];\n    if (n < lo || n > hi) { bad.push(k + ' must be between ' + lo + ' and ' + hi + ' (got ' + n + ')'); continue; }\n    got[k] = n;\n  }\n  var cfg = {};\n  var missing = [];\n  for (var j = 0; j < KEYS.length; j++) {\n    var kk = KEYS[j];\n    if (got[kk] === undefined) { cfg[kk] = DEF[kk]; missing.push(kk); } else { cfg[kk] = got[kk]; }\n  }\n  var num = function (x) { return Number.isInteger(x) ? String(x) : x.toFixed(2); };\n  var refetch = cfg.ttl === 0 ? cfg.req : 60 / cfg.ttl;\n  var hits = Math.max(0, cfg.req - refetch);\n  var rate = (hits / cfg.req) * 100;\n  var avoided = hits * 60;\n  var verdict = 'NETWORK HEAVY';\n  var why = 'Most requests still reach the network. Lengthen the fresh window or accept the traffic and budget for it.';\n  if (cfg.ttl === 0) {\n    verdict = 'NO CACHE';\n    why = 'A zero fresh window means every request is a network request. Dedupe still helps a mount burst, nothing else.';\n  } else if (cfg.swr === 0) {\n    verdict = 'BLOCKING REVALIDATION';\n    why = 'With no stale window, the first request after expiry waits a full round trip. A stale window serves instantly and refetches behind it.';\n  } else if (rate >= 95) {\n    verdict = 'CACHE DOMINANT';\n    why = 'Almost every request is served from memory; the network only sees the revalidation cadence.';\n  }\n  var lines = [];\n  lines.push('Cache window lab');\n  lines.push('readers=' + cfg.readers + '  requests/min=' + cfg.req + '  fresh=' + cfg.ttl + 's  stale=' + cfg.swr + 's  rtt=' + cfg.rtt + 'ms');\n  lines.push('network refetches/min: ' + num(refetch));\n  lines.push('cache hits/min: ' + num(hits));\n  lines.push('hit rate: ' + rate.toFixed(1) + ' percent');\n  lines.push('requests avoided per hour: ' + num(avoided));\n  lines.push('mount burst without dedupe: ' + cfg.readers + ' requests; with dedupe: 1; saved: ' + (cfg.readers - 1));\n  lines.push('stale served until: ' + (cfg.ttl + cfg.swr) + 's after the fetch');\n  lines.push('wait on a cold miss: ' + cfg.rtt + 'ms; wait on a stale hit: 0ms');\n  if (refetch > cfg.req) lines.push('note: the revalidation cadence exceeds the request rate, so this key never gets a hit');\n  lines.push('verdict: ' + verdict);\n  lines.push(why);\n  if (missing.length) lines.push('Using defaults for: ' + missing.join(', '));\n  if (unknown.length) lines.push('Ignored unknown keys: ' + unknown.join(', '));\n  if (bad.length) lines.push('Rejected: ' + bad.join('; '));\n  return lines.join('\\n');\n}",
+              "label": "Cache window lab",
+              "widgetId": "fe-cache-lab"
+            }
+          },
+          {
+            "id": "fe-data-fetching-widget-2",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A product list screen is mounted by eight components at once, the same list is requested about 120 times a minute across the app, and the backend answers in roughly 200 ms. Users also edit items and expect the list to update immediately. Which data layer do you build?",
+              "requireJustification": true,
+              "explanation": "With a high request rate, a mount burst and real mutations, a query cache with dedupe, a stale window and explicit invalidation is the defensible default. Plain effects refetch per component and give you no rollback story. SWR covers reads beautifully but leaves mutation orchestration to you. Route loaders are excellent for navigation-shaped data and weaker for a screen that mutates and refetches without navigating.",
+              "options": [
+                {
+                  "id": "effect",
+                  "name": "useEffect + fetch",
+                  "description": "Each component fetches on mount and stores the result in local state.",
+                  "pros": [
+                    "No dependency and completely transparent",
+                    "Fine for a single screen with one request"
+                  ],
+                  "cons": [
+                    "Eight mounts means eight identical requests",
+                    "No shared cache, no dedupe, no rollback on a failed edit"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 2,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                },
+                {
+                  "id": "swr",
+                  "name": "SWR-style cache",
+                  "description": "A stale-while-revalidate hook keyed by the request, with dedupe and background refetch.",
+                  "pros": [
+                    "Tiny API, instant stale reads, automatic dedupe",
+                    "Revalidation on focus and reconnect is built in"
+                  ],
+                  "cons": [
+                    "Mutation orchestration and rollback are largely your job",
+                    "Optimistic multi-screen updates need extra wiring"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 8,
+                    "complexity": 3,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "query",
+                  "name": "Query cache with mutations",
+                  "description": "A full query cache: keys, dedupe, stale windows, optimistic mutations with rollback and invalidation.",
+                  "pros": [
+                    "Optimistic edits with rollback are a first-class feature",
+                    "One invalidation call updates every screen using that key"
+                  ],
+                  "cons": [
+                    "More concepts: keys, staleness, invalidation, mutation state",
+                    "A dependency whose defaults you must actually understand"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 9,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "loader",
+                  "name": "Route loaders",
+                  "description": "The router fetches before rendering the route and hands data to the screen.",
+                  "pros": [
+                    "No loading waterfall inside the screen",
+                    "Data arrives with navigation, which is easy to reason about"
+                  ],
+                  "cons": [
+                    "In-place edits still need a revalidation mechanism",
+                    "Non-route data (a widget, a modal) does not fit the model"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 7,
+                    "complexity": 4,
+                    "scalability": 5
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-graphql-clients",
+      "title": "GraphQL Clients: Apollo & Relay",
+      "description": "What a GraphQL client adds over one POST: fragments and colocation, a cache keyed by entity instead of request, fan-out from a single write, persisted queries, and how to choose between Apollo, Relay, urql and plain fetch.",
+      "prerequisites": [
+        "fe-data-fetching",
+        "be-graphql-grpc",
+        "be-graphql-depth"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "graphql",
+          "apollo",
+          "relay",
+          "urql",
+          "normalized-cache",
+          "fragments"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "GraphQL moves a decision from the server to the client: instead of the backend deciding what a product endpoint returns, the caller writes a document naming exactly the fields it wants. That one change removes over-fetching and lets a screen ask for several related things in a single round trip. It also creates a new client-side problem, because the same product entity now arrives inside many different responses, and keeping those copies consistent is nobody's job unless you make it one. A GraphQL client is the layer that does that job. This lesson explains what the client actually adds beyond a fetch call, how a normalized cache works step by step, and how to choose between the clients you will meet in the wild.\n\n## What the client adds over one POST\n\nSending a GraphQL query yourself is genuinely easy: one POST with a document and a variables object, one JSON envelope back. If your app has a single read-only screen, that is the whole job and a client library would be ceremony. The client earns its place when three things appear together. Several screens ask for overlapping entities. Edits happen and must be reflected everywhere. And the number of documents grows past the point where you can remember which screen needs which fields.\n\nConcretely, the client gives you a cache keyed by entity rather than by request, automatic fan-out when an entity changes, deduplication of identical in-flight documents, a standard way to compose fragments, and tooling that shows you what is in the store. None of those are impossible to write yourself; all of them are tedious to write correctly more than once.\n\n## Documents, fragments and colocation\n\nA fragment is a named set of fields that a component declares for itself. The component says what it needs, the parent composes those fragments into one document, and the response is split back out along the same lines. This is called colocation, and it is the single most valuable habit in a GraphQL codebase: the data requirement lives next to the code that renders it, so deleting a component deletes its fields, and adding a field does not require editing a query three folders away.\n\nThe wire benefit is easy to quantify with fields rather than invented bytes. Suppose a list renders fifty items and a typical REST payload carries twenty-four fields per item: that is one thousand two hundred field values crossing the network. If the screen genuinely renders six fields per item, the GraphQL document asks for six and the response carries three hundred, a fourfold reduction. The saving is real, but it is a saving in shape, not magic: ask for twenty-four fields and you get twenty-four fields, and the nested resolvers behind them still cost the server work.\n\n## The normalized cache, step by step\n\nNormalization means every entity with a stable identity gets exactly one record, keyed by its type and its id, and every other place that mentions it holds a reference. A product list is then an array of references, not an array of embedded copies. When a mutation returns product 42 with a new price, the client writes one record and every query watching product 42 is marked dirty. Three screens update from one write, and you did not wire any of them together.\n\nThe diagram below traces a read through that machinery. Click each node, and follow both branches of the cache decision: a complete hit never touches the network, while a partial hit is treated as a miss, because rendering half an answer and hoping is how inconsistent screens are born.\n\n{{widget:fe-graphql-clients-widget-2}}\n\nTwo details decide whether this works in practice. Identity: if a type has no id, the client cannot normalize it and falls back to embedding it under its parent, which means no fan-out. Configure a key for such types deliberately, or accept the limitation. And completeness: a query for fields the store does not have is a miss even if the entity exists, which is why adding a field to a fragment can cause a network request on a screen that previously felt instant.\n\n## Persisted queries and the wire\n\nA document sent on every request is a few kilobytes of text that never changes. Persisted queries replace it with a hash: the client sends the id, the server looks up the document it already knows, and the request shrinks to variables plus an identifier. It also gives the server an allow-list, since it will only execute documents it has seen before, which closes off arbitrary expensive queries from a hostile client. The cost is a build and deploy step that must publish the document registry before the client that references it ships. For a small app this is optional; for a public API it is a meaningful hardening step.\n\n## Apollo, Relay, urql, or no client\n\nApollo Client is the pragmatic default: a normalized store keyed by typename and id, a familiar hooks API, mature devtools, and enough community answers that a four-person team is rarely stuck. Relay is the strict option: a compiler validates every fragment against the schema at build time and enforces colocation, which buys exceptional predictability at the price of conventions the whole team must adopt. urql is a small core with an exchangeable pipeline, where normalized caching is an add-on you configure rather than a default you inherit. Plain fetch remains the honest answer for one screen with no shared entities.\n\nThe exercise below puts those four side by side against a realistic scenario. Commit to a choice and write your reason before revealing the metrics; the skill being trained is deciding under constraints, not memorizing a winner.\n\n{{widget:fe-graphql-clients-widget-1}}\n\n## A worked cache write\n\nImagine the product list, the product page and the cart all display product 42. All three queried it, so the store holds one record and three watching queries. The user changes the quantity in the cart; the mutation returns the updated cart line and the product's stock count. The client writes the product record once. The list, the page and the cart are all marked dirty and re-read their own slices. No component told any other component anything. Now remove the id from the product type in your schema and replay the same scenario mentally: three embedded copies, three manual updates, and the bug where the cart shows a stock count the product page contradicts. That is the whole argument for normalization in one example.\n\n## Errors arrive with a successful response\n\nGraphQL commonly answers with HTTP 200 and an envelope that carries both data and an errors array, because one field can fail while the rest resolve. A client that only checks the status code will render a half-empty screen and report success. Handle three cases explicitly: data with no errors, data with errors where the failed fields are null, and no data at all. Show the partial result if it is still useful, and surface the error next to the field that failed rather than as a generic page failure. This is also why a nullable field in the schema is a client decision, not just a server one: every nullable field is a place your interface must have an honest empty state.\n\n## Pagination and the cache\n\nA paginated list is where a normalized cache needs configuration. Page two arrives as a separate response, and the client must know whether to replace the list or append to it. Without a merge policy you get a list that shows only the last page fetched, which looks like data loss to the user. With one, you must also decide what happens when an item is deleted while three pages are loaded, and whether a refetch of page one resets the rest. Cursor pagination is easier to merge safely than offset pagination, because inserting a row does not shift every subsequent page. Decide the merge and reset rules when you add the first infinite list, not after the third bug report.\n\n## Failure mode: the missing id\n\nSymptom: an edit updates one screen and not the others, and the cache devtools show several separate records that all look like the same product. Diagnosis: the responses do not carry a stable id for that type, or they carry it under a field name the client does not recognize, so the client embedded each copy under its parent instead of normalizing. Fix: request the id in every fragment that touches the type, and configure the client's key field for that typename if your API uses something other than id. Prevention: make the id a required field in the schema for every entity type, so the API cannot return an unidentifiable object in the first place.\n\n## Check yourself\n\nAnswer before reading on. First, what does a normalized cache key by, and how does that differ from the request-keyed cache in the previous lesson? Second, why is a partial cache hit treated as a miss? Third, name the two things persisted queries buy you and the one operational cost they add.\n\n## What this lesson does not cover\n\nSchema design, resolvers, the N+1 problem and authorization on the server are the backend lessons be-graphql-grpc and be-graphql-depth, both recommended prerequisites; this lesson stays on the client. Subscriptions over websockets, offline mutation queues and cache persistence across reloads are real extensions that are deliberately out of scope here. Client-side schema validation and code generation are tooling choices you should evaluate against your own schema rather than take from a comparison table.\n\n## Key takeaways\n\n- A GraphQL client earns its place when several screens share entities, edits happen, and the document count grows.\n- Colocate data requirements as fragments next to the components that render them; deleting a component then deletes its fields.\n- Normalization gives one entity one record keyed by type and id, so one write fans out to every watching screen.\n- No id means no normalization, which means embedded copies and manual, bug-prone updates.\n- Choose a client by how much structure you want to buy: Apollo pragmatic, Relay strict and compiled, urql light and assembled, plain fetch honest for one screen.",
+        "widgets": [
+          {
+            "id": "fe-graphql-clients-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "Your GraphQL API is consumed by a web app with a product list, a product page and a cart, all showing the same product entities. The team is four engineers, ships weekly, and wants edits on one screen to appear on the others without manual wiring. Which client do you adopt?",
+              "requireJustification": true,
+              "explanation": "Any normalized client solves the shared-entity update problem; the decision is about how much structure you want to buy. Apollo is the pragmatic default for a small team: normalized cache, good tooling, gentle learning curve. Relay buys compile-time safety and strict fragment colocation at the cost of a compiler and conventions the whole team must follow. urql is lighter and configurable but leaves more assembly to you. Plain fetch is honest for a read-only or single-screen app and gives up automatic fan-out entirely.",
+              "options": [
+                {
+                  "id": "apollo",
+                  "name": "Apollo Client",
+                  "description": "A normalized cache keyed by typename and id, with hooks, local state and devtools.",
+                  "pros": [
+                    "Shared entities update every watching screen automatically",
+                    "Large ecosystem, familiar hooks API, mature devtools"
+                  ],
+                  "cons": [
+                    "Cache behaviour needs tuning for pagination and partial data",
+                    "Bundle is not the smallest of the four"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 8,
+                    "complexity": 5,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "relay",
+                  "name": "Relay",
+                  "description": "A compiler-driven client with strict fragment colocation and a normalized store.",
+                  "pros": [
+                    "Compile-time validation of every fragment against the schema",
+                    "Very predictable data requirements per component"
+                  ],
+                  "cons": [
+                    "A build step and conventions the whole team must adopt",
+                    "Steeper onboarding for a four-person team"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 9,
+                    "complexity": 9,
+                    "scalability": 9
+                  }
+                },
+                {
+                  "id": "urql",
+                  "name": "urql",
+                  "description": "A small, extensible client with exchangeable cache and request pipelines.",
+                  "pros": [
+                    "Light core; you add only the exchanges you need",
+                    "Document caching is trivial to start with"
+                  ],
+                  "cons": [
+                    "Normalized caching is an add-on you must configure",
+                    "Fewer batteries-included answers for common cases"
+                  ],
+                  "metrics": {
+                    "cost": 3,
+                    "performance": 7,
+                    "complexity": 5,
+                    "scalability": 6
+                  }
+                },
+                {
+                  "id": "fetch",
+                  "name": "Plain fetch",
+                  "description": "POST the document yourself and keep the result in component state.",
+                  "pros": [
+                    "Zero client library, total control over the wire",
+                    "Perfectly adequate for one read-only screen"
+                  ],
+                  "cons": [
+                    "No normalization, so shared entities drift between screens",
+                    "You rebuild caching, dedupe and fan-out by hand"
+                  ],
+                  "metrics": {
+                    "cost": 1,
+                    "performance": 4,
+                    "complexity": 2,
+                    "scalability": 2
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "fe-graphql-clients-widget-2",
+            "type": "context-diagram",
+            "props": {
+              "diagram": {
+                "type": "flow",
+                "title": "GraphQL normalized-cache read path",
+                "nodes": [
+                  {
+                    "id": "query",
+                    "label": "Component query",
+                    "type": "input",
+                    "description": "A component asks for a shaped slice of the graph: the fields it needs, nothing more. The client turns that document plus variables into a cache key."
+                  },
+                  {
+                    "id": "read",
+                    "label": "Read cache",
+                    "type": "process",
+                    "description": "The client tries to answer from its normalized store, walking the same fields the query asked for. Every referenced entity is looked up by its type and id."
+                  },
+                  {
+                    "id": "complete",
+                    "label": "Cache hit?",
+                    "type": "decision",
+                    "description": "Complete means every requested field is present locally. A partial hit is a miss: the client does not render half an answer and hope."
+                  },
+                  {
+                    "id": "network",
+                    "label": "GraphQL endpoint",
+                    "type": "service",
+                    "description": "One POST carries the document (or a persisted-query id) and variables. The server resolves exactly the requested fields and returns one JSON envelope."
+                  },
+                  {
+                    "id": "norm",
+                    "label": "Normalize by id",
+                    "type": "process",
+                    "description": "Each entity with a stable id is flattened into a record keyed by typename plus id. Nested objects become references, so one entity has one home."
+                  },
+                  {
+                    "id": "store",
+                    "label": "Normalized store",
+                    "type": "storage",
+                    "description": "A flat map of entities. Two screens showing the same user read the same record, so a mutation that updates it updates both without extra wiring."
+                  },
+                  {
+                    "id": "notify",
+                    "label": "Notify watchers",
+                    "type": "process",
+                    "description": "Only the queries whose watched fields actually changed are marked dirty. This is the payoff of normalization: fan-out is per-entity, not per-screen."
+                  },
+                  {
+                    "id": "ui",
+                    "label": "Updated UI",
+                    "type": "output",
+                    "description": "Subscribed components re-read their slice and render. A cache write from any mutation reaches every screen that references the entity."
+                  }
+                ],
+                "edges": [
+                  {
+                    "from": "query",
+                    "to": "read"
+                  },
+                  {
+                    "from": "read",
+                    "to": "complete"
+                  },
+                  {
+                    "from": "complete",
+                    "to": "network",
+                    "label": "miss"
+                  },
+                  {
+                    "from": "complete",
+                    "to": "notify",
+                    "label": "hit"
+                  },
+                  {
+                    "from": "network",
+                    "to": "norm"
+                  },
+                  {
+                    "from": "norm",
+                    "to": "store"
+                  },
+                  {
+                    "from": "store",
+                    "to": "notify"
+                  },
+                  {
+                    "from": "notify",
+                    "to": "ui"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "fe-auth-frontend",
+      "title": "Authentication in the Browser",
+      "description": "Session versus token, where a credential can live and who can read it, XSS versus CSRF as two different doors, single-flight refresh with a one-retry cap, and PKCE for sign-in - with a drill on the attach decision.",
+      "prerequisites": [
+        "fe-data-fetching",
+        "be-sessions-jwt",
+        "be-oauth-oidc"
+      ],
+      "metadata": {
+        "difficulty": "intermediate",
+        "estimatedMinutes": 35,
+        "tags": [
+          "authentication",
+          "cookies",
+          "tokens",
+          "xss",
+          "csrf",
+          "oauth",
+          "pkce"
+        ],
+        "version": "1.0.0"
+      },
+      "content": {
+        "markdown": "Authentication in the browser is a storage problem wearing a protocol costume. The protocol part, proving who the user is, mostly happens elsewhere; what lands on your desk is a credential that must be attached to requests, kept away from attackers, renewed before it expires, and dropped when the user signs out. Every serious frontend auth bug is one of those four jobs done carelessly. This lesson separates the two session models, walks through where a credential can physically live in a browser and what each location exposes, and then drills the exact boundary condition that a fetch wrapper gets wrong. The backend lessons be-sessions-jwt and be-oauth-oidc cover the server side and are recommended reading; here we stay in the tab.\n\n## Session versus token: who holds the state\n\nIn a session model the server keeps the state. The browser holds an opaque identifier, usually in a cookie, and the server looks up what it means. Revocation is trivial: delete the row. In a token model the credential itself carries the claims, signed by the issuer, so the server can verify it without a lookup. That is why tokens scale nicely across services and why revoking one before it expires is awkward.\n\nThe practical consequence for a frontend is lifetime. A signed access token that is valid for fifteen minutes is nine hundred seconds during which a stolen copy works, and no amount of client-side deletion changes that. This is why the standard shape is a short-lived access credential plus a longer-lived refresh credential that can be rotated and revoked. Thirty days of refresh lifetime is two million five hundred and ninety-two thousand seconds; treat that number as the size of the prize an attacker is aiming at, and store it accordingly.\n\n## Where a credential can live in a browser\n\nAn httpOnly cookie is not readable by page script at all. That single property removes the most common theft path, and it is why a backend-for-frontend that holds the tokens server-side and gives the browser only an httpOnly, Secure, SameSite session cookie is the strongest option available to a web app. The cost is that you now run a small server tier, and that cookies are attached automatically, which makes cross-site request forgery the threat you must design against instead.\n\nA JavaScript variable is readable by any script running in the page, but it disappears on reload and it is never written to disk. Pairing an in-memory access token with an httpOnly rotating refresh cookie is the standard SPA compromise: a reload costs one silent refresh round trip, and the long-lived credential stays out of reach.\n\nlocalStorage and sessionStorage are readable by any script in the origin, persist across reloads, and are the most convenient option. Convenience is the entire argument for them. If an attacker can run script in your page, they can read both tokens and post them anywhere; a refresh token in localStorage turns a transient injection into a durable account takeover.\n\n{{widget:fe-auth-frontend-widget-1}}\n\n## XSS and CSRF are two different doors\n\nCross-site scripting means attacker code runs inside your origin, so it can do anything your code can do, including reading storage and calling your API with the user's credentials. Cross-site request forgery means another site causes the user's browser to send a request to your API, and the browser attaches cookies automatically. The attacker never sees the response and never reads the cookie.\n\nThe defences are therefore different and not interchangeable. Against XSS: never insert untrusted strings as HTML, keep a content security policy, and prefer credentials the page cannot read. Against CSRF: SameSite cookies, an origin check on the server, and a synchronizer token for state-changing requests. A token in an Authorization header is naturally CSRF-resistant because a foreign site cannot make the browser attach it, which is precisely why moving from cookies to headers changes which threat dominates rather than removing threat altogether.\n\n## The refresh dance and single-flight\n\nWhen an access credential expires, requests start failing with 401. The correct response is to refresh once and replay the failed requests. The incorrect response is for each failed request to start its own refresh. Twelve concurrent requests hitting an expired token would then trigger twelve refresh calls; with rotating refresh tokens, eleven of them present a token that the first call already consumed, and the server treats that reuse as theft and revokes the whole session. The user is signed out for no visible reason.\n\nSingle-flight fixes it: the first 401 starts a refresh and stores the promise, every other 401 awaits that same promise, and each request retries at most once. That last rule matters as much as the first, because a retry that can itself trigger a refresh is an infinite loop with a network bill attached.\n\nThe drill below is the other half of the same discipline: deciding whether to attach the credential at all. Two questions must be answered before a token leaves your code, and the broken version answers neither correctly.\n\n{{widget:fe-auth-frontend-widget-2}}\n\n## A worked expiry boundary\n\nRead the drill's test cases as a specification. A request to the API origin with a token that expires at one hundred, evaluated at ninety-five, carries the header. At one hundred and twenty it does not. At exactly one hundred it must not either, because expiry is the instant the credential stops being valid, not the instant after. A request to a different host never carries the header, and neither does the same host over a different scheme, because origin means scheme plus host plus port and http is not https. The broken code passes three of the six cases: it happens to be right whenever the token is comfortably fresh or comfortably expired and the destination is the right one. Those are exactly the cases a happy-path test suite covers, which is why this bug survives review.\n\n## OAuth and OIDC in a single-page app\n\nFor sign-in with an external provider, the current guidance for browser apps is the authorization code flow with PKCE. The app generates a random verifier, sends its hash with the authorization request, and proves possession of the verifier when exchanging the code. That removes the need for a client secret, which a public browser app cannot keep anyway. The implicit flow, which returned tokens directly in the URL fragment, is deprecated for this use; do not build new work on it. Whether the resulting tokens are then held by a backend-for-frontend or in memory is the storage decision above, and it is independent of how the user proved their identity.\n\n## Sign-out is a server action, not a delete\n\nClearing local storage feels like signing out and is not. If the credential is a signed token, it stays valid until it expires no matter what the tab forgets; if it is a session identifier, the server row still exists and anyone holding a copy can keep using it. Real sign-out revokes on the server: delete the session row, or revoke the refresh token family, and clear the cookie with the same path and domain attributes it was set with. A mismatched path is the classic reason a cookie appears to survive sign-out. Then clear the client caches too, because a query cache full of the previous user's rows is a privacy bug on a shared machine even when the credential is gone.\n\n## Multiple tabs and the reload path\n\nAn in-memory token dies on reload, so the first request after a refresh must be able to renew it silently; design that path before you need it, not as a bug fix. Multiple tabs make it sharper: five tabs reloading at once should not produce five refresh calls against a rotating token, which is the same reuse problem as the retry storm wearing a different hat. Coordinate with a broadcast channel or a storage event so one tab performs the renewal and the others wait, and make sign-out broadcast as well so a user who signs out in one tab is not still browsing in another. If that coordination is more machinery than you want to own, that is a genuine argument for the backend-for-frontend option rather than a reason to skip it.\n\n## Failure mode: the retry storm\n\nSymptom: users are randomly signed out, and the auth logs show a burst of refresh calls with reuse errors at the same millisecond. Diagnosis: no single-flight and no retry cap, so a page that fires twelve parallel requests on load triggers twelve refreshes against a rotating token. Fix: share one refresh promise across all callers, cap each request at one retry, and on refresh failure clear the session and route to sign-in once rather than per request. Prevention: write a test that fires several concurrent requests against an expired token and asserts exactly one refresh call.\n\n## Check yourself\n\nAnswer before moving on. First, why does an httpOnly cookie defeat token theft by injected script, and which threat does it hand you instead? Second, a token expires at time one hundred and the clock reads exactly one hundred: attach the header or not, and why? Third, what two rules stop a refresh storm, and what does a rotating refresh token do when the second rule is missing?\n\n## What this lesson does not cover\n\nServer-side session stores, token signing and rotation policy, and the full OIDC protocol are the backend lessons named above. Multi-tab synchronization, silent renewal in an iframe, and biometric or passkey flows are real topics beyond this lesson. Nothing here is legal or compliance advice; treat it as an engineering model of where credentials live and who can read them.\n\n## Key takeaways\n\n- Browser auth is four jobs: attach, protect, renew, and drop. Most bugs are one of them done carelessly.\n- httpOnly cookies are unreadable by page script; localStorage and sessionStorage are readable by any injected script.\n- Short-lived access plus rotating refresh limits the value of a theft; a long-lived refresh token in localStorage is a durable takeover.\n- Attach a credential only to its own origin, and treat the expiry instant as already expired.\n- Refresh once for all callers and retry each request at most once; otherwise rotating tokens read the burst as reuse and revoke the session.",
+        "widgets": [
+          {
+            "id": "fe-auth-frontend-widget-1",
+            "type": "trade-off",
+            "props": {
+              "scenario": "A single-page app talks to an API on a different subdomain. Sessions must last 30 days, access credentials should be short-lived, and the security review explicitly asks what happens if an attacker runs script in the page. Where do you keep the session?",
+              "requireJustification": true,
+              "explanation": "Nothing in the browser is safe from script that already runs in your origin, so the honest goal is to reduce what script can steal and how long it is useful. An httpOnly cookie the page cannot read, terminated at a backend-for-frontend, removes token theft entirely and shifts the problem to CSRF, which SameSite plus a token addresses. Memory plus a rotating refresh cookie is the standard SPA compromise. localStorage is the most convenient and the most exposed: any injected script reads it and exfiltrates a long-lived credential.",
+              "options": [
+                {
+                  "id": "bff",
+                  "name": "httpOnly cookie + BFF",
+                  "description": "A backend-for-frontend holds the tokens; the browser only carries an httpOnly, Secure, SameSite session cookie.",
+                  "pros": [
+                    "Script in the page cannot read the credential at all",
+                    "Token refresh happens server-side, out of reach of XSS"
+                  ],
+                  "cons": [
+                    "You must run and operate a small server tier",
+                    "CSRF becomes the threat to design against"
+                  ],
+                  "metrics": {
+                    "cost": 6,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 8
+                  }
+                },
+                {
+                  "id": "memory",
+                  "name": "Memory + refresh cookie",
+                  "description": "The access token lives in a JS variable; an httpOnly rotating refresh cookie renews it.",
+                  "pros": [
+                    "A page reload loses only the short-lived access token",
+                    "Stolen refresh cookies are rotated and can be revoked"
+                  ],
+                  "cons": [
+                    "A reload triggers a silent refresh round trip",
+                    "Any script running at that moment can still read the in-memory token"
+                  ],
+                  "metrics": {
+                    "cost": 4,
+                    "performance": 7,
+                    "complexity": 6,
+                    "scalability": 7
+                  }
+                },
+                {
+                  "id": "local",
+                  "name": "localStorage tokens",
+                  "description": "Access and refresh tokens are stored in localStorage and attached by the fetch wrapper.",
+                  "pros": [
+                    "Simplest to implement and survives reloads",
+                    "Works across tabs without extra plumbing"
+                  ],
+                  "cons": [
+                    "Any injected script reads and exfiltrates both tokens",
+                    "Long-lived refresh token theft is a full account takeover"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 6,
+                    "complexity": 2,
+                    "scalability": 3
+                  }
+                },
+                {
+                  "id": "session",
+                  "name": "sessionStorage tokens",
+                  "description": "Tokens live in sessionStorage, scoped to the tab and cleared when it closes.",
+                  "pros": [
+                    "Blast radius is one tab rather than the whole origin history",
+                    "Still trivial to implement"
+                  ],
+                  "cons": [
+                    "Readable by the same injected script as localStorage",
+                    "Every new tab needs a fresh sign-in or a silent refresh"
+                  ],
+                  "metrics": {
+                    "cost": 2,
+                    "performance": 6,
+                    "complexity": 3,
+                    "scalability": 3
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "fe-auth-frontend-widget-2",
+            "type": "mutator",
+            "props": {
+              "language": "javascript",
+              "title": "Fix the attach decision",
+              "brokenCode": "var APP_ORIGIN = 'https://api.app.test';\n\nfunction bearerHeader(token, exp, now, to) {\n  if (now > exp) return null;\n  return 'Bearer ' + token;\n}",
+              "hint": "Before a credential leaves your code, two questions must both pass: is this request going to the origin the credential belongs to, and is the credential still valid at this exact instant? Think about what the boundary instant means, and about what an origin actually consists of.",
+              "testCases": [
+                "bearerHeader('t1', 100, 95, 'https://api.app.test') => 'Bearer t1'",
+                "bearerHeader('t1', 100, 120, 'https://api.app.test') => null",
+                "bearerHeader('t1', 100, 95, 'https://evil.test') => null",
+                "bearerHeader('t1', 100, 100, 'https://api.app.test') => null",
+                "bearerHeader('t1', 100, 99, 'https://api.app.test') => 'Bearer t1'",
+                "bearerHeader('t2', 50, 10, 'http://api.app.test') => null"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
