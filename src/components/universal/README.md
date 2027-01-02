@@ -93,7 +93,7 @@ const types = widgetRegistry.types(); // ['sandbox', 'mutator', ...]
 
 ## Available Widgets
 
-The registry currently contains **5 widgets**, each serving a specific pedagogical purpose.
+The registry currently contains **6 widgets**, each serving a specific pedagogical purpose.
 
 ### 1. Sandbox (`sandbox`)
 
@@ -330,6 +330,42 @@ AI-powered Socratic dialogue for guided discovery learning.
 
 ---
 
+### 6. HTML Preview (`html-preview`)
+
+A bounded live preview: the learner edits HTML/CSS/JS and sees the real browser result.
+
+**Purpose:** Frontend concepts that can only be *described* in prose (what a landmark
+is, how flex differs from grid, what a container query does) become observable. The
+learner changes the source and watches the page change.
+
+**Safety — read this before reusing the pattern:** the markup renders inside an
+iframe with `sandbox="allow-scripts"` and **no** `allow-same-origin`, so it runs in an
+opaque origin and cannot read this page, its `localStorage` or the API keys. A
+`default-src 'none'` CSP inside the frame blocks every network request (no fetch
+exfiltration, no remote tracking pixels). See `src/engine/previewDoc.ts`. This is
+**not** a generic "render any HTML in the page" loader — that would reopen the hole
+the Worker-based sandbox/mutator exist to close.
+
+**Props Interface:** `HtmlPreviewProps`
+
+```typescript
+{
+  html: string,        // starter markup (required, <= 20000 chars)
+  css?: string,        // applied after a minimal reset
+  js?: string,         // runs inside the sandboxed frame only
+  title?: string,
+  brief?: string,      // the task: what to change, what to look for
+  height?: number      // frame px, clamped 120..900 (default 320)
+}
+```
+
+**Behaviour contract:** code runs **only** on an explicit Run, never on keystroke.
+Stop unmounts the frame — that is the escape hatch for a learner-written endless
+loop, which a parent page cannot preempt. Runtime errors are printed inside the
+frame; there is no `postMessage` bridge to the parent.
+
+---
+
 ## Adding a New Widget
 
 Follow these steps to add a new widget type to the system:
@@ -351,26 +387,31 @@ export interface MyNewWidgetProps extends WidgetProps {
 }
 ```
 
-### Step 2: Create the Widget Discriminated Union Entry
+### Step 2: Add the variant to the Zod union (the single source of truth)
 
-Add the widget interface to the discriminated union:
+`src/curriculum/schema.ts` **derives** its widget types from
+`WidgetConfigSchema` in `src/engine/generatorSchema.ts` — do not hand-write a union
+here any more (two hand-written unions had already drifted). Add the variant to the
+Zod `discriminatedUnion`, then add the derived alias in `schema.ts`:
 
 ```typescript
-export interface MyNewWidget {
-  id: string;
-  type: 'my-new-widget';
-  props: MyNewWidgetProps;
-}
+// generatorSchema.ts — inside z.discriminatedUnion('type', [ ... ])
+z.object({ id: z.string(), type: z.literal('my-new-widget'), props: MyNewWidgetPropsSchema }),
 
-// Add to the WidgetConfig union
-export type WidgetConfig =
-  | SandboxWidget
-  | MutatorWidget
-  | ContextDiagramWidget
-  | TradeOffWidget
-  | SocraticChatWidget
-  | MyNewWidget; // ← Add here
+// schema.ts
+type SchemaProps<T extends WidgetConfigInput['type']> = Extract<WidgetConfigInput, { type: T }>['props'];
+export type MyNewWidgetProps = WidgetProps & SchemaProps<'my-new-widget'>;
 ```
+
+**Also required, or the build/tests will (correctly) fail:**
+
+- `scripts/gen-catalog.mjs` → add the variant's prop keys to `PROPS_KEYS`. Without
+  it the catalog hashes **empty** props while the runtime hashes the real ones, and
+  `catalogFreshness.test.ts` fails for every lesson using the widget.
+- `scripts/validate-content.mjs` → add a cheap shape check in `checkWidget`.
+- `src/engine/registry.test.ts` → bump the expected registry size.
+- Prefer **no `.default()`** on new optional fields: defaults change the parsed
+  shape and would fire UPDATED badges on existing lessons.
 
 ### Step 3: Create the React Component
 
@@ -544,10 +585,15 @@ Use this decision matrix to choose the right widget for each lesson:
 | **General Help During Lesson** | `socratic-chat` (mode: tutor) | On-demand Socratic guidance without leaving the lesson | "Ask me anything about this topic" |
 | **End-of-Module Assessment** | `socratic-chat` (mode: interview) | Comprehensive knowledge testing with scored feedback | Mock interview on module topics |
 | **Quick Knowledge Checks** | `socratic-chat` (mode: challenge) | Rapid-fire practice between lessons | "Can you answer these 5 questions?" |
+| **Markup / styling you must SEE** | `html-preview` | The real browser result beats a description of it | Landmarks & heading outline, flex vs grid, container queries, utility declarations |
 
 ### Rules of Thumb
 
-- Use **at most 2 widgets per lesson** to avoid overwhelming the learner
+- Use **at most 2 exercise widgets per lesson** (sandbox / mutator / trade-off /
+  socratic-chat) to avoid overwhelming the learner. A `context-diagram` or an
+  `html-preview` is a *demonstration surface*, not another exercise, so one of those
+  may sit alongside the two — several shipped lessons already carry three or four
+  widgets in total.
 - Prefer `context-diagram` when the concept is inherently visual (flows, architectures, relationships)
 - Prefer `sandbox` when the concept benefits from experimentation (algorithms, transforms, syntax)
 - Prefer `mutator` when the concept is about identifying mistakes (common bugs, anti-patterns)
@@ -612,7 +658,9 @@ src/components/universal/
 ├── SocraticChat.test.tsx              # Socratic chat tests (base)
 ├── SocraticChat.interview.test.tsx    # Interview mode tests
 ├── SocraticChat.challenge.test.tsx    # Challenge mode tests
-└── SocraticChat.persona.test.tsx      # Persona tests
+├── SocraticChat.persona.test.tsx      # Persona tests
+├── HtmlPreview.tsx                    # Bounded live HTML/CSS/JS preview (sandboxed iframe)
+└── HtmlPreview.test.tsx               # Preview containment + Run/Reset/Stop contract
 ```
 
 ---
